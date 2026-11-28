@@ -25,7 +25,7 @@ described here.
 
 Gateway owns:
 
-- The `gateway` Rust binary and library in `src/`.
+- The `gateway` Rust binary, library (`src/`), workspace crates (`crates/`), and local desktop launcher (`apps/desktop/`).
 - Public model-serving HTTP and websocket endpoints.
 - Internal Gateway management endpoints under `/v1/internal/gateway/**`.
 - Gateway runtime health/readiness/metrics endpoints.
@@ -112,7 +112,7 @@ compatibility adapter, or fallback. The metadata does not change request routing
 or forwarding.
 
 Run the HTTP contract from the repository root (no live upstream required):
-`cargo test --locked --no-default-features --features runtime-defaults --test model_catalog_reasoning_contract`.
+`cargo test --locked --no-default-features --features runtime-defaults --test suite_routing_and_console model_catalog_reasoning_contract`.
 
 [GPT-6.2 Sol]: https://developers.openai.com/api/docs/models/gpt-6.2-sol
 [GPT-6.2 Astra]: https://developers.openai.com/api/docs/models/gpt-6.2-astra
@@ -177,8 +177,9 @@ explicitly override this by setting
 Gateway runtime configuration is environment-variable based. Required and common
 variables include:
 
-- `GATEWAY_REDIS_URL` - required by `Config::from_env`.
-- `GATEWAY_DATABASE_URL` or `DATABASE_URL` - optional PostgreSQL connection.
+- `GATEWAY_STORAGE_MODE` - `local` (embedded SQLite under `.ng`, standalone process, no external Redis/PostgreSQL required) or `server` (requires `GATEWAY_REDIS_URL` and uses PostgreSQL when `GATEWAY_DATABASE_URL` or `DATABASE_URL` is set).
+- `GATEWAY_REDIS_URL` - required when `GATEWAY_STORAGE_MODE=server`.
+- `GATEWAY_DATABASE_URL` or `DATABASE_URL` - PostgreSQL connection for `server` mode.
 - `GATEWAY_API_KEY` - optional public serving shared secret.
 - `GATEWAY_API_KEY_SECRET` - optional project-scoped key signing secret.
 - `GATEWAY_MANAGEMENT_TOKEN` - internal management API token.
@@ -214,8 +215,6 @@ Route defaults are Gateway-owned and live in:
 
 - `routes.yaml`
 - `routes.example.yaml`
-- `routes.gemini-canvas-e2e.yaml`
-- `routes.gemini-platform-fixture.yaml`
 
 Gateway's own management UI and host applications such as Platform or Loom may
 display or edit Gateway state, but they should do so by calling Gateway APIs or

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ConsoleApi } from "../../api/console";
 import type { ConsoleRouteConfigResponse } from "../../api/contracts";
+import { isDocumentVisible, subscribeDocumentVisible } from "../../utils/documentVisibility";
 
 type Options = {
   api: ConsoleApi;
@@ -18,7 +19,7 @@ export function hasPendingDiscovery(config: ConsoleRouteConfigResponse | null): 
   });
 }
 
-/** Poll only saved discovery intents, without locking the editor or replacing in-progress edits. */
+/** Sync only saved discovery intents via SSE + fallback poll, without replacing in-progress edits. */
 export function useBackgroundDiscoverySync(options: Options | null) {
   const current = useRef(options); current.current = options;
   const pending = hasPendingDiscovery(options?.routeConfig ?? null);
@@ -26,7 +27,19 @@ export function useBackgroundDiscoverySync(options: Options | null) {
     if (!pending || !options?.managementToken) return;
     let disposed = false;
     let active = false;
-    const timer = window.setInterval(async () => {
+    let timer: number | undefined;
+    const sseController = new AbortController();
+    const stopTimer = () => {
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        timer = undefined;
+      }
+    };
+    const runPoll = async () => {
+      if (!isDocumentVisible()) {
+        stopTimer();
+        return;
+      }
       const before = current.current;
       if (active || !before || before.blocked || document.querySelector('[role="dialog"]')) return;
       active = true;
@@ -41,7 +54,35 @@ export function useBackgroundDiscoverySync(options: Options | null) {
         }
       } catch { /* A temporary read failure does not cancel the server-owned job. */ }
       finally { active = false; }
-    }, 3000);
-    return () => { disposed = true; window.clearInterval(timer); };
+    };
+    const startTimer = () => {
+      if (timer === undefined && isDocumentVisible()) {
+        timer = window.setInterval(() => void runPoll(), 3000);
+      }
+    };
+    startTimer();
+    if (typeof options.api.subscribeToConsoleEvents === "function") {
+      void options.api
+        .subscribeToConsoleEvents(options.managementToken, {
+          signal: sseController.signal,
+          onEvent: (event) => {
+            if (event.kind === "ping" || event.kind === "heartbeat") return;
+            void runPoll();
+          },
+        })
+        .catch(() => {
+          /* Polling fallback remains active when SSE is unavailable. */
+        });
+    }
+    const unsubscribeVisible = subscribeDocumentVisible(() => {
+      startTimer();
+      void runPoll();
+    });
+    return () => {
+      disposed = true;
+      sseController.abort();
+      stopTimer();
+      unsubscribeVisible();
+    };
   }, [options?.api, options?.managementToken, pending]);
 }

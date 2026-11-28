@@ -1,5 +1,5 @@
 import { buildStorageConnectionPatches, readStorageConnection, storageConnectionField, storageConnectionIdentity, storageConnectionEditError, validateStorageConnection, type StorageConnection, type StorageConnectionEdit, type StorageSecretChanges, type StorageTarget } from "./providerStorageConnection";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConsoleRouteConfigResponse, ConsoleRouteDocument, ConsoleRouteConfigCommitRequest, ConsoleSecretPatch } from "../../api/contracts";
 import { pushAppToast } from "../../components/AppToast";
 import { type SecretPatchDraft, buildSecretPatches, createSecretPatchDrafts } from "./secretPatchDraft";
@@ -7,7 +7,7 @@ import { type CredentialSecretEdit, buildCredentialSecretPatches } from "./crede
 import { type ModelRouteDraftRow, modelRouteDraftRowsFromDocument } from "./modelRouteDraft";
 import { type ProviderDraftRow, providerDraftRowsFromDocument } from "./providerCredentialDraft";
 import { type AccountGroupDraftRow, accountGroupDraftNeedsId, parseAccountGroupBillingMultiplier, documentHasInvalidAccountGroupBillingMultiplier, documentHasIncompleteAccountGroup } from "./accountGroupDraft";
-import { parseRouteDocument, formatRouteDocument, isRecord } from "./routeDocument";
+import { parseRouteDocument, formatRouteDocument, isRecord, isRouteDocument } from "./routeDocument";
 import { useSiteHealthDraft } from "./useSiteHealthDraft";
 import { buildSiteHealthSecretPatches, siteHealthSecretEditError } from "./siteHealthSecretDraft";
 import { captureProviderCreationSecrets, providerCreationSecretPatches, type ProviderCreationSecret } from "./providerCreationSecrets";
@@ -67,10 +67,24 @@ export function useConsoleRouteDraft({
 
   const [accountGroupDraftRows, setAccountGroupDraftRows] = useState<AccountGroupDraftRow[]>([]);
 
+  const parsedEditorCacheRef = useRef<{
+    text: string;
+    document: ConsoleRouteDocument;
+  } | null>(null);
+
+  const formattedServerDocument = useMemo(
+    () => (routeConfig ? formatRouteDocument(routeConfig.routeConfig.document) : ""),
+    [routeConfig?.routeConfig.revision.id, routeConfig?.routeConfig.document],
+  );
+
   const replaceEditorDocument = useCallback(
     (document: ConsoleRouteDocument, syncStructuredEditors = false) => {
       invalidateCredentialProbes();
-      setEditorText(formatRouteDocument(document));
+      const formatted = formatRouteDocument(document);
+      if (isRouteDocument(document)) {
+        parsedEditorCacheRef.current = { text: formatted, document };
+      }
+      setEditorText(formatted);
       if (syncStructuredEditors) {
         setModelRouteDraftRows(modelRouteDraftRowsFromDocument(document));
         setProviderDraftRows(providerDraftRowsFromDocument(document));
@@ -88,18 +102,35 @@ export function useConsoleRouteDraft({
     [routeConfig, secretDrafts],
   );
 
-  const secretPatchDraftDocument = useMemo(() => {
-    if (!routeConfig) {
-      return null;
+  const draftDocumentState = useMemo(() => {
+    if (editorText.trim().length === 0) {
+      return {
+        document: routeConfig?.routeConfig.document ?? null,
+        invalid: false,
+      };
+    }
+    if (parsedEditorCacheRef.current?.text === editorText) {
+      return {
+        document: parsedEditorCacheRef.current.document,
+        invalid: false,
+      };
     }
     try {
-      return editorText.trim().length > 0
-        ? parseRouteDocument(editorText)
-        : routeConfig.routeConfig.document;
+      const parsed = parseRouteDocument(editorText);
+      parsedEditorCacheRef.current = { text: editorText, document: parsed };
+      return {
+        document: parsed,
+        invalid: false,
+      };
     } catch {
-      return routeConfig.routeConfig.document;
+      return {
+        document: routeConfig?.routeConfig.document ?? null,
+        invalid: true,
+      };
     }
   }, [editorText, routeConfig]);
+
+  const secretPatchDraftDocument = routeConfig ? draftDocumentState.document : null;
 
   const secretPatches = useMemo(() => {
     if (!routeConfig || !secretPatchDraftDocument) {
@@ -115,26 +146,6 @@ export function useConsoleRouteDraft({
     }), storageConnectionEdits), siteHealthSecretEdits), ...providerCreationSecretPatches(secretPatchDraftDocument, creationSecrets, false)];
   }, [activeSecretPatches, credentialSecretEdits, storageConnectionEdits, siteHealthSecretEdits, creationSecrets, routeConfig, secretPatchDraftDocument]);
 
-  const draftDocumentState = useMemo(() => {
-    if (editorText.trim().length === 0) {
-      return {
-        document: routeConfig?.routeConfig.document ?? null,
-        invalid: false,
-      };
-    }
-    try {
-      return {
-        document: parseRouteDocument(editorText),
-        invalid: false,
-      };
-    } catch {
-      return {
-        document: routeConfig?.routeConfig.document ?? null,
-        invalid: true,
-      };
-    }
-  }, [editorText, routeConfig]);
-
   const draftMatchesActiveRevision = useMemo(() => {
     if (!routeConfig || draftDocumentState.invalid) {
       return false;
@@ -142,8 +153,8 @@ export function useConsoleRouteDraft({
     if (editorText.trim().length === 0) {
       return true;
     }
-    return editorText === formatRouteDocument(routeConfig.routeConfig.document);
-  }, [draftDocumentState.invalid, editorText, routeConfig]);
+    return editorText === formattedServerDocument;
+  }, [draftDocumentState.invalid, editorText, formattedServerDocument, routeConfig]);
 
   const incompleteAccountGroupDraftCount = useMemo(
     () => accountGroupDraftRows.filter(accountGroupDraftNeedsId).length,
@@ -154,8 +165,7 @@ export function useConsoleRouteDraft({
     if (!routeConfig) {
       return false;
     }
-    const activeDocumentText = formatRouteDocument(routeConfig.routeConfig.document);
-    const documentChanged = editorText.trim().length > 0 && editorText !== activeDocumentText;
+    const documentChanged = editorText.trim().length > 0 && editorText !== formattedServerDocument;
     const messageChanged =
       commitMessage.trim() !== (routeConfig.routeConfig.revision.message ?? "").trim();
     const secretChanged = secretPatches.some((patch) => patch.operation !== "keep");
@@ -165,7 +175,7 @@ export function useConsoleRouteDraft({
       secretChanged ||
       incompleteAccountGroupDraftCount > 0
     );
-  }, [commitMessage, editorText, incompleteAccountGroupDraftCount, routeConfig, secretPatches]);
+  }, [commitMessage, editorText, formattedServerDocument, incompleteAccountGroupDraftCount, routeConfig, secretPatches]);
 
   const buildCommitRequest = useCallback(
     (
@@ -325,7 +335,13 @@ export function useConsoleRouteDraft({
     if (!routeConfig) {
       return;
     }
-    setEditorText(JSON.stringify(routeConfig.routeConfig.document, null, 2));
+    if (isRouteDocument(routeConfig.routeConfig.document)) {
+      parsedEditorCacheRef.current = {
+        text: formattedServerDocument,
+        document: routeConfig.routeConfig.document,
+      };
+    }
+    setEditorText(formattedServerDocument);
     setCommitMessage(routeConfig.routeConfig.revision.message ?? "");
     setSecretDrafts(createSecretPatchDrafts(routeConfig));
     setCredentialSecretEdits([]);
@@ -336,7 +352,7 @@ export function useConsoleRouteDraft({
     setModelRouteDraftRows(modelRouteDraftRowsFromDocument(routeConfig.routeConfig.document));
     setProviderDraftRows(providerDraftRowsFromDocument(routeConfig.routeConfig.document));
     setAccountGroupDraftRows(accountGroupDraftRowsFromDocument(routeConfig.routeConfig.document));
-  }, [accountGroupDraftRowsFromDocument, onRouteConfigHydrated, routeConfig]);
+  }, [accountGroupDraftRowsFromDocument, formattedServerDocument, onRouteConfigHydrated, routeConfig]);
 
   return {
     stageProviderCreationSecrets,

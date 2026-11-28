@@ -41,6 +41,7 @@ pub(super) fn compile_provider(
         anyhow::bail!("token_expires_in_secs cannot be represented safely by the runtime clock");
     }
     qwen_workspace::validate_declaration(&cfg)?;
+    crate::protocol::amd_radeon::validate_declaration(&cfg)?;
     crate::protocol::agnes::validate_declaration(&cfg)?;
     crate::protocol::luma_inference::config::validate(&cfg)?;
     crate::protocol::sensenova::validate_declaration(&cfg)?;
@@ -95,6 +96,7 @@ pub(super) fn compile_provider(
     } else {
         cloudflare_workers_ai::validate_final(&cfg, &payload)?;
     }
+    crate::protocol::amd_radeon::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::agnes::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::zenmux::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::luma_inference::validate(&payload, payload.canonical_adapter())?;
@@ -211,6 +213,10 @@ pub(super) fn compile_provider(
                 qwen_workspace::validate_final(&cfg, &cred_payload)?;
                 cloudflare_workers_ai::validate_account(&cfg, cred, &cred_payload)?;
                 crate::protocol::vercel_free::validate(&cfg, &cred_payload)?;
+                crate::protocol::amd_radeon::validate(
+                    &cred_payload,
+                    cred_payload.canonical_adapter(),
+                )?;
                 crate::protocol::agnes::validate(&cred_payload, cred_payload.canonical_adapter())?;
                 crate::protocol::zenmux::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::luma_inference::validate(
@@ -253,11 +259,13 @@ pub(super) fn compile_provider(
 
                 // Build OAuth refresh config if refresh_token is provided.
                 let refresh_config = TokenRefreshState::from_credential(cred).map(Arc::new);
+                let supported_model_set: HashSet<String> =
+                    supported_models.iter().cloned().collect();
 
                 Ok(CompiledCredential {
+                    max_concurrent_requests: cred.max_concurrent_requests,
                     dim_catalog: cred.dim_catalog.clone(),
                     discovery_required: cred.discovery_job.is_some() && cred.discovery.is_none(),
-                    max_concurrent_requests: cred.max_concurrent_requests,
                     discovery: cred.discovery.clone(),
                     id: cred_id,
                     payload: cred_payload,
@@ -269,6 +277,7 @@ pub(super) fn compile_provider(
                         cred.enabled.unwrap_or(true)
                     },
                     supported_models,
+                    supported_model_set,
                     explicit_model_selection: cred.model_selection.is_some(),
                     scheduled_probe_enabled: cred.scheduled_probe_enabled,
                     scheduled_probe_interval_minutes: cred
@@ -283,18 +292,24 @@ pub(super) fn compile_provider(
 
     model_identity_validation::validate(&cfg, &payload, &credential_pool)?;
     let mut supported_models = cfg.supported_models;
+    let mut supported_model_set: HashSet<String> = supported_models.iter().cloned().collect();
     for (credential, compiled) in cfg.credentials.iter().zip(&credential_pool) {
         if credential.model_selection.is_some() {
             for model in &compiled.supported_models {
-                if !supported_models.contains(model) {
+                if supported_model_set.insert(model.clone()) {
                     supported_models.push(model.clone());
                 }
             }
         } else if let Some(catalog) = &credential.model_catalog {
+            let prev_len = supported_models.len();
             catalog.append_models_to(&mut supported_models);
+            for model in &supported_models[prev_len..] {
+                supported_model_set.insert(model.clone());
+            }
         }
     }
     let mut provider = CompiledProvider {
+        max_concurrent_requests: cfg.max_concurrent_requests,
         explicit_credentials_only: cfg.explicit_credentials_only,
         site_health,
         credential_pool_auth_policy: cfg.credential_pool_auth_policy,
@@ -303,8 +318,8 @@ pub(super) fn compile_provider(
         payload,
         protocol_family: canonicalize_protocol_family_key(&protocol_family),
         protocol_profile,
-        max_concurrent_requests: cfg.max_concurrent_requests,
         supported_models,
+        supported_model_set,
         model_map: cfg.model_map,
         model_map_targets: cfg.model_map_targets,
         scheduled_probe_enabled: cfg.scheduled_probe_enabled,

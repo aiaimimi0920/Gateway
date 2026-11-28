@@ -140,6 +140,8 @@ pub(super) async fn send(
     // SDK text owns its dispatch even when the generic OpenAI adapter prefers native Responses.
     let sensenova_native =
         crate::protocol::sensenova::native_selected(&payload, canonical_req.endpoint_kind);
+    let amd_radeon_native =
+        crate::protocol::amd_radeon::native_selected(&payload, canonical_req.endpoint_kind);
     let sap_responses = crate::protocol::sap_aicore::native_responses::selected(
         &payload,
         canonical_req.endpoint_kind,
@@ -153,6 +155,7 @@ pub(super) async fn send(
         && (UpstreamClient::uses_native_codex(&payload, &canonical_req, &model)
             || payload.is_discovered_native(&canonical_req)
             || sensenova_native
+            || amd_radeon_native
             || sap_responses
             || sap_orchestration
             || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
@@ -219,46 +222,17 @@ pub(super) async fn send(
                 let declaration =
                     crate::protocol::model_declaration::ModelDeclaration::from_body(&json_resp);
                 model_observation::buffered(ctx, candidate, &model, declaration.as_ref());
-                if crate::protocol::commandcode::native_json::selected(&payload, &canonical_req) {
-                    let (usage, completion) = crate::protocol::commandcode::native_json::observe(
-                        &json_resp,
-                        canonical_req.endpoint_kind,
-                    );
-                    ctx.observed_usage = Some(usage);
-                    ctx.canonical_completion_semantics = Some(completion.into());
-                } else if sensenova_native || sap_responses {
-                    let (usage, completion) = match canonical_req.endpoint_kind {
-                        EndpointKind::ChatCompletions => {
-                            crate::protocol::sensenova::chat_reasoning::observe(&json_resp)
-                        }
-                        EndpointKind::Responses => {
-                            crate::protocol::responses::native_admission::observe(&json_resp)
-                        }
-                        _ => crate::protocol::anthropic::native_admission::observe(&json_resp),
-                    };
-                    ctx.observed_usage = Some(usage);
-                    ctx.canonical_completion_semantics = Some(completion.into());
-                } else if native_text {
-                    let observed = if crate::protocol::dashscope::is_dashscope(&ctx.canonical_req) {
-                        crate::protocol::dashscope::response::observe_native(&json_resp, &model)
-                    } else {
-                        match ctx.canonical_req.endpoint_kind {
-                            EndpointKind::Messages => {
-                                crate::protocol::anthropic::unpack_anthropic_response(&json_resp)
-                            }
-                            EndpointKind::Responses => {
-                                crate::protocol::responses::unpack_responses_response(&json_resp)
-                            }
-                            _ => crate::protocol::openai::unpack_openai_response(&json_resp),
-                        }
-                    };
-                    if let Ok(observed) = observed {
-                        ctx.observed_usage = observed.usage.clone().map(Some);
-                        ctx.canonical_completion_semantics =
-                            infer_canonical_completion_semantics(&ctx.canonical_req, &observed)
-                                .map(str::to_string);
-                    }
-                }
+                native_json_observation::observe(
+                    ctx,
+                    &payload,
+                    &canonical_req,
+                    &model,
+                    &json_resp,
+                    sensenova_native,
+                    amd_radeon_native,
+                    sap_responses,
+                    native_text,
+                );
                 controller.on_success();
                 spawn_record_provider_success(
                     Arc::clone(state),
@@ -280,6 +254,7 @@ pub(super) async fn send(
                 );
 
                 if sensenova_native
+                    || amd_radeon_native
                     || sap_responses
                     || sap_orchestration
                     || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
@@ -445,19 +420,16 @@ pub(super) async fn send(
 
             // If we injected tools, parse XML tool calls from the
             // response text and convert to standard tool_calls format.
-            if !original_tools.is_empty()
-                && !crate::protocol::dim_oauth::business::owns_payload(payload.as_ref())
-                && !crate::protocol::nous_portal::business::owns_payload(payload.as_ref())
-            {
-                maybe_apply_xml_tool_response_bridge(
-                    &ctx.req_id,
-                    &mut canonical_resp,
-                    &original_tools,
-                    original_tool_choice.as_ref(),
-                    Some(original_messages_text.as_str()),
-                    tools_were_injected,
-                );
-            }
+            maybe_apply_xml_tool_response_bridge(
+                &ctx.req_id,
+                &mut canonical_resp,
+                payload.as_ref(),
+                &original_tools,
+                original_tool_choice.as_ref(),
+                original_messages_text.as_deref(),
+                canonical_req.as_ref(),
+                tools_were_injected,
+            );
 
             // Save winning candidate info to ctx.
             let projected_access = ctx

@@ -45,20 +45,12 @@ use crate::error::{
     classify_network_error, classify_upstream_error, sanitize_provider_error_message, GatewayError,
 };
 use crate::object_storage::gateway_object_storage;
-use crate::protocol::accio;
-use crate::protocol::canonical::{CanonicalRelayRequest, CanonicalRelayResponse, EndpointKind};
-use crate::protocol::freebuff;
-use crate::protocol::gemini_business;
-use crate::protocol::gemini_canvas;
-use crate::protocol::gemini_web;
-use crate::protocol::grok;
-use crate::protocol::kiro;
-use crate::protocol::lumalabs;
-use crate::protocol::openai;
-use crate::protocol::producer;
-use crate::protocol::responses;
-use crate::protocol::udio;
-use crate::protocol::xfyun_websocket;
+use crate::protocol::{
+    accio,
+    canonical::{CanonicalRelayRequest, CanonicalRelayResponse, EndpointKind},
+    freebuff, gemini_business, gemini_canvas, gemini_web, grok, kiro, lumalabs, openai, producer,
+    responses, udio, xfyun_websocket,
+};
 use crate::routing::candidate::{ProviderAccountPayload, ProviderExecutionMode};
 use crate::upstream::accio as accio_upstream;
 use crate::upstream::aistudio_web as aistudio_web_reverse_modular;
@@ -441,6 +433,8 @@ mod native_claude;
 mod native_codex;
 #[path = "client/passthrough.rs"]
 mod passthrough;
+#[path = "client/passthrough_native.rs"]
+mod passthrough_native;
 #[path = "client/request_plan_part_1.rs"]
 mod request_plan_part_1;
 #[path = "client/request_plan_part_2.rs"]

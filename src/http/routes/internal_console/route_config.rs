@@ -2,8 +2,9 @@
 
 use super::{
     console_request_context, json_with_no_store, json_with_no_store_and_etag,
-    required_console_management_token, route_config_payload, runtime_error_to_gateway_error,
-    secret_patch_to_gateway_error, CommitRouteConfigRequest, ValidateRouteConfigRequest,
+    not_modified_with_etag, required_console_management_token, route_config_payload,
+    runtime_error_to_gateway_error, secret_patch_to_gateway_error, CommitRouteConfigRequest,
+    ValidateRouteConfigRequest,
 };
 use crate::console::document::validate_route_document;
 use crate::console::secrets::{
@@ -16,7 +17,10 @@ use crate::http::extractors::OptionalBearerToken;
 use crate::routing::config::RouteConfigYaml;
 use crate::state::AppState;
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header::IF_MATCH, HeaderMap};
+use axum::http::{
+    header::{IF_MATCH, IF_NONE_MATCH},
+    HeaderMap,
+};
 use axum::response::Response;
 use axum::Json;
 use std::net::SocketAddr;
@@ -34,11 +38,15 @@ pub async fn get_route_config(
         required_console_management_token(token.as_deref(), &headers)?,
     )?;
     let snapshot = state.route_config.snapshot();
+    let revision_id = snapshot.revision().id();
+    if if_none_match_matches(&headers, revision_id) {
+        return Ok(not_modified_with_etag(revision_id));
+    }
     Ok(json_with_no_store_and_etag(
         serde_json::json!({
             "routeConfig": route_config_payload(state.as_ref(), &snapshot)?
         }),
-        snapshot.revision().id(),
+        revision_id,
     ))
 }
 
@@ -184,4 +192,73 @@ fn assert_if_match_consistent(
         if_match, expected_revision
     ))
     .with_code("console_if_match_mismatch"))
+}
+
+fn if_none_match_matches(headers: &HeaderMap, revision_id: &str) -> bool {
+    headers
+        .get_all(IF_NONE_MATCH)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|raw| raw.split(','))
+        .any(|candidate| {
+            let tag = candidate.trim();
+            if tag == "*" {
+                return true;
+            }
+            let normalized = tag
+                .strip_prefix("W/")
+                .or_else(|| tag.strip_prefix("w/"))
+                .map(str::trim)
+                .unwrap_or(tag)
+                .trim_matches('"');
+            !normalized.is_empty() && normalized == revision_id
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{if_none_match_matches, not_modified_with_etag};
+    use axum::http::{
+        header::{CACHE_CONTROL, ETAG, IF_NONE_MATCH},
+        HeaderMap, HeaderValue, StatusCode,
+    };
+    use http_body_util::BodyExt;
+
+    #[test]
+    fn matches_strong_weak_and_comma_separated_if_none_match_etags() {
+        let mut exact = HeaderMap::new();
+        exact.insert(IF_NONE_MATCH, HeaderValue::from_static("\"r1-deadbeef\""));
+        assert!(if_none_match_matches(&exact, "r1-deadbeef"));
+        assert!(!if_none_match_matches(&exact, "r2-deadbeef"));
+
+        let mut weak_list = HeaderMap::new();
+        weak_list.insert(
+            IF_NONE_MATCH,
+            HeaderValue::from_static("\"r0-old\", W/\"r1-deadbeef\""),
+        );
+        assert!(if_none_match_matches(&weak_list, "r1-deadbeef"));
+
+        let mut empty = HeaderMap::new();
+        empty.insert(IF_NONE_MATCH, HeaderValue::from_static("\"\""));
+        assert!(!if_none_match_matches(&empty, ""));
+    }
+
+    #[tokio::test]
+    async fn not_modified_response_sets_no_store_etag_and_empty_body() {
+        let response = not_modified_with_etag("r1-deadbeef");
+        assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+        assert_eq!(
+            response
+                .headers()
+                .get(CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store")
+        );
+        assert_eq!(
+            response.headers().get(ETAG).and_then(|v| v.to_str().ok()),
+            Some("\"r1-deadbeef\"")
+        );
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(body.is_empty());
+    }
 }

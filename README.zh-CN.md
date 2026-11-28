@@ -1,6 +1,6 @@
 # Neuro Gateway
 
-[文档导航](docs/README.md)
+[文档导航](docs/README.md) | [场景驱动开发模式](docs/development-mode.md) | [服务商接入路线图](docs/providers/roadmap.md) | [架构规范](ARCHITECTURE.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
@@ -36,11 +36,13 @@ Platform、Loom 和 Otter 的实现代码不会复制进本仓库。模块职责
 ```text
 ./
 ├── apps/desktop/       # TypeScript 前端与 Tauri 桌面启动器
+├── crates/             # 工作区子库（core、provider-kit、embedded-ui、local-data、sqlx、传输层）
 ├── deploy/             # 官方 Docker Compose 服务端部署栈
+├── docs/               # 开发模式、架构、运维与提供方协议合同
 ├── manifests/          # 提供方线路清单与 JSON Schema
-├── scripts/            # 浏览器 Worker 与 Node 测试
+├── scripts/            # 浏览器 Worker、有效行数检查器与测试脚本
 ├── src/                # Rust 库与 gateway 二进制
-├── tests/              # Rust/Python 合同测试
+├── tests/              # Rust 聚合测试套（suite_*.rs）与 Python 合同测试
 ├── tools/              # 校验、构建、打包与冒烟工具
 ├── routes.yaml         # 当前开发线路配置
 └── routes.example.yaml # 可移植配置示例
@@ -213,7 +215,7 @@ node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
 
 ## Docker
 
-配置 Compose、密钥、持久化和验证见[部署手册](deploy/README.md#quick-start)。已有数据库按[迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)升级，不要删卷。
+配置 Compose（含 `deploy/docker-deploy.sh` 与 `tools/deploy-gateway-docker.ps1`）、密钥、持久化和验证见[部署手册](deploy/README.md#quick-start)。已有数据库按[迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)升级，不要删卷。
 
 启动后的管理操作见[运维手册](docs/operations-manual.md)和[凭据测试策略](docs/credential-test-policies.md)。
 

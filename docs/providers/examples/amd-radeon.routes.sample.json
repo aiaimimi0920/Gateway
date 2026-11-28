@@ -1,0 +1,34 @@
+{
+  "providers": [
+    {
+      "id": "amd-radeon-api",
+      "preset": "amd-radeon-api",
+      "base_url": "https://developer.amd.com.cn/radeon/api/v1",
+      "explicit_credentials_only": true,
+      "call_flow": {
+        "call_adapter": "auto",
+        "fingerprint_adapter": "auto",
+        "special_adapter": "auto"
+      },
+      "credentials": [
+        {
+          "id": "amd-radeon-account",
+          "api_key": "rc-replace_with_your_token_factory_key",
+          "supported_models": [
+            "DeepSeek-V4-Flash"
+          ]
+        }
+      ]
+    }
+  ],
+  "model_routes": [
+    {
+      "pattern": "DeepSeek-V4-Flash",
+      "provider_ids": [
+        "amd-radeon-api"
+      ],
+      "priority": 10,
+      "enabled": true
+    }
+  ]
+}

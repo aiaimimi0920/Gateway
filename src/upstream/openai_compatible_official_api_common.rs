@@ -7,6 +7,7 @@ use crate::upstream::openai_compatible_common::{
     build_audio_transcription_request_body, preserve_vibe_chat_wire_fields,
 };
 use rquest::Method;
+mod cline;
 
 pub fn build_request_plan(
     payload: &ProviderAccountPayload,
@@ -89,7 +90,9 @@ pub fn build_request_plan(
             .unwrap_or(default_path("/v1/chat/completions")),
     };
 
-    let mut body = if payload.is_discovered_native(req) {
+    let mut body = if cline::selected(payload, path, req.endpoint_kind) {
+        cline::pack(req, model, stream)
+    } else if payload.is_discovered_native(req) {
         merge_model_and_stream_into_body(req.raw_body.clone(), model, Some(stream))
     } else {
         match req.endpoint_kind {
@@ -147,6 +150,7 @@ pub fn build_request_plan(
 
 #[cfg(test)]
 mod tests {
+    mod cline_wire;
     use super::*;
     use crate::protocol::canonical::{
         CanonicalMessage, ContentPart, EndpointKind, MessageRole, ProtocolFamily,

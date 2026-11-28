@@ -42,7 +42,8 @@ pub(in super::super) fn track(
         (byte_stream, None)
     } else if ctx.canonical_req.endpoint_kind == EndpointKind::Messages
         && (crate::protocol::commandcode::owns_payload(&candidate.payload)
-            || crate::protocol::sensenova::owns_payload(&candidate.payload))
+            || crate::protocol::sensenova::owns_payload(&candidate.payload)
+            || crate::protocol::amd_radeon::owns_payload(&candidate.payload))
     {
         let (stream, handle) =
             crate::upstream::stream::tap_messages_completion_with_error(byte_stream);
@@ -70,16 +71,18 @@ pub(in super::super) fn track(
     // lossy public status (e.g. both length and content_filter become Responses incomplete).
     let stream_completion_semantics_handle =
         native_semantics.or(stream_completion_semantics_handle);
-    let (byte_stream, stream_archive_handle) =
-        if !native_cursor_bedrock && is_conversation_endpoint(ctx.canonical_req.endpoint_kind) {
-            let (tapped_stream, archive_handle) = tap_stream_archive_with_error(
-                byte_stream,
-                crate::conversation_archive::CONVERSATION_ARCHIVE_MAX_RESPONSE_BYTES,
-            );
-            (Box::pin(tapped_stream) as ByteStream, Some(archive_handle))
-        } else {
-            (byte_stream, None)
-        };
+    let (byte_stream, stream_archive_handle) = if !native_cursor_bedrock
+        && state.pg_pool.is_some()
+        && is_conversation_endpoint(ctx.canonical_req.endpoint_kind)
+    {
+        let (tapped_stream, archive_handle) = tap_stream_archive_with_error(
+            byte_stream,
+            crate::conversation_archive::CONVERSATION_ARCHIVE_MAX_RESPONSE_BYTES,
+        );
+        (Box::pin(tapped_stream) as ByteStream, Some(archive_handle))
+    } else {
+        (byte_stream, None)
+    };
 
     // Clone the controller Arc so the callback can notify on
     // stream completion.
@@ -88,28 +91,17 @@ pub(in super::super) fn track(
     let state_for_cb = Arc::clone(state);
     let route_policy_for_cb = route_policy_config.clone();
     let resolved_model_for_cb = model.clone();
-    let audit_snapshot = crate::pipeline::stage_finalize::snapshot_request_audit(ctx);
-    let failure_finalize_snapshot = crate::pipeline::stage_finalize::FailureFinalizeSnapshot {
-        request_id: ctx.req_id.to_string(),
-        credential_id: ctx
-            .quota_credential_id
-            .clone()
-            .or_else(|| ctx.credential_ref.clone()),
-        project_id: ctx
-            .session
+    let audit_snapshot = Arc::new(if state.pg_pool.is_some() {
+        crate::pipeline::stage_finalize::snapshot_request_audit(ctx)
+    } else {
+        crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx)
+    });
+    let failure_user_id = ctx.neuro_user_id.clone().or_else(|| {
+        ctx.session
             .as_ref()
-            .map(|session| session.project_id.clone()),
-        user_id: ctx.neuro_user_id.clone().or_else(|| {
-            ctx.session
-                .as_ref()
-                .and_then(|session| session.user_id.clone())
-        }),
-        model: Some(model.clone()),
-        provider: Some(candidate.adapter.clone()),
-        started_at: ctx.started_at,
-        pre_deducted_tokens: ctx.quota_pre_deducted_tokens,
-        request_audit: audit_snapshot.clone(),
-    };
+            .and_then(|session| session.user_id.clone())
+    });
+    let failure_provider = candidate.adapter.clone();
 
     let provider_credential_id_for_cb = candidate.provider_credential_id.clone();
     let budget_for_cb = ctx.request_budget.clone();
@@ -195,7 +187,7 @@ pub(in super::super) fn track(
                     provider_credential_id_for_cb.clone(),
                 );
                 let state_for_audit = Arc::clone(&state_for_cb);
-                let audit_snapshot = audit_snapshot.clone();
+                let audit_snapshot = Arc::unwrap_or_clone(audit_snapshot);
                 let usage = stream_usage_handle.as_ref().and_then(snapshot_tapped_usage);
                 let canonical_completion_semantics = stream_completion_semantics_handle
                     .as_ref()
@@ -250,7 +242,7 @@ pub(in super::super) fn track(
                             )
                         })
                 };
-                warn!(req_id = %failure_finalize_snapshot.request_id,
+                warn!(req_id = %audit_snapshot.request_id,
                 provider = %provider_id, error = %failure_message,
                 chunks = metrics.chunk_count, bytes = metrics.total_bytes,
                 duration_ms = metrics.total_duration_ms, "stream failed after handoff");
@@ -288,6 +280,19 @@ pub(in super::super) fn track(
                     );
                 }
                 terminal_gate.finish_neutral();
+                let audit_snapshot = Arc::unwrap_or_clone(audit_snapshot);
+                let failure_finalize_snapshot =
+                    crate::pipeline::stage_finalize::FailureFinalizeSnapshot {
+                        request_id: audit_snapshot.request_id.clone(),
+                        credential_id: audit_snapshot.credential_id.clone(),
+                        project_id: audit_snapshot.project_id.clone(),
+                        user_id: failure_user_id,
+                        model: Some(resolved_model_for_cb.clone()),
+                        provider: Some(failure_provider),
+                        started_at: audit_snapshot.started_at,
+                        pre_deducted_tokens: audit_snapshot.pre_deducted_tokens,
+                        request_audit: audit_snapshot,
+                    };
                 let state_for_finalize = Arc::clone(&state_for_cb);
                 let finalizer = state_for_finalize
                     .local_runtime

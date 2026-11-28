@@ -22,6 +22,7 @@ mod native_probe;
 mod native_request;
 mod native_responses;
 mod native_responses_extended;
+mod native_turns;
 #[path = "../dim_oauth/pipeline_tests/peer.rs"]
 mod peer;
 mod probe;

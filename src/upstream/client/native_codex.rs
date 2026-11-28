@@ -40,6 +40,7 @@ impl UpstreamClient {
             && !crate::protocol::dim_oauth::business::owns_payload(payload)
             && !crate::protocol::nous_portal::business::owns_payload(payload)
             && !crate::protocol::agnes::owns_payload(payload)
+            && !crate::protocol::amd_radeon::owns_payload(payload)
             && !crate::protocol::luma_inference::owns_payload(payload)
             && !crate::protocol::sensenova::owns_payload(payload)
             && !crate::protocol::commandcode::owns_payload(payload)
@@ -152,6 +153,7 @@ impl UpstreamClient {
         #[cfg(test)]
         assert!(
             !crate::protocol::agnes::owns_payload(payload)
+                && !crate::protocol::amd_radeon::owns_payload(payload)
                 && !crate::protocol::luma_inference::owns_payload(payload)
                 && !crate::protocol::sensenova::owns_payload(payload)
                 && !crate::protocol::commandcode::owns_payload(payload)

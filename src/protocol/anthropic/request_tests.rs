@@ -469,3 +469,29 @@ fn pack_merges_extra_fields_back_into_body() {
     assert_eq!(packed["temperature"], json!(0.5));
     assert_eq!(packed["context_management"], json!({"enabled": true}));
 }
+
+#[tokio::test]
+async fn cached_pack_reuses_single_packed_body_and_updates_stream_flag() {
+    let body = json!({
+        "model": "claude-3-5-sonnet-20241022",
+        "system": "Be concise.",
+        "messages": [{"role": "user", "content": "hi"}],
+    });
+    let req = normalize_messages(body).unwrap();
+    let (telemetry, cached) =
+        super::request::prepare_cached_pack(&req, "claude-3-5-sonnet-20241022", false);
+    assert!(!telemetry.client_has_cache_control);
+    assert!(telemetry.auto_cache_applied);
+
+    super::request::with_cached_pack(Some(cached), async {
+        // First call consumes cached body and updates `stream` in O(1).
+        let first = pack_anthropic(&req, "claude-3-5-sonnet-20241022", true);
+        assert_eq!(first["stream"], json!(true));
+        assert_eq!(first["cache_control"], json!({"type": "ephemeral"}));
+        // Second call (e.g. retry) rebuilds identically after the cached slot was taken.
+        let retry = pack_anthropic(&req, "claude-3-5-sonnet-20241022", false);
+        assert_eq!(retry["stream"], json!(false));
+        assert_eq!(retry["cache_control"], json!({"type": "ephemeral"}));
+    })
+    .await;
+}

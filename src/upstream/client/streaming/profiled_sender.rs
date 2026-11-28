@@ -1,6 +1,8 @@
 //! One final transport boundary shared by buffered and streaming requests.
 use super::*;
 
+#[path = "cline_fingerprint.rs"]
+mod cline_fingerprint;
 #[path = "mistral_vibe_wire.rs"]
 mod mistral_vibe_wire;
 
@@ -9,7 +11,17 @@ impl UpstreamClient {
         &self,
         payload: &ProviderAccountPayload,
         plan: &RequestPlan,
+        headers: rquest::header::HeaderMap,
+    ) -> Result<crate::upstream::profiled_request::Pending, GatewayError> {
+        self.send_profiled_plan_with_context(payload, plan, headers, None)
+    }
+
+    pub(in crate::upstream::client) fn send_profiled_plan_with_context(
+        &self,
+        payload: &ProviderAccountPayload,
+        plan: &RequestPlan,
         mut headers: rquest::header::HeaderMap,
+        context: Option<&std::collections::HashMap<String, String>>,
     ) -> Result<crate::upstream::profiled_request::Pending, GatewayError> {
         if crate::protocol::commandcode::owns_payload(payload) {
             return Err(crate::protocol::commandcode::invalid());
@@ -23,6 +35,9 @@ impl UpstreamClient {
             plan,
             &mut headers,
         );
+        let task = context.and_then(|c| c.get(crate::http::request_headers::cline_task::CONTEXT));
+        let cline = cline_fingerprint::apply(payload, plan, &mut headers, task.map(String::as_str));
+        let cline_task = plan.url == cline_fingerprint::CHAT && headers.contains_key("x-task-id");
         // Sign only after the final fingerprint/header mutations, for buffered and stream alike.
         let headers = sign_bedrock_runtime_headers_if_needed(payload, plan, headers)?;
         let mut headers = headers;
@@ -48,6 +63,12 @@ impl UpstreamClient {
         }
         crate::protocol::nous_portal::runtime::finalize_headers(payload, plan, &mut headers)?;
         crate::protocol::agnes::finalize_headers(payload, plan, &mut headers)?;
+        crate::protocol::amd_radeon::finalize_headers(payload, plan, &mut headers)?;
+        #[cfg(test)]
+        let amd_radeon_plan =
+            crate::protocol::amd_radeon::test_support::transport_plan(payload, plan);
+        #[cfg(test)]
+        let plan = amd_radeon_plan.as_ref().unwrap_or(plan);
         crate::protocol::luma_inference::finalize_headers(payload, plan, &mut headers)?;
         #[cfg(test)]
         let luma_plan =
@@ -80,9 +101,11 @@ impl UpstreamClient {
         let plan = dim_plan.as_ref().unwrap_or(plan);
         #[cfg(all(test, feature = "line-cloudflare-workers-ai"))]
         let cf_plan = super::super::tests::cloudflare_wire_tests::transport_plan(payload, plan);
-        // Legacy transport-only fixtures do not make live analytics requests.
+        // Test the real admission step; only its destination changes to the local peer.
         #[cfg(all(test, feature = "line-cloudflare-workers-ai"))]
-        let cloudflare = cloudflare.filter(|_| cf_plan.is_none());
+        let cloudflare = cloudflare.map(|check| {
+            check.with_fixture_port(super::super::tests::cloudflare_wire_tests::fixture_port())
+        });
         #[cfg(all(test, feature = "line-cloudflare-workers-ai"))]
         let plan = cf_plan.as_ref().unwrap_or(plan);
         #[cfg(all(test, feature = "line-qwen-official-api"))]
@@ -132,8 +155,10 @@ impl UpstreamClient {
         };
         let builder = if vibe_wire {
             mistral_vibe_wire::envelope(builder)
-        } else if crate::protocol::nous_portal::business::owns_payload(payload)
+        } else if cline
+            || crate::protocol::nous_portal::business::owns_payload(payload)
             || crate::protocol::agnes::owns_payload(payload)
+            || crate::protocol::amd_radeon::owns_payload(payload)
             || crate::protocol::luma_inference::owns_payload(payload)
             || crate::protocol::sensenova::owns_payload(payload)
             || crate::protocol::minimax::owns_payload(payload)
@@ -145,7 +170,8 @@ impl UpstreamClient {
             builder
                 .default_headers(false)
                 .redirect(rquest::redirect::Policy::none())
-        } else if crate::preset::is_mistral_vibe_wire(payload)
+        } else if cline_task
+            || crate::preset::is_mistral_vibe_wire(payload)
             || payload.canonical_adapter() == "bedrock_converse_compatible"
             || payload.canonical_adapter() == "kiro_compatible"
             || crate::protocol::qwen::workspace_api::owns_payload(payload)

@@ -386,6 +386,21 @@ impl ModelCircuits {
             }
         }
     }
+    pub(super) fn network_probe_wait(&self) -> Option<std::time::Duration> {
+        let network = self.network.lock();
+        if !network.active() || network.probe_in_flight {
+            return None;
+        }
+        if network.unstable {
+            if let Some(checked_at) = network.checked_at {
+                let elapsed_ms = self.now().saturating_sub(checked_at);
+                if elapsed_ms < 15_000 {
+                    return Some(std::time::Duration::from_millis(15_000 - elapsed_ms));
+                }
+            }
+        }
+        Some(std::time::Duration::ZERO)
+    }
     pub(crate) fn reports(&self) -> serde_json::Value {
         let now = self.now();
         serde_json::json!(self.entries.lock().iter().filter_map(|(key, e)| {

@@ -235,7 +235,9 @@ pub async fn drain_gateway_runtime(
     headers: AxumHeaderMap,
     body: Option<Json<DrainGatewayRuntimeRequest>>,
 ) -> Result<(StatusCode, Json<Value>), GatewayError> {
-    assert_management_access(state.as_ref(), token.as_deref(), &headers)?;
+    if !authorized_by_desktop_drain_token(&headers) {
+        assert_management_access(state.as_ref(), token.as_deref(), &headers)?;
+    }
 
     let reason = body
         .as_ref()
@@ -258,6 +260,26 @@ pub async fn drain_gateway_runtime(
             "shutdownReason": state.shutdown.reason(),
         })),
     ))
+}
+
+fn authorized_by_desktop_drain_token(headers: &AxumHeaderMap) -> bool {
+    use subtle::ConstantTimeEq;
+    let Ok(expected) = std::env::var("GATEWAY_DESKTOP_DRAIN_TOKEN") else {
+        return false;
+    };
+    let expected = expected.trim();
+    if expected.is_empty() {
+        return false;
+    }
+    let Some(provided) = headers
+        .get("x-gateway-desktop-drain-token")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return false;
+    };
+    expected.as_bytes().ct_eq(provided.as_bytes()).into()
 }
 
 async fn probe_gateway_runtime_readiness(state: &AppState) -> GatewayRuntimeReadiness {

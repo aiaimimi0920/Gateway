@@ -57,6 +57,13 @@ export function AccessKeyLedger({
     }
     return result;
   }, [catalog.bundles, catalog.keyBundleBindings]);
+  const accountGroupsById = useMemo(
+    () =>
+      new Map(
+        (catalog.accountGroups ?? []).map((group) => [group.id, group]),
+      ),
+    [catalog.accountGroups],
+  );
   return (
     <div className="nt-key-ledger-scroll">
       <DataTable label={t("API Key 列表", "API Key list")} rows={keys} getRowKey={key => key.id} columns={[
@@ -72,7 +79,7 @@ export function AccessKeyLedger({
           const ids = keyGroupIds(key);
           const label = ids === null ? t("未绑定（旧密钥）", "Unbound (legacy)") : ids.length === 0 ? t("无可用权限", "No access")
             : ids.map(id => {
-              const group = catalog.accountGroups?.find(group => group.id === id);
+              const group = accountGroupsById.get(id);
               return group ? `${group.name || id}${group.enabled ? "" : t("（已停用）", " (disabled)")}` : `${id}${t("（已移除）", " (removed)")}`;
             }).join(" · ");
           return <span className="nt-key-group-label" title={label}>{label}</span>;

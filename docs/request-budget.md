@@ -11,7 +11,7 @@ ChatGPT/Qwen recovery、browser relay 和 buffered Responses bridge 使用它的
 共享 clone，不在切换候选、刷新认证或再次进入 retry 时重新创建。
 
 - 普通执行最多 6 次 adapter execution；明确容量拒绝的恢复准入例外见
-  [恢复等待](request-recovery-wait.md)，不把未知执行结果变成无限重放。
+  [重试与恢复等待策略](retry-wait-policy.md#请求恢复等待request_wait)，不把未知执行结果变成无限重放。
   有界模式默认截止时间为 Context 创建后 300 秒。
 - `totalRequestTimeoutSeconds` 复用已有可信 route policy 字段，合法范围 1–900；
   首次配置可从原始起点选 5／10／15 分钟，后续仅收紧，不重新计时。

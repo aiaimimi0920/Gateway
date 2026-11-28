@@ -16,6 +16,7 @@ import { LUMA_CATALOG_TEMPLATES, lumaMcpCatalogProvider } from "./lumaMcpCatalog
 import { KIRO_OAUTH_TEMPLATE, writeKiroOAuthCatalog } from "./kiroOAuthCatalog";
 import { RIVER_TEMPLATE } from "./riverCatalog";
 import { zenmux } from "./zenmuxCatalog";
+import { amdRadeon } from "./amdRadeonCatalog";
 import { AGNES_TEMPLATE } from "./agnesCatalog";
 import { MINIMAX_TEMPLATES } from "./minimaxCatalog";
 import { SENSENOVA_TEMPLATE } from "./sensenovaCatalog";
@@ -29,6 +30,8 @@ import { LOBSTERAI_TEMPLATE, writeLobsterAiProvider } from "./lobsteraiCatalog";
 import { QUICK_OAUTH_TEMPLATE, writeQuickProvider } from "./quickCatalog";
 import { SEARCH_CATALOG_TEMPLATES } from "./providerSearchCatalog";
 import { CURSOR_TEMPLATE, cursorProvider } from "./cursorCatalog";
+import { UNISOUND_TEMPLATE } from "./unisoundCatalog";
+import { CLINE_TEMPLATE, writeClineWire } from "./clineCatalog";
 
 export type ProviderCatalogCategory =
   | "mainstream"
@@ -351,6 +354,7 @@ const STANDARD_CATALOG_TEMPLATES = [
   VERCEL_FREE_TEMPLATE,
   RIVER_TEMPLATE,
   zenmux.template,
+  { ...amdRadeon.template, protocolProfile: "amd_radeon" },
   AGNES_TEMPLATE,
   ...MINIMAX_TEMPLATES,
   SENSENOVA_TEMPLATE,
@@ -362,6 +366,8 @@ const STANDARD_CATALOG_TEMPLATES = [
   LOBSTERAI_TEMPLATE,
   QUICK_OAUTH_TEMPLATE,
   CURSOR_TEMPLATE,
+  UNISOUND_TEMPLATE,
+  CLINE_TEMPLATE,
   CUSTOM_API_TEMPLATE,
 ] as const satisfies readonly ProviderCatalogTemplate[];
 
@@ -398,6 +404,12 @@ export function providerDefinitionFromCatalogDraft(
   if (template.id === zenmux.template.id && !zenmux.isApprovedBaseUrl(draft.baseUrl)) {
     throw new Error("ZenMux API Key 仅支持官方 API 地址。");
   }
+  if (template.id === UNISOUND_TEMPLATE.id && draft.baseUrl !== UNISOUND_TEMPLATE.baseUrl) {
+    throw new Error("云知声 U Plan 仅支持官方套餐 API 地址。");
+  }
+  if (template.id === amdRadeon.template.id && !amdRadeon.isApprovedBaseUrl(draft.baseUrl)) {
+    throw new Error("AMD Radeon Cloud 仅支持官方 Token Factory API 地址。");
+  }
   if (template.id === "lumalabs-mcp") return lumaMcpCatalogProvider(draft);
   if (template.id === "accio-oauth" && draft.baseUrl !== "https://phoenix-gw.alibaba.com") {
     throw new Error("Accio OAuth 仅支持固定的 https://phoenix-gw.alibaba.com 地址。");
@@ -431,6 +443,7 @@ export function providerDefinitionFromCatalogDraft(
     provider.credential_identity_categories = CHATGPT_POOL_CATEGORIES.map((category) => ({ ...category }));
   }
   if (template.id === "vertex-oauth") provider.auth_mode = "vertex_user_oauth";
+  if (template.id === CLINE_TEMPLATE.id) writeClineWire(provider);
   if (template.id === "kiro-oauth") writeKiroOAuthCatalog(provider, draft);
   if (template.id === "flowmusic-web") {
     provider.supported_protocol_families = ["producer_music"];

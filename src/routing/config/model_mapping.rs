@@ -23,23 +23,30 @@ pub(super) fn deserialize_targets<'de, D: serde::Deserializer<'de>>(
 
 pub(super) fn provider_supports_model(provider: &CompiledProvider, model: &str) -> bool {
     let targets = provider.model_map_targets.get(model);
-    provider.supported_models.iter().any(|supported| {
-        supported == model
-            || provider.model_map.get(model) == Some(supported)
-            || targets.is_some_and(|targets| targets.contains(supported))
-    }) || provider.credential_pool.iter().any(|credential| {
-        // A concrete account catalogue is model support, even if the provider summary is stale.
-        !credential.supported_models.is_empty()
-            && candidates::credential_supports_model(
-                credential,
-                Some(model),
-                provider.model_map.get(model).map(String::as_str),
-            )
-    }) || targets.is_some_and(|targets| {
-        targets
-            .iter()
-            .any(|target| target_is_available(provider, model, target, None))
-    })
+    provider.supports_exact_model(model)
+        || provider
+            .model_map
+            .get(model)
+            .is_some_and(|mapped| provider.supports_exact_model(mapped))
+        || targets.is_some_and(|targets| {
+            targets
+                .iter()
+                .any(|target| provider.supports_exact_model(target))
+        })
+        || provider.credential_pool.iter().any(|credential| {
+            // A concrete account catalogue is model support, even if the provider summary is stale.
+            !credential.supported_models.is_empty()
+                && candidates::credential_supports_model(
+                    credential,
+                    Some(model),
+                    provider.model_map.get(model).map(String::as_str),
+                )
+        })
+        || targets.is_some_and(|targets| {
+            targets
+                .iter()
+                .any(|target| target_is_available(provider, model, target, None))
+        })
 }
 
 pub(super) fn eligible_credentials(
@@ -62,10 +69,8 @@ pub(super) fn eligible_credentials(
             )
             && allowed.is_none_or(|ids| ids.contains(&provider_default_account_id(&provider.id)))
             && (provider.supported_models.is_empty()
-                || provider
-                    .supported_models
-                    .iter()
-                    .any(|m| m == original || m == target)))
+                || provider.supports_exact_model(original)
+                || provider.supports_exact_model(target)))
         .then(Vec::new);
     }
     let eligible: Vec<_> = provider
@@ -184,10 +189,8 @@ pub(crate) fn model_for_probe(
                 }) || (provider.uses_provider_default_account()
                     && allowed.contains(&provider_default_account_id(&provider.id))
                     && (provider.supported_models.is_empty()
-                        || provider
-                            .supported_models
-                            .iter()
-                            .any(|supported| supported == model || supported == *target)))
+                        || provider.supports_exact_model(model)
+                        || provider.supports_exact_model(target)))
             })
             .collect();
         targets

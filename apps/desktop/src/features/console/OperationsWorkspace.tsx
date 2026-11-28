@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { Button, Dialog } from "@neuro/ui";
 import {
   type OperationsWorkspaceProps,
@@ -53,6 +54,20 @@ export function OperationsWorkspace({
   const patchFilters = (patch: Partial<OperationsRequestFilterDraft>) => {
     onRequestFiltersChange({ ...requestFilters, ...patch });
   };
+  const sortedRequests = useMemo(
+    () => ({
+      ...requests,
+      data:
+        requests.data === null
+          ? null
+          : selectOperationsRows(
+              requests.data,
+              { ...listView, sort: listView.sort === "default" ? "newest" : listView.sort },
+              requestRowMetadata,
+            ),
+    }),
+    [listView, requests],
+  );
 
   return (
     <div className="nt-operations">
@@ -63,7 +78,7 @@ export function OperationsWorkspace({
             t={t}
             operatorSummary={operatorSummary}
             editorLocked={editorLocked}
-            requests={{ ...requests, data: requests.data === null ? null : selectOperationsRows(requests.data, { ...listView, sort: listView.sort === "default" ? "newest" : listView.sort }, requestRowMetadata) }}
+            requests={sortedRequests}
             requestSummary={requestSummary}
             usageSummary={usageSummary}
             promptCache={promptCache}

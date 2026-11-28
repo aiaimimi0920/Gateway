@@ -1,6 +1,6 @@
 # MiniMax M Plan 显式订阅 Key 合同
 
-核实日期：2026-11-10。当前官方 Coding Plan 页面已重定向到 M Plan；本实现接入官方订阅 Key，独立于社区 MiniMax Code Agent OAuth。后者继续保留在完整接入看板中，不能用本切片替代。
+核实日期：2026-11-10。当前官方 Coding Plan 页面已重定向到 M Plan；本实现接入官方订阅 Key，独立于未经批准的社区 MiniMax Code Agent OAuth（在 [服务商接入路线图](roadmap.md) `#17` 中已将 MiniMax 需求统一归并至本官方订阅 Key 渠道补验）。
 
 ## 官方证据
 
@@ -39,6 +39,6 @@ Messages 请求只接受 auto 工具选择，其他策略明确失败，不静�
 
 ## 验收边界
 
-运行验证与回执见 [本轮进展](../progress/2026-11-10-minimax-m-plan-runtime.md)。本地测试只使用合成 Key、非转发 loopback 和隔离临时数据库；测试版本的最终 transport seam 没有 loopback scope 时直接拒绝，不向真实推理地址回退。
+本地运行时合同测试已全绿，只使用合成 Key、非转发 loopback 和隔离临时数据库；测试版本的最终 transport seam 没有 loopback scope 时直接拒绝，不向真实推理地址回退。
 
 没有读取真实凭据、验证订阅消费、运行原生 EXE、部署、推送或重启。MiniMax Code 的 `mcode-public` device OAuth、Agent `mavis` 路由、免费 credits 及成功余额合同仍未实现。固定社区参考 `magpie-community/plugins@93dacd738f2c35981cf0364ad1bfbfe7b427a78a/packages/minimax` 声明其未经 MiniMax 批准；不能把其内部接口标为官方支持。

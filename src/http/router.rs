@@ -15,6 +15,7 @@ mod diagnostics;
 mod inference;
 mod management_access;
 mod management_config;
+mod model_catalogs;
 pub(crate) mod passwordless_auth;
 mod request_audits;
 

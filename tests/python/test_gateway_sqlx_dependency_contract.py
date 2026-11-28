@@ -54,7 +54,7 @@ class GatewaySqlxDependencyContractTests(unittest.TestCase):
     def test_local_storage_and_delivery_entrypoints_keep_their_owner(self):
         runtime = read("src/local_runtime.rs")
         self.assertIn(".journal_mode(SqliteJournalMode::Wal)", runtime)
-        self.assertIn(".synchronous(SqliteSynchronous::Full)", runtime)
+        self.assertIn(".synchronous(SqliteSynchronous::Normal)", runtime)
         self.assertIn("COPY crates ./crates", read("Dockerfile"))
         self.assertIn(f'"/{ADAPTER}"', read(".github/dependabot.yml"))
         self.assertIn(f"--watch {ADAPTER}", read("deploy/docker-dev-entrypoint.sh"))

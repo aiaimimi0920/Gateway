@@ -35,4 +35,4 @@ Lobster 官方 token 合同未承诺 expiresIn。本实现不捏造过期时间�
 
 本批 `RefreshGrant` 只处理单次协议请求。生产管理 owner 仍须在发送前持久化 reservation、响应后先持久化 receipt、再发布 successor，并将身份切换、取消/shutdown 和迟到结果纳入 generation 校验。当前内存回执不提供崩溃恢复保障，因此尚不开放 UI/管理保存或公共推理入口。
 
-Chat SSE、非流式聚合、函数工具、取消退款、订阅权益与消费、真实浏览器登录/刷新、Server/Redis、EXE 和独立 feature 构建均未完成本产品验收。社区所述 `stream:false` 仍返回 SSE 没有本轮真实调用证据，不把它当作实测结论。
+Chat SSE、非流式聚合、函数工具、取消退款、订阅权益与消费、真实浏览器登录/刷新、Server/Redis、EXE 和独立 feature 构建均未完成本产品验收。社区所述 `stream:false` 仍返回 SSE 没有本轮真实调用证据，不把它当作实测结论。此外，特殊 `Kimi` runtimeProfile 的推理历史往返尚未取得完整保真合同，在网关侧继续明确拒绝。

@@ -7,7 +7,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[Documentation index](docs/README.md)
+[Documentation index](docs/README.md) | [Scenario-driven development mode](docs/development-mode.md) | [Provider roadmap](docs/providers/roadmap.md) | [Architecture](ARCHITECTURE.md)
 
 Neuro Gateway is an independently runnable Rust AI gateway and provider relay.
 It exposes OpenAI-compatible and provider-specific APIs, owns provider line
@@ -41,11 +41,13 @@ this repository. The ownership and integration rules are documented in
 ```text
 ./
 ├── apps/desktop/       # TypeScript frontend and Tauri launcher
+├── crates/             # Extracted workspace crates (core, provider-kit, embedded-ui, local-data, sqlx, transports)
 ├── deploy/             # Official Docker Compose deployment stacks
+├── docs/               # Architecture, operations, development mode, and provider contracts
 ├── manifests/          # Provider line manifests and JSON schema
-├── scripts/            # Browser workers and worker tests
+├── scripts/            # Browser workers, line checker, and dev/test runners
 ├── src/                # Rust library and gateway binary
-├── tests/              # Rust and Python contract tests
+├── tests/              # Consolidated Rust suites (suite_*.rs) and Python contract tests
 ├── tools/              # Validation, build, package, and smoke tooling
 ├── routes.yaml         # Current development route configuration
 └── routes.example.yaml # Portable configuration template
@@ -246,15 +248,15 @@ evidence root, never inside an immutable package.
 
 ## Docker
 
-Use the [deployment guide](deploy/README.md#quick-start) for Compose setup,
-secrets, persistence, and verification. For updates to an existing database,
+Use the [deployment guide](deploy/README.md#quick-start) (`deploy/docker-deploy.sh` or `tools/deploy-gateway-docker.ps1`) for Compose setup,
+secrets, persistence, and verification. Fresh loopback (`127.0.0.1`) helper deployments seed `GATEWAY_MANAGEMENT_TOKEN=11011101` when unset so the local `/ui/` console can sign in immediately; override it before exposing non-loopback endpoints. For updates to an existing database,
 see the [schema and migration instructions](deploy/README.md#postgresql-and-the-gateway-schema);
 do not remove the persistent volume to upgrade.
 
 For management after startup, see the [operations manual](docs/operations-manual.md)
 and [credential test policies](docs/credential-test-policies.md).
 
-### 可选 Codex 通道与独立站点健康
+### Optional Codex Channel And Site Health
 
 See [Basispoints and site health](docs/basispoints-and-site-health.md) and
 [upstream client profiles](docs/request-client-profiles.md).

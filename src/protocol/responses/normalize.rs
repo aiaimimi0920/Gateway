@@ -118,6 +118,8 @@ pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, Gateway
 fn normalize_responses_input_item(item: &Value) -> Result<Vec<CanonicalMessage>, GatewayError> {
     let item_type = item.get("type").and_then(|value| value.as_str());
     match item_type {
+        // Native Responses replay uses raw_body. A reasoning record is not a user turn.
+        Some("reasoning") => Ok(vec![]),
         Some("function_call_output") | Some("custom_tool_call_output") => {
             Ok(vec![CanonicalMessage {
                 role: MessageRole::Tool,
@@ -163,7 +165,7 @@ fn normalize_responses_input_item(item: &Value) -> Result<Vec<CanonicalMessage>,
         _ => {
             let role_str = item.get("role").and_then(|v| v.as_str()).unwrap_or("user");
             let role = match role_str {
-                "system" => MessageRole::System,
+                "system" | "developer" => MessageRole::System,
                 "assistant" => MessageRole::Assistant,
                 _ => MessageRole::User,
             };

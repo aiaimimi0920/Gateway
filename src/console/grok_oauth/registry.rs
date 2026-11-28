@@ -12,6 +12,7 @@ use tokio::task::JoinSet;
 pub struct Registry {
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     stop: watch::Sender<bool>,
+    wake: Arc<tokio::sync::Notify>,
     worker: Mutex<Option<tokio::task::JoinHandle<()>>>,
     imports: Mutex<JoinSet<()>>,
     listeners: Mutex<JoinSet<()>>,
@@ -21,6 +22,7 @@ impl Default for Registry {
         Self {
             sessions: Mutex::new(HashMap::new()),
             stop: watch::channel(false).0,
+            wake: Arc::new(tokio::sync::Notify::new()),
             worker: Mutex::new(None),
             imports: Mutex::new(JoinSet::new()),
             listeners: Mutex::new(JoinSet::new()),
@@ -73,6 +75,7 @@ impl Registry {
             redirect,
         ));
         sessions.insert(session.id().to_owned(), session.clone());
+        self.wake.notify_one();
         Ok(session)
     }
     pub fn create(
@@ -110,6 +113,7 @@ impl Registry {
             let session =
                 Session::build(binding, client, constraint, Duration::from_secs(600), None);
             sessions.insert(session.id().to_owned(), session.clone());
+            self.wake.notify_one();
             session
         };
         session.begin_device(http).await?;
@@ -133,6 +137,7 @@ impl Registry {
         }
         let session = Session::new(binding, client, redirect, constraint, ttl)?;
         sessions.insert(session.id().to_owned(), session.clone());
+        self.wake.notify_one();
         Ok(session)
     }
     pub fn get(&self, id: &str, binding: &Binding) -> Result<Arc<Session>, LoginError> {
@@ -169,8 +174,27 @@ impl Registry {
         reap(&mut imports);
         if let Some(operation) = session.begin_save(&state, binding)? {
             imports.spawn(operation.run(state, session.clone()));
+            self.wake.notify_one();
         }
         Ok(session.view())
+    }
+    fn sweep_active(&self) -> bool {
+        let has_sessions = {
+            let mut sessions = self.sessions.lock();
+            sessions.retain(|_, s| s.retain());
+            !sessions.is_empty()
+        };
+        let has_imports = {
+            let mut imports = self.imports.lock();
+            reap(&mut imports);
+            !imports.is_empty()
+        };
+        let has_listeners = {
+            let mut listeners = self.listeners.lock();
+            reap_listeners(&mut listeners);
+            !listeners.is_empty()
+        };
+        has_sessions || has_imports || has_listeners
     }
     pub fn spawn(self: &Arc<Self>, shutdown: GatewayShutdownHandle) {
         let mut handle = self.worker.lock();
@@ -178,19 +202,32 @@ impl Registry {
             return;
         }
         let weak = Arc::downgrade(self);
+        let wake = Arc::clone(&self.wake);
         let mut stop = self.stop.subscribe();
         *handle = Some(tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(1));
             loop {
-                tokio::select! {
-                    biased;
-                    _=shutdown.wait()=>break,
-                    _=wait_stopped(&mut stop)=>break,
-                    _=tick.tick()=>{
-                        let Some(registry)=weak.upgrade() else {break;};
-                        registry.sessions.lock().retain(|_,s|s.retain());
-                        reap(&mut registry.imports.lock());
-                        reap_listeners(&mut registry.listeners.lock());
+                let notified = wake.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let Some(registry) = weak.upgrade() else {
+                    break;
+                };
+                let active = registry.sweep_active();
+                drop(registry);
+                if active {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+                    }
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
                     }
                 }
             }

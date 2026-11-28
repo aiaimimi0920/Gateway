@@ -3,8 +3,15 @@ use super::*;
 use crate::protocol::cloudflare_workers_ai as cf;
 use axum::{extract::State, http::HeaderMap as AxumHeaders, Json, Router};
 use std::sync::{Arc, Mutex};
-tokio::task_local! {static ORIGIN:String;}
+#[path = "cloudflare_wire_tests/guarded_chat.rs"]
+mod guarded_chat;
+tokio::task_local! {static PORT:u16;}
 type Calls = Arc<Mutex<Vec<(String, AxumHeaders, Value)>>>;
+
+pub(crate) fn fixture_port() -> u16 {
+    PORT.try_with(|port| *port)
+        .expect("Cloudflare tests require a loopback peer")
+}
 
 pub(crate) fn transport_plan(
     payload: &ProviderAccountPayload,
@@ -14,20 +21,17 @@ pub(crate) fn transport_plan(
         return None;
     }
     cf::validate_plan(payload, plan).unwrap();
-    Some(
-        ORIGIN
-            .try_with(|origin| RequestPlan {
-                method: plan.method.clone(),
-                url: format!(
-                    "{origin}{}",
-                    plan.url.strip_prefix("https://api.cloudflare.com").unwrap()
-                ),
-                query: plan.query.clone(),
-                body: plan.body.clone(),
-                response_kind: plan.response_kind,
-            })
-            .expect("Cloudflare tests must select loopback transport"),
-    )
+    Some(RequestPlan {
+        method: plan.method.clone(),
+        url: format!(
+            "http://127.0.0.1:{}{}",
+            fixture_port(),
+            plan.url.strip_prefix("https://api.cloudflare.com").unwrap()
+        ),
+        query: plan.query.clone(),
+        body: plan.body.clone(),
+        response_kind: plan.response_kind,
+    })
 }
 fn payload() -> ProviderAccountPayload {
     let preset = crate::preset::get_builtin_preset(cf::PRESET).unwrap();
@@ -48,6 +52,9 @@ async fn reply(
     Json(body): Json<Value>,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
+    if uri.path() == "/client/v4/graphql" {
+        return Json(json!({"data":{"viewer":{"accounts":[{"total":[]}]}}})).into_response();
+    }
     calls
         .lock()
         .unwrap()
@@ -67,18 +74,19 @@ async fn reply(
 async fn cloudflare_new_flow_chat_sse_responses_embeddings_use_selected_account_token() {
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let port = listener.local_addr().unwrap().port();
     let app = Router::new().fallback(reply).with_state(calls.clone());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut client = UpstreamClient::new(3);
     client.http = rquest::Client::builder().no_proxy().build().unwrap();
+    client.plain_http = client.http.clone();
     let payload = payload();
     let extra = std::collections::HashMap::from([
         ("authorization".into(), "Bearer foreign".into()),
         ("cookie".into(), "foreign-cookie".into()),
         ("host".into(), "foreign.invalid".into()),
     ]);
-    ORIGIN.scope(origin, async {
+    PORT.scope(port, async {
         for stream in [false, true] {
             let req = openai::normalize_chat_completions(json!({"model":"@cf/meta/llama-contract","messages":[{"role":"user","content":"hello"}],"stream":stream})).unwrap();
             if stream {

@@ -48,6 +48,7 @@ runtime-defaults = [
     "line-groq-openai-official-vendor-api",
     "line-river-official-api",
     "line-zenmux-official-api",
+    "line-amd-radeon-official-api",
     "line-agnes-official-api",
     "line-minimax-m-plan",
     "line-sensenova-token-plan",
@@ -114,6 +115,7 @@ line-cohere-chat-official-model-api = ["family-cohere-chat-official-api"]
 line-groq-openai-official-vendor-api = ["family-openai-compatible-official-api"]
 line-river-official-api = ["family-openai-compatible-official-api"]
 line-zenmux-official-api = ["family-openai-compatible-official-api"]
+line-amd-radeon-official-api = ["family-openai-compatible-official-api"]
 line-agnes-official-api = ["family-openai-compatible-official-api"]
 line-minimax-m-plan = ["family-anthropic-compatible-official-api"]
 line-sensenova-token-plan = ["family-openai-compatible-official-api"]
@@ -258,8 +260,12 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 symphonia = { version = "=0.5.5", default-features = false, features = ["mp3"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
 windows-registry = "0.6"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -280,6 +286,7 @@ tokio = { version = "1", features = ["test-util"] }
 lto = "thin"
 opt-level = 3
 codegen-units = 1
+strip = "symbols"
 
 # Daily functional validation; never relabel these artifacts as release builds.
 # Optimize proc-macros (serde, sqlx, tokio, rust-embed) and build scripts once for fast expansion.

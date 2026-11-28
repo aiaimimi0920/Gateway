@@ -22,14 +22,35 @@ pub(super) const PRUNE_EXPIRED_AUDITS: &str =
     "DELETE FROM request_audits WHERE id IN (SELECT id FROM request_audits
     WHERE status != 'running' AND julianday(created) < julianday('now', '-90 days') LIMIT 500)";
 
+const INSTANCE_LEASE_TTL_SECS: i64 = 120;
+const HEARTBEAT_INTERVAL_SECS: u64 = 10;
+const HOUSEKEEPING_EVERY_N_TICKS: u64 = 6;
+
 impl LocalRuntime {
     pub(crate) async fn maintain(&self) -> Result<(), GatewayError> {
+        self.maintain_step(true).await
+    }
+
+    async fn maintain_step(&self, run_housekeeping: bool) -> Result<(), GatewayError> {
+        let now = OffsetDateTime::now_utc().unix_timestamp();
+        if !run_housekeeping {
+            sqlx::query(
+                "INSERT INTO runtime_instances(id, heartbeat) VALUES (?, ?)
+                ON CONFLICT(id) DO UPDATE SET heartbeat = excluded.heartbeat",
+            )
+            .bind(&self.owner)
+            .bind(now)
+            .execute(&self.pool)
+            .await
+            .map_err(storage_error)?;
+            return Ok(());
+        }
+
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
-        let now = OffsetDateTime::now_utc().unix_timestamp();
         sqlx::query(
             "INSERT INTO runtime_instances(id, heartbeat) VALUES (?, ?)
             ON CONFLICT(id) DO UPDATE SET heartbeat = excluded.heartbeat",
@@ -40,7 +61,7 @@ impl LocalRuntime {
         .await
         .map_err(storage_error)?;
         sqlx::query("DELETE FROM runtime_instances WHERE heartbeat < ?")
-            .bind(now - 120)
+            .bind(now - INSTANCE_LEASE_TTL_SECS)
             .execute(&mut *tx)
             .await
             .map_err(storage_error)?;
@@ -96,13 +117,20 @@ pub fn spawn_maintenance(state: &Arc<AppState>) {
         crate::runtime::background_tasks::Worker::LocalMaintenance,
         &state.lifecycle.local_maintenance_stop,
         async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(10));
+            let mut interval = tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            // LocalRuntime::open already ran maintain() synchronously before spawning this worker.
+            interval.tick().await;
+            let mut tick_count: u64 = 0;
             loop {
                 tokio::select! {
                     biased;
                     _ = stop.wait() => break,
                     _ = interval.tick() => {},
                 }
+                tick_count = tick_count.wrapping_add(1);
+                let run_housekeeping =
+                    tick_count == 1 || tick_count % HOUSEKEEPING_EVERY_N_TICKS == 0;
                 let Some(state) = weak.upgrade() else {
                     break;
                 };
@@ -110,7 +138,7 @@ pub fn spawn_maintenance(state: &Arc<AppState>) {
                     if local.pool.is_closed() {
                         break;
                     }
-                    if let Err(error) = local.maintain().await {
+                    if let Err(error) = local.maintain_step(run_housekeeping).await {
                         tracing::warn!(code = ?error.code, "Local runtime maintenance failed");
                     }
                 }

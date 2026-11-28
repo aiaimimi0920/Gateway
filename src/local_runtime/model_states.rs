@@ -15,14 +15,83 @@ mod recovery;
 #[cfg(test)]
 mod recovery_tests;
 
+static HEALTHY_MODEL_STATES: std::sync::LazyLock<dashmap::DashMap<(String, String), ()>> =
+    std::sync::LazyLock::new(Default::default);
+const MAX_HEALTHY_CACHE_ENTRIES: usize = 8_192;
+
+pub(super) fn invalidate_owner_healthy_cache(owner: &str) {
+    HEALTHY_MODEL_STATES.retain(|(entry_owner, _), _| entry_owner != owner);
+}
+
+fn mark_healthy_cached(owner: &str, state_id: String) {
+    if HEALTHY_MODEL_STATES.len() >= MAX_HEALTHY_CACHE_ENTRIES {
+        let victims: Vec<(String, String)> = HEALTHY_MODEL_STATES
+            .iter()
+            .take(64)
+            .map(|entry| entry.key().clone())
+            .collect();
+        for victim in victims {
+            HEALTHY_MODEL_STATES.remove(&victim);
+        }
+    }
+    HEALTHY_MODEL_STATES.insert((owner.to_owned(), state_id), ());
+}
+
 impl LocalRuntime {
     pub async fn model_success(
         &self,
         input: RecordCredentialModelSuccessInput,
     ) -> Result<GatewayProviderCredentialModelStateView, GatewayError> {
-        self.update_model(input, None, None)
+        let row = self
+            .update_model(input, None, None)
             .await?
-            .ok_or_else(|| GatewayError::server_error("Model state was not persisted"))
+            .ok_or_else(|| GatewayError::server_error("Model state was not persisted"))?;
+        mark_healthy_cached(&self.owner, row.id.clone());
+        Ok(row)
+    }
+
+    async fn record_model_success_if_needed(
+        &self,
+        input: RecordCredentialModelSuccessInput,
+    ) -> Result<(), GatewayError> {
+        let raw_id = input.state_id();
+        if HEALTHY_MODEL_STATES.contains_key(&(self.owner.clone(), raw_id.clone())) {
+            return Ok(());
+        }
+        {
+            let mut conn = self.pool.acquire().await.map_err(storage_error)?;
+            let canonical_account =
+                super::model_identity::resolve(&mut conn, &input.provider_account_id).await?;
+            let canonical_id = provider_credential_model_state_id(
+                &canonical_account,
+                input.provider_credential_id.as_deref(),
+                input.provider_credential_ref.as_deref(),
+                input.protocol_profile.as_deref(),
+                &input.model,
+            );
+            let payload: Option<String> =
+                sqlx::query_scalar("SELECT payload FROM credential_model_states WHERE id = ?")
+                    .bind(&canonical_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(storage_error)?;
+            if let Some(raw) = payload {
+                let row = decode(&raw)?;
+                if row.status == "active" && row.failure_count == 0 && row.cooldown_until.is_none()
+                {
+                    mark_healthy_cached(&self.owner, raw_id);
+                    if canonical_id != row.id {
+                        mark_healthy_cached(&self.owner, canonical_id);
+                    }
+                    mark_healthy_cached(&self.owner, row.id);
+                    return Ok(());
+                }
+            }
+        }
+        let row = self.model_success(input).await?;
+        mark_healthy_cached(&self.owner, raw_id);
+        mark_healthy_cached(&self.owner, row.id);
+        Ok(())
     }
 
     pub async fn model_failure(
@@ -37,6 +106,7 @@ impl LocalRuntime {
         {
             return Ok(None);
         }
+        invalidate_owner_healthy_cache(&self.owner);
         let identity = RecordCredentialModelSuccessInput {
             provider_account_id: input.provider_account_id.clone(),
             provider_credential_id: input.provider_credential_id.clone(),
@@ -44,7 +114,9 @@ impl LocalRuntime {
             protocol_profile: input.protocol_profile.clone(),
             model: input.model.clone(),
         };
-        self.update_model(identity, Some(input), None).await
+        let result = self.update_model(identity, Some(input), None).await;
+        invalidate_owner_healthy_cache(&self.owner);
+        result
     }
 
     async fn update_model(
@@ -221,7 +293,7 @@ pub async fn success(
     input: RecordCredentialModelSuccessInput,
 ) -> Result<(), GatewayError> {
     if let Some(local) = &state.local_runtime {
-        local.model_success(input).await?;
+        local.record_model_success_if_needed(input).await?;
     } else if let Some(pool) = &state.pg_pool {
         record_provider_credential_model_success(pool, input).await?;
     }

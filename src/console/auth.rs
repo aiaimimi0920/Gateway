@@ -1,4 +1,5 @@
 mod key_ring;
+mod origin_policy;
 mod types;
 pub use key_ring::ManagementKeyView;
 
@@ -32,13 +33,23 @@ const ADMIN_RECORD_VERSION: u32 = 1;
 const ADMIN_FILE_NAME: &str = "admin.json";
 
 #[derive(Clone, Debug)]
+struct CachedAdminBytes {
+    modified: Option<std::time::SystemTime>,
+    len: u64,
+    bytes: Arc<[u8]>,
+}
+
+#[derive(Clone, Debug)]
 pub struct ConsoleAuthRuntime {
     persistence: RouteConfigPersistence,
     env_management_token: Option<String>,
     remote_access_enabled: bool,
+    trusted_origins: Vec<String>,
+    tauri_origins: Vec<String>,
     secret_grant_ttl_secs: u64,
     secret_grants: Arc<Mutex<HashMap<String, SecretGrantRecord>>>,
     key_verifications: Arc<Mutex<HashMap<String, String>>>,
+    admin_file_cache: Arc<Mutex<Option<CachedAdminBytes>>>,
 }
 
 impl ConsoleAuthRuntime {
@@ -52,9 +63,12 @@ impl ConsoleAuthRuntime {
             persistence,
             env_management_token,
             remote_access_enabled: console.remote_access_enabled,
+            trusted_origins: console.trusted_origins.clone(),
+            tauri_origins: console.tauri_origins.clone(),
             secret_grant_ttl_secs: console.secret_grant_ttl_secs,
             secret_grants: Arc::new(Mutex::new(HashMap::new())),
             key_verifications: Arc::new(Mutex::new(HashMap::new())),
+            admin_file_cache: Arc::new(Mutex::new(None)),
         })
     }
 
@@ -76,6 +90,7 @@ impl ConsoleAuthRuntime {
                 "console_bootstrap_loopback_only",
             ));
         }
+        self.assert_browser_origin_allowed(request)?;
         Ok(ConsoleBootstrapStatus {
             needs_bootstrap,
             management_configured: environment_override || admin_present,
@@ -95,6 +110,7 @@ impl ConsoleAuthRuntime {
                 "console_bootstrap_loopback_only",
             ));
         }
+        self.assert_browser_origin_allowed(request)?;
         let token = normalize_token(token)?;
         if self.load_key_ring()?.is_some()
             || self.env_management_token.is_some()
@@ -123,6 +139,7 @@ impl ConsoleAuthRuntime {
         self.persistence
             .atomic_write_json_locked(&guard, &self.admin_path(), &record)
             .map_err(persistence_to_gateway_error)?;
+        self.invalidate_admin_file_cache();
         Ok(())
     }
 
@@ -244,6 +261,7 @@ impl ConsoleAuthRuntime {
         self.persistence
             .atomic_write_json_locked(&guard, &self.admin_path(), &updated)
             .map_err(persistence_to_gateway_error)?;
+        self.invalidate_admin_file_cache();
         self.revoke_secret_grants(current_actor.token_fingerprint());
         Ok(())
     }
@@ -283,6 +301,7 @@ impl ConsoleAuthRuntime {
                 "console_remote_access_forbidden",
             ));
         }
+        self.assert_browser_origin_allowed(request)?;
         let token = normalize_token(token)?;
         if self.is_passwordless_token(&token)? {
             if !allow_passwordless {
@@ -349,20 +368,55 @@ impl ConsoleAuthRuntime {
         Ok(())
     }
 
-    fn load_admin_record(&self) -> Result<Option<AdminRecord>, GatewayError> {
+    pub(super) fn invalidate_admin_file_cache(&self) {
+        *self.admin_file_cache.lock() = None;
+    }
+
+    pub(super) fn read_admin_file_cached(&self) -> Result<Option<Arc<[u8]>>, GatewayError> {
         let path = self.admin_path();
-        if !path.exists() {
-            return Ok(None);
+        let meta = match fs::metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                *self.admin_file_cache.lock() = None;
+                return Ok(None);
+            }
+            Err(error) => {
+                return Err(GatewayError::service_unavailable(format!(
+                    "Failed to stat Gateway console admin record: {error}"
+                ))
+                .with_code("console_admin_record_unreadable"));
+            }
+        };
+        let modified = meta.modified().ok();
+        let len = meta.len();
+        if let Some(cached) = self.admin_file_cache.lock().as_ref() {
+            if cached.modified == modified && cached.len == len {
+                return Ok(Some(Arc::clone(&cached.bytes)));
+            }
         }
         self.persistence
             .validate_optional_managed_file(&path)
             .map_err(persistence_to_gateway_error)?;
-        let bytes = fs::read(&path).map_err(|error| {
-            GatewayError::service_unavailable(format!(
-                "Failed to read Gateway console admin record: {error}"
-            ))
-            .with_code("console_admin_record_unreadable")
-        })?;
+        let bytes: Arc<[u8]> = fs::read(&path)
+            .map_err(|error| {
+                GatewayError::service_unavailable(format!(
+                    "Failed to read Gateway console admin record: {error}"
+                ))
+                .with_code("console_admin_record_unreadable")
+            })?
+            .into();
+        *self.admin_file_cache.lock() = Some(CachedAdminBytes {
+            modified,
+            len,
+            bytes: Arc::clone(&bytes),
+        });
+        Ok(Some(bytes))
+    }
+
+    fn load_admin_record(&self) -> Result<Option<AdminRecord>, GatewayError> {
+        let Some(bytes) = self.read_admin_file_cached()? else {
+            return Ok(None);
+        };
         let record: AdminRecord = serde_json::from_slice(&bytes).map_err(|error| {
             GatewayError::service_unavailable(format!(
                 "Gateway console admin record is invalid: {error}"

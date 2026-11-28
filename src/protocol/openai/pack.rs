@@ -6,33 +6,42 @@ use crate::protocol::canonical::{
 
 /// Pack a [`CanonicalRelayRequest`] into an OpenAI chat/completions JSON body.
 pub fn pack_openai(req: &CanonicalRelayRequest, model: &str, stream: bool) -> Value {
+    pack_chat_with(req, model, stream, default_messages)
+}
+
+fn default_messages(req: &CanonicalRelayRequest) -> Vec<Value> {
+    // Responses permits both instructions and inline system/developer turns.
+    // Dropping all but the first would silently discard higher-priority instructions.
+    if req.endpoint_kind == EndpointKind::Responses {
+        return req.messages.iter().map(pack_openai_message).collect();
+    }
+    let mut messages = Vec::new();
+    if let Some(text) = req.system_message() {
+        messages.push(json!({"role":"system","content":text}));
+    }
+    messages.extend(
+        req.messages
+            .iter()
+            .filter(|m| m.role != MessageRole::System)
+            .map(pack_openai_message),
+    );
+    messages
+}
+
+pub(crate) fn pack_chat_with(
+    req: &CanonicalRelayRequest,
+    model: &str,
+    stream: bool,
+    messages: impl FnOnce(&CanonicalRelayRequest) -> Vec<Value>,
+) -> Value {
     let translated =
         crate::protocol::generation_parameters::for_target(req, ProtocolFamily::OpenAi);
     let req = translated.as_ref();
     let is_reasoning = model.starts_with("o1") || model.starts_with("o3");
 
-    // Build messages array — extract system into first element if present.
-    let mut json_messages: Vec<Value> = Vec::new();
-
-    // If there is a system message, output it as the first message in the array.
-    if let Some(sys_text) = req.system_message() {
-        json_messages.push(json!({
-            "role": "system",
-            "content": sys_text,
-        }));
-    }
-
-    for msg in &req.messages {
-        if msg.role == MessageRole::System {
-            // Already handled above.
-            continue;
-        }
-        json_messages.push(pack_openai_message(msg));
-    }
-
     let mut body = json!({
         "model": model,
-        "messages": json_messages,
+        "messages": messages(req),
         "stream": stream,
     });
 

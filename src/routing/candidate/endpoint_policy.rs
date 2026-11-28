@@ -69,6 +69,7 @@ impl ProviderAccountPayload {
             || crate::protocol::sap_aicore::owns_payload(self)
             || crate::protocol::quick_oauth::owns_payload(self)
             || crate::protocol::agnes::owns_payload(self)
+            || crate::protocol::amd_radeon::owns_payload(self)
             || crate::protocol::cloudflare_workers_ai::owns_payload(self)
         {
             return false;
@@ -103,6 +104,7 @@ impl ProviderAccountPayload {
             || crate::protocol::lobsterai::owns_payload(self)
             || crate::protocol::sap_aicore::owns_payload(self)
             || crate::protocol::quick_oauth::owns_payload(self)
+            || crate::protocol::amd_radeon::owns_payload(self)
         {
             return endpoint_kind == EndpointKind::Responses;
         }

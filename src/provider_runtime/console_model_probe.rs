@@ -379,6 +379,11 @@ pub(crate) async fn probe_console_target_with_request(
     if model.starts_with("nvidia/nemotron") {
         body["chat_template_kwargs"] = json!({"enable_thinking": false});
     }
+    if crate::protocol::amd_radeon::owns_payload(&target.payload)
+        && crate::protocol::amd_radeon::default_thinking_model(&model)
+    {
+        body["reasoning_effort"] = json!("low");
+    }
     let plan = crate::protocol::openai::normalize_chat_completions(body).and_then(|request| {
         crate::upstream::openai_compatible_request_plan::build_request_plan(
             &target.payload,

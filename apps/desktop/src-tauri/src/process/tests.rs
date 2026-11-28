@@ -78,17 +78,29 @@ fn empty_optional_profile_values_remove_inherited_desktop_environment() {
 }
 
 #[test]
-fn drain_request_uses_management_token_header() {
+fn drain_request_uses_management_and_drain_token_headers() {
     let client = reqwest::blocking::Client::new();
-    let request = build_drain_request(&client, 4200, Some("management-secret"))
-        .build()
-        .expect("build drain request");
+    let request = build_drain_request(
+        &client,
+        4200,
+        Some("management-secret"),
+        Some("ephemeral-drain-secret"),
+    )
+    .build()
+    .expect("build drain request");
     assert_eq!(
         request
             .headers()
             .get("x-management-token")
             .and_then(|value| value.to_str().ok()),
         Some("management-secret")
+    );
+    assert_eq!(
+        request
+            .headers()
+            .get("x-gateway-desktop-drain-token")
+            .and_then(|value| value.to_str().ok()),
+        Some("ephemeral-drain-secret")
     );
 }
 

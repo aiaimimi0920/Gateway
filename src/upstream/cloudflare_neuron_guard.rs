@@ -6,6 +6,7 @@ use std::{collections::HashMap, sync::Arc, time::Duration};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tokio::sync::Mutex;
 
+#[cfg(not(test))]
 const URL: &str = "https://api.cloudflare.com/client/v4/graphql";
 const STOP: f64 = 9_000.0;
 const TTL: time::Duration = time::Duration::seconds(30);
@@ -37,6 +38,12 @@ pub(crate) struct Check {
 }
 
 impl Check {
+    #[cfg(all(test, feature = "line-cloudflare-workers-ai"))]
+    pub(crate) fn with_fixture_port(mut self, port: u16) -> Self {
+        self.fixture_url = Some(format!("http://127.0.0.1:{port}/client/v4/graphql"));
+        self
+    }
+
     pub(crate) fn for_payload(
         guard: &Arc<Guard>,
         http: &rquest::Client,
@@ -97,9 +104,13 @@ impl Check {
     async fn read_usage(&self, now: OffsetDateTime) -> Option<f64> {
         let start = now.date().midnight().assume_utc().format(&Rfc3339).ok()?;
         let end = now.format(&Rfc3339).ok()?;
+        #[cfg(not(test))]
         let url = URL;
         #[cfg(test)]
-        let url = self.fixture_url.as_deref().unwrap_or(url);
+        let url = self
+            .fixture_url
+            .as_deref()
+            .expect("analytics test requires a loopback peer");
         let response = self
             .http
             .post(url)

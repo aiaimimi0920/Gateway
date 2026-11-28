@@ -34,3 +34,25 @@ it("retains the actual failed account ahead of rejected alternatives and tolerat
   expect(requestOrigin({ ...row, routeTrace: null })).toMatchObject({ provider: "actual", account: null, rejected: [] });
   expect(requestOrigin({ ...row, providerAccountId: null, routeTrace: { routeAttemptCount: 0 } })).toMatchObject({ provider: null, account: null, rejected: [], noSend: true });
 });
+
+it("paginates request tables above 50 rows and resets to page 1 when filtered rows change", async () => {
+  const user = userEvent.setup();
+  const rows = Array.from({ length: 120 }, (_, i) => operationsRequestFixture(`req-${i + 1}`));
+  const view = render(<NeuroProvider><OperationsRequestTable rows={rows} t={(_, en) => en} /></NeuroProvider>);
+  expect(screen.getAllByRole("button", { name: /Request details:/ })).toHaveLength(50);
+  expect(screen.getByText("Page 1 of 3")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  expect(screen.getByText("Page 2 of 3")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Request details: req-51" })).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Next page" }));
+  expect(screen.getByText("Page 3 of 3")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /Request details:/ })).toHaveLength(20);
+
+  view.rerender(<NeuroProvider><OperationsRequestTable rows={rows.slice(0, 60)} t={(_, en) => en} /></NeuroProvider>);
+  expect(screen.getByText("Page 1 of 2")).toBeVisible();
+
+  view.rerender(<NeuroProvider><OperationsRequestTable rows={rows.slice(0, 10)} t={(_, en) => en} /></NeuroProvider>);
+  expect(screen.queryByRole("navigation", { name: "Requests pagination" })).not.toBeInTheDocument();
+});

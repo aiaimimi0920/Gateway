@@ -18,14 +18,9 @@ pub(super) async fn fetch_codex_quota_snapshot(
     provider_credential_id: Option<&str>,
     payload: &ProviderAccountPayload,
 ) -> Result<GatewayProviderQuotaView, GatewayError> {
-    let client = crate::http_client::builder()
-        .timeout(Duration::from_secs(timeout_secs.max(1)))
-        .build()
-        .map_err(|error| {
-            GatewayError::server_error(format!("build provider quota client: {error}"))
-        })?;
-    let response = client
+    let response = super::shared_quota_http_client()
         .request(Method::GET, "https://chatgpt.com/backend-api/wham/usage")
+        .timeout(Duration::from_secs(timeout_secs.max(1)))
         .headers(build_upstream_headers(payload))
         .send()
         .await
@@ -47,7 +42,7 @@ pub(super) async fn fetch_codex_quota_snapshot(
         GatewayError::server_error(format!("parse Codex quota raw body: {error}"))
             .with_code("provider_quota_parse_failed")
     })?;
-    let parsed: CodexUsageResponse = serde_json::from_slice(&body).map_err(|error| {
+    let parsed: CodexUsageResponse = serde_json::from_value(raw_data.clone()).map_err(|error| {
         GatewayError::server_error(format!("parse Codex quota body: {error}"))
             .with_code("provider_quota_parse_failed")
     })?;

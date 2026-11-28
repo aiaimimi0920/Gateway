@@ -197,6 +197,11 @@ impl<'a> RedisRateLimitStore<'a> {
     }
 }
 
+fn fixed_window_script() -> &'static Script {
+    static SCRIPT: std::sync::OnceLock<Script> = std::sync::OnceLock::new();
+    SCRIPT.get_or_init(|| Script::new(FIXED_WINDOW_SCRIPT))
+}
+
 #[async_trait]
 impl RateLimitStore for RedisRateLimitStore<'_> {
     async fn admit(
@@ -210,8 +215,7 @@ impl RateLimitStore for RedisRateLimitStore<'_> {
         let mut connection = self.pool.get().await.map_err(|_| {
             RateLimitStoreError::Unavailable("redis rate-limit connection unavailable".to_string())
         })?;
-        let script = Script::new(FIXED_WINDOW_SCRIPT);
-        let mut invocation = script.prepare_invoke();
+        let mut invocation = fixed_window_script().prepare_invoke();
         for rule in rules {
             invocation
                 .key(&rule.key)

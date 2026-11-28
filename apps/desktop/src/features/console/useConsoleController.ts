@@ -20,34 +20,18 @@ import { useModelPoolEditor } from "./useModelPoolEditor";
 import { useAccountGroupEditor } from "./useAccountGroupEditor";
 import { useConsoleRouteDraft } from "./useConsoleRouteDraft";
 import { useConsoleRouteData } from "./useConsoleRouteData";
+import { useConsoleEventSync } from "./useConsoleEventSync";
 import { useGeminiManualAddSession } from "./useGeminiManualAddSession";
-import {
-  type AccountMembershipFilter,
-  type AccountEnabledFilter,
-} from "./routeAccountCatalog";
+import { type AccountMembershipFilter, type AccountEnabledFilter } from "./routeAccountCatalog";
 import { accountGroupDraftRowsFromDocument } from "./accountGroupDraft";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { createGatewayApiClient } from "../../api/client";
-import {
-  createConsoleApi,
-  type ConsoleApi,
-} from "../../api/console";
+import { createConsoleApi, type ConsoleApi } from "../../api/console";
 import { useAccessData } from "./useAccessData";
 import { useOperationsData } from "./useOperationsData";
-import {
-  type ModelPoolModelDialogMode,
-  type ModelPoolModelDialogValue,
-} from "./ModelPoolModelDialog";
+import { type ModelPoolModelDialogMode, type ModelPoolModelDialogValue } from "./ModelPoolModelDialog";
 import { type PendingCredentialRemoval } from "./ProviderAccountCard";
-import {
-  type CredentialDialogMode,
-  type CredentialDialogValue,
-} from "./CredentialDialog";
+import { type CredentialDialogMode, type CredentialDialogValue } from "./CredentialDialog";
 import { useGatewayHost } from "../../platform/HostProvider";
 import { useManagementSession } from "../../session/useManagementSession";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
@@ -416,108 +400,40 @@ export function useConsoleController(consoleApi?: ConsoleApi) {
     editorBusy: busy || actionBusy !== null || credentialPoolActions.credentialArchivePurgeBusy !== null || !routeConfig?.routeConfig.mutationSupported,
     background: { api, routeConfig, setRouteConfig, blocked: draftDirty || !!credentialDialogState || providerCatalogDialogOpen },
   });
+  useConsoleEventSync({
+    api, managementToken, activeWorkspace,
+    blocked: editorLocked || draftDirty || actionBusy !== null || Boolean(credentialDialogState) || providerCatalogDialogOpen,
+    refreshRouteData: refresh, refreshOperations: operations.refresh, refreshAccess: access.refresh,
+  });
   const { autosavePending, retrySave } = useConsoleDraftPersistence({
-    managementToken, routeConfig,
-    secretGrant: session.secretGrant?.grant ?? null,
-    editorLocked,
+    managementToken, routeConfig, secretGrant: session.secretGrant?.grant ?? null, editorLocked,
     selectedGroupIdInvalid: groupSelection.selectedGroupIdInvalid,
     selectedGroupBillingInvalid: groupSelection.selectedGroupBillingInvalid,
-    editorText,
-    commitMessage,
-    secretPatches,
-    draftDirty,
-    draftDocumentState,
-    incompleteAccountGroupDraftCount,
-    parseDraft,
-    setRouteConfig,
-    refresh,
-    setError,
-    consoleActionGenerationRef,
-    beginConsoleActionRequest,
-    isConsoleActionRequestCurrent,
-    isConsoleActionRecoveryCurrent,
-    setActionBusy,
-    handleSecretAccessRequiredError,
-    t,
+    editorText, commitMessage, secretPatches, draftDirty, draftDocumentState,
+    incompleteAccountGroupDraftCount, parseDraft, setRouteConfig, refresh, setError,
+    consoleActionGenerationRef, beginConsoleActionRequest, isConsoleActionRequestCurrent,
+    isConsoleActionRecoveryCurrent, setActionBusy, handleSecretAccessRequiredError, t,
   });
 
   return {
-    ...accountDiscovery,
-    client,
-    ...accountGroupEditor,
-    ...credentialDialogEditor,
-    ...credentialPoolActions,
-    ...credentialSelectors,
-    ...geminiManualAdd,
-    ...groupSelection,
-    ...modelPoolEditor,
-    ...pilotPolicyEditor,
-    ...probeScheduleEditor,
-    access,
-    accountGroupSummaryError,
-    accountLedgerGroupOptions,
-    accountLedgerProviderOptions,
-    accountPilotSections,
-    actionBusy,
-    activePilotManagedAccount,
-    activePilotProbeResult,
-    activePilotStatsView,
-    activeRouteDiagnostics: routeConfig?.routeConfig.diagnostics?.diagnostics ?? [],
-    activeWorkspace,
-    ...providerCatalogEditor,
-    autosavePending,
-    retrySave,
-    busy,
-    consoleRailCollapsed,
-    credentialDialogState,
-    credentialPoolAutomationError,
-    providerCatalogDrivers: credentialPoolAutomation?.automation.drivers ?? [],
-    credentialProbeBusy,
-    credentialRefillError,
-    displayedAccountCatalog,
-    draftDirty,
-    draftDocumentState,
-    draftMatchesActiveRevision,
-    editorLocked,
-    error,
-    filteredAccountLedgerRows,
-    hasSecretAccess,
-    modelMappingCountByProvider,
-    modelPoolDialog,
-    modelPoolDialogProviderOptions,
-    modelPoolDirectory,
-    modelPoolModelNames,
-    mutationSupported: routeConfig?.routeConfig.mutationSupported ?? false,
-    operations,
-    pendingGroupAccountRemoval,
-    pendingModelPoolRemoval,
-    pilotAccountsById,
-    pilotActionDialog,
-    ...pilotDialogSession,
-    providerCatalogDialogOpen,
-    providerCredentialInventoryError,
-    providerModelMappingTarget,
-    refresh,
-    routeConfig,
-    secretDialogOpen,
-    session,
-    setActiveWorkspace,
-    setConsoleRailCollapsed,
-    setCredentialDialogState,
-    setModelPoolDialog,
-    setPendingGroupAccountRemoval,
-    setPendingModelPoolRemoval,
-    setProviderCatalogDialogOpen,
-    setProviderModelMappingProviderId,
-    setSecretDialogOpen,
-    startPilotProbe,
-    startProviderProbe,
-    loadProviderProbeResults,
-    t,
-    telemetryError,
-    updateProviderStoragePassword,
-    updateProviderStorageConnection,
-    applySiteHealth,
-    siteHealthSecretEdits,
+    ...accountDiscovery, client, ...accountGroupEditor, ...credentialDialogEditor,
+    ...credentialPoolActions, ...credentialSelectors, ...geminiManualAdd, ...groupSelection,
+    ...modelPoolEditor, ...pilotPolicyEditor, ...probeScheduleEditor, ...providerCatalogEditor,
+    access, accountGroupSummaryError, accountLedgerGroupOptions, accountLedgerProviderOptions,
+    accountPilotSections, actionBusy, activePilotManagedAccount, activePilotProbeResult,
+    activePilotStatsView, activeRouteDiagnostics: routeConfig?.routeConfig.diagnostics?.diagnostics ?? [],
+    activeWorkspace, autosavePending, retrySave, busy, consoleRailCollapsed, credentialDialogState,
+    credentialPoolAutomationError, providerCatalogDrivers: credentialPoolAutomation?.automation.drivers ?? [],
+    credentialProbeBusy, credentialRefillError, displayedAccountCatalog, draftDirty, draftDocumentState,
+    draftMatchesActiveRevision, editorLocked, error, filteredAccountLedgerRows, hasSecretAccess,
+    modelMappingCountByProvider, modelPoolDialog, modelPoolDialogProviderOptions, modelPoolDirectory,
+    modelPoolModelNames, mutationSupported: routeConfig?.routeConfig.mutationSupported ?? false,
+    operations, pendingGroupAccountRemoval, pendingModelPoolRemoval, pilotAccountsById,
+    pilotActionDialog, ...pilotDialogSession, providerCatalogDialogOpen, providerCredentialInventoryError,
+    providerModelMappingTarget, refresh, routeConfig, secretDialogOpen, session, setActiveWorkspace,
+    setConsoleRailCollapsed, setCredentialDialogState, setModelPoolDialog, setPendingGroupAccountRemoval,
+    setPendingModelPoolRemoval, setProviderCatalogDialogOpen, setProviderModelMappingProviderId,
+    setSecretDialogOpen, startPilotProbe, startProviderProbe, loadProviderProbeResults, t, telemetryError,
+    updateProviderStoragePassword, updateProviderStorageConnection, applySiteHealth, siteHealthSecretEdits,
   };
 }

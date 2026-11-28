@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ConsoleCredentialProbeResult, ConsoleProviderProbeResponse } from "../../api/contracts";
+import { isDocumentVisible, subscribeDocumentVisible } from "../../utils/documentVisibility";
 import type { TestResultLoader } from "./useCredentialTestRuns";
 import type { TestPlanRow } from "./credentialTestPlansDocument";
 
@@ -23,11 +24,7 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
     if (!enabled || !loader) { setLoading(false); return; }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      if (current !== generation.current) return;
-      if (typeof document !== "undefined" && document.visibilityState === "hidden") {
-        timer = setTimeout(() => void load(), TEST_RESULT_REFRESH_MS);
-        return;
-      }
+      if (current !== generation.current || !isDocumentVisible()) return;
       if (inFlight.current) { timer = setTimeout(() => void load(), TEST_RESULT_REFRESH_MS); return; }
       inFlight.current = true; setLoading(true);
       try {
@@ -74,12 +71,26 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
         inFlight.current = false;
         if (current === generation.current) {
           setLoading(false);
-          timer = setTimeout(() => void load(), TEST_RESULT_REFRESH_MS);
+          if (isDocumentVisible()) {
+            timer = setTimeout(() => void load(), TEST_RESULT_REFRESH_MS);
+          }
         }
       }
     };
+    const unsubscribeVisible = subscribeDocumentVisible(() => {
+      if (current !== generation.current) return;
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      void load();
+    });
     void load();
-    return () => { generation.current++; if (timer !== undefined) clearTimeout(timer); };
+    return () => {
+      generation.current++;
+      if (timer !== undefined) clearTimeout(timer);
+      unsubscribeVisible();
+    };
   }, [key, loader, enabled, refresh]);
   const expand = useCallback(async (row: TestPlanRow, open = true) => {
     if (!open) { expanded.current.delete(row.key); return; }

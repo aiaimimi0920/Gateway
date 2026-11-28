@@ -91,9 +91,7 @@ fn capacity_and_expiry_index_stay_bounded_on_hot_and_cold_keys() {
     assert!(cache
         .estimate_at(&key("one"), now + Duration::from_secs(50))
         .is_some());
-    let locked = cache.cache.lock();
-    assert_eq!(locked.samples.len(), 2);
-    assert_eq!(locked.oldest.len(), 2);
+    assert_eq!(cache.samples.len(), 2);
 }
 
 #[test]

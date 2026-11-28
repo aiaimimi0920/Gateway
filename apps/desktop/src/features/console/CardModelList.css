@@ -170,6 +170,23 @@ li.nt-card-models__row:focus-within {
   font-size: 0.68rem;
 }
 
+.nt-card-models__more {
+  width: 100%;
+  margin-top: 2px;
+  padding: 4px 12px;
+  background: transparent;
+  border: 0;
+  color: var(--nt-text-muted);
+  font-size: 0.65rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.nt-card-models__more:hover {
+  background: var(--nt-color-control-hover);
+  color: var(--nt-text);
+}
+
 /* Empty tabs reserve exactly the same geometry as accounts with model lists. */
 .nt-provider-account-library__pager,
 .nt-provider-account-card:has(.nt-card-models) {

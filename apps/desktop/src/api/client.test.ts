@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { createBrowserHost } from "../platform/browserHost";
 import {
   clearManagementSession,
@@ -128,4 +129,91 @@ describe("Gateway API client", () => {
       expect(readManagementSessionToken()).toBeNull();
     },
   );
+
+  it("reuses cached GET payloads on HTTP 304 Not Modified without reparsing or revalidating", async () => {
+    const schema = z.object({ revision: z.string() });
+    const safeParseSpy = vi.spyOn(schema, "safeParse");
+    const observedIfNoneMatch: Array<string | null> = [];
+    let callIndex = 0;
+
+    const fetchImplementation = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      observedIfNoneMatch.push(headers.get("If-None-Match"));
+      callIndex += 1;
+      if (callIndex === 1) {
+        return new Response('{"revision":"r1"}', {
+          status: 200,
+          headers: { "content-type": "application/json", etag: '"r1"' },
+        });
+      }
+      if (callIndex === 2) {
+        const notModified = new Response(null, {
+          status: 304,
+          headers: { etag: '"r1"', "cache-control": "no-store" },
+        });
+        vi.spyOn(notModified, "text").mockRejectedValue(
+          new Error("304 response body must not be decoded"),
+        );
+        return notModified;
+      }
+      return new Response('{"revision":"r2"}', {
+        status: 200,
+        headers: { "content-type": "application/json", etag: '"r2"' },
+      });
+    });
+
+    const client = createGatewayApiClient({
+      host: createBrowserHost(),
+      fetchImplementation: fetchImplementation as typeof fetch,
+    });
+
+    const first = await client.request("/v1/internal/gateway/console/route-config", schema, {
+      managementToken: "token-a",
+    });
+    const second = await client.request("/v1/internal/gateway/console/route-config", schema, {
+      managementToken: "token-a",
+    });
+    const third = await client.request("/v1/internal/gateway/console/route-config", schema, {
+      managementToken: "token-a",
+    });
+    const otherToken = await client.request("/v1/internal/gateway/console/route-config", schema, {
+      managementToken: "token-b",
+    });
+
+    expect(first).toEqual({ revision: "r1" });
+    expect(second).toBe(first);
+    expect(third).toEqual({ revision: "r2" });
+    expect(otherToken).toEqual({ revision: "r2" });
+    expect(observedIfNoneMatch).toEqual([null, '"r1"', '"r1"', null]);
+    // Call 2 (HTTP 304) skipped schema.safeParse completely.
+    expect(safeParseSpy).toHaveBeenCalledTimes(3);
+  });
+
+  it("evicts the oldest GET ETag entry once the cache exceeds 64 entries", async () => {
+    const schema = z.object({ id: z.number() });
+    const observedIfNoneMatch = new Map<string, string | null>();
+    const fetchImplementation = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(String(input)).pathname;
+      const id = Number(path.split("/").pop());
+      observedIfNoneMatch.set(path, new Headers(init?.headers).get("If-None-Match"));
+      return new Response(JSON.stringify({ id }), {
+        status: 200,
+        headers: { "content-type": "application/json", etag: `"etag-${id}"` },
+      });
+    });
+
+    const client = createGatewayApiClient({
+      host: createBrowserHost(),
+      fetchImplementation: fetchImplementation as typeof fetch,
+    });
+
+    for (let i = 0; i < 65; i += 1) {
+      await client.request(`/items/${i}`, schema, { managementToken: "token" });
+    }
+    await client.request("/items/0", schema, { managementToken: "token" });
+    await client.request("/items/64", schema, { managementToken: "token" });
+
+    expect(observedIfNoneMatch.get("/items/0")).toBeNull();
+    expect(observedIfNoneMatch.get("/items/64")).toBe('"etag-64"');
+  });
 });

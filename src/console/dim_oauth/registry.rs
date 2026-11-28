@@ -16,6 +16,7 @@ pub struct Registry {
     admissions: Semaphore,
     creations: tokio::sync::RwLock<()>,
     stop: watch::Sender<bool>,
+    wake: Arc<tokio::sync::Notify>,
     worker: Mutex<Option<tokio::task::JoinHandle<()>>>,
     operations: Mutex<JoinSet<()>>,
 }
@@ -26,6 +27,7 @@ impl Default for Registry {
             admissions: Semaphore::new(16),
             creations: tokio::sync::RwLock::new(()),
             stop: watch::channel(false).0,
+            wake: Arc::new(tokio::sync::Notify::new()),
             worker: Mutex::new(None),
             operations: Mutex::new(JoinSet::new()),
         }
@@ -118,6 +120,7 @@ impl Registry {
         let task = crate::protocol::dim_oauth::test_support::inherit_origin(task);
         operations.spawn(task);
         sessions.insert(session.id().into(), session.clone());
+        self.wake.notify_one();
         Ok(session)
     }
     pub(crate) fn get_owned(&self, id: &str, owner: &str) -> Result<Arc<Session>, LoginError> {
@@ -159,8 +162,22 @@ impl Registry {
             #[cfg(test)]
             let task = crate::protocol::dim_oauth::test_support::inherit_origin(task);
             operations.spawn(task);
+            self.wake.notify_one();
         }
         Ok(session.view())
+    }
+    fn sweep_active(&self) -> bool {
+        let has_sessions = {
+            let mut sessions = self.sessions.lock();
+            sessions.retain(|_, s| s.retain());
+            !sessions.is_empty()
+        };
+        let has_operations = {
+            let mut operations = self.operations.lock();
+            reap(&mut operations);
+            !operations.is_empty()
+        };
+        has_sessions || has_operations
     }
     pub fn spawn(self: &Arc<Self>, shutdown: GatewayShutdownHandle) {
         let mut worker = self.worker.lock();
@@ -168,14 +185,33 @@ impl Registry {
             return;
         }
         let weak = Arc::downgrade(self);
+        let wake = Arc::clone(&self.wake);
         let mut stop = self.stop.subscribe();
         *worker = Some(tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(1));
             loop {
-                tokio::select! { biased;
-                    _=shutdown.wait()=>break,
-                    _=wait_stopped(&mut stop)=>break,
-                    _=tick.tick()=> { let Some(registry) = weak.upgrade() else { break; }; registry.sessions.lock().retain(|_, s| s.retain()); reap(&mut registry.operations.lock()); }
+                let notified = wake.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let Some(registry) = weak.upgrade() else {
+                    break;
+                };
+                let active = registry.sweep_active();
+                drop(registry);
+                if active {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+                    }
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
+                    }
                 }
             }
             if let Some(registry) = weak.upgrade() {

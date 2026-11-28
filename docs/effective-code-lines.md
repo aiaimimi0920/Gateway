@@ -96,7 +96,7 @@ The classification concerns local source measurement and establishes no right to
 redistribute a complete browser package. Any registry, receipt, checker or policy
 change requires reviewed integrity metadata, preserving the adoption records unless
 a separate new snapshot is explicitly authorized. The precise migration and its
-evidence are recorded in the [governance proposal](plan/runtime-profile-governance-proposal.md).
+evidence are recorded in the [governance proposal](plan/runtime-profile-artifacts-2026-09-24.json).
 
 ## Commands
 

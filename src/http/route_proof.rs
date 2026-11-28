@@ -40,7 +40,17 @@ pub(crate) fn parse_server_enabled_flag(value: Option<&OsStr>) -> bool {
 }
 
 pub(crate) fn server_route_proof_enabled() -> bool {
-    parse_server_enabled_flag(env::var_os(ROUTE_PROOF_SERVER_ENV).as_deref())
+    #[cfg(not(test))]
+    {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *ENABLED.get_or_init(|| {
+            parse_server_enabled_flag(env::var_os(ROUTE_PROOF_SERVER_ENV).as_deref())
+        })
+    }
+    #[cfg(test)]
+    {
+        parse_server_enabled_flag(env::var_os(ROUTE_PROOF_SERVER_ENV).as_deref())
+    }
 }
 
 pub(crate) fn should_capture_route_proof(server_enabled: bool, headers: &HeaderMap) -> bool {

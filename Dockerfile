@@ -42,9 +42,10 @@ COPY src ./src
 COPY crates ./crates
 COPY tools/prepare-cpa-bssl.py ./tools/prepare-cpa-bssl.py
 
+ARG CARGO_BUILD_JOBS=1
 ENV GATEWAY_PREBUILT_WEB_UI=1 \
   CARGO_TARGET_DIR=/cargo-target \
-  CARGO_BUILD_JOBS=1 \
+  CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS} \
   CARGO_INCREMENTAL=0 \
   RUSTFLAGS="-C link-arg=-fuse-ld=lld"
 

@@ -1,72 +1,75 @@
-# 产品绑定的 Web / Session 材料导入
+# Web 会话材料导入与逆向/会话渠道边界
 
-> 2026-11-02；本批属于[分渠道扩展计划](plan/2026-11-02-provider-template-expansion.md)的无凭据开发。
-> 这是已有执行器的材料录入及正常保存链，不是新增 OAuth 授权、完整登录录制或真实平台验收。
-> 本文保留 P02 七产品的原合同；P36 的 Grok Build 手动 OAuth 见其独立回执，不属于这里的 Session 导入。P40 新增第八个 Session 产品 `perplexity-web`，必须提供原会话 `userAgent`，仅投影本站 session/可选 clearance；其 storageState、最早expiry及UA绑定规则见 [Perplexity Web合同](provider-perplexity-web.md) 和 [P40回执](progress/2026-11-04-provider-channel-expansion-p40.md)。
+本文统一规定网关所有基于浏览器会话或站点专属材料的标准模板录入规范、JSON 格式校验与各逆向/会话渠道的当前能力边界。独立文件锁定的 Google AI Studio Web 与 Perplexity Web 细则另见 [AI Studio Web](aistudio-web-http.md) 与 [Perplexity Web](provider-perplexity-web.md)。
 
-## 1. 新建与认证边界
+> **场景立项原则**：根据 [场景驱动开发模式](development-mode.md)，官网私有网页会话默认不新增扩展；本文所列渠道均为既有已入库模板的安全与协议边界存档。
 
-标准模板新增 `grok-web / qwen-web / chataibot-web / lumalabs-web / suno-web / udio-web / freebuff-web`。
-均创建普通独立 provider 和空凭据池；没有默认账号、默认权益、自动测试、自动补号或新增蓝色验收登记。
-没有当前账号的目录证据时，模板不预填模型，用户后续录制/发现或手工选择精确模型；内置执行器的默认模型不被冒称为当前可用模型。
-媒体模板采用无标准答案的媒体生成测试提示词，不使用文本 IQ/`OK` 回复判定媒体成功；实际操作/资产验收仍属于后续工作。
+---
 
-添加账号按已保存 `preset` 选择产品控件，不按可修改 Provider ID 判断。Grok Web 不投 xAI API；Qwen Web 不投普通 DashScope 或 Coding Plan。
-`freebuff-web` 的 `-web` 表示浏览器辅助的 session 渠道；它不是广告 Key、Codebuff SDK Key，也不表示当前已完成官方 CLI 批准状态机。
-这里不开放 Accio/Kiro/Grok Build 的假 OAuth 模板；其授权和刷新工作包继续独立实施。
+## 1. 通用录入安全与保存链
 
-## 2. 导入 JSON 合同
+所有 Web/Session 模板均创建独立空凭据池（无默认账号、无自动测试），添加账号按已保存 `preset` 切换专属导入控件，经管理认证、`x-secret-grant`、`SecretPatch` 与路由修订 CAS 保存：
 
-在已获得敏感信息授权的账号对话框中粘贴 JSON 后点击“读取会话材料”，或选择 JSON 文件。
-JSON 必须为单个对象，UTF-8 总大小最多 128 KiB；只允许下面声明的字段。错误不回显材料原文。
-读取后清空粘贴框；切服务商、关闭、编辑会话改变或授权失效时，临时明文和晚到文件结果失效。
-解析成功仅表示材料形状与所选产品匹配；不能密码学判定 opaque token 的类型、有效性或真实权益，认证仍由上游执行。
+- 输入材料不在 `localStorage`、普通路由草稿或错误响应中留存；关闭弹窗、切换服务商或授权失效即清空内存明文。
+- JSON 解析成功仅代表本地格式、域名作用域与大小符合约束，**不等于**上游会话有效或具备模型额度。
+- 暂存秘密绑定精确 `preset`、固定官方 HTTPS origin、认证结构与最早有效期（`expiresAt`）；修改目标地址、模式或移除产品标记时拒绝复用旧秘密。
 
-所有产品要求 `product` 精确匹配模板 ID；通用可选字段为 `cookieHeader / userAgent / expiresAt`，`token` 的实际语义如下。
+---
 
-| product | token 的含义 / 可替代来源 | 产品必需补充材料 |
+## 2. Google Web 系列会话导入与渠道边界
+
+管理入口复用 `POST /v1/internal/gateway/console/gemini-auth-sessions`（离线 `webSessionJson` ≤64 KiB、1–64 条 Cookie；本地 Windows 宿主另支持无调试端口的两阶段专用浏览器登录后提取最小 scoped Cookie）。Canvas / AI Studio / Flow / Stitch 的 Cookie 存入受保护对象存储，路由配置仅保留 `runtime_state_object_key`。
+
+| 模板 (`preset`) | 必填 Cookie 与域名作用域 | 当前运行方式与能力边界 |
 | --- | --- | --- |
-| `grok-web` | SSO token 值；可从完整 Cookie 的 `sso` 提取 | 无；完整 Cookie 可保留附加会话项 |
-| `qwen-web` | Web auth token，必填；完整 Cookie 不能替代 Bearer | 无；本入口不导入账号密码恢复 seed |
-| `chataibot-web` | `token` Cookie 的值，或从完整 Cookie 提取 | 无；执行器用于图像，不表示通用聊天 |
-| `lumalabs-web` | `wos-session` Cookie 值，或从完整 Cookie 提取 | `realmId`：uni-1 board/realm ID |
-| `suno-web` | 从完整 Cookie 的 `__session` 提取；若显式填 token 必须一致 | `cookieHeader` 必填且包含 `__session`，不接受只有短期 bearer |
-| `udio-web` | `sb-ssr-production-auth-token` 值，或完整 Cookie | 分片时仅提供完整 Cookie，保留连续 `.0/.1/...`，不拼成新 bearer |
-| `freebuff-web` | FreeBuff authToken，必填 | `agentId`：当前执行器的 agent 标识 |
+| `gemini-web` | `.google.com` / `gemini.google.com` 的 `__Secure-1PSID`（可选补 `__Secure-1PSIDTS`），`path="/"`，`authUser: "0"` | Direct HTTP 会话引导与文本对话，已登记模板实测回执 |
+| `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`） |
+| `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + 子进程 `aistudio-proof.exe` WAA proof（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
+| `stitch-web` | `.withgoogle.com` / `stitch.withgoogle.com` 有效会话 Cookie（如 `OSID`），`authUser: "0"` | 纯 Rust HTTPS 调用 Nemo `batchexecute`，操作别名 `stitch-design` 返回项目与 HTML screen 清单（单次最长 180s，不支持工具/附件/逐 token 流） |
+| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | **已暂停（未完成）**：仅保留只读额度 RPC（`nzlxg`），图片/视频生成因维持严格 HTTP-only（不引入浏览器或第三方 reCAPTCHA 打码）在发包前固定返回 `503 flow_web_fresh_proof_unavailable` |
 
-示意材料如下；尖括号内容需要后续录制得到的真实值，本轮没有读取或使用用户凭据。
+JSON 结构示例（以 `gemini-web` 为例，其余替换 `provider` 与对应 Cookie）：
 
 ```json
 {
-  "product": "lumalabs-web",
-  "token": "<wos-session值>",
-  "realmId": "<board或realm标识>"
+  "schemaVersion": 1,
+  "provider": "gemini-web",
+  "authUser": "0",
+  "cookies": [
+    {
+      "name": "__Secure-1PSID",
+      "value": "REPLACE_WITH_YOUR_OWN_VALUE",
+      "domain": ".google.com",
+      "path": "/",
+      "expires": -1,
+      "secure": true,
+      "httpOnly": true,
+      "sameSite": "Lax"
+    }
+  ]
 }
 ```
 
-`expiresAt` 必须为有效的未来 RFC3339 时间。若 token 包含可解析 JWT `exp`，仅作为更早的到期提示，不作为本地认证证明。
-缺省时间不伪造有效期，也不证明自动刷新存在。Cookie/token 控制字符、重复 Cookie、互相矛盾的身份以及不完整 Udio 分片被拒绝。
-不允许 `baseUrl / headers / extra_body / refreshToken / authSeed` 等任意导入扩展，更不能从文件配置目的地或刷新服务器。
+---
 
-Qwen 既有恢复 seed 账号暂不通过此入口替换 Session，避免新 token 被旧账号密码恢复覆盖；其安全导入/更新仍需独立完善。
-FreeBuff 本入口只支持显式 agentId，不接受既有 provider/credential model-agent map，避免隐式覆盖绑定；映射模式是后续单独合同，不悄悄删旧映射。
-FreeBuff fingerprint 登录字段当前不由推理执行器读取，本入口拒绝这类未接通字段，不以“已保存 fingerprint”冒充登录已完成。
+## 3. FlowMusic Web 音乐会话渠道（`flowmusic-web`）
 
-## 3. 普通草稿、秘密补丁与目标绑定
+- **入口与能力**：对应 `https://www.flowmusic.app/`，复用 `producer_compatible` Direct HTTP 音乐链路，仅开放 `POST /v1/music/generations`（默认 wire 模型 `producer:standard`、`Lyria 3.5`），禁用浏览器视频分支。
+- **录入与刷新**：支持两阶段专用浏览器登录提取，或导入专属 JSON（`{"schemaVersion": 1, "provider": "flowmusic-web", "accessToken": "...", "refreshToken": "..."}`，≤24 KiB）。运行时不启动浏览器，临近过期通过 Supabase HTTP 单飞刷新并持久化新令牌。
 
-- `providerSessionMaterial.ts` 严格解析并投影有限字段；不展开导入对象，不写 localStorage、普通 JSON 或测试日志。
-- `providerSessionMaterialApply.ts` 将 token、Cookie 和认证清理转成现有 `CredentialSecretEdit`；普通文档只保存 realm/agent、UA、有效期与指定 session_auth。
-- 替换时清除旧 Cookie、显式 Authorization、auth_token、refresh_token，避免旧身份/旧 OAuth 刷新覆盖新会话。存在 refresh endpoint/client/lifetime 配置时直接拒绝，不尝试转换为 OAuth。
-- Cookie/Authorization 的旧大小写路径分别发 clear，再对规范路径 replace/clear；后端路径大小写敏感，不能仅丢弃旧 keep。
-- 暂存秘密附非秘密产品绑定；最终构造 `SecretPatch` 时再次校验保存 preset、固定 HTTPS origin/path、执行器、账号 realm/agent、认证结构与有效期。
-- 暂存后更改目的地址、产品、FreeBuff map、realm/agent、refresh 或 session_auth 会阻止提交。共享 provider 级认证也被拒绝，不将新账号秘密与旧共享池隐式混用。
-- 预览阶段剔除不安全的暂存值而不崩溃；真正 `buildCommitRequest` 即使接收显式 secretPatchOverride，也执行严格复核。
-- 最终仍使用原 Secret Grant、expected revision/CAS、身份重绑定和持久化 owner；不另起保存接口，不改变数据库版本或旧凭据格式。
+---
 
-此处的目标保护只覆盖本产品导入产生的待提交秘密；不声称重写了整个管理编辑器的出站授权模型，也不代替每个 transport 的重定向/SSRF 保护。
+## 4. 产品绑定 Session JSON 系列（八类模板）
 
-## 4. 尚未证明或尚未实施
+账号弹窗粘贴或选择 ≤128 KiB JSON（`{"product": "<模板ID>", "token": "...", ...}`）：
 
-本批不证明真实 SSO/账号资格、Qwen signin seed 生命周期、FreeBuff 官方 CLI 登录和 fingerprint 接线、Clerk 刷新、模型目录/额度、媒体生成、challenge、worker 可用性或取消/资产安全均已验收。
-没有启动真实浏览器、发起 OAuth、调用上游、写在线数据库、接管实例或制作 EXE；集中录制仍在计划后半段。
-离线证据与当前剩余项见 [P01 材料链检查点](progress/2026-11-02-provider-channel-expansion-p02.md)。
+| `product` | `token` 与补充字段要求 | 当前实现与严格限制 |
+| --- | --- | --- |
+| `grok-web` | `sso` Cookie 值（或从 `cookieHeader` 提取） | 独立于 xAI API 与 Grok Build OAuth。采用固定 `https://grok.com` 身份 GET `/api/auth/session` + WebSocket `/ws/mgw/?uid=<uuid>` 单轮纯文本子链（`grok-chat-fast/auto/expert/heavy`），支持真增量 SSE 与 120s 预算；多轮、工具、附件明确拒绝（协议字段参考 `chenyme/grok2api@e2fd7ab4`，MIT License，Copyright (c) 2026 Chenyme，自有 Rust 独立实现） |
+| `qwen-web` | `chat.qwen.ai` Bearer token 必填（可选 `cookieHeader`、`userAgent`） | 独立于百炼 DashScope API。固定 `https://chat.qwen.ai/api/v2/chats/new` + `/api/v2/chat/completions` 单轮纯文本子链（≤64 KiB 输入、120s 预算、增量 SSE 正文提取，不混入 think 文本）；多轮、工具、自动登录恢复未开放 |
+| `chataibot-web` | `token` Cookie 值（或从完整 Cookie 提取） | 图像生成、单图编辑与 2–4 图合成专用执行器，每次管理探测须显式确认费用 |
+| `lumalabs-web` | `wos-session` Cookie 值 + 必填 `realmId` | App board Web 渠道（含 Cookie 轮换写回与 `402` 额度分类），与 Agents REST / MCP / Inference 严格分池；详见 [Luma 渠道合同](provider-luma-channel-contract.md) |
+| `suno-web` | 必填含 `__session` 的完整 `cookieHeader` | Clerk 会话音乐生成与 Symphonia MP3 完整帧解码准入；详见 [Suno 渠道合同](provider-suno-channel-contract.md) |
+| `udio-web` | `sb-ssr-production-auth-token`（分片时传完整 `.0/.1/...` `cookieHeader`） | 官方帮助页已确认**无公开 API 且已停用音视频/stems 下载**；仅保留既有受控浏览器 worker 的路由模型绑定与本地元数据/图片解码安全边界，严禁开发绕过下载限制逻辑，整体暂缓 |
+| `freebuff-web` | FreeBuff `authToken` + 必填 `agentId` | 会话与签名业务线见 [FreeBuff 合同](provider-freebuff-business-wire.md) |
+| `perplexity-web` | 原会话 `userAgent` + 未分片 session token / `storageState` | 单轮 `turbo` 问答、实时可替换快照与 `gateway_sources`；详见 [Perplexity Web](provider-perplexity-web.md) |

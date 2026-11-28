@@ -149,6 +149,45 @@ pub fn build_audio_transcription_request_body(
             GatewayError::bad_request("Audio transcription requests require a `file` upload.")
                 .with_code("missing_audio_file")
         })?;
+
+    if let (Some(scope_id), Some(upload)) = (
+        crate::protocol::canonical::audio::raw_audio_upload_scope_id(&req.raw_body),
+        req.raw_audio_upload(),
+    ) {
+        if let Some((content_type, raw_bytes)) = upload.passthrough_multipart(model, map) {
+            if let Some(descriptor) = crate::protocol::canonical::audio::store_prepared_raw_body(
+                scope_id,
+                content_type,
+                raw_bytes,
+            ) {
+                return Ok(descriptor);
+            }
+        }
+        let file_name = file
+            .get("file_name")
+            .and_then(|value| value.as_str())
+            .or(upload.file_name.as_deref())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("audio.bin");
+        let mime_type = file
+            .get("mime_type")
+            .and_then(|value| value.as_str())
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or(upload.mime_type.as_str());
+        let (boundary, body) =
+            assemble_audio_multipart_body(map, model, file_name, mime_type, &upload.file_bytes);
+        let content_type = format!("multipart/form-data; boundary={boundary}");
+        let body_bytes = bytes::Bytes::from(body);
+        if let Some(descriptor) = crate::protocol::canonical::audio::store_prepared_raw_body(
+            scope_id,
+            content_type.clone(),
+            body_bytes.clone(),
+        ) {
+            return Ok(descriptor);
+        }
+        return Ok(encode_raw_request_body(&body_bytes, &content_type));
+    }
+
     let file_name = file
         .get("file_name")
         .and_then(|value| value.as_str())
@@ -173,8 +212,23 @@ pub fn build_audio_transcription_request_body(
                 .with_code("invalid_audio_file_payload")
         })?;
 
+    let (boundary, body) =
+        assemble_audio_multipart_body(map, model, file_name, mime_type, &file_bytes);
+    Ok(encode_raw_request_body(
+        &body,
+        &format!("multipart/form-data; boundary={boundary}"),
+    ))
+}
+
+fn assemble_audio_multipart_body(
+    map: &serde_json::Map<String, Value>,
+    model: &str,
+    file_name: &str,
+    mime_type: &str,
+    file_bytes: &[u8],
+) -> (String, Vec<u8>) {
     let boundary = format!("gw-audio-{}", uuid::Uuid::new_v4());
-    let mut body = Vec::<u8>::new();
+    let mut body = Vec::<u8>::with_capacity(file_bytes.len().saturating_add(512));
     append_multipart_text_field(&mut body, &boundary, "model", model);
     for (key, value) in map {
         if key == "file" || key == "model" {
@@ -183,22 +237,16 @@ pub fn build_audio_transcription_request_body(
         append_multipart_value(&mut body, &boundary, key, value);
     }
     append_multipart_file_field(
-        &mut body,
-        &boundary,
-        "file",
-        file_name,
-        mime_type,
-        &file_bytes,
+        &mut body, &boundary, "file", file_name, mime_type, file_bytes,
     );
     body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-
-    Ok(encode_raw_request_body(
-        &body,
-        &format!("multipart/form-data; boundary={boundary}"),
-    ))
+    (boundary, body)
 }
 
 pub fn decode_raw_request_body(value: &Value) -> Option<(String, bytes::Bytes)> {
+    if let Some(prepared) = crate::protocol::canonical::audio::lookup_prepared_raw_body(value) {
+        return Some(prepared);
+    }
     let map = value.as_object()?;
     let content_type = map
         .get(RAW_REQUEST_BODY_CONTENT_TYPE_KEY)?

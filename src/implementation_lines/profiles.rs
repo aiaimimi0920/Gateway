@@ -56,6 +56,7 @@ pub fn line_for_protocol_profile(profile: &str) -> Option<RefactoredImplementati
         }
         "river" | "river-api" => Some(RefactoredImplementationLine::RiverOfficialApi),
         "zenmux" | "zenmux-api" => Some(RefactoredImplementationLine::ZenMuxOfficialApi),
+        "amd_radeon" | "amd-radeon-api" => Some(RefactoredImplementationLine::AmdRadeonOfficialApi),
         "agnes_api" | "agnes-api" => Some(RefactoredImplementationLine::AgnesOfficialApi),
         "lumalabs_inference" | "lumalabs-inference-api" => {
             Some(RefactoredImplementationLine::LumaLabsInferenceOfficialApi)

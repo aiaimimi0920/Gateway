@@ -12,7 +12,7 @@
 pub(crate) mod native_admission;
 pub(crate) mod native_stream;
 mod normalize;
-mod request;
+pub(crate) mod request;
 mod response;
 mod to_anthropic;
 mod upstream_accumulator;

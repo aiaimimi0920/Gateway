@@ -63,7 +63,7 @@ proof 准入上限为同一 Gateway 进程内 2 个；通用进程树监管 owne
 “添加账号”的网页会话 JSON 分支不启动浏览器，也不执行 bootstrap／ListModels；只做
 格式、作用域、大小及必需签名 Cookie 校验，然后交给同一存储和 revision/CAS 保存链。
 默认模型是手动路由提示，非已发现目录或 verified models。详见
-[三家 Google Web JSON 格式](google-web-json-import.md)。该分支的合成回归不代表新材料
+[网页会话材料导入合同](provider-session-material-import.md)。该分支的合成回归不代表新材料
 已通过真实上游认证；调用仍复用已有 HTTP-only 执行链。
 
 bootstrap 重定向到 Google 登录时返回固定 `aistudio_http_login_required`，不自动跟随登录页。
@@ -104,8 +104,6 @@ data URI part。兼容 `inline_data` 等 snake_case 别名。不解析远程 URL
 再经专用 ASR 转写与原句匹配。三个隔离实例均正常 drain，进程树采样未观察到浏览器。
 首批 12 项中有两项返回通用错误，后续仅针对这两项分别新建单项验收并成功；保留失败，
 不声称首批全绿或稳定性问题已解决。图像编辑的颜色修改成功，但文字不保证保真。
-详细格式、耗时、失败边界与证据见
-[r37 多模态公共 API 记录](progress/2026-11-01-aistudio-http-multimodal-r37.md)。
 
 ## 能力边界
 

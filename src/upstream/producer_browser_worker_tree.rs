@@ -11,7 +11,7 @@ use windows_sys::Win32::System::JobObjects::{
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 
-pub(super) struct ProcessTreeGuard {
+pub(crate) struct ProcessTreeGuard {
     #[cfg(unix)]
     process_group_id: Option<i32>,
     #[cfg(windows)]
@@ -19,7 +19,7 @@ pub(super) struct ProcessTreeGuard {
 }
 
 impl ProcessTreeGuard {
-    pub(super) fn prepare(command: &mut Command) -> std::io::Result<Self> {
+    pub(crate) fn prepare(command: &mut Command) -> std::io::Result<Self> {
         #[cfg(unix)]
         {
             command.as_std_mut().process_group(0);
@@ -59,7 +59,7 @@ impl ProcessTreeGuard {
         }
     }
 
-    pub(super) fn attach(&mut self, child: &Child) -> std::io::Result<()> {
+    pub(crate) fn attach(&mut self, child: &Child) -> std::io::Result<()> {
         #[cfg(unix)]
         {
             let process_id = child.id().ok_or_else(|| {
@@ -97,7 +97,7 @@ impl ProcessTreeGuard {
         Ok(())
     }
 
-    pub(super) fn terminate(&self) {
+    pub(crate) fn terminate(&self) {
         #[cfg(unix)]
         if let Some(process_group_id) = self.process_group_id {
             let _ = unsafe { libc::kill(-process_group_id, libc::SIGKILL) };

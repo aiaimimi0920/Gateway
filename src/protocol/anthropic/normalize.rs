@@ -19,52 +19,8 @@ pub fn normalize_messages(body: Value) -> Result<CanonicalRelayRequest, GatewayE
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
 
-    // ── system ────────────────────────────────────────────────────────────
-    // In Anthropic's API, `system` is a top-level string (or array of blocks).
-
-    let mut messages: Vec<CanonicalMessage> = Vec::new();
-
-    if let Some(sys) = body.get("system") {
-        let sys_text = match sys {
-            Value::String(s) => s.clone(),
-            Value::Array(parts) => {
-                // Handle array of content blocks (e.g., extended thinking format).
-                parts
-                    .iter()
-                    .filter_map(|p| {
-                        if p.get("type").and_then(|t| t.as_str()) == Some("text") {
-                            p.get("text").and_then(|t| t.as_str()).map(str::to_string)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            }
-            _ => String::new(),
-        };
-
-        if !sys_text.is_empty() {
-            messages.push(CanonicalMessage {
-                role: MessageRole::System,
-                content: vec![ContentPart::Text { text: sys_text }],
-                name: None,
-                tool_call_id: None,
-                tool_calls: vec![],
-            });
-        }
-    }
-
-    // ── messages ──────────────────────────────────────────────────────────
-
-    let raw_messages = body
-        .get("messages")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| GatewayError::bad_request("missing or invalid `messages` array"))?;
-
-    for raw_msg in raw_messages {
-        messages.extend(normalize_anthropic_message(raw_msg)?);
-    }
+    // ── system & messages ─────────────────────────────────────────────────
+    let messages = normalize_raw_messages(&body)?;
 
     // ── tools ─────────────────────────────────────────────────────────────
 
@@ -113,6 +69,51 @@ pub fn normalize_messages(body: Value) -> Result<CanonicalRelayRequest, GatewayE
         explicit_session_key: None,
         extra,
     })
+}
+
+/// Normalize only `system` and `messages` from a borrowed Anthropic request
+/// body without cloning `body` or parsing `tools`/`extra`.
+pub(super) fn normalize_raw_messages(body: &Value) -> Result<Vec<CanonicalMessage>, GatewayError> {
+    let mut messages: Vec<CanonicalMessage> = Vec::new();
+
+    if let Some(sys) = body.get("system") {
+        let sys_text = match sys {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|p| {
+                    if p.get("type").and_then(|t| t.as_str()) == Some("text") {
+                        p.get("text").and_then(|t| t.as_str()).map(str::to_string)
+                    } else {
+                        None
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            _ => String::new(),
+        };
+
+        if !sys_text.is_empty() {
+            messages.push(CanonicalMessage {
+                role: MessageRole::System,
+                content: vec![ContentPart::Text { text: sys_text }],
+                name: None,
+                tool_call_id: None,
+                tool_calls: vec![],
+            });
+        }
+    }
+
+    let raw_messages = body
+        .get("messages")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| GatewayError::bad_request("missing or invalid `messages` array"))?;
+
+    for raw_msg in raw_messages {
+        messages.extend(normalize_anthropic_message(raw_msg)?);
+    }
+
+    Ok(messages)
 }
 
 fn normalize_anthropic_message(raw_msg: &Value) -> Result<Vec<CanonicalMessage>, GatewayError> {

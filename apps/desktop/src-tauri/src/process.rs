@@ -9,11 +9,13 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 mod environment;
+mod job_object;
 mod shutdown;
 mod startup;
 use environment::{
     configure_child_environment, render_child_environment, write_runtime_env_markers,
 };
+pub use job_object::ChildJobGuard;
 pub(crate) use shutdown::{shutdown_process_runtime, terminate_process_tree};
 use startup::{
     startup_preflight_failure_message, tail_log_lines, wait_for_startup_probe,
@@ -118,11 +120,20 @@ pub(crate) fn start_profile(
 
     let working_directory = profile_working_directory(&profile)?;
     let mut child_environment = render_child_environment(&profile, &working_directory)?;
+    let drain_token = format!(
+        "ng-drain-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0)
+    );
     // The backend owns export and retention; the launcher only captures early startup output.
     child_environment.insert(
         "GATEWAY_CONSOLE_LOG_FILE".into(),
         log_path.to_string_lossy().into_owned(),
     );
+    child_environment.insert("GATEWAY_DESKTOP_DRAIN_TOKEN".into(), drain_token.clone());
     let mut command = Command::new(&binary_path);
     command
         .current_dir(&working_directory)
@@ -140,6 +151,7 @@ pub(crate) fn start_profile(
     let mut child = command
         .spawn()
         .map_err(|error| format!("failed to launch gateway sidecar: {error}"))?;
+    let job_guard = ChildJobGuard::attach(&child);
     if let Err(error) = write_runtime_env_markers(&profile) {
         terminate_process_tree(&mut child);
         return Err(error);
@@ -167,8 +179,14 @@ pub(crate) fn start_profile(
         recent_log_lines: startup_probe.recent_log_lines,
     };
     guard.child = if snapshot.running { Some(child) } else { None };
+    guard.job_guard = if snapshot.running { job_guard } else { None };
     guard.management_token = if snapshot.running {
         profile.gateway_management_token.clone()
+    } else {
+        None
+    };
+    guard.drain_token = if snapshot.running {
+        Some(drain_token)
     } else {
         None
     };
@@ -218,7 +236,9 @@ pub fn get_gateway_process_snapshot(
 
     if child_finished {
         guard.child = None;
+        guard.job_guard = None;
         guard.management_token = None;
+        guard.drain_token = None;
         guard.snapshot.running = false;
         guard.snapshot.pid = None;
         guard.snapshot.startup_state = Some("exited".to_string());

@@ -229,6 +229,31 @@ fn classify_upstream_401_parses_openai_body() {
 }
 
 #[test]
+fn classify_upstream_unwraps_platform_detail_string_and_nested_error() {
+    let e401 = classify_upstream_error(
+        401,
+        r#"{"detail":"Invalid bearer credential"}"#,
+        Some("amd_radeon"),
+    );
+    assert_eq!(e401.kind, ErrorKind::Authentication);
+    assert!(e401.message.contains("Invalid bearer"), "{}", e401.message);
+    assert!(!e401.retryable);
+
+    let e429 = classify_upstream_error(
+        429,
+        r#"{"detail":{"error":{"message":"Model API rate limit exceeded; please retry later","type":"rate_limit_error","code":"token_rate_limit_exceeded"}}}"#,
+        Some("amd_radeon"),
+    );
+    assert_eq!(e429.kind, ErrorKind::RateLimit);
+    assert_eq!(
+        e429.message,
+        "Model API rate limit exceeded; please retry later"
+    );
+    assert_eq!(e429.code.as_deref(), Some("token_rate_limit_exceeded"));
+    assert!(e429.retryable);
+}
+
+#[test]
 fn classify_upstream_error_redacts_message_without_losing_classification() {
     let body = r#"{"error":{"message":"Invalid API key sk-proj-upstream-secret; token=secondary-secret","code":"invalid_api_key"}}"#;
 

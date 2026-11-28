@@ -20,7 +20,15 @@ export type GatewayApiRequestOptions = Omit<RequestInit, "body" | "headers"> & {
 };
 
 export type GatewayApiClient = {
+  readonly host?: GatewayHostAdapter;
   request<T>(path: string, schema: ZodType<T>, options?: GatewayApiRequestOptions): Promise<T>;
+};
+
+const MAX_ETAG_CACHE_ENTRIES = 64;
+
+type CachedEtagEntry = {
+  etag: string;
+  data: unknown;
 };
 
 export type CreateGatewayApiClientOptions = {
@@ -82,7 +90,10 @@ export function createGatewayApiClient({
   fetchImplementation = fetch,
   onAuthenticationFailure,
 }: CreateGatewayApiClientOptions): GatewayApiClient {
+  const etagCache = new Map<string, CachedEtagEntry>();
+
   return {
+    host,
     async request<T>(
       path: string,
       schema: ZodType<T>,
@@ -96,6 +107,11 @@ export function createGatewayApiClient({
         notifyAuthenticationFailure = true,
         ...requestInit
       } = options;
+      const method = (requestInit.method ?? "GET").toUpperCase();
+      const isGet = method === "GET" && body === undefined;
+      const cacheKey = isGet ? `${path}\u0000${managementToken ?? ""}` : null;
+      const cachedEntry = cacheKey !== null ? etagCache.get(cacheKey) : undefined;
+
       const headers = new Headers(suppliedHeaders);
       headers.set("Accept", "application/json");
       if (body instanceof FormData) {
@@ -109,6 +125,9 @@ export function createGatewayApiClient({
       if (secretGrant) {
         headers.set("x-secret-grant", secretGrant);
       }
+      if (cachedEntry && !headers.has("If-None-Match")) {
+        headers.set("If-None-Match", cachedEntry.etag);
+      }
 
       const response = await fetchImplementation(buildApiUrl(host.apiOrigin, path), {
         ...requestInit,
@@ -120,15 +139,22 @@ export function createGatewayApiClient({
         redirect: "error",
         referrerPolicy: "no-referrer",
       });
+      if (response.status === 304 && cacheKey !== null && cachedEntry !== undefined) {
+        etagCache.delete(cacheKey);
+        etagCache.set(cacheKey, cachedEntry);
+        return cachedEntry.data as T;
+      }
       if (!response.ok) {
         const payload = await decodeGatewayError(response);
         const gatewayError = parseGatewayError(payload, response.status);
         if (
-          notifyAuthenticationFailure &&
-          (response.status === 401 ||
-            (response.status === 403 && gatewayError.code !== "console_secret_access_required"))
+          response.status === 401 ||
+          (response.status === 403 && gatewayError.code !== "console_secret_access_required")
         ) {
-          onAuthenticationFailure?.(response.status, managementToken);
+          etagCache.clear();
+          if (notifyAuthenticationFailure) {
+            onAuthenticationFailure?.(response.status, managementToken);
+          }
         }
         throw gatewayError;
       }
@@ -140,6 +166,23 @@ export function createGatewayApiClient({
           path,
           parsed.error.issues.map((issue) => issue.message),
         );
+      }
+      if (cacheKey !== null) {
+        const responseEtag = response.headers.get("etag")?.trim();
+        if (responseEtag) {
+          etagCache.delete(cacheKey);
+          etagCache.set(cacheKey, { etag: responseEtag, data: parsed.data });
+          if (etagCache.size > MAX_ETAG_CACHE_ENTRIES) {
+            const oldestKey = etagCache.keys().next().value;
+            if (oldestKey !== undefined) {
+              etagCache.delete(oldestKey);
+            }
+          }
+        } else {
+          etagCache.delete(cacheKey);
+        }
+      } else if (path.endsWith("/session/logout") || path.endsWith("/session/rotate")) {
+        etagCache.clear();
       }
       return parsed.data;
     },

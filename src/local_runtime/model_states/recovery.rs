@@ -50,6 +50,9 @@ impl LocalRuntime {
             return Ok(ModelHealthRecovery::FailureNotPenalized);
         }
         let failed = failure.is_some();
+        if failed {
+            invalidate_owner_healthy_cache(&self.owner);
+        }
         let failure = failure.map(|mut input| {
             input.provider_account_id = expected.identity.provider_account_id.clone();
             input.provider_credential_id = expected.identity.provider_credential_id.clone();
@@ -61,6 +64,11 @@ impl LocalRuntime {
         let row = self
             .update_model(expected.identity.clone(), failure, Some(expected))
             .await?;
+        if failed {
+            invalidate_owner_healthy_cache(&self.owner);
+        } else if let Some(ref persisted) = row {
+            mark_healthy_cached(&self.owner, persisted.id.clone());
+        }
         Ok(if row.is_none() {
             ModelHealthRecovery::StaleHealth
         } else if failed {

@@ -37,18 +37,13 @@ pub(super) async fn fetch_accio_quota_endpoint(
         .filter(|value| !value.is_empty())
         .unwrap_or("0.5.6");
 
-    let client = crate::http_client::builder()
-        .timeout(Duration::from_secs(timeout_secs.max(1)))
-        .build()
-        .map_err(|error| {
-            GatewayError::server_error(format!("build accio quota client: {error}"))
-        })?;
     let endpoint = build_absolute_url(payload.base_url.trim_end_matches('/'), path);
     #[cfg(all(test, feature = "line-accio-web-reverse-api"))]
     let endpoint = crate::provider_credential_refresh::accio::server_peer::quota_url(&endpoint)
         .unwrap_or(endpoint);
-    let response = client
+    let response = super::shared_quota_http_client()
         .request(Method::GET, endpoint)
+        .timeout(Duration::from_secs(timeout_secs.max(1)))
         .query(&[
             ("accessToken", access_token),
             ("utdid", utdid),

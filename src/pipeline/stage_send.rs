@@ -81,6 +81,7 @@ mod feedback;
 mod freebuff_catalog;
 mod model_health;
 mod model_observation;
+mod native_json_observation;
 mod pack;
 mod qwen_recovery;
 mod recovery_wait;
@@ -116,7 +117,8 @@ use qwen_recovery::{
 };
 use selection::{infer_canonical_completion_semantics, set_selected_candidate};
 use tool_bridge::{
-    capture_prompt_cache_telemetry, maybe_apply_xml_tool_response_bridge, use_text_only_tool_bridge,
+    maybe_apply_xml_tool_response_bridge, prepare_candidate_tools_and_cache,
+    use_text_only_tool_bridge,
 };
 
 /// Execute the upstream call with provider fallback.
@@ -157,6 +159,7 @@ async fn run_candidates(
     let mut rejected_fallback = false;
     let mut rejected_by_policy = false;
     let mut provider_rate_limit_rejections = ProviderRateLimitRejections::default();
+    let mut cached_messages_text: Option<String> = None;
 
     // Clone candidates so we can iterate without holding a mutable ref.
     let candidates = ctx.candidates.clone();
@@ -241,7 +244,8 @@ async fn run_candidates(
                     }
                     if let Some(pg_pool) = state.pg_pool.as_ref() {
                         let estimated = crate::redis::usage_tracking::estimate_token_count(
-                            &ctx.canonical_req.messages_text(),
+                            cached_messages_text
+                                .get_or_insert_with(|| ctx.canonical_req.messages_text()),
                         )
                         .max(1);
                         let decision = db::pre_deduct_access_key_balance(
@@ -338,7 +342,6 @@ async fn run_candidates(
 
         let original_tools = ctx.canonical_req.tools.clone();
         let original_tool_choice = ctx.canonical_req.tool_choice.clone();
-        let original_messages_text = ctx.canonical_req.messages_text();
 
         // ── XML tool injection for models without native tool support ────
         let text_only_tool_bridge =
@@ -440,26 +443,15 @@ async fn run_candidates(
             return Err(error);
         }
 
-        if tools_were_injected {
-            debug!(
-                req_id = %ctx.req_id,
-                model = %model,
-                adapter = %candidate.adapter,
-                "injecting XML tool definitions (model lacks native tool support)"
-            );
-            tool_inject::inject_tools(&mut ctx.canonical_req);
-            ctx.tools_were_injected = true;
-        } else if text_only_tool_bridge && has_tool_history {
-            debug!(
-                req_id = %ctx.req_id,
-                model = %model,
-                adapter = %candidate.adapter,
-                "serializing historical tool transcript for text-only upstream bridge"
-            );
-            tool_inject::serialize_tool_history(&mut ctx.canonical_req);
-        }
-
-        capture_prompt_cache_telemetry(ctx, &candidate.adapter, &model);
+        let (original_messages_text, cached_anthropic_pack) = prepare_candidate_tools_and_cache(
+            ctx,
+            &candidate.adapter,
+            &model,
+            text_only_tool_bridge,
+            has_tool_history,
+            tools_were_injected,
+            &mut cached_messages_text,
+        );
 
         let model_for_feedback = model.clone();
         let latency_key =
@@ -486,8 +478,17 @@ async fn run_candidates(
         let candidate_started_at = Instant::now();
         // Never cancel admission/reservation transactions: their result must first
         // reach ctx so failure settlement can refund the exact source reservation.
-        let result =
-            recovery_wait::send_cancellable(ctx, state, candidate, candidate_index, attempt).await;
+        let result = anthropic::request::with_cached_pack(
+            cached_anthropic_pack,
+            Box::pin(recovery_wait::send_cancellable(
+                ctx,
+                state,
+                candidate,
+                candidate_index,
+                attempt,
+            )),
+        )
+        .await;
         admission::record_unsent_next(ctx, candidate, &result, before);
         if let Err(AttemptError::Next(error) | AttemptError::Stop(error)) = &result {
             terminal_gate.finish_error(error);

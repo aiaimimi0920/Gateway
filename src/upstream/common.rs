@@ -46,6 +46,35 @@ pub(crate) fn build_request_builder_from_plan(
     build_request_builder_with_body(http, timeout, plan, headers, None)
 }
 
+fn is_streaming_request(plan: &RequestPlan, headers: &HeaderMap) -> bool {
+    if plan
+        .body
+        .as_ref()
+        .and_then(|body| body.get("stream"))
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return true;
+    }
+    if headers
+        .get(rquest::header::ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| {
+            accept.contains("text/event-stream")
+                || accept.contains("application/vnd.amazon.eventstream")
+        })
+        || headers.contains_key("x-dashscope-sse")
+    {
+        return true;
+    }
+    plan.url.contains(":streamGenerateContent")
+        || plan.url.ends_with("/converse-stream")
+        || plan
+            .query
+            .iter()
+            .any(|(key, value)| key == "alt" && value.eq_ignore_ascii_case("sse"))
+}
+
 pub(crate) fn build_request_builder_with_body(
     http: &Client,
     timeout: Duration,
@@ -55,6 +84,7 @@ pub(crate) fn build_request_builder_with_body(
 ) -> RequestBuilder {
     // A software profile must not acquire unrelated Chrome identity from the pool.
     // This only controls default HTTP headers, not TLS, credentials or routing.
+    let streaming = is_streaming_request(plan, &headers);
     let workbuddy = crate::upstream::request_profile::is_workbuddy_identity(&headers);
     let cpa = crate::upstream::request_profile::is_cpa_identity(&headers);
     let use_defaults = !workbuddy && !cpa;
@@ -73,7 +103,13 @@ pub(crate) fn build_request_builder_with_body(
         .default_headers(use_defaults)
         .headers(headers);
     if !crate::request_wait::transport::managed() {
-        builder = builder.timeout(timeout);
+        // Streaming requests bound per-chunk idle reads so productive long SSE streams
+        // (>120s) stay alive while stalled streams still time out on `timeout`.
+        builder = if streaming {
+            builder.read_timeout(timeout)
+        } else {
+            builder.timeout(timeout)
+        };
     }
     if let Some(original) = original {
         if workbuddy {
@@ -195,5 +231,29 @@ mod tests {
             .unwrap()
             .to_bytes();
         assert_eq!(bytes.as_ref(), b"raw-body");
+    }
+
+    #[test]
+    fn streaming_detection_separates_sse_from_buffered_plans() {
+        let mut buffered = RequestPlan {
+            method: Method::POST,
+            url: "https://example.com/v1/chat/completions".to_string(),
+            query: Vec::new(),
+            body: Some(serde_json::json!({"model": "gpt-4o", "stream": false})),
+            response_kind: EndpointKind::ChatCompletions,
+        };
+        assert!(!is_streaming_request(&buffered, &HeaderMap::new()));
+
+        buffered.body = Some(serde_json::json!({"model": "gpt-4o", "stream": true}));
+        assert!(is_streaming_request(&buffered, &HeaderMap::new()));
+
+        let gemini_stream = RequestPlan {
+            method: Method::POST,
+            url: "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-pro:streamGenerateContent".to_string(),
+            query: vec![("alt".to_string(), "sse".to_string())],
+            body: Some(serde_json::json!({"contents": []})),
+            response_kind: EndpointKind::ChatCompletions,
+        };
+        assert!(is_streaming_request(&gemini_stream, &HeaderMap::new()));
     }
 }

@@ -1,6 +1,7 @@
 import { defineConfig } from "@rsbuild/core";
 import { pluginReact } from "@rsbuild/plugin-react";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,9 +20,11 @@ const pruneLive =
   (process.env.GATEWAY_WEB_PRUNE_LIVE === "1" ||
     !process.argv.includes("--watch"));
 // Bind-mounted sources (dev Docker on Windows/macOS) deliver no inotify events,
-// so the watcher has to poll. WATCHPACK_POLLING is a webpack-dev-server
-// convention that rspack never reads, so set watchOptions.poll explicitly.
-const watchPollEnv = Number.parseInt(process.env.GATEWAY_WEB_WATCH_POLL_MS ?? "", 10);
+// so the watcher has to poll inside containers or when explicitly requested.
+// Native host dev uses OS file events to avoid 1s full-tree polling churn.
+const rawWatchPollEnv = process.env.GATEWAY_WEB_WATCH_POLL_MS?.trim();
+const watchPollEnv = Number.parseInt(rawWatchPollEnv ?? "", 10);
+const useWatchPolling = Boolean(rawWatchPollEnv) || existsSync("/.dockerenv");
 const watchPollInterval =
   Number.isFinite(watchPollEnv) && watchPollEnv > 0 ? watchPollEnv : 1000;
 
@@ -86,7 +89,7 @@ export default defineConfig({
   tools: {
     rspack: {
       watchOptions: {
-        poll: watchPollInterval,
+        ...(useWatchPolling ? { poll: watchPollInterval } : {}),
         ignored: ["**/node_modules/**", "**/dist/**", "**/target/**"],
       },
     },

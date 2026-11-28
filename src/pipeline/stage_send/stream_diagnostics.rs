@@ -21,6 +21,9 @@ pub(super) fn observe(stream: super::ByteStream) -> (super::ByteStream, FailureE
             while let crate::protocol::stream_decode::DecodeStep::Frame(frame) =
                 decoder.decode_next()
             {
+                if !frame_may_carry_failure(&frame) {
+                    continue;
+                }
                 let Ok(value) = serde_json::from_str::<serde_json::Value>(&frame.data) else {
                     continue;
                 };
@@ -90,12 +93,57 @@ fn describe(error: &(dyn Error + 'static)) -> String {
     crate::error::sanitize_provider_error_message(&parts.join(": "))
 }
 
+fn frame_may_carry_failure(frame: &crate::protocol::sse_parse::SseFrame) -> bool {
+    if frame.data.is_empty() || frame.data == "[DONE]" {
+        return false;
+    }
+    if frame.event_name.as_deref().is_some_and(|event| {
+        matches!(event, "error" | "response.failed" | "response.cancelled")
+            || event.contains("error")
+            || event.contains("failed")
+            || event.contains("cancelled")
+    }) {
+        return true;
+    }
+    frame.data.contains("error")
+        || frame.data.contains("failed")
+        || frame.data.contains("cancelled")
+        || frame.data.contains("\\u")
+        || frame.data.contains("\\U")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::sse_parse::SseFrame;
+
     #[test]
     fn preserves_nested_failure_without_duplicate_wrappers() {
         let error = std::io::Error::other("connection reset by peer");
         assert_eq!(describe(&error), "connection reset by peer");
+    }
+
+    #[test]
+    fn skips_ordinary_deltas_while_retaining_failure_candidates() {
+        assert!(!frame_may_carry_failure(&SseFrame {
+            event_name: None,
+            data: r#"{"choices":[{"delta":{"content":"hello"},"finish_reason":null}]}"#.into(),
+        }));
+        assert!(!frame_may_carry_failure(&SseFrame {
+            event_name: Some("response.output_text.delta".into()),
+            data: r#"{"type":"response.output_text.delta","delta":"hello"}"#.into(),
+        }));
+        assert!(frame_may_carry_failure(&SseFrame {
+            event_name: Some("error".into()),
+            data: "{}".into(),
+        }));
+        assert!(frame_may_carry_failure(&SseFrame {
+            event_name: None,
+            data: r#"{"type":"response.failed","response":{"status":"failed"}}"#.into(),
+        }));
+        assert!(frame_may_carry_failure(&SseFrame {
+            event_name: None,
+            data: r#"{"error":{"message":"rate limit"}}"#.into(),
+        }));
     }
 }

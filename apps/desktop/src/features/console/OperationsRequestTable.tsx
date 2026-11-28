@@ -1,5 +1,5 @@
-import { Fragment, useState } from "react";
-import { CopyButton } from "@neuro/ui";
+import { Fragment, useEffect, useState } from "react";
+import { Button, CopyButton } from "@neuro/ui";
 import type { ConsoleRequestAudit } from "../../api/contracts";
 import type { TranslateFn } from "./operations-contracts";
 import { formatCount, formatMs, formatText, formatTimestamp } from "./OperationsPrimitives";
@@ -8,9 +8,21 @@ import { requestOrigin, rejectionReason } from "./operationsRequestOrigin";
 import { OperationsLumaTask } from "./OperationsLumaTask";
 export { requestOrigin } from "./operationsRequestOrigin";
 
+const REQUEST_PAGE_SIZE = 50;
+
 /** The row expands in place; stable request IDs preserve selection across refreshes. */
 export function OperationsRequestTable({ rows, t }: { rows: ConsoleRequestAudit[]; t: TranslateFn }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  useEffect(() => {
+    setPage(1);
+  }, [rows]);
+  const pageCount = Math.max(1, Math.ceil(rows.length / REQUEST_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pagedRows =
+    rows.length > REQUEST_PAGE_SIZE
+      ? rows.slice((currentPage - 1) * REQUEST_PAGE_SIZE, currentPage * REQUEST_PAGE_SIZE)
+      : rows;
   const missing = t("未记录", "Not recorded");
   const status = (row: ConsoleRequestAudit) => ({ completed: t("成功", "Completed"), failed: t("失败", "Failed"), running: t("进行中", "Running"), pending: t("待处理", "Pending"), cancelled: t("已取消", "Cancelled") } as Record<string, string>)[row.status] ?? row.status;
   const toggle = (id: string) => setSelectedId(current => current === id ? null : id);
@@ -18,7 +30,7 @@ export function OperationsRequestTable({ rows, t }: { rows: ConsoleRequestAudit[
   return <div className="nt-operations-table nt-operations-table--requests nt-request-ledger">
     <div className="n-table-scroll"><table className="n-table" aria-label={t("请求列表", "Requests")}>
       <thead><tr>{headers.map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
-      <tbody>{rows.map(row => {
+      <tbody>{pagedRows.map(row => {
         const origin = requestOrigin(row);
         const open = selectedId === row.id;
         const detailId = `request-detail-${encodeURIComponent(row.id)}`;
@@ -57,5 +69,18 @@ export function OperationsRequestTable({ rows, t }: { rows: ConsoleRequestAudit[
       {!rows.length && <tr><td colSpan={headers.length} className="n-muted"><span role="status" aria-live="polite">{t("没有匹配的请求", "No matching requests")}</span></td></tr>}
       </tbody>
     </table></div>
+    {rows.length > REQUEST_PAGE_SIZE && (
+      <nav className="nt-operations-request-filters" aria-label={t("请求分页", "Requests pagination")}>
+        <Button compact disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)}>
+          {t("上一页", "Previous page")}
+        </Button>
+        <small className="n-muted">
+          {t(`第 ${currentPage} / ${pageCount} 页`, `Page ${currentPage} of ${pageCount}`)}
+        </small>
+        <Button compact disabled={currentPage >= pageCount} onClick={() => setPage(currentPage + 1)}>
+          {t("下一页", "Next page")}
+        </Button>
+      </nav>
+    )}
   </div>;
 }

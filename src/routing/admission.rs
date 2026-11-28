@@ -13,39 +13,46 @@ pub(crate) fn keys(
     credential: Option<&str>,
     model: &str,
 ) -> Vec<CircuitKey> {
-    let default = format!("{provider}::default");
-    let subject = credential.unwrap_or(&default);
-    let mut groups: Vec<_> = route
-        .effective_account_groups()
-        .iter()
-        .filter(|g| g.provider_credential_ids.iter().any(|id| id == subject))
-        .map(|g| format!("group:{}", g.id))
-        .collect();
-    // Database/Redis credentials outside the local group catalogue stay isolated.
-    if groups.is_empty() {
-        groups.push(credential.map_or_else(|| "default".into(), |id| format!("credential:{id}")));
+    let default_subject;
+    let subject = match credential {
+        Some(id) => id,
+        None => {
+            default_subject = format!("{provider}::default");
+            &default_subject
+        }
+    };
+    let indexed_groups = route.compiled().credential_groups.get(subject);
+    let group_count = indexed_groups.map_or(1, |groups| groups.len().max(1));
+    let mut out = Vec::with_capacity(group_count + 2);
+    if let Some(groups) = indexed_groups.filter(|groups| !groups.is_empty()) {
+        for group in groups.iter() {
+            out.push(CircuitKey {
+                provider: provider.into(),
+                group: group.clone(),
+                model: model.into(),
+            });
+        }
+    } else {
+        // Database/Redis credentials outside the local group catalogue stay isolated.
+        out.push(CircuitKey {
+            provider: provider.into(),
+            group: credential.map_or_else(|| "default".into(), |id| format!("credential:{id}")),
+            model: model.into(),
+        });
     }
+    out.push(CircuitKey {
+        provider: provider.into(),
+        group: "provider:availability".into(),
+        model: String::new(),
+    });
     // Balance belongs to the concrete credential, across models and entitlement groups.
     // Keep this separate from model/group faults so a funded sibling stays available.
-    let balance = CircuitKey {
+    out.push(CircuitKey {
         provider: provider.into(),
         group: format!("balance:{subject}"),
         model: String::new(),
-    };
-    groups
-        .into_iter()
-        .map(|group| CircuitKey {
-            provider: provider.into(),
-            group,
-            model: model.into(),
-        })
-        .chain(std::iter::once(CircuitKey {
-            provider: provider.into(),
-            group: "provider:availability".into(),
-            model: String::new(),
-        }))
-        .chain(std::iter::once(balance))
-        .collect()
+    });
+    out
 }
 
 pub(crate) fn subject_allowed(
@@ -115,12 +122,12 @@ pub(crate) fn check_candidate(
         .provider_credential_id
         .as_deref()
         .or(candidate.payload.credential_id.as_deref());
-    let (code, message) = if state.lifecycle.model_circuits.nonrecoverable_blocked(&keys(
-        &route,
-        &candidate.provider_account_id,
-        credential,
-        model,
-    )) {
+    let circuit_keys = keys(&route, &candidate.provider_account_id, credential, model);
+    let (code, message) = if state
+        .lifecycle
+        .model_circuits
+        .nonrecoverable_blocked(&circuit_keys)
+    {
         (
             "upstream_balance_unavailable",
             "Upstream account balance is unavailable",
@@ -136,7 +143,7 @@ pub(crate) fn check_candidate(
             "site_health_route_restricted",
             "Site health policy restricted this upstream model",
         )
-    } else if keys(&route, &candidate.provider_account_id, credential, model)
+    } else if circuit_keys
         .iter()
         .any(|key| !state.lifecycle.model_circuits.available(key))
     {

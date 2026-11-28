@@ -1,4 +1,5 @@
 use axum::http::HeaderMap;
+pub(crate) mod cline_task;
 mod commandcode;
 mod session_hints;
 mod workbuddy;
@@ -108,6 +109,7 @@ pub fn apply_public_request_headers(
     }
 
     commandcode::capture(ctx, headers)?;
+    cline_task::capture(ctx, headers);
     session_hints::capture(ctx, headers);
     workbuddy::capture(ctx, headers)
 }
@@ -163,6 +165,7 @@ fn trusted_account_group_value(headers: &HeaderMap) -> Option<String> {
 pub(crate) fn is_internal_gateway_header(name: &str) -> bool {
     name.eq_ignore_ascii_case(super::debug_protocol::HEADER)
         || name.eq_ignore_ascii_case(VIBE_AFFINITY_CONTEXT)
+        || name.eq_ignore_ascii_case(cline_task::CONTEXT)
         || name
             .get(..14)
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("x-gateway-cpa-"))

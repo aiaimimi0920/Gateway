@@ -79,3 +79,37 @@ it("does not overwrite edits or a changed session when a poll returns late", asy
   await act(async () => resolve(config("complete")));
   expect(setRouteConfig).not.toHaveBeenCalled();
 });
+
+it("refreshes immediately when subscribeToConsoleEvents emits a console event and aborts on unmount", async () => {
+  vi.useFakeTimers();
+  const result = config("complete");
+  const getRouteConfig = vi.fn().mockResolvedValue(result);
+  const setRouteConfig = vi.fn();
+  let onEvent!: (event: { id: string; kind: string; timestamp: string; data: Record<string, unknown> }) => void;
+  let streamSignal: AbortSignal | undefined;
+  const subscribeToConsoleEvents = vi.fn(async (_token: string, options: { onEvent: typeof onEvent; signal?: AbortSignal }) => {
+    onEvent = options.onEvent;
+    streamSignal = options.signal;
+  });
+  const props = {
+    api: { getRouteConfig, subscribeToConsoleEvents } as unknown as ConsoleApi,
+    managementToken: "fixture-token",
+    routeConfig: config("initial"),
+    editorText: "initial text",
+    blocked: false,
+    setRouteConfig,
+  };
+  const hook = renderHook(() => useBackgroundDiscoverySync(props));
+  expect(subscribeToConsoleEvents).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    onEvent({ id: "1", kind: "heartbeat", timestamp: "2026-11-26T00:00:00Z", data: {} });
+  });
+  expect(getRouteConfig).not.toHaveBeenCalled();
+  await act(async () => {
+    onEvent({ id: "2", kind: "route_config.updated", timestamp: "2026-11-26T00:00:01Z", data: {} });
+  });
+  expect(getRouteConfig).toHaveBeenCalledTimes(1);
+  expect(setRouteConfig).toHaveBeenCalledWith(result);
+  hook.unmount();
+  expect(streamSignal?.aborted).toBe(true);
+});

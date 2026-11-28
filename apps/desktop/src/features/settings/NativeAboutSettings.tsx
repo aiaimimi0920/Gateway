@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, Field, Input, Notice, SegmentedControl } from "@neuro/ui";
 import { z } from "zod";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import { isDocumentHidden, subscribeDocumentVisible } from "../../utils/documentVisibility";
 import { SettingRow } from "./SettingsControls";
 import { projectUrl, releasesUrl } from "./aboutRelease";
 
@@ -34,8 +35,12 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
       catch (error) { if (alive.current) setError(String(error)); }
       finally { reading = false; }
     };
-    void poll(); const timer = setInterval(() => void poll(), 4000);
-    return () => { alive.current = false; clearInterval(timer); };
+    void poll();
+    const timer = setInterval(() => {
+      if (!isDocumentHidden()) void poll();
+    }, 4000);
+    const unsubscribeVisible = subscribeDocumentVisible(() => void poll());
+    return () => { alive.current = false; clearInterval(timer); unsubscribeVisible(); };
   }, []);
   useEffect(() => { onInteractionChange?.(!!dialog); return () => onInteractionChange?.(false); }, [dialog, onInteractionChange]);
   const run = async (action: string, preferences?: Preferences) => {

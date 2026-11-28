@@ -75,11 +75,7 @@ pub(super) fn model_has_available_candidate(
     }
     let available = |id: &str| {
         available_provider_ids.contains(id)
-            && guard
-                .providers
-                .iter()
-                .find(|provider| provider.id == id)
-                .is_some_and(|provider| {
+            && guard.provider(id).is_some_and(|provider| {
                     if crate::protocol::vercel_free::owns_payload(&provider.payload) {
                         return admission::provider_available(provider, resolved_model, None, None);
                     }

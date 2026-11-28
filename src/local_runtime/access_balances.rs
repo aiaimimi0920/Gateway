@@ -253,9 +253,6 @@ impl LocalRuntime {
             .map_err(storage_error)?;
         }
         write_balance(&mut tx, &account, &balance).await?;
-        if operation == Mutation::Finalize {
-            cleanup(&mut tx).await?;
-        }
         tx.commit().await.map_err(storage_error)?;
         Ok(result)
     }

@@ -116,4 +116,4 @@ Windows 实测和 Linux 可编译设计外推为所有平台通过。
 `wreq-rt 0.2.2-rc.4` 仍是 prerelease，不能称为全 stable 依赖图。
 源码切换、聚焦测试和全目标编译不等于正式 release、Docker/Linux runtime、
 完整 router/provider 或在线提供方验收。实际阶段证据见
-[源码切换检查点](status/2026-10-01-http-production-source-cutover.md)。
+[源码切换检查点](operations-manual.md)。

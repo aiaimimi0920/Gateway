@@ -25,7 +25,6 @@ CPA 两种模式现在默认使用内嵌 Rust 传输，无 Go worker 运行依�
 `cpa_claude_code` 显式启用 credential 派生身份、会话映射、system/billing/cache/beta 兼容；
 不改变协议路由/鉴权，不支持借此接入官方 Claude OAuth/CCH。
 非 CPA 模式不受此传输选项影响；裁剪掉 `cpa-rust-transport` 的自定义构建在使用 CPA 时明确失败。
-详见 [Rust 替代验证与删除状态](progress/cpa-rust-worker-retirement-20261021.md)。
 
 控制台新建服务商的表单，以及已有服务商卡片翻面后的详情，均有“客户端”选择框。
 显示名称为“自动、codex、claude、workbuddy、cpa、cpa-claude”，配置枚举和行为不变。
@@ -71,24 +70,19 @@ providers:
 - CPA 兼容：非 Claude 模型采用 CPA Codex executor 的 `codex-tui/0.154.0` 身份；
   Claude 模型采用独立固定的 `claude-cli/2.1.280`、MacOS/arm64 软件身份，不随本机 CLI 更新。
   Codex Version 仅保留真实输入，补齐 JSON/SSE、压缩和 keep-alive 协商，清理跨客户端残留，
-  不生成缺失会话或 OAuth 身份。协议与认证不变。参考范围和边界见
-  [CPA 专项报告](progress/2026-10-21-cpa-client-profile.md)。
+  不生成缺失会话或 OAuth 身份。协议与认证不变。
 - WorkBuddy：参考国际版 5.8.4、内置 CLI 2.161.0 的真实回环请求，发送
   `WorkBuddy/5.8.4 workbuddy-ai/5.8.4 CLI/2.161.0` UA、`X-IDE-*`、
   `X-Product: SaaS`、`x-codebuddy-request: 1`、`X-Requested-With: XMLHttpRequest`
   及实测 SDK 软件字段。选择该套件不会触发 Claude beta 或 Codex Responses 缺省值，
   不替换目标 URL、API 协议或认证头。不虚构缺失的会话/用户 ID、隐私设置或双认证头。
   Codex 原生入站可将真实 session/turn/parent 上下文转换为 WorkBuddy 会话与 agent 字段，
-  并为实际请求补齐一致的 W3C/B3 追踪；移除 Codex 专有身份残留，详见
-  [Codex 上下文转换](progress/2026-10-21-codex-workbuddy-context.md)。有效原生 WorkBuddy 入站的真实会话、
+  并为实际请求补齐一致的 W3C/B3 追踪；移除 Codex 专有身份残留。有效原生 WorkBuddy 入站的真实会话、
   agent、隐私声明及关联追踪头通过有界名单保留，仅向显式 WorkBuddy 套件外发，
   不转发调用方认证、Cookie、用户或设备身份。相同 Chat 协议且消息未被策略修改时保留
   消息级 `agent`、`conversationRequestId`；不恢复已变更的消息或覆盖模型映射。
   HTTP/1 头名称与顺序按实测版本组织，使用隔离的请求级 Node TLS 配置而非 Chrome 仿真。
-  压缩声明仅包含实际支持的 gzip/deflate/br，不宣称支持 Node 样本中的 `compress`。详见
-  [WorkBuddy 风格验证](progress/2026-10-21-workbuddy-client-profile.md)。
-  后续三路真实 HTTP 与原始 TLS 修复闭环见
-  [WorkBuddy 网络对照](progress/2026-10-21-workbuddy-wire-comparison.md)。
+  压缩声明仅包含实际支持的 gzip/deflate/br，不宣称支持 Node 样本中的 `compress`。
 
 这些软件标识由所选套件统一管理；除有效的原生 Codex 或 Claude 成对身份外，会覆盖同名的软件标识，
 清除上一套的 `Originator`、`Version`、`X-App`、`X-Stainless-*` 等残留。
@@ -147,7 +141,8 @@ CPA 的参考值集中在 `src/upstream/request_profile/headers.rs`，Claude 身
 focused 验证命令：
 
 ```powershell
-cargo test --locked --test request_client_profiles_contract --test request_client_profiles_runtime_contract --lib request_client_profiles -- --test-threads=1
+cargo test --locked --test suite_routing_and_console request_client_profiles -- --test-threads=1
+cargo test --locked --lib request_client_profiles -- --test-threads=1
 npm --prefix apps/desktop test -- run requestClientProfile.test.tsx usePilotPolicyEditor.test.ts
 npm --prefix apps/desktop run typecheck
 ```
@@ -166,8 +161,7 @@ Responses/Chat/Messages 和 buffered/SSE；不使用真实上游凭证，不代�
 有效 Codex UA/originator 对时，按流式状态规范化 `Accept`，并按参考 Codex 的共同头顺序
 组织现有字段。服务商显式 `Accept` 配置优先；有效原生 Codex 对继续保留入口 Accept/头序。
 此规则不应用于 `auto`、compact、WebSocket 或缺 UA 的调用，也不生成缺失的 session/turn
-metadata、Cookie 或 beta 能力声明。DSH 实际网页对照见
-[DSH Codex profile 验证记录](progress/2026-10-21-dsh-codex-profile.md)。
+metadata、Cookie 或 beta 能力声明。
 
 ## 原生 Claude Messages 流式通道
 
@@ -190,5 +184,3 @@ TLS 套件、supported groups、OCSP/SCT 配置；其它版本使用 plain clien
 普通 SDK 输入的 Accept-Encoding 按 Gateway 实际启用的 gzip/deflate/br/zstd 解码能力及参考格式
 规范化；原生 CLI 的显式值与服务商显式配置保留。缺失会话 ID 不凭空生成。
 此通道不声称覆盖非流式、跨协议转换或 Bun TLS 指纹等同，也不新增未经观察的辅助接口调用。
-实测记录见 [Claude 请求对照](progress/2026-10-21-claude-wire-comparison.md)。
-后续真实原始 TLS 字节对照见 [Claude TLS 修复](progress/2026-10-21-claude-tls-fidelity.md)。

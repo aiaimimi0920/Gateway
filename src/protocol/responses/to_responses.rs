@@ -224,6 +224,40 @@ impl OpenAiToResponsesState {
         if frame.data.is_empty() {
             return;
         }
+        if frame.data == "[DONE]" {
+            if !self.bedrock.active()
+                && (self.native_passthrough || frame_event_is_native_responses(&frame))
+            {
+                self.native_passthrough = true;
+                self.outputs.push_back(
+                    format_sse_event(frame.event_name.as_deref(), &frame.data).into_bytes(),
+                );
+                self.final_emitted = true;
+                return;
+            }
+            if let Err(error) = self.bedrock.done().and_then(|()| {
+                self.perplexity
+                    .require_terminal(self.pending_finish_status.is_some())
+            }) {
+                self.failure = Some(error);
+                return;
+            }
+            self.emit_final_if_needed(None);
+            return;
+        }
+
+        if !self.bedrock.active()
+            && (self.native_passthrough || frame_event_is_native_responses(&frame))
+            && !frame.data.contains("gateway_perplexity_snapshot")
+            && !frame.data.contains("gateway_bedrock_")
+            && !frame.data.contains("\\u")
+            && !frame.data.contains("\\U")
+        {
+            self.native_passthrough = true;
+            self.outputs
+                .push_back(format_sse_event(frame.event_name.as_deref(), &frame.data).into_bytes());
+            return;
+        }
 
         let parsed = serde_json::from_str::<Value>(&frame.data).ok();
         if parsed
@@ -237,26 +271,11 @@ impl OpenAiToResponsesState {
         });
         if !self.bedrock.active()
             && !has_bedrock
-            && (self.native_passthrough || frame_is_native_responses(&frame))
+            && (self.native_passthrough || frame_is_native_responses(&frame, parsed.as_ref()))
         {
             self.native_passthrough = true;
             self.outputs
                 .push_back(format_sse_event(frame.event_name.as_deref(), &frame.data).into_bytes());
-            if frame.data == "[DONE]" {
-                self.final_emitted = true;
-            }
-            return;
-        }
-
-        if frame.data == "[DONE]" {
-            if let Err(error) = self.bedrock.done().and_then(|()| {
-                self.perplexity
-                    .require_terminal(self.pending_finish_status.is_some())
-            }) {
-                self.failure = Some(error);
-                return;
-            }
-            self.emit_final_if_needed(None);
             return;
         }
 
@@ -381,26 +400,19 @@ impl OpenAiToResponsesState {
     }
 }
 
-fn frame_is_native_responses(frame: &SseFrame) -> bool {
-    if frame
+fn frame_event_is_native_responses(frame: &SseFrame) -> bool {
+    frame
         .event_name
         .as_deref()
-        .map(|name| name.starts_with("response.") || name == "error")
-        .unwrap_or(false)
-    {
-        return true;
-    }
+        .is_some_and(|name| name.starts_with("response.") || name == "error")
+}
 
-    serde_json::from_str::<Value>(&frame.data)
-        .ok()
-        .and_then(|value| {
-            value
-                .get("type")
-                .and_then(|entry| entry.as_str())
-                .map(str::to_string)
-        })
-        .map(|value| value.starts_with("response.") || value == "error")
-        .unwrap_or(false)
+fn frame_is_native_responses(frame: &SseFrame, parsed: Option<&Value>) -> bool {
+    frame_event_is_native_responses(frame)
+        || parsed
+            .and_then(|value| value.get("type"))
+            .and_then(Value::as_str)
+            .is_some_and(|value| value.starts_with("response.") || value == "error")
 }
 
 #[cfg(test)]

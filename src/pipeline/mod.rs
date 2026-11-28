@@ -99,6 +99,8 @@ pub struct PipelineContext {
     pub bearer_token: Option<String>,
     /// Caller correlation hints, never forwarded as upstream headers or treated as authentication.
     pub(crate) client_session_hints: HashMap<String, String>,
+    /// Per-request memoized `(input_tag, session_scope_hex)` for sticky routing.
+    pub(crate) session_scope_cache: std::sync::OnceLock<(u64, String)>,
 
     // ── Populated by stages ───────────────────────────────────────────────
     /// Authenticated session; populated by stage_auth.
@@ -262,6 +264,7 @@ impl PipelineContext {
             provider_identities: Default::default(),
             bearer_token,
             client_session_hints: HashMap::new(),
+            session_scope_cache: std::sync::OnceLock::new(),
             session: None,
             candidates: vec![],
             rejected_candidates: vec![],

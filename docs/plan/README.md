@@ -1,10 +1,11 @@
-# 计划与历史交接
+# 计划与协作治理索引
 
-先看 [Gateway 文档导航](../README.md) 查现行行为。只有接手尚未完成的工作时才从这里往下读。
+日常功能与服务商接入已全面切换至场景驱动模式，不再维护巨型前置推测计划或逐切片过程交接单。
 
-| 工作 | 入口 |
+| 工作类型 | 权威入口 |
 | --- | --- |
-| 服务商扩展 | [扩展剩余清单](../providers/magpie-remaining-2026-11-13.md)、[模板扩展方案](2026-11-02-provider-template-expansion.md)。首批三家已按调整后范围收口，见[交付与验收](../providers/first-three-closure-2026-11-13.md)。 |
-| 继续 2026-09-08 授权的并行重构 | 先查[并行重构看板](parallel-refactor-board.md)和[行数治理计划](2026-09-03-gateway-effective-line-refactor.md)。保留原 lane 所有权；旧验收缺口须按当前证据复核，不视为已关闭。 |
+| **服务商接入排期与场景验收** | **[场景驱动开发模式与验收标准](../development-mode.md)**、**[服务商接入路线图与逐项决策总表](../providers/roadmap.md)** |
+| **既有并行重构所有权边界** | [并行重构看板](parallel-refactor-board.md)、[有效代码行数治理标准](../effective-code-lines.md) |
+| **Kiro OAuth 专项协议参考** | [Kiro OAuth 接入合同](provider-kiro-oauth-contract.md)（受 `src/protocol/kiro_oauth/REFERENCE.md` 引用保留） |
 
-`parallel-lanes/` 和 `../status/` 的逐批记录保留原路径供追溯，不作日常阅读入口。这里仍存放被产品文档引用的部分合同；不要仅按文件日期判断合同是否失效。
+> **受保护元数据提示**：本目录下的 `runtime-profile-artifacts-2026-09-24.json` 与 `runtime-profile-provenance-2026-09-24.json` 为 `scripts/effective-code-lines-policy.json` 哈希锁定的运行时资产清单，切勿手动修改或删除。

@@ -1,6 +1,48 @@
 use super::*;
 
 #[test]
+fn streaming_endpoint_policy_preserves_conversation_and_nonstream_routes() {
+    for endpoint in [
+        EndpointKind::Embeddings,
+        EndpointKind::ImagesGenerations,
+        EndpointKind::ImagesEdits,
+        EndpointKind::MusicGenerations,
+        EndpointKind::VideosGenerations,
+        EndpointKind::AudioTranscriptions,
+        EndpointKind::AudioSpeech,
+        EndpointKind::Search,
+        EndpointKind::Fetch,
+        EndpointKind::ResearchCreate,
+        EndpointKind::ResearchList,
+        EndpointKind::ResearchGet,
+        EndpointKind::CreditsBalance,
+        EndpointKind::SystemOne,
+    ] {
+        let mut req = make_req(ProtocolFamily::OpenAi, endpoint);
+        assert!(endpoint_policy::validate_streaming(&req).is_ok());
+        req.stream = true;
+        let error = endpoint_policy::validate_streaming(&req).unwrap_err();
+        assert_eq!(error.http_status, Some(400));
+        assert_eq!(
+            error.message,
+            "This endpoint does not support streaming responses"
+        );
+    }
+    for endpoint in [
+        EndpointKind::ChatCompletions,
+        EndpointKind::Completions,
+        EndpointKind::Messages,
+        EndpointKind::Responses,
+    ] {
+        let mut req = make_req(ProtocolFamily::OpenAi, endpoint);
+        for stream in [false, true] {
+            req.stream = stream;
+            assert!(endpoint_policy::validate_streaming(&req).is_ok());
+        }
+    }
+}
+
+#[test]
 fn ordinary_web_media_are_single_attempt_but_chat_is_unchanged() {
     for adapter in [
         "gemini_web_compatible",

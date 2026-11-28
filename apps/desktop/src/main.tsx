@@ -1,7 +1,5 @@
-import React from "react";
+import React, { Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { DesktopConnectionApp } from "./features/connection/DesktopConnectionApp";
-import { BrowserConsoleApp } from "./features/console/BrowserConsoleApp";
 import { AuthBoundary } from "./features/auth/AuthBoundary";
 import { HostProvider } from "./platform/HostProvider";
 import { createBrowserHost } from "./platform/browserHost";
@@ -11,10 +9,25 @@ import { UiLocaleProvider } from "./i18n/UiLocaleProvider";
 import { UiThemeProvider } from "./theme/UiThemeProvider";
 import { AppToastViewport } from "./components/AppToast";
 import { DesktopWindowChrome } from "./features/shell/DesktopWindowChrome";
-import { EmbeddedDesktopSettings } from "./features/settings/EmbeddedDesktopSettings";
 import "./styles.css";
 import "@neuro/ui/styles.css";
 import { initializeDisplayPreferences } from "./features/settings/displayPreferences";
+
+const DesktopConnectionApp = React.lazy(() =>
+  import("./features/connection/DesktopConnectionApp").then((module) => ({
+    default: module.DesktopConnectionApp,
+  })),
+);
+const BrowserConsoleApp = React.lazy(() =>
+  import("./features/console/BrowserConsoleApp").then((module) => ({
+    default: module.BrowserConsoleApp,
+  })),
+);
+const EmbeddedDesktopSettings = React.lazy(() =>
+  import("./features/settings/EmbeddedDesktopSettings").then((module) => ({
+    default: module.EmbeddedDesktopSettings,
+  })),
+);
 
 declare const __GATEWAY_UI_TARGET__: GatewayUiTarget | undefined;
 
@@ -33,17 +46,21 @@ createRoot(rootElement).render(
     <UiThemeProvider initialMode={embeddedSettings?.theme}>
       <UiLocaleProvider initialLocale={embeddedSettings?.locale}>
         {!embeddedSettings && <DesktopWindowChrome />}
-        {embeddedSettings ? <EmbeddedDesktopSettings context={embeddedSettings} /> : target === "web" ? (
-          <HostProvider adapter={createBrowserHost()}>
-            <ManagementSessionProvider>
-              <AuthBoundary>
-                <BrowserConsoleApp />
-              </AuthBoundary>
-            </ManagementSessionProvider>
-          </HostProvider>
-        ) : (
-          <DesktopConnectionApp />
-        )}
+        <Suspense fallback={null}>
+          {embeddedSettings ? (
+            <EmbeddedDesktopSettings context={embeddedSettings} />
+          ) : target === "web" ? (
+            <HostProvider adapter={createBrowserHost()}>
+              <ManagementSessionProvider>
+                <AuthBoundary>
+                  <BrowserConsoleApp />
+                </AuthBoundary>
+              </ManagementSessionProvider>
+            </HostProvider>
+          ) : (
+            <DesktopConnectionApp />
+          )}
+        </Suspense>
         <AppToastViewport />
       </UiLocaleProvider>
     </UiThemeProvider>

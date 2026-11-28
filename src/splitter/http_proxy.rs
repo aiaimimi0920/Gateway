@@ -2,17 +2,18 @@ use super::{
     ManagedWorker, SplitterManager, WorkerRequestLease, SPLITTER_RELOAD_PATH, SPLITTER_STATUS_PATH,
 };
 use anyhow::anyhow;
-use axum::body::{to_bytes, Body};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::header::{
-    CONNECTION, HOST, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING,
-    UPGRADE,
+    CONNECTION, CONTENT_LENGTH, HOST, PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER,
+    TRANSFER_ENCODING, UPGRADE,
 };
 use axum::http::{HeaderName, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use futures::StreamExt;
+use http_body::Body as _;
 pub(super) async fn ensure_worker_available(
     State(manager): State<SplitterManager>,
     request: Request,
@@ -47,18 +48,24 @@ pub(super) async fn proxy_request(
     State(manager): State<SplitterManager>,
     request: Request<Body>,
 ) -> impl IntoResponse {
-    manager.reconcile_worker_processes().await;
-    let Some(worker) = manager.routing_worker() else {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(serde_json::json!({
-                "error": {
-                    "message": "Gateway splitter has no available worker",
-                    "code": "gateway_splitter_unavailable",
-                }
-            })),
-        )
-            .into_response();
+    let worker = match manager.routing_worker() {
+        Some(worker) => worker,
+        None => {
+            manager.reconcile_worker_processes().await;
+            let Some(worker) = manager.routing_worker() else {
+                return (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(serde_json::json!({
+                        "error": {
+                            "message": "Gateway splitter has no available worker",
+                            "code": "gateway_splitter_unavailable",
+                        }
+                    })),
+                )
+                    .into_response();
+            };
+            worker
+        }
     };
     let Some(lease) = worker.try_acquire_lease() else {
         return (
@@ -73,24 +80,53 @@ pub(super) async fn proxy_request(
             .into_response();
     };
 
+    let max_body_bytes = manager.max_request_body_bytes();
     let (parts, body) = request.into_parts();
-    let body_bytes = match to_bytes(body, manager.max_request_body_bytes()).await {
-        Ok(bytes) => bytes,
-        Err(error) => {
+    if let Some(declared_len) = parts
+        .headers
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<usize>().ok())
+    {
+        if declared_len > max_body_bytes {
             return (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 Json(serde_json::json!({
                     "error": {
-                        "message": format!("Request body too large: {}", error),
+                        "message": format!(
+                            "Request body too large: content-length {} exceeds limit {}",
+                            declared_len, max_body_bytes
+                        ),
                         "code": "request_too_large",
                     }
                 })),
             )
                 .into_response();
         }
+    }
+
+    let request_body = if body.is_end_stream() {
+        rquest::Body::default()
+    } else {
+        let mut total_bytes = 0usize;
+        let data_stream = body.into_data_stream().map(move |chunk| match chunk {
+            Ok(bytes) => {
+                total_bytes = total_bytes.saturating_add(bytes.len());
+                if total_bytes > max_body_bytes {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::InvalidData,
+                        format!("request body exceeded limit of {} bytes", max_body_bytes),
+                    ))
+                } else {
+                    Ok(bytes)
+                }
+            }
+            Err(error) => Err(std::io::Error::other(error)),
+        });
+        rquest::Body::wrap_stream(data_stream)
     };
 
-    match send_request_to_worker(&manager, worker.as_ref(), &parts, body_bytes, lease).await {
+    match send_request_to_worker(&manager, worker.as_ref(), &parts, request_body, lease).await {
         Ok(response) => response,
         Err(error) => {
             tracing::warn!(
@@ -116,7 +152,7 @@ async fn send_request_to_worker(
     manager: &SplitterManager,
     worker: &ManagedWorker,
     parts: &axum::http::request::Parts,
-    body_bytes: bytes::Bytes,
+    request_body: rquest::Body,
     lease: WorkerRequestLease,
 ) -> anyhow::Result<Response<Body>> {
     let target = format!(
@@ -139,9 +175,17 @@ async fn send_request_to_worker(
         }
     }
     builder = builder.header("x-gateway-splitter-worker-id", worker.id.as_str());
-    builder = builder.body(body_bytes);
+    builder = builder.body(request_body);
 
-    let upstream = builder.send().await?;
+    let upstream = match builder.send().await {
+        Ok(response) => response,
+        Err(error) => {
+            if error.is_connect() || !worker.status.read().can_receive_traffic() {
+                manager.reconcile_worker_processes().await;
+            }
+            return Err(error.into());
+        }
+    };
     let status = upstream.status();
     let upstream_headers = upstream.headers().clone();
     let stream = Box::pin(upstream.bytes_stream());

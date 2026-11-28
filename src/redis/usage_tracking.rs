@@ -173,6 +173,49 @@ pub async fn check_quota(
     })
 }
 
+/// Atomically verify `remaining >= estimated_tokens` and deduct `estimated_tokens` in a single
+/// Redis round-trip, preventing TOCTOU overdrafts under concurrent requests.
+pub async fn check_and_deduct_quota(
+    pool: &Pool,
+    credential_id: &str,
+    estimated_tokens: u64,
+) -> Result<QuotaCheckResult> {
+    static SCRIPT: std::sync::OnceLock<redis::Script> = std::sync::OnceLock::new();
+    let script = SCRIPT.get_or_init(|| {
+        redis::Script::new(
+            r#"
+            local raw = redis.call('GET', KEYS[1])
+            if not raw then
+                return {0, 0, 'quota_not_initialized'}
+            end
+            local remaining = tonumber(raw)
+            if not remaining then
+                return {0, 0, 'quota_corrupt'}
+            end
+            local needed = tonumber(ARGV[1])
+            if remaining < needed then
+                return {0, remaining, 'quota_exceeded'}
+            end
+            local after = redis.call('DECRBY', KEYS[1], needed)
+            return {1, after, ''}
+            "#,
+        )
+    });
+    let mut conn = pool.get().await.context("get redis connection")?;
+    let key = keys::quota_key(credential_id);
+    let (allowed, remaining, reason): (i64, i64, String) = script
+        .key(&key)
+        .arg(estimated_tokens as i64)
+        .invoke_async(&mut conn)
+        .await
+        .context("atomic check_and_deduct_quota")?;
+    Ok(QuotaCheckResult {
+        allowed: allowed == 1,
+        remaining_tokens: remaining,
+        reason: (!reason.is_empty()).then_some(reason),
+    })
+}
+
 /// Atomically deduct `tokens` from a credential's quota counter (DECRBY).
 /// Returns the new remaining value (may be negative).
 pub async fn deduct_quota(pool: &Pool, credential_id: &str, tokens: u64) -> Result<i64> {

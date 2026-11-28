@@ -1,7 +1,10 @@
+use std::cell::RefCell;
+use std::future::Future;
+
 use serde_json::{json, Value};
 
 use crate::protocol::canonical::{
-    CanonicalMessage, CanonicalRelayRequest, CanonicalTool, ContentPart, MessageRole,
+    CanonicalMessage, CanonicalRelayRequest, CanonicalTool, ContentPart, EndpointKind, MessageRole,
     ProtocolFamily,
 };
 
@@ -17,12 +20,93 @@ pub struct PackedAnthropicRequest {
     pub prompt_cache_telemetry: PromptCacheTelemetry,
 }
 
+/// Task-scoped single-pack cache so `stage_send` can inspect prompt-cache
+/// telemetry and dispatch the packed Anthropic JSON body without building the
+/// request body twice on the same attempt.
+#[derive(Debug)]
+pub(crate) struct CachedAnthropicPack {
+    model: String,
+    protocol_family: ProtocolFamily,
+    endpoint_kind: EndpointKind,
+    messages_len: usize,
+    tools_len: usize,
+    extra_len: usize,
+    raw_body_is_null: bool,
+    gateway_auto_cache: Option<Value>,
+    body: Option<Value>,
+}
+
+tokio::task_local! {
+    static CACHED_ANTHROPIC_PACK: RefCell<Option<CachedAnthropicPack>>;
+}
+
+pub(crate) fn prepare_cached_pack(
+    req: &CanonicalRelayRequest,
+    model: &str,
+    stream: bool,
+) -> (PromptCacheTelemetry, CachedAnthropicPack) {
+    let packed = pack_anthropic_with_telemetry(req, model, stream);
+    let cached = CachedAnthropicPack {
+        model: model.to_string(),
+        protocol_family: req.protocol_family,
+        endpoint_kind: req.endpoint_kind,
+        messages_len: req.messages.len(),
+        tools_len: req.tools.len(),
+        extra_len: req.extra.len(),
+        raw_body_is_null: req.raw_body.is_null(),
+        gateway_auto_cache: req.extra.get("gateway_auto_cache").cloned(),
+        body: Some(packed.body),
+    };
+    (packed.prompt_cache_telemetry, cached)
+}
+
+pub(crate) async fn with_cached_pack<F: Future>(
+    cached: Option<CachedAnthropicPack>,
+    fut: F,
+) -> F::Output {
+    match cached {
+        Some(cached) => {
+            CACHED_ANTHROPIC_PACK
+                .scope(RefCell::new(Some(cached)), fut)
+                .await
+        }
+        None => fut.await,
+    }
+}
+
+fn try_take_cached_pack(req: &CanonicalRelayRequest, model: &str) -> Option<Value> {
+    CACHED_ANTHROPIC_PACK
+        .try_with(|slot| {
+            let mut borrow = slot.borrow_mut();
+            let entry = borrow.as_mut()?;
+            if entry.model == model
+                && entry.protocol_family == req.protocol_family
+                && entry.endpoint_kind == req.endpoint_kind
+                && entry.messages_len == req.messages.len()
+                && entry.tools_len == req.tools.len()
+                && entry.extra_len == req.extra.len()
+                && entry.raw_body_is_null == req.raw_body.is_null()
+                && entry.gateway_auto_cache.as_ref() == req.extra.get("gateway_auto_cache")
+            {
+                entry.body.take()
+            } else {
+                None
+            }
+        })
+        .ok()
+        .flatten()
+}
+
 // ---------------------------------------------------------------------------
 // pack_anthropic
 // ---------------------------------------------------------------------------
 
 /// Pack a [`CanonicalRelayRequest`] into an Anthropic /v1/messages JSON body.
 pub fn pack_anthropic(req: &CanonicalRelayRequest, model: &str, stream: bool) -> Value {
+    if let Some(mut cached_body) = try_take_cached_pack(req, model) {
+        cached_body["stream"] = Value::Bool(stream);
+        return cached_body;
+    }
     pack_anthropic_with_telemetry(req, model, stream).body
 }
 
@@ -41,7 +125,8 @@ pub fn pack_anthropic_with_telemetry(
 ) -> PackedAnthropicRequest {
     let mut body = build_anthropic_request_body(req, model, stream);
     let client_has_cache_control = has_existing_cache_control(&body);
-    let auto_cache_applied = apply_auto_cache_markers(&mut body, model);
+    let auto_cache_applied =
+        apply_auto_cache_markers_with_known_state(&mut body, model, client_has_cache_control);
     strip_gateway_auto_cache_controls(&mut body);
 
     PackedAnthropicRequest {
@@ -53,6 +138,15 @@ pub fn pack_anthropic_with_telemetry(
     }
 }
 
+fn preserved_native_messages(req: &CanonicalRelayRequest) -> Option<&Value> {
+    if req.protocol_family != ProtocolFamily::Anthropic {
+        return None;
+    }
+    let raw_messages = req.raw_body.get("messages")?;
+    let original_messages = super::normalize::normalize_raw_messages(&req.raw_body).ok()?;
+    (original_messages == req.messages).then_some(raw_messages)
+}
+
 fn build_anthropic_request_body(req: &CanonicalRelayRequest, model: &str, stream: bool) -> Value {
     let translated =
         crate::protocol::generation_parameters::for_target(req, ProtocolFamily::Anthropic);
@@ -60,12 +154,21 @@ fn build_anthropic_request_body(req: &CanonicalRelayRequest, model: &str, stream
     // Separate system message from conversation history.
     let canonical_system = req.messages.iter().find(|m| m.role == MessageRole::System);
 
-    let json_messages: Vec<Value> = req
-        .messages
-        .iter()
-        .filter(|m| m.role != MessageRole::System)
-        .map(pack_anthropic_message)
-        .collect();
+    // Reuse native message blocks only while the canonical policy result is
+    // unchanged. Checking before packing avoids allocating `json_messages`,
+    // cloning `raw_body`, or running `serde_json::to_value` twice.
+    let (messages_value, native_messages_preserved) =
+        if let Some(raw_messages) = preserved_native_messages(req) {
+            (raw_messages.clone(), true)
+        } else {
+            let json_messages: Vec<Value> = req
+                .messages
+                .iter()
+                .filter(|m| m.role != MessageRole::System)
+                .map(pack_anthropic_message)
+                .collect();
+            (Value::Array(json_messages), false)
+        };
 
     // max_tokens is REQUIRED by Anthropic — default to 4096.
     let max_tokens = req
@@ -76,26 +179,10 @@ fn build_anthropic_request_body(req: &CanonicalRelayRequest, model: &str, stream
 
     let mut body = json!({
         "model": model,
-        "messages": json_messages,
+        "messages": messages_value,
         "max_tokens": max_tokens,
         "stream": stream,
     });
-    // Reuse native message blocks only while the canonical policy result is
-    // unchanged. This preserves in-sequence system/unknown block fields without
-    // bypassing filtering or tool transformations that actually changed messages.
-    let mut native_messages_preserved = false;
-    if req.protocol_family == ProtocolFamily::Anthropic {
-        if let Ok(original) = super::normalize::normalize_messages(req.raw_body.clone()) {
-            if serde_json::to_value(&original.messages).ok()
-                == serde_json::to_value(&req.messages).ok()
-            {
-                if let Some(messages) = req.raw_body.get("messages") {
-                    body["messages"] = messages.clone();
-                    native_messages_preserved = true;
-                }
-            }
-        }
-    }
 
     if req.protocol_family == ProtocolFamily::Anthropic {
         if let Some(raw_system) = req.raw_body.get("system") {
@@ -179,11 +266,6 @@ fn value_contains_cache_control(value: &Value) -> bool {
         Value::Array(values) => values.iter().any(value_contains_cache_control),
         _ => false,
     }
-}
-
-fn apply_auto_cache_markers(body: &mut Value, model: &str) -> bool {
-    let client_has_cache_control = has_existing_cache_control(body);
-    apply_auto_cache_markers_with_known_state(body, model, client_has_cache_control)
 }
 
 fn apply_auto_cache_markers_with_known_state(

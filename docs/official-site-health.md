@@ -30,9 +30,7 @@
 | `azure-status` | https://azure.status.microsoft/en-us/status | 同路径 HTML 区域矩阵 | Azure OpenAI Service，按 zone 和 region 分别显示 |
 | `qwen-status` | https://status.aliyun.com/ | `/api/status/listEventInProgress` | 阿里云公开公告；百炼产品/地域覆盖未确认，不推断模型健康 |
 
-目录扩展的官方来源、联网证据和暂不能可靠接入的服务商见
-[服务商健康覆盖核查](official-site-health-coverage.md)；后续五家实现见
-[剩余官方状态站适配](official-site-health-remaining.md)。目前共 20 个官方适配器。
+当前共内置上述 20 个经官方公开状态页核验的只读适配器；缺少可靠公开 API 状态源或仅提供网页前端状态的服务商不伪造官方状态适配器。
 
 以上均为公开状态读取，不发模型推理请求。DeepSeek 的旧 Statuspage summary 已返回 404；
 OpenRouter 的旧 summary 返回 403，不能套统一路径。NVIDIA 使用 NGC 官方状态站，

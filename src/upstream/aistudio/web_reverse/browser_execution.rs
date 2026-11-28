@@ -62,7 +62,7 @@ impl UpstreamClient {
             .map(Duration::from_secs)
             .unwrap_or(Duration::from_secs(420));
         let request_timeout = self.timeout.max(browser_worker_timeout);
-        let result = if let Some(result) = self
+        let (result, from_remote_executor) = if let Some(result) = self
             .execute_remote_browser_executor(
                 aistudio_web::AISTUDIO_BROWSER_EXECUTOR_PROVIDER_KEY,
                 remote_provider_account_id,
@@ -75,16 +75,21 @@ impl UpstreamClient {
             )
             .await?
         {
-            serde_json::from_value::<AIStudioBrowserWorkerResult>(result).map_err(|error| {
-                GatewayError::server_error(format!(
-                    "Failed to parse remote AI Studio browser worker result: {error}"
-                ))
-                .with_provider(provider)
-                .with_code("aistudio_remote_result_parse_failed")
-            })?
+            let parsed =
+                serde_json::from_value::<AIStudioBrowserWorkerResult>(result).map_err(|error| {
+                    GatewayError::server_error(format!(
+                        "Failed to parse remote AI Studio browser worker result: {error}"
+                    ))
+                    .with_provider(provider)
+                    .with_code("aistudio_remote_result_parse_failed")
+                })?;
+            (parsed, true)
         } else {
-            self.execute_aistudio_browser_worker(config, request_spec, request_timeout)
-                .await?
+            (
+                self.execute_aistudio_browser_worker(config, request_spec, request_timeout)
+                    .await?,
+                false,
+            )
         };
         if result.ok {
             if let Some(body_text) = result.body_text {
@@ -97,7 +102,16 @@ impl UpstreamClient {
                 return Ok(body_text);
             }
             if let Some(body_file_path) = result.body_file_path.as_deref() {
-                let body_text = tokio::fs::read_to_string(body_file_path)
+                if from_remote_executor {
+                    return Err(GatewayError::server_error(
+                        "Remote AI Studio browser executor must return inline bodyText or bodyBase64, not a local bodyFilePath.",
+                    )
+                    .with_provider(provider)
+                    .with_code("aistudio_remote_body_file_path_forbidden"));
+                }
+                let (safe_file, safe_dir) =
+                    validate_worker_body_file_path(body_file_path, provider)?;
+                let body_text = tokio::fs::read_to_string(&safe_file)
                     .await
                     .map_err(|error| {
                         GatewayError::server_error(format!(
@@ -114,10 +128,8 @@ impl UpstreamClient {
                     body_len = body_text.len(),
                     "aistudio browser request loaded body_file_path"
                 );
-                let _ = tokio::fs::remove_file(body_file_path).await;
-                if let Some(parent) = Path::new(body_file_path).parent() {
-                    let _ = tokio::fs::remove_dir_all(parent).await;
-                }
+                let _ = tokio::fs::remove_file(&safe_file).await;
+                let _ = tokio::fs::remove_dir_all(&safe_dir).await;
                 return Ok(body_text);
             }
             if let Some(body_base64) = result.body_base64 {
@@ -190,19 +202,22 @@ impl UpstreamClient {
             .with_code("aistudio_browser_worker_input_serialize_failed")
         })?;
 
-        // Declare before the child: on cancellation kill_on_drop runs before file cleanup.
+        // Declare before the child: on cancellation kill_on_drop and job/group termination run before file cleanup.
         let _result_cleanup = ResultCleanup(input.result_file_path.clone());
         let script_path = aistudio_browser_worker_script_path();
-        let mut child = Command::new(
+        let mut command = Command::new(
             std::env::var("AISTUDIO_BROWSER_NODE_BIN").unwrap_or_else(|_| "node".to_string()),
-        )
-        .arg(&script_path)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|error| {
+        );
+        command
+            .arg(&script_path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut tree_guard =
+            crate::upstream::producer_browser_worker_tree::ProcessTreeGuard::prepare(&mut command)
+                .ok();
+        let mut child = command.spawn().map_err(|error| {
             GatewayError::server_error(format!(
                 "Failed to launch AI Studio browser worker at {}: {error}",
                 script_path.display()
@@ -210,6 +225,9 @@ impl UpstreamClient {
             .with_provider(provider)
             .with_code("aistudio_browser_worker_spawn_failed")
         })?;
+        if let Some(guard) = tree_guard.as_mut() {
+            let _ = guard.attach(&child);
+        }
 
         if let Some(mut stdin) = child.stdin.take() {
             stdin.write_all(&stdin_json).await.map_err(|error| {
@@ -377,6 +395,42 @@ impl UpstreamClient {
 }
 
 struct ResultCleanup(Option<String>);
+
+fn validate_worker_body_file_path(
+    raw_path: &str,
+    provider: &str,
+) -> Result<(std::path::PathBuf, std::path::PathBuf), GatewayError> {
+    let canonical_temp = std::env::temp_dir()
+        .canonicalize()
+        .unwrap_or_else(|_| std::env::temp_dir());
+    let canonical_file = Path::new(raw_path).canonicalize().map_err(|error| {
+        GatewayError::server_error(format!(
+            "AI Studio Web reverse could not resolve browser worker body file at {raw_path}: {error}"
+        ))
+        .with_provider(provider)
+        .with_code("aistudio_web_reverse_body_file_read_failed")
+    })?;
+    let parent = canonical_file.parent().ok_or_else(|| {
+        GatewayError::server_error("AI Studio browser worker bodyFilePath has no parent directory")
+            .with_provider(provider)
+            .with_code("aistudio_web_reverse_body_file_invalid")
+    })?;
+    let valid_worker_subdir = canonical_file.starts_with(&canonical_temp)
+        && parent != canonical_temp
+        && parent
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("aistudio-browser-worker-"));
+    if !valid_worker_subdir {
+        return Err(GatewayError::server_error(format!(
+            "AI Studio browser worker returned an untrusted bodyFilePath outside its isolated temp directory: {raw_path}"
+        ))
+        .with_provider(provider)
+        .with_code("aistudio_web_reverse_body_file_invalid"));
+    }
+    let parent_dir = parent.to_path_buf();
+    Ok((canonical_file, parent_dir))
+}
 
 impl Drop for ResultCleanup {
     fn drop(&mut self) {

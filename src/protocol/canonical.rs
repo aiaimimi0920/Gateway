@@ -1,6 +1,11 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
+use std::sync::Arc;
+
+#[path = "canonical_audio.rs"]
+pub mod audio;
+pub use audio::{RawAudioUpload, RawAudioUploadScopeGuard};
 
 /// Protocol family of the incoming request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,7 +74,7 @@ pub enum MessageRole {
 /// The `#[serde(tag = "type")]` discriminant matches the wire format used by
 /// both OpenAI and Anthropic APIs, and mirrors the legacy TypeScript
 /// `CanonicalContentPart` union type.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ContentPart {
     Text {
@@ -105,7 +110,7 @@ impl ContentPart {
 }
 
 /// A tool call emitted by the assistant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CanonicalToolCall {
     pub id: Option<String>,
     /// The call type (e.g. `"function"`).
@@ -119,7 +124,7 @@ pub struct CanonicalToolCall {
 }
 
 /// A single message in the conversation history.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CanonicalMessage {
     pub role: MessageRole,
     pub content: Vec<ContentPart>,
@@ -141,7 +146,7 @@ impl CanonicalMessage {
 }
 
 /// A tool definition provided by the caller.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CanonicalTool {
     /// Tool type string (e.g. `"function"`).
     #[serde(rename = "type")]
@@ -223,6 +228,29 @@ impl CanonicalRelayRequest {
         parts.join("\n")
     }
 
+    /// Compute the UTF-8 byte length that `messages_text()` would produce (ignoring
+    /// whitespace-only emptiness checks accurately) with zero heap allocations.
+    pub fn messages_non_whitespace_byte_len(&self) -> usize {
+        let mut total_bytes = 0usize;
+        let mut non_empty_parts = 0usize;
+        let mut has_non_whitespace = false;
+        for msg in &self.messages {
+            for part in &msg.content {
+                if let Some(text) = part.as_text() {
+                    total_bytes = total_bytes.saturating_add(text.len());
+                    non_empty_parts += 1;
+                    if !has_non_whitespace && !text.trim().is_empty() {
+                        has_non_whitespace = true;
+                    }
+                }
+            }
+        }
+        if !has_non_whitespace {
+            return 0;
+        }
+        total_bytes.saturating_add(non_empty_parts.saturating_sub(1))
+    }
+
     /// Return the text of the first system message, if one exists.
     pub fn system_message(&self) -> Option<&str> {
         self.messages
@@ -230,6 +258,11 @@ impl CanonicalRelayRequest {
             .find(|m| m.role == MessageRole::System)
             .and_then(|m| m.content.first())
             .and_then(|p| p.as_text())
+    }
+
+    /// Return the scoped zero-copy audio upload carrier if registered for this request.
+    pub fn raw_audio_upload(&self) -> Option<Arc<RawAudioUpload>> {
+        audio::raw_audio_upload_from_body(&self.raw_body)
     }
 }
 
@@ -282,347 +315,5 @@ pub struct StreamChunk {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    // ------------------------------------------------------------------
-    // Helpers
-    // ------------------------------------------------------------------
-
-    fn make_request(messages: Vec<CanonicalMessage>) -> CanonicalRelayRequest {
-        CanonicalRelayRequest {
-            protocol_family: ProtocolFamily::OpenAi,
-            endpoint_kind: EndpointKind::ChatCompletions,
-            requested_model: Some("gpt-4o".to_string()),
-            stream: false,
-            messages,
-            tools: vec![],
-            tool_choice: None,
-            reasoning: None,
-            metadata: None,
-            raw_body: json!({}),
-            previous_response_id: None,
-            explicit_session_key: None,
-            extra: HashMap::new(),
-        }
-    }
-
-    fn text_msg(role: MessageRole, text: &str) -> CanonicalMessage {
-        CanonicalMessage {
-            role,
-            content: vec![ContentPart::Text {
-                text: text.to_string(),
-            }],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![],
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Serialisation round-trip
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn roundtrip_endpoint_kind() {
-        let cases = [
-            (EndpointKind::ChatCompletions, r#""chat_completions""#),
-            (EndpointKind::Completions, r#""completions""#),
-            (EndpointKind::Embeddings, r#""embeddings""#),
-            (EndpointKind::ImagesGenerations, r#""images_generations""#),
-            (EndpointKind::ImagesEdits, r#""images_edits""#),
-            (EndpointKind::MusicGenerations, r#""music_generations""#),
-            (EndpointKind::VideosGenerations, r#""videos_generations""#),
-            (
-                EndpointKind::AudioTranscriptions,
-                r#""audio_transcriptions""#,
-            ),
-            (EndpointKind::AudioSpeech, r#""audio_speech""#),
-            (EndpointKind::Messages, r#""messages""#),
-            (EndpointKind::Responses, r#""responses""#),
-            (EndpointKind::Search, r#""search""#),
-            (EndpointKind::Fetch, r#""fetch""#),
-            (EndpointKind::ResearchCreate, r#""research_create""#),
-            (EndpointKind::ResearchList, r#""research_list""#),
-            (EndpointKind::ResearchGet, r#""research_get""#),
-            (EndpointKind::CreditsBalance, r#""credits_balance""#),
-        ];
-        for (kind, expected_json) in cases {
-            let json = serde_json::to_string(&kind).unwrap();
-            assert_eq!(json, expected_json);
-            let decoded: EndpointKind = serde_json::from_str(&json).unwrap();
-            assert_eq!(decoded, kind);
-        }
-    }
-
-    #[test]
-    fn roundtrip_message_role() {
-        let cases = [
-            (MessageRole::System, r#""system""#),
-            (MessageRole::User, r#""user""#),
-            (MessageRole::Assistant, r#""assistant""#),
-            (MessageRole::Tool, r#""tool""#),
-        ];
-        for (role, expected_json) in cases {
-            let json = serde_json::to_string(&role).unwrap();
-            assert_eq!(json, expected_json);
-            let decoded: MessageRole = serde_json::from_str(&json).unwrap();
-            assert_eq!(decoded, role);
-        }
-    }
-
-    #[test]
-    fn roundtrip_content_part_text() {
-        let part = ContentPart::Text {
-            text: "hello world".to_string(),
-        };
-        let json = serde_json::to_string(&part).unwrap();
-        // Must contain the discriminant field
-        assert!(json.contains(r#""type":"text""#));
-        let decoded: ContentPart = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.as_text(), Some("hello world"));
-    }
-
-    #[test]
-    fn roundtrip_content_part_image_url() {
-        let part = ContentPart::ImageUrl {
-            image_url: "https://example.com/img.png".to_string(),
-            detail: Some("high".to_string()),
-        };
-        let json = serde_json::to_string(&part).unwrap();
-        assert!(json.contains(r#""type":"image_url""#));
-        let decoded: ContentPart = serde_json::from_str(&json).unwrap();
-        // Image variants don't return text
-        assert_eq!(decoded.as_text(), None);
-    }
-
-    #[test]
-    fn roundtrip_full_request() {
-        let req = make_request(vec![
-            text_msg(MessageRole::System, "You are a helpful assistant."),
-            text_msg(MessageRole::User, "Hello!"),
-        ]);
-        let json = serde_json::to_string(&req).unwrap();
-        let decoded: CanonicalRelayRequest = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.messages.len(), 2);
-        assert_eq!(decoded.requested_model.as_deref(), Some("gpt-4o"));
-        assert!(!decoded.stream);
-    }
-
-    #[test]
-    fn roundtrip_token_usage_default() {
-        let usage = TokenUsage::default();
-        let json = serde_json::to_string(&usage).unwrap();
-        let decoded: TokenUsage = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.prompt_tokens, 0);
-        assert_eq!(decoded.completion_tokens, 0);
-        assert_eq!(decoded.total_tokens, 0);
-    }
-
-    #[test]
-    fn roundtrip_stream_chunk() {
-        let chunk = StreamChunk {
-            delta_text: Some("delta".to_string()),
-            delta_tool_call: None,
-            model: Some("gpt-4o".to_string()),
-            usage: None,
-            finish_reason: None,
-        };
-        let json = serde_json::to_string(&chunk).unwrap();
-        let decoded: StreamChunk = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.delta_text.as_deref(), Some("delta"));
-        assert_eq!(decoded.model.as_deref(), Some("gpt-4o"));
-    }
-
-    // ------------------------------------------------------------------
-    // messages_text()
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn messages_text_joins_all_text_parts() {
-        let req = make_request(vec![
-            text_msg(MessageRole::System, "System prompt."),
-            text_msg(MessageRole::User, "User message."),
-            text_msg(MessageRole::Assistant, "Assistant reply."),
-        ]);
-        let text = req.messages_text();
-        assert_eq!(text, "System prompt.\nUser message.\nAssistant reply.");
-    }
-
-    #[test]
-    fn messages_text_skips_non_text_parts() {
-        let msg = CanonicalMessage {
-            role: MessageRole::User,
-            content: vec![
-                ContentPart::Text {
-                    text: "before".to_string(),
-                },
-                ContentPart::Json {
-                    value: json!({"key": "val"}),
-                },
-                ContentPart::Text {
-                    text: "after".to_string(),
-                },
-            ],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![],
-        };
-        let req = make_request(vec![msg]);
-        assert_eq!(req.messages_text(), "before\nafter");
-    }
-
-    #[test]
-    fn messages_text_empty_when_no_messages() {
-        let req = make_request(vec![]);
-        assert_eq!(req.messages_text(), "");
-    }
-
-    // ------------------------------------------------------------------
-    // system_message()
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn system_message_finds_first_system() {
-        let req = make_request(vec![
-            text_msg(MessageRole::System, "Be concise."),
-            text_msg(MessageRole::User, "Hello?"),
-        ]);
-        assert_eq!(req.system_message(), Some("Be concise."));
-    }
-
-    #[test]
-    fn system_message_returns_none_when_absent() {
-        let req = make_request(vec![text_msg(MessageRole::User, "Hello?")]);
-        assert_eq!(req.system_message(), None);
-    }
-
-    #[test]
-    fn system_message_returns_none_for_non_text_system_content() {
-        let msg = CanonicalMessage {
-            role: MessageRole::System,
-            content: vec![ContentPart::Json {
-                value: json!({"instructions": "be brief"}),
-            }],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![],
-        };
-        let req = make_request(vec![msg]);
-        // First content part is Json, not Text — should return None
-        assert_eq!(req.system_message(), None);
-    }
-
-    // ------------------------------------------------------------------
-    // extra field
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn extra_field_round_trips_arbitrary_json() {
-        let mut extra = HashMap::new();
-        extra.insert("temperature".to_string(), json!(0.7));
-        extra.insert("top_p".to_string(), json!(0.9));
-        extra.insert(
-            "vendor_flag".to_string(),
-            json!({"nested": true, "count": 3}),
-        );
-
-        let mut req = make_request(vec![text_msg(MessageRole::User, "hi")]);
-        req.extra = extra.clone();
-
-        let json = serde_json::to_string(&req).unwrap();
-        let decoded: CanonicalRelayRequest = serde_json::from_str(&json).unwrap();
-
-        assert_eq!(decoded.extra["temperature"], json!(0.7));
-        assert_eq!(decoded.extra["top_p"], json!(0.9));
-        assert_eq!(
-            decoded.extra["vendor_flag"],
-            json!({"nested": true, "count": 3})
-        );
-    }
-
-    #[test]
-    fn extra_field_defaults_to_empty_map_when_absent() {
-        // Build a JSON string that deliberately omits the `extra` field
-        let json_str = r#"{
-            "protocol_family": "open_ai",
-            "endpoint_kind": "chat_completions",
-            "requested_model": null,
-            "stream": false,
-            "messages": [],
-            "tools": [],
-            "tool_choice": null,
-            "reasoning": null,
-            "metadata": null,
-            "raw_body": {},
-            "previous_response_id": null,
-            "explicit_session_key": null
-        }"#;
-        let decoded: CanonicalRelayRequest = serde_json::from_str(json_str).unwrap();
-        assert!(decoded.extra.is_empty());
-    }
-
-    // ------------------------------------------------------------------
-    // CanonicalMessage::text_content()
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn text_content_joins_text_parts_only() {
-        let msg = CanonicalMessage {
-            role: MessageRole::User,
-            content: vec![
-                ContentPart::Text {
-                    text: "part one".to_string(),
-                },
-                ContentPart::Raw {
-                    value: json!("ignored"),
-                },
-                ContentPart::Text {
-                    text: "part two".to_string(),
-                },
-            ],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![],
-        };
-        assert_eq!(msg.text_content(), "part one\npart two");
-    }
-
-    #[test]
-    fn text_content_empty_for_no_content() {
-        let msg = CanonicalMessage {
-            role: MessageRole::User,
-            content: vec![],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![],
-        };
-        assert_eq!(msg.text_content(), "");
-    }
-
-    // ------------------------------------------------------------------
-    // ContentPart::as_text()
-    // ------------------------------------------------------------------
-
-    #[test]
-    fn as_text_returns_str_for_text_variant() {
-        let part = ContentPart::Text {
-            text: "hello".to_string(),
-        };
-        assert_eq!(part.as_text(), Some("hello"));
-    }
-
-    #[test]
-    fn as_text_returns_none_for_other_variants() {
-        let image = ContentPart::ImageUrl {
-            image_url: "http://x.com/img.jpg".to_string(),
-            detail: None,
-        };
-        let json_part = ContentPart::Json { value: json!(42) };
-        let raw = ContentPart::Raw { value: json!(null) };
-        assert_eq!(image.as_text(), None);
-        assert_eq!(json_part.as_text(), None);
-        assert_eq!(raw.as_text(), None);
-    }
-}
+#[path = "canonical_tests.rs"]
+mod tests;

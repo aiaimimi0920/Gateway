@@ -54,7 +54,9 @@ mod stream_failure;
 mod streaming;
 mod timestamps;
 
-pub use audit_begin::{begin_request_audit, snapshot_request_audit};
+pub use audit_begin::{
+    begin_request_audit, snapshot_request_audit, snapshot_request_audit_without_payload,
+};
 pub(super) use audit_persistence::finish_stored_response_audit;
 pub use buffered::{run, run_non_json_success};
 pub(super) use cancelled::run_cancelled;

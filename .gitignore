@@ -6,6 +6,11 @@
 /apps/desktop/src-tauri/target/
 /apps/desktop/target/
 **/*.rs.bk
+**/*.bak
+**/*.stackdump
+/0
+/-
+/out.json
 
 # Node dependencies and generated frontend output
 /node_modules/

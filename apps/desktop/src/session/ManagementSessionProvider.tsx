@@ -187,6 +187,8 @@ export function ManagementSessionProvider({
   );
 
   useLayoutEffect(() => {
+    // Suspense can reconnect layout effects without changing the verified host.
+    if (hostEpochRef.current === hostEpoch) return;
     hostEpochRef.current = hostEpoch;
     setBootstrapStatus(null);
     setManagementToken(null);

@@ -44,15 +44,19 @@ impl LocalRuntime {
             version: before.map(|row| row.version.clone()),
             protected: false,
         };
+        invalidate_owner_healthy_cache(&self.owner);
         // Checkpoint capture and the normal writer are joined by the existing expected-payload CAS.
-        self.update_model(expected.identity.clone(), Some(input), Some(&expected))
+        let updated = self
+            .update_model(expected.identity.clone(), Some(input), Some(&expected))
             .await?
             .map(|row| {
                 let version = serde_json::to_string(&row)
                     .map_err(|_| GatewayError::server_error("Cannot encode health checkpoint"))?;
                 Ok(HealthRow { row, version })
             })
-            .transpose()
+            .transpose();
+        invalidate_owner_healthy_cache(&self.owner);
+        updated
     }
     pub(crate) async fn read_health_row(
         &self,
@@ -79,6 +83,7 @@ impl LocalRuntime {
         expected: &HealthRow,
         before: Option<&HealthRow>,
     ) -> Result<(), GatewayError> {
+        invalidate_owner_healthy_cache(&self.owner);
         let mut row = before
             .map(|row| row.row.clone())
             .unwrap_or_else(|| expected.row.clone());
@@ -89,9 +94,11 @@ impl LocalRuntime {
         sqlx::query("UPDATE credential_model_states SET payload=?,updated=json_extract(?,'$.updatedAt') WHERE id=? AND payload=?")
             .bind(&payload).bind(&payload).bind(&expected.row.id).bind(&expected.version)
             .execute(&self.pool).await.map_err(storage_error)?;
+        invalidate_owner_healthy_cache(&self.owner);
         Ok(())
     }
     pub(crate) async fn reset_provider_health(&self, provider: &str) -> Result<(), GatewayError> {
+        invalidate_owner_healthy_cache(&self.owner);
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
@@ -122,6 +129,8 @@ impl LocalRuntime {
                 cursor = id;
             }
         }
-        tx.commit().await.map_err(storage_error)
+        tx.commit().await.map_err(storage_error)?;
+        invalidate_owner_healthy_cache(&self.owner);
+        Ok(())
     }
 }

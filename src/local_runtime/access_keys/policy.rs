@@ -201,8 +201,19 @@ impl LocalRuntime {
             }
         }
         // A JSON field update cannot overwrite a concurrent revocation/rotation.
-        sqlx::query("UPDATE local_access_keys SET payload = json_set(payload, '$.lastUsedAt', ?) WHERE id = ?")
-            .bind(now()).bind(&key.id).execute(&self.pool).await.map_err(storage_error)?;
+        // Always persist immediately on first use (`last_used_at.is_none()`) or key edits,
+        // while throttling burst SQLite write-lock commits within a 60s window.
+        if should_write_last_used(&self.owner, &key) {
+            sqlx::query(
+                "UPDATE local_access_keys SET payload = json_set(payload, '$.lastUsedAt', ?) WHERE id = ?",
+            )
+            .bind(now())
+            .bind(&key.id)
+            .execute(&self.pool)
+            .await
+            .map_err(storage_error)?;
+            note_last_used_written(&self.owner, &key.id, &key.updated_at);
+        }
         Ok(Some(AuthenticatedSession {
             project_id: key.resolved_project_id,
             tenant_id: key.resolved_tenant_id,
@@ -294,6 +305,48 @@ fn endpoint_scope(request: &AuthRequest) -> String {
         }
     }
     request.path.trim_start_matches("/v1/").replace('/', ".")
+}
+
+const LAST_USED_THROTTLE_TTL: std::time::Duration = std::time::Duration::from_secs(60);
+const MAX_LAST_USED_THROTTLE_ENTRIES: usize = 10_000;
+
+static LAST_USED_THROTTLE: std::sync::LazyLock<
+    dashmap::DashMap<(String, String), (std::time::Instant, String)>,
+> = std::sync::LazyLock::new(Default::default);
+
+fn should_write_last_used(owner: &str, key: &GatewayAccessKeyView) -> bool {
+    if key.last_used_at.is_none() {
+        return true;
+    }
+    let cache_key = (owner.to_owned(), key.id.clone());
+    let Some(entry) = LAST_USED_THROTTLE.get(&cache_key) else {
+        return true;
+    };
+    let (written_at, ref seen_updated_at) = *entry.value();
+    seen_updated_at != &key.updated_at || written_at.elapsed() >= LAST_USED_THROTTLE_TTL
+}
+
+fn note_last_used_written(owner: &str, key_id: &str, updated_at: &str) {
+    let now = std::time::Instant::now();
+    if LAST_USED_THROTTLE.len() >= MAX_LAST_USED_THROTTLE_ENTRIES {
+        LAST_USED_THROTTLE.retain(|_, (written_at, _)| {
+            now.saturating_duration_since(*written_at) < LAST_USED_THROTTLE_TTL
+        });
+        if LAST_USED_THROTTLE.len() >= MAX_LAST_USED_THROTTLE_ENTRIES {
+            let victims: Vec<(String, String)> = LAST_USED_THROTTLE
+                .iter()
+                .take(64)
+                .map(|entry| entry.key().clone())
+                .collect();
+            for victim in victims {
+                LAST_USED_THROTTLE.remove(&victim);
+            }
+        }
+    }
+    LAST_USED_THROTTLE.insert(
+        (owner.to_owned(), key_id.to_owned()),
+        (now, updated_at.to_owned()),
+    );
 }
 
 pub fn local_key_id<'a>(

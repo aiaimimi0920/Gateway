@@ -6,12 +6,21 @@ use super::*;
 ///
 /// Pattern rules (evaluated in order):
 /// 1. `"*"` — matches everything.
-/// 2. If the pattern ends with `"*"` → prefix match on `pattern[..len-1]`.
-/// 3. If the pattern starts with `"*"` → suffix match on `pattern[1..]`.
-/// 4. Otherwise → exact match.
+/// 2. If the pattern starts and ends with `"*"` (with no interior `"*"`) → substring match.
+/// 3. If the pattern ends with `"*"` → prefix match on `pattern[..len-1]`.
+/// 4. If the pattern starts with `"*"` → suffix match on `pattern[1..]`.
+/// 5. Otherwise → exact match.
 pub(super) fn glob_match(pattern: &str, model: &str) -> bool {
     if pattern == "*" {
         return true;
+    }
+    if let Some(inner) = pattern
+        .strip_prefix('*')
+        .and_then(|rest| rest.strip_suffix('*'))
+    {
+        if !inner.contains('*') {
+            return model.contains(inner);
+        }
     }
     if let Some(prefix) = pattern.strip_suffix('*') {
         return model.starts_with(prefix);
@@ -20,6 +29,39 @@ pub(super) fn glob_match(pattern: &str, model: &str) -> bool {
         return model.ends_with(suffix);
     }
     pattern == model
+}
+
+/// Stack-backed normalized model name for the common ASCII <= 128-byte fast path.
+enum NormalizedModelName {
+    Inline { buf: [u8; 128], len: usize },
+    Heap(String),
+}
+
+impl NormalizedModelName {
+    #[inline]
+    fn new(name: &str) -> Self {
+        if name.is_ascii() && name.len() <= 128 {
+            let mut buf = [0u8; 128];
+            let mut len = 0;
+            for &b in name.as_bytes() {
+                if b != b'-' && b != b'.' && b != b'_' {
+                    buf[len] = b.to_ascii_lowercase();
+                    len += 1;
+                }
+            }
+            Self::Inline { buf, len }
+        } else {
+            Self::Heap(normalize_model_name(name))
+        }
+    }
+
+    #[inline]
+    fn as_str(&self) -> &str {
+        match self {
+            Self::Inline { buf, len } => std::str::from_utf8(&buf[..*len]).unwrap_or_default(),
+            Self::Heap(value) => value.as_str(),
+        }
+    }
 }
 
 pub(crate) fn normalized_alias_conflicts(
@@ -80,20 +122,20 @@ pub(super) fn resolve_alias_inner(guard: &RouteConfigInner, model: &str) -> Opti
         return Some(target.to_string());
     }
 
-    let norm_input = normalize_model_name(model);
-    if let Some(target) = guard.normalized_aliases.get(&norm_input) {
+    let norm_input = NormalizedModelName::new(model);
+    let norm_str = norm_input.as_str();
+    if let Some(target) = guard.normalized_aliases.get(norm_str) {
         return Some(target.clone());
     }
 
-    if norm_input.len() >= 3 {
+    if norm_str.len() >= 3 {
         let keys = &guard.sorted_normalized_keys;
-        let start = keys.partition_point(|(k, _)| k.as_str() < norm_input.as_str());
+        let start = keys.partition_point(|(k, _)| k.as_str() < norm_str);
         let mut best: Option<&str> = None;
         for (k, v) in &keys[start..] {
-            if k.starts_with(&norm_input) {
-                if best.is_none() {
-                    best = Some(v.as_str());
-                }
+            if k.starts_with(norm_str) {
+                best = Some(v.as_str());
+                break;
             } else {
                 break;
             }
@@ -104,4 +146,25 @@ pub(super) fn resolve_alias_inner(guard: &RouteConfigInner, model: &str) -> Opti
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glob_substring_and_normalized_stack_fast_path_preserve_semantics() {
+        assert!(glob_match("*sonnet*", "claude-3-7-sonnet-latest"));
+        assert!(glob_match("*sonnet*", "sonnet"));
+        assert!(!glob_match("*sonnet*", "claude-opus-4"));
+        assert_eq!(
+            NormalizedModelName::new("Claude-Opus_4.6").as_str(),
+            "claudeopus46"
+        );
+        let long_name = format!("Model-{}-End", "A_b.".repeat(40));
+        assert_eq!(
+            NormalizedModelName::new(&long_name).as_str(),
+            normalize_model_name(&long_name)
+        );
+    }
 }
