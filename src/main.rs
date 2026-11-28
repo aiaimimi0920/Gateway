@@ -1,8 +1,14 @@
 use neuro_gateway::config::{Config, GatewayRuntimeRole};
 mod local_installation;
 
+#[cfg(any(windows, target_os = "linux"))]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 const DEFAULT_TOKIO_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+const DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
 const MIN_TOKIO_WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
+const DEFAULT_TOKIO_MAX_BLOCKING_THREADS: usize = 64;
 
 fn maybe_handle_meta_cli() -> bool {
     let mut args = std::env::args();
@@ -47,8 +53,20 @@ Meta options:
 }
 
 fn parse_tokio_worker_stack_bytes(raw: Option<&str>) -> Result<usize, String> {
+    parse_tokio_worker_stack_bytes_for_mode(raw, false)
+}
+
+fn parse_tokio_worker_stack_bytes_for_mode(
+    raw: Option<&str>,
+    desktop_managed: bool,
+) -> Result<usize, String> {
+    let default_bytes = if desktop_managed {
+        DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES
+    } else {
+        DEFAULT_TOKIO_WORKER_STACK_BYTES
+    };
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_TOKIO_WORKER_STACK_BYTES);
+        return Ok(default_bytes);
     };
 
     let parsed = raw
@@ -61,6 +79,39 @@ fn parse_tokio_worker_stack_bytes(raw: Option<&str>) -> Result<usize, String> {
         ));
     }
 
+    Ok(parsed)
+}
+
+fn resolve_tokio_worker_threads(
+    raw: Option<&str>,
+    desktop_managed: bool,
+    available_parallelism: usize,
+) -> Result<Option<usize>, String> {
+    if let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) {
+        let parsed = raw
+            .parse::<usize>()
+            .map_err(|error| format!("invalid integer '{raw}': {error}"))?;
+        if parsed == 0 {
+            return Err("value 0 must be at least 1".to_string());
+        }
+        return Ok(Some(parsed));
+    }
+    if desktop_managed {
+        return Ok(Some(available_parallelism.clamp(2, 4)));
+    }
+    Ok(None)
+}
+
+fn resolve_tokio_max_blocking_threads(raw: Option<&str>) -> Result<usize, String> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(DEFAULT_TOKIO_MAX_BLOCKING_THREADS);
+    };
+    let parsed = raw
+        .parse::<usize>()
+        .map_err(|error| format!("invalid integer '{raw}': {error}"))?;
+    if parsed == 0 {
+        return Err("value 0 must be at least 1".to_string());
+    }
     Ok(parsed)
 }
 
@@ -96,39 +147,84 @@ fn main() -> anyhow::Result<()> {
 
     let _ = rustls::crypto::ring::default_provider().install_default();
     let local_data_lease = local_installation::configure()?;
+    let desktop_managed = std::env::var("GATEWAY_DESKTOP_MANAGED").as_deref() == Ok("1");
     // Desktop-managed instances receive a complete, isolated environment.
     // Do not discover another deployment's .env in the package or its parents.
-    if local_data_lease.is_none() && std::env::var("GATEWAY_DESKTOP_MANAGED").as_deref() != Ok("1")
-    {
+    if local_data_lease.is_none() && !desktop_managed {
         dotenvy::dotenv().ok();
     }
 
-    let worker_stack_bytes = match parse_tokio_worker_stack_bytes(
+    let default_stack_bytes = if desktop_managed {
+        DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES
+    } else {
+        DEFAULT_TOKIO_WORKER_STACK_BYTES
+    };
+    let worker_stack_bytes = match parse_tokio_worker_stack_bytes_for_mode(
         std::env::var("GATEWAY_TOKIO_WORKER_STACK_BYTES")
             .ok()
             .as_deref(),
+        desktop_managed,
     ) {
         Ok(bytes) => bytes,
         Err(error) => {
             eprintln!(
-                "Invalid GATEWAY_TOKIO_WORKER_STACK_BYTES override ({error}); falling back to default {} bytes.",
-                DEFAULT_TOKIO_WORKER_STACK_BYTES
+                "Invalid GATEWAY_TOKIO_WORKER_STACK_BYTES override ({error}); falling back to default {default_stack_bytes} bytes."
             );
-            DEFAULT_TOKIO_WORKER_STACK_BYTES
+            default_stack_bytes
         }
     };
-    let runtime = tokio::runtime::Builder::new_multi_thread()
+    let available_parallelism = std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(4);
+    let worker_threads = match resolve_tokio_worker_threads(
+        std::env::var("GATEWAY_TOKIO_WORKER_THREADS")
+            .ok()
+            .as_deref(),
+        desktop_managed,
+        available_parallelism,
+    ) {
+        Ok(threads) => threads,
+        Err(error) => {
+            eprintln!("Invalid GATEWAY_TOKIO_WORKER_THREADS override ({error}); using default.");
+            if desktop_managed {
+                Some(available_parallelism.clamp(2, 4))
+            } else {
+                None
+            }
+        }
+    };
+    let max_blocking_threads = match resolve_tokio_max_blocking_threads(
+        std::env::var("GATEWAY_TOKIO_MAX_BLOCKING_THREADS")
+            .ok()
+            .as_deref(),
+    ) {
+        Ok(limit) => limit,
+        Err(error) => {
+            eprintln!(
+                "Invalid GATEWAY_TOKIO_MAX_BLOCKING_THREADS override ({error}); falling back to {DEFAULT_TOKIO_MAX_BLOCKING_THREADS}."
+            );
+            DEFAULT_TOKIO_MAX_BLOCKING_THREADS
+        }
+    };
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder
         .enable_all()
         .thread_stack_size(worker_stack_bytes)
-        .build()?;
+        .max_blocking_threads(max_blocking_threads);
+    if let Some(threads) = worker_threads {
+        builder.worker_threads(threads);
+    }
+    let runtime = builder.build()?;
     runtime.block_on(async_main(worker_stack_bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_tokio_worker_stack_bytes, DEFAULT_TOKIO_WORKER_STACK_BYTES,
-        MIN_TOKIO_WORKER_STACK_BYTES,
+        parse_tokio_worker_stack_bytes, parse_tokio_worker_stack_bytes_for_mode,
+        resolve_tokio_max_blocking_threads, resolve_tokio_worker_threads,
+        DEFAULT_TOKIO_MAX_BLOCKING_THREADS, DEFAULT_TOKIO_WORKER_STACK_BYTES,
+        DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES, MIN_TOKIO_WORKER_STACK_BYTES,
     };
 
     #[test]
@@ -136,6 +232,31 @@ mod tests {
         assert_eq!(
             parse_tokio_worker_stack_bytes(None).expect("default stack bytes"),
             DEFAULT_TOKIO_WORKER_STACK_BYTES
+        );
+        assert_eq!(
+            parse_tokio_worker_stack_bytes_for_mode(None, true)
+                .expect("desktop-managed stack bytes"),
+            DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES
+        );
+    }
+
+    #[test]
+    fn tokio_thread_pool_bounds_desktop_sidecar_and_blocking_pool() {
+        assert_eq!(
+            resolve_tokio_worker_threads(None, true, 16).expect("desktop worker threads"),
+            Some(4)
+        );
+        assert_eq!(
+            resolve_tokio_worker_threads(None, false, 16).expect("server worker threads"),
+            None
+        );
+        assert_eq!(
+            resolve_tokio_worker_threads(Some("6"), true, 16).expect("explicit worker override"),
+            Some(6)
+        );
+        assert_eq!(
+            resolve_tokio_max_blocking_threads(None).expect("default max blocking"),
+            DEFAULT_TOKIO_MAX_BLOCKING_THREADS
         );
     }
 

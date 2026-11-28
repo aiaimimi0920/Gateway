@@ -26,7 +26,7 @@ pub use normalize::{
     normalize_embeddings, normalize_legacy_completions,
 };
 pub use pack::pack_openai;
-pub(crate) use pack::pack_openai_message;
+pub(crate) use pack::{pack_chat_with, pack_openai_message};
 pub(crate) use response_builders::chat_usage;
 pub use response_builders::{
     build_chat_completions_delta, build_chat_completions_stop, build_chat_completions_success,

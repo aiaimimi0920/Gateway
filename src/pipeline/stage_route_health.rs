@@ -62,11 +62,12 @@ pub(super) async fn collect_candidate_health_snapshots(
             )
         })
         .collect::<Vec<_>>();
-    let (cached_quota, breaker_open) = tokio::join!(
-        route_health_cache::read_cached_quota_snapshots(&state.redis_pool, &quota_runtime_ids),
-        route_health_cache::read_breakers_open(&state.redis_pool, &breaker_runtime_ids),
-    );
-    let mut cached_quota = cached_quota.unwrap_or_else(|_| vec![None; quota_runtime_ids.len()]);
+    let (mut cached_quota, breaker_open) = read_quota_and_breakers_pipelined(
+        &state.redis_pool,
+        &quota_runtime_ids,
+        &breaker_runtime_ids,
+    )
+    .await;
     drop(quota_runtime_ids);
     drop(breaker_runtime_ids);
 
@@ -128,6 +129,85 @@ pub(super) async fn collect_candidate_health_snapshots(
         health_snapshots.insert(runtime_subject_id, health_snapshot);
     }
     (candidates, health_snapshots)
+}
+
+async fn read_quota_and_breakers_pipelined(
+    redis_pool: &deadpool_redis::Pool,
+    quota_runtime_ids: &[(&str, Option<&str>)],
+    breaker_runtime_ids: &[(&str, Option<&str>)],
+) -> (
+    Vec<Option<provider_quota::GatewayProviderQuotaView>>,
+    Vec<bool>,
+) {
+    if quota_runtime_ids.is_empty() {
+        return (
+            Vec::new(),
+            route_health_cache::read_breakers_open(redis_pool, breaker_runtime_ids).await,
+        );
+    }
+    if breaker_runtime_ids.is_empty() {
+        let quota = route_health_cache::read_cached_quota_snapshots(redis_pool, quota_runtime_ids)
+            .await
+            .unwrap_or_else(|_| vec![None; quota_runtime_ids.len()]);
+        return (quota, Vec::new());
+    }
+
+    let quota_keys: Vec<String> = quota_runtime_ids
+        .iter()
+        .map(|(account_id, credential_id)| {
+            credential_id
+                .map(crate::redis::keys::provider_credential_quota_snapshot_key)
+                .unwrap_or_else(|| crate::redis::keys::provider_quota_snapshot_key(account_id))
+        })
+        .collect();
+    let breaker_keys: Vec<String> = breaker_runtime_ids
+        .iter()
+        .map(|(account_id, credential_id)| {
+            credential_id
+                .map(crate::redis::keys::provider_credential_breaker_open_key)
+                .unwrap_or_else(|| crate::redis::keys::provider_breaker_open_key(account_id))
+        })
+        .collect();
+
+    let Ok(mut conn) = redis_pool.get().await else {
+        return (
+            vec![None; quota_runtime_ids.len()],
+            vec![false; breaker_runtime_ids.len()],
+        );
+    };
+
+    let mut pipe = redis::pipe();
+    pipe.cmd("MGET").arg(&quota_keys);
+    pipe.cmd("MGET").arg(&breaker_keys);
+
+    match pipe
+        .query_async::<(Vec<Option<String>>, Vec<Option<String>>)>(&mut conn)
+        .await
+    {
+        Ok((quota_values, breaker_values)) => {
+            let quotas = if quota_values.len() == quota_runtime_ids.len() {
+                quota_values
+                    .into_iter()
+                    .map(|value| value.and_then(|raw| serde_json::from_str(&raw).ok()))
+                    .collect()
+            } else {
+                vec![None; quota_runtime_ids.len()]
+            };
+            let breakers = if breaker_values.len() == breaker_runtime_ids.len() {
+                breaker_values
+                    .into_iter()
+                    .map(|value| value.is_some())
+                    .collect()
+            } else {
+                vec![false; breaker_runtime_ids.len()]
+            };
+            (quotas, breakers)
+        }
+        Err(_) => (
+            vec![None; quota_runtime_ids.len()],
+            vec![false; breaker_runtime_ids.len()],
+        ),
+    }
 }
 
 #[cfg(test)]

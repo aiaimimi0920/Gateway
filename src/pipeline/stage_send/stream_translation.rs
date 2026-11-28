@@ -37,11 +37,16 @@ pub(super) fn translate(
         &attempt.effective_payload,
         ctx.canonical_req.endpoint_kind,
     );
+    let amd_radeon_messages = crate::protocol::amd_radeon::messages::selected(
+        &attempt.effective_payload,
+        ctx.canonical_req.endpoint_kind,
+    );
     let responses_observer =
         responses_wire::observer(&attempt.effective_payload, ctx.canonical_req.endpoint_kind);
     let (byte_stream, stream_usage_handle) = if candidate.adapter == "kiro_compatible" {
         (byte_stream, None)
     } else if sensenova_messages
+        || amd_radeon_messages
         || crate::protocol::commandcode::messages::selected(&attempt.effective_payload)
     {
         let (stream, handle) = crate::upstream::stream::tap_messages_usage_with_error(byte_stream);
@@ -67,6 +72,7 @@ pub(super) fn translate(
     if !tools_were_injected
         && (candidate.payload.is_discovered_native(&ctx.canonical_req)
             || sensenova_messages
+            || amd_radeon_messages
             || crate::protocol::sensenova::native_responses::selected(
                 &attempt.effective_payload,
                 ctx.canonical_req.endpoint_kind,
@@ -89,6 +95,14 @@ pub(super) fn translate(
         tools_were_injected,
     );
 
+    let lazy_messages_text = |detect_tools: bool| {
+        detect_tools.then(|| {
+            original_messages_text
+                .clone()
+                .unwrap_or_else(|| ctx.canonical_req.messages_text())
+        })
+    };
+
     // Detect directly only when the upstream already speaks
     // OpenAI chat SSE. Other paths detect after normalization.
     let byte_stream: ByteStream = if tool_detection_placement.on_raw_openai() {
@@ -99,7 +113,7 @@ pub(super) fn translate(
             &reply_model,
             original_tools.clone(),
             original_tool_choice.clone(),
-            Some(original_messages_text.clone()),
+            lazy_messages_text(true),
         )
     } else {
         byte_stream
@@ -177,7 +191,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             )
         } else if ctx.canonical_req.endpoint_kind == EndpointKind::ChatCompletions
             && candidate.adapter == "anthropic_compatible"
@@ -198,7 +212,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             )
         } else if ctx.canonical_req.endpoint_kind == EndpointKind::Responses
             && candidate.adapter == "anthropic_compatible"
@@ -219,7 +233,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             );
             Box::pin(responses::translate_openai_sse_to_responses_with_error(
                 openai_stream,
@@ -244,7 +258,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             );
             Box::pin(anthropic::translate_openai_sse_to_anthropic_with_error(
                 openai_stream,
@@ -265,7 +279,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             );
             Box::pin(anthropic::translate_openai_sse_to_anthropic_with_error(
                 openai_stream,
@@ -290,7 +304,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             );
             Box::pin(
                 openai::translate_openai_chat_sse_to_legacy_completions_with_error(
@@ -359,7 +373,7 @@ pub(super) fn translate(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                lazy_messages_text(tool_detection_placement.after_normalization()),
             );
             Box::pin(responses::translate_openai_sse_to_responses_with_error(
                 openai_stream,

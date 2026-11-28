@@ -1,94 +1,58 @@
-# 自定义账号的模型与协议识别
+# 账号协议发现、模型选择、默认分组与声明观测
 
-## 使用方式
+本文统一规定自定义 API 账号的后台协议发现、双栏模型选择（`model_selection`）、默认账号分组（`default`）派生规则，以及管理端上游模型自报观测（`modelObservations`）。
 
-在“自定义 API 服务商”中填写服务地址和 API Key，无需手填模型列表或补写 `/v1`。
-创建服务商与首个账号会先显示卡牌，沿用配置自动保存链路保存账号及后台识别任务；不再等待上游探测结束才创建。
-现有通用凭据池新增账号、替换 API Key 时也会保存后台识别任务。
-从账号卡牌右上角进入编辑弹窗，底部“刷新协议”重新识别；按协议展开实际验证成功的模型。
-刷新结果暂存在该次编辑中，点击“保存”后沿用配置自动保存链路提交；取消不提交。
-API Key 可直接编辑，眼睛按钮按需读取当前账号的有效密钥（含 Provider 继承），仅查看不会替换密钥。
-内建 OAuth、浏览器逆向等专用适配器继续使用各自的接入流程。
+---
 
-识别成功后，模型目录、各协议实际 API base、验证样本和时间写入账号的
-`discovery` 字段，后台经现有带修订号的配置事务自动保存，同时补充模型聚合路由。
-推理请求只使用编译后的账号配置，不重新访问模型目录、不逐次试探协议。
-后台识别失败保留已经保存的账号，任务状态为 `unconfirmed`；没有已确认能力的新账号不会提前参与推理路由。
-失败不代表协议不存在，可在账号编辑弹窗重新刷新。手动刷新失败仍保留旧结果。
+## 1. 自定义账号协议与目录自动发现
 
-## 当前发现范围
+在「自定义 API 服务商」中填写根地址或带前缀地址与 API Key 后，保存账号会同步登记后台识别任务（`discovery_job`），推理热路径只读取编译后的 `discovery` 快照，绝不在用户请求时试探协议。也可在账号编辑弹窗点击「刷新协议」执行编辑期 dry-run，保存后生效。
 
-- 接受 HTTP(S) 根地址或带路径前缀的地址；已含 `/v1` 时不会重复拼接。
-- 在标准路径之外，OpenAI 协议尝试 `/openai`，Messages 尝试 `/claude` 和 `/anthropic`，Gemini 尝试 `/gemini`；与各自版本及无版本路径组合，Gemini 包括 `v1beta`、`v1`。不扫描任意目录。
-- 输入已含协议别名前缀时保持该部署范围，不重复添加别名或探测同级部署；全部候选去重、同源，每协议最多八个基础地址、三个模型样本，最多 24 条尝试记录。
-- 合并 OpenAI / Anthropic 模型目录、Gemini `models[]`、Ollama `/api/tags`、Cohere `models[]` 和 Bedrock `modelSummaries[]`，分页最多四页，总目录最多 2048 项。
-- 标准目录成功不会抑制别名目录的发现；模型目录和生成端点独立识别，允许共享目录与不同协议前缀组合。每次目录请求独立等待最多 600 秒，不使用更短的目录阶段预算截断请求。
-- 分别探测十二项：Chat Completions、Responses、Anthropic Messages、Gemini GenerateContent、Gemini Interactions、Ollama Chat、Ollama Generate、Cohere Chat v2、Bedrock Converse、旧版 Completions、DashScope 文本生成、DashScope 多模态生成。
-- 每个协议在同源候选地址上最多试三个目录模型，找到生成成功样本后记录该协议。并发最多四个协议，全部完成后返回；任何一个成功都不会提前结束其他协议识别。
-- 模型样本优先匹配协议及文本生成用途，并优先覆盖不同模型系列，避免前三个同系列的故障渠道耗尽样本。聚合服务商对单模型返回 401/403 时仍尝试剩余样本；只有真实生成成功才确认支持，不把目录可见或名称匹配当作可用证据。
-- `probes` 记录所有协议的状态及尝试端点、模型、HTTP 状态，不保存上游错误正文或密钥。HTTP 200 但响应不符合该协议生成结果形状，不能算成功。
-- 401/403 记录认证问题，429 记录限流，超时记录超时；未确认不等于不支持。普通临时失败不写入模型永久负证据。
-- `protocols` 保存每个已确认协议的地址、`verified_models` 和同地址上此前失败的 `failed_models`。
-- `models` 是目录可见模型，不是逐模型验证成功清单。旧的 `protocol/api_base/verified_models` 字段保留为首项投影，兼容旧读取器。
+- **十二项探测协议**：同源去重探测 `Chat Completions`、`Responses`、`Anthropic Messages`、`Gemini GenerateContent`、`Gemini Interactions`、`Ollama Chat`、`Ollama Generate`、`Cohere Chat v2`、`Bedrock Converse`（Bearer）、`Legacy Completions`、`DashScope 文本`、`DashScope 多模态`，并合并标准及 `/openai`、`/claude`、`/anthropic`、`/gemini` 别名模型目录（分页最多 4 页、总目录 ≤2,048 项）。
+- **发现与自动路由分离**：`protocols` 记录真实非流式生成通过的端点与样本模型；`probes[].routing_ready` 标识通用自动出口已接通的协议（当前为 `Chat`、`Responses`、`Messages` 及两类 `DashScope`）。同协议优先直通并保留未知扩展字段，有损状态参数（如 `previous_response_id`、非 function 工具）禁止跨协议静默降级。
+- **安全与生命周期**：`POST /v1/internal/gateway/console/account-discovery` 与按需查看密钥接口 `/credential-api-key` 均要求有效管理会话、`x-secret-grant` 与 `no-store`；探测禁重定向、单请求上限 600s / 1 MiB，写回绑定服务商 ID、账号 ID、任务 ID 与地址/密钥摘要。
 
-这不是逐模型付费验收，也不证明目录中所有模型均有额度、支持流式或拥有相同工具能力。
-生成探测可能产生少量上游费用。本轮探测非流式生成，不证明 SSE、NDJSON、WebSocket、实时语音或图像能力。
-不猜测未提供模型目录的服务，不承诺识别任意私有路径或每个目录模型的全部协议。
-Bedrock 在这里只探测 API-key Bearer 接入，不能从单个 Key 推导 AWS SigV4 所需的区域及成对凭据；认证失败不代表没有 Converse。
+---
 
-### 发现与转发分离
+## 2. 账号模型双栏编辑（`model_selection`）
 
-`protocols` 是生成验证成功的协议清单；`probes[].routing_ready` 表示当前通用自动路由是否接通该协议。
-现阶段通用自动出口路由启用 Chat、Responses、Messages、DashScope 文本与多模态；其他七项完成端点发现，不据此假称已有完整出口桥接。
-现有 Gemini/Cohere/Bedrock 专用适配器与自动发现接线是不同的验证范围，尤其现有执行器可能强制使用未被本次非流式探测验证的流式接口。
-只有新发现协议而没有可自动路由协议的账号可以保存发现结果，但不产生可执行的通用候选；不得把它冒充 OpenAI 协议调用。
+账号编辑面板的「支持模型」拆分为独立持久化的左栏「拉取模型（`fetched`）」与右栏「手动模型（`manual`）」，有效 `supported_models` 为两栏去重并集（每栏最多 2,048 项，单 ID ≤256 字节，禁通配符与空白控制字符）：
 
-客户端请求优先选择已发现的同协议，避免不必要的 Canonical 转换；对应模型有明确失败样本时排除该协议。
-没有同协议时，优先选择模型已验证的可转换协议，然后使用账号级发现证据。
-同协议请求保留原始 JSON 字段和工具，仅替换映射后的模型及流式标志；JSON 响应保留未知字段，SSE 数据不重新编码。
-这里的原生转发不是绕过 Gateway：仍执行鉴权、配额、重试、审计和用量采集，也不承诺透传全部 HTTP 响应头或 JSON 字节排版。
-跨协议仍走已有转换链路；包含 `previous_response_id`、`conversation`、后台任务或非 function 工具等不能保真转换的请求不选跨协议候选。
-这些检查不是任意私有扩展的完整转换保证。客户端 Completions 仍使用已有文本转换，发现原生 Completions 不自动启用未验证的双向桥接。
-模型别名和模型映射以实际上游模型名匹配发现目录，不通过旧兜底逻辑绕过目录限制。
-没有 `discovery` 的老账号保持旧配置行为；只有单协议 `discovery` 的老账号自动作为单项能力读取。
-显示名称、分类和新建默认 ID 中性化为自定义 API 服务商，不重命名已有账号或池 ID。
+```json
+{
+  "model_selection": {
+    "fetched": ["directory-model"],
+    "manual": ["custom-model"]
+  },
+  "supported_models": ["custom-model", "directory-model"]
+}
+```
 
-## 生命周期与安全
+- **拉取模型**：仅对已接入只读目录读取的渠道（如 ChatGPT、NVIDIA、OpenRouter、Poe、Groq、Cohere、Qwen Workspace 等）开放，刷新仅更新 `fetched` 栏而保留 `manual` 栏；失败不清空上次结果。
+- **显式空集语义**：保存双栏皆空明确表示该账号不提供任何模型，不再走历史「空列表继承池默认模型」回退。旧配置无 `model_selection` 时保持原读取兼容。
 
-管理端 `POST /v1/internal/gateway/console/account-discovery` 接受
-`{baseUrl, apiKey}` 或 `{credentialId}`，返回 `{discovery, revision}`，自身不写配置。
-必须同时具备有效管理会话与敏感信息访问授权。
-账号编辑的 `POST /v1/internal/gateway/console/credential-api-key` 同样要求管理会话和敏感信息授权，
-接收 `providerId`、`credentialId`、`expectedRevision`，只返回匹配账号的有效 `apiKey`，响应 `no-store`。
-账号、配置修订或登录授权变化会丢弃迟到的读取结果；明文不写入浏览器持久存储。
-使用存量账号时不允许同时覆盖地址或密钥，避免将存量密钥发送到另一个地址。
+---
 
-探测禁用重定向；每个目录／生成请求（含响应体读取）独立等待最多 600 秒。移除旧的目录、单协议和整轮短预算，排队和之前候选的耗时不扣除下一次请求的 10 分钟。整轮可能超过 10 分钟，由有限的端点、分页和模型样本数限定请求总数。
-手动与后台任务共享并发上限 2，每次最多四个并行协议；每个 Gateway runtime 只有一个后台任务消费者，串行领取账号任务，
-响应体上限 1 MiB、目录上限 2048 项。上游原始错误体和 API Key 不进入错误响应。
-地址与密钥的绑定摘要用于发现陈旧配置，不是服务商能力的密码学证明。
-更换地址或密钥需要重新识别；刷新失败保留旧结果。
+## 3. 默认账号分组（`default`）
 
-后台任务通过账号的可选 `discovery_job: {id, status}` 保存意图，不保存额外密钥；提交任务需要敏感信息授权。
-保存成功后，任务属于已授权的服务端操作，不依赖浏览器连接或临时 grant 的剩余寿命。关闭弹窗／浏览器不会取消任务；重启时重新执行已保存的 pending 任务（at-least-once，不承诺跨进程上游调用恰好一次）。
-结果写回以服务商 ID、账号 ID、任务 ID 及地址／有效密钥绑定校验，克隆最新配置只合并目标能力，修订冲突最多重试三次。删除账号、换地址／密钥或更新任务不会被旧结果覆盖。
-worker 收到 shutdown 后取消网络等待，不主动取消已进入的配置事务；这不等于强杀进程也能等待事务完成。
-写回失败保留 pending 意图及至多一个内存中的完成结果，下次唤醒仅重试该结果的写回，不重复同进程内已经完成的付费探测。进程重启后仍遵循上述 at-least-once 语义。
-前端只在没有待保存修改和打开的编辑弹窗时轮询并接收后台修订，不锁住创建流程；在途轮询结果不得覆盖新编辑或新会话。
-手动“刷新协议”仍是编辑弹窗内的 dry-run：取消、切换会话或配置版本变化会丢弃迟到结果；点击保存后提交，不另建配置或密钥存储。
-同一管理会话的敏感权限自动续期不会取消在途识别，也不会重复发送探测。真正失去权限、切换管理会话或连接时仍取消请求，并显示可操作的状态变化原因。
-服务端开始探测前仍要求请求携带有效 grant；完成后重新验证原管理密钥及相同 origin／客户端 IP 当前的敏感权限，认可同一上下文的有效续期，不接受已过期且未续期、已退出或其他上下文的权限。
+`default` 为未加入其他显式分组账号的自动归属组，管理端目录、分组筛选、访问 Key 分组授权与计费倍率共用同一派生规则：
 
-## 回归入口
+- 所有未加入其他分组的显式账号及服务商继承账号自动归入 `default`（停用账号虽归属该组但仍不参与调度；已选停用分组的账号算有明确分组，不会退回 `default` 绕过限制）。
+- 首次出现时默认启用、计费倍率 `1`；选择其他分组即自动退出 `default`，移除全部其他分组后自动回到 `default`。
+- `GET /v1/internal/gateway/account-groups` 返回当前路由快照的修订、分组有效倍率、成员关系与脱敏服务商摘要。分组授权与扣费详见 [本地访问密钥](local-access-keys.md)。
 
-- Rust `provider_discovery` 单元测试：根地址、协议回退、绑定与响应形状。
-- `tests/account_discovery_contract.rs`：权限、保存/重载、三种 HTTP 客户端协议转发、
-  无热路径重复发现、刷新失败不覆盖、存量密钥地址保护和文本协议选择。
-- `tests/account_protocol_routing_contract.rs`：全部协议、不同 API base、持久化后原生 JSON/SSE、模型负证据和有损转换拒绝。
-- `tests/provider_discovery_inventory_contract.rs`：十协议、原生模型目录、伪成功拒绝、发现与路由隔离；默认忽略的 `live_hy_inventory` 仅在明确授权时探测黑与白，密钥来自环境变量且不写入证据。
-- `tests/provider_discovery_alias_contract.rs`：根目录与别名目录合并、Gemini 版本后缀、Claude 别名、实际地址保存/重载、显式前缀不重复拼接。
-- 前端 `accountDiscovery.test.tsx`、`useAccountDiscovery.test.tsx`：新增、取消、错误、
-  配置修订隔离和刷新；`ProviderAccountCard.test.tsx` 覆盖刷新按钮。
-- `CredentialDialog.discovery-lifecycle.test.tsx` 覆盖真实自动续期 hook、账号弹窗和 API client 的在途刷新、取消原因及配置隔离；`tests/account_discovery_authorization_contract.rs` 覆盖原 grant 过期后的续期接收、未续期／退出拒绝和 origin／客户端 IP 隔离。
-- `tests/background_discovery_contract.rs`：先保存后探测、未确认账号不路由、后台合并／重载、迟到 Key 结果隔离、失败保留账号与授权、虚拟时钟跨越旧 100 秒超时。
-- `backgroundDiscovery.test.tsx`：后台意图与秘密补丁隔离、即时创建、轮询不覆盖编辑或已切换会话。
+---
+
+## 4. 上游模型声明观测（`modelObservations`）
+
+管理接口 `GET /v1/internal/gateway/operations/summary` 的 `summary.modelObservations` 返回当前进程内存最近最多 100 条上游响应自报模型观测记录（重启清空，不写数据库，不影响路由、授权或计费）：
+
+- 对比调用方 `requestedModel`、网关实际发送 `upstreamModel` 与转换前原始上游 JSON / SSE 包络中的 `declaredModel`（`model`、`message.model` 或 `response.model`），标记 `declared_matches`、`declared_differs` 或 `unknown`，`verified` 恒为 `false`（自报字符串不等于密码学身份证明）。
+- SSE 观察预算限制单帧 ≤64 KiB、单流观察前 8 MiB（超限仅将观测降为 `observation_limit`，不截断正常业务流）；`observationEnd: "source_dropped"` 仅表示转换器在合法终态后主动释放源流，不代表请求失败。
+
+## 定向验证入口
+
+```powershell
+cargo test --locked --no-default-features --features runtime-defaults --test suite_routing_and_console
+cargo test --locked --no-default-features --features runtime-defaults --test suite_provider_contracts
+```

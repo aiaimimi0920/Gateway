@@ -89,6 +89,7 @@ pub fn default_protocol_profile_for_preset(preset_id: &str) -> &'static str {
         "groq-openai" => "groq",
         "river-api" => "river",
         "zenmux-api" => "zenmux",
+        "amd-radeon-api" => "amd_radeon",
         "agnes-api" => "agnes_api",
         "lumalabs-inference-api" => "lumalabs_inference",
         "sensenova-token-plan" => "sensenova_token_plan",

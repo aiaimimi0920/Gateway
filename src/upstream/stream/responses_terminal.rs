@@ -70,6 +70,19 @@ impl Capture {
         if self.untrusted || data.is_empty() || data == "[DONE]" {
             return;
         }
+        if is_non_terminal_candidate(event, data) {
+            if let Ok(probe) = serde_json::from_str::<DeltaProbe<'_>>(data) {
+                let kind = probe.kind.as_deref();
+                if event.is_some() && kind.is_some() && event != kind {
+                    self.reject();
+                    return;
+                }
+                let kind = event.or(kind).unwrap_or_default();
+                if !is_lifecycle_or_error_kind(kind) {
+                    return;
+                }
+            }
+        }
         let Ok(value) = serde_json::from_str::<Value>(data) else {
             self.reject();
             return;
@@ -102,6 +115,33 @@ impl Capture {
             self.completed.store(false, Ordering::Release);
         }
     }
+}
+
+#[derive(serde::Deserialize)]
+struct DeltaProbe<'a> {
+    #[serde(rename = "type", borrow)]
+    kind: Option<std::borrow::Cow<'a, str>>,
+}
+
+fn is_lifecycle_or_error_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "error"
+            | "response.failed"
+            | "response.cancelled"
+            | "response.completed"
+            | "response.incomplete"
+            | "response.created"
+            | "response.in_progress"
+    )
+}
+
+fn is_non_terminal_candidate(event: Option<&str>, data: &str) -> bool {
+    !event.is_some_and(is_lifecycle_or_error_kind)
+        && data.trim_ascii_start().starts_with('{')
+        && !data.contains("\"error\"")
+        && !data.contains("\\u")
+        && !data.contains("\\U")
 }
 
 #[cfg(test)]

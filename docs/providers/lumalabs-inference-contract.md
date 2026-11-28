@@ -12,4 +12,4 @@ JSON 接收复用 64 MiB 有界正文 owner 和共享 Chat 结构准入；流复
 
 默认账号 probe 不发网；用户显式指定账号、模型和 prompt 后，复用同一 sender、原审计及健康 owner。probe 要求完整、非空、无工具／refusal 的短文本；取消释放原请求，不派生持有 Key 的后台任务。管理 grant、模型资格及账号状态继续由原边界校验。
 
-本地定向验证及其结果见 [实施回执](../progress/2026-11-19-provider-channel-expansion-luma-inference.md)。真实销售账号、模型权限、上游限速／账单、Server／PG／Redis、跨进程及覆盖本轮源码的原生包尚待验收；该子批不关闭 R14 整卡，也不抵扣 Magpie 67 项。
+本地定向合成验证已通过；真实销售账号、模型权限、上游限速／账单、Server／PG／Redis 与跨进程尚待有预算需求时验收，详见 [Luma 四渠道状态](luma-development-status.md)。

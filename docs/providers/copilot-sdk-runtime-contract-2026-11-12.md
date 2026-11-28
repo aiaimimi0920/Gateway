@@ -61,17 +61,6 @@ GitHub recursive tree 返回 `truncated=false`；8 份公开源码／文档及 U
 - 工具跨 HTTP 续轮及任意历史导入合同另行实现／验证；本轮没有确认稳定的历史导入 API，
   也没有证明其永远不可实现。真实订阅、费用、原生 EXE 与 Server 验收继续单列。
 
-## 本轮检查
+## 本轮检查与后续实验状态
 
-仅变更本合同、原合同责任边界和工作板；未更改生产代码、依赖或完成数量。
-源码归档 SHA256、文档 UTF-8 无 BOM／尾随空白与本轮 scoped diff 作为本地检查；
-未运行 Rust 测试或编译，不以文档检查代替实现验收。
-
-后续同日已执行独立 Rust SDK 编译和 3 项合成流实验，见
-[发布版兼容性证据](../progress/2026-11-12-copilot-sdk-compatibility.md)。实验不改变上述
-Gateway runtime 未实现状态；本节“未运行”仅描述前一合同批。
-
-同日后续已启用发布版 `runtime` feature 并显式禁下载，通过正式 `Client::start` 完成
-合成 owned EXE 的 Empty 配置、隔离目录、会话创建、shutdown／stdin EOF 与 Windows 退出核对，
-最终实验 5 项通过，见 [owned runtime 实验](../progress/2026-11-12-copilot-owned-runtime.md)。
-没有使用 test-support 替代正式 API；真实 CLI 与 Gateway 接线仍未实现／验收。
+源码归档 SHA256、文档 UTF-8 无 BOM／尾随空白与 scoped diff 检查通过。独立 `crates/gateway-copilot-runtime` 子库已完成本地 owned stdio runtime 的隔离目录、管理目录与文本执行实验（默认构建关闭 `copilot-sdk-runtime` feature，详见 `crates/gateway-copilot-runtime/README.md`）；真实 GitHub App/Token 授权资格与公共网关接线仍按 [服务商接入路线图](roadmap.md) 保持暂缓。

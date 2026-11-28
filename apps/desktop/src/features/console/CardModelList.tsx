@@ -1,4 +1,5 @@
 import { Disclosure } from "@neuro/ui";
+import { useMemo, useState } from "react";
 import type { TranslateFn } from "./accountCardTypes";
 import type { CardModelTraffic, CardModelTrafficEntry } from "./cardModelTraffic";
 import { aggregateCardModelTraffic } from "./cardModelTraffic";
@@ -9,6 +10,8 @@ import { ModelDisplayName } from "./ModelDisplayName";
 import { aggregateSuccessWindows, buildProviderAvailabilityCells, formatAggregateRate } from "./providerCardMetrics";
 import "./CardModelList.css";
 
+const INITIAL_GROUP_MODEL_LIMIT = 60;
+
 /** Catalog visibility and successful retained calls are separate evidence. */
 export function CardModelList({ models, label, traffic, t, providerId }: {
   providerId?: string;
@@ -17,17 +20,33 @@ export function CardModelList({ models, label, traffic, t, providerId }: {
   traffic?: CardModelTraffic;
   t: TranslateFn;
 }) {
-  const groups = groupCardModels(models);
-  const discovered = new Set(traffic?.catalogModels ?? []);
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const groups = useMemo(() => groupCardModels(models), [models]);
+  const discovered = useMemo(() => new Set(traffic?.catalogModels ?? []), [traffic?.catalogModels]);
   const count = groups.reduce((total, group) => total + group.models.length, 0);
-  const renderRows = (groupModels: readonly string[]) => (
-    <ul>
-      {groupModels.map((model) => <ModelRow key={model} model={model} providerId={providerId}
-        discovered={discovered.has(model)}
-        stats={traffic?.models.get(model)} emptyCount={traffic?.emptyRequestCount ?? null}
-        t={t} />)}
-    </ul>
-  );
+  const renderRows = (groupId: string, groupModels: readonly string[]) => {
+    const capped = groupModels.length > INITIAL_GROUP_MODEL_LIMIT && !expandedGroups[groupId];
+    const visibleModels = capped ? groupModels.slice(0, INITIAL_GROUP_MODEL_LIMIT) : groupModels;
+    return (
+      <>
+        <ul>
+          {visibleModels.map((model) => <ModelRow key={model} model={model} providerId={providerId}
+            discovered={discovered.has(model)}
+            stats={traffic?.models.get(model)} emptyCount={traffic?.emptyRequestCount ?? null}
+            t={t} />)}
+        </ul>
+        {capped && (
+          <button
+            type="button"
+            className="nt-card-models__more"
+            onClick={() => setExpandedGroups((current) => ({ ...current, [groupId]: true }))}
+          >
+            {t(`显示全部 ${groupModels.length} 个模型`, `Show all ${groupModels.length} models`)}
+          </button>
+        )}
+      </>
+    );
+  };
   return (
     <section className="nt-card-models" aria-label={label + t(" 模型池", " model pool")}>
       <div className="nt-card-models__heading" title={t(
@@ -52,7 +71,7 @@ export function CardModelList({ models, label, traffic, t, providerId }: {
                 </span>
                 <ModelMetrics label={group.label} stats={aggregateCardModelTraffic(group.models, traffic)} t={t} />
               </span>}>
-                {renderRows(group.models)}
+                {renderRows(group.id, group.models)}
               </Disclosure>
             </div>
           ))}

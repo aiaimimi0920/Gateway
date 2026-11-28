@@ -1,25 +1,72 @@
-//! Candidate tool bridge ownership.
+//! Candidate tool bridge and prompt-cache telemetry ownership.
 use super::*;
 
-pub(super) fn capture_prompt_cache_telemetry(
+pub(super) fn prepare_candidate_tools_and_cache(
     ctx: &mut PipelineContext,
     adapter: &str,
     model: &str,
+    text_only_tool_bridge: bool,
+    has_tool_history: bool,
+    tools_were_injected: bool,
+    cached_messages_text: &mut Option<String>,
+) -> (
+    Option<String>,
+    Option<anthropic::request::CachedAnthropicPack>,
 ) {
-    let telemetry = match adapter {
+    let will_mutate_messages = tools_were_injected || (text_only_tool_bridge && has_tool_history);
+    let original_messages_text = if ctx.canonical_req.tools.is_empty() {
+        None
+    } else if will_mutate_messages {
+        Some(
+            cached_messages_text
+                .get_or_insert_with(|| ctx.canonical_req.messages_text())
+                .clone(),
+        )
+    } else {
+        cached_messages_text.clone()
+    };
+
+    if tools_were_injected {
+        debug!(
+            req_id = %ctx.req_id,
+            model = %model,
+            adapter = %adapter,
+            "injecting XML tool definitions (model lacks native tool support)"
+        );
+        tool_inject::inject_tools(&mut ctx.canonical_req);
+        ctx.tools_were_injected = true;
+    } else if text_only_tool_bridge && has_tool_history {
+        debug!(
+            req_id = %ctx.req_id,
+            model = %model,
+            adapter = %adapter,
+            "serializing historical tool transcript for text-only upstream bridge"
+        );
+        tool_inject::serialize_tool_history(&mut ctx.canonical_req);
+    }
+
+    let cached_anthropic_pack = match adapter {
         "anthropic_compatible" => {
-            anthropic::inspect_prompt_cache_telemetry(&ctx.canonical_req, model, ctx.stream)
+            let (telemetry, cached) =
+                anthropic::request::prepare_cached_pack(&ctx.canonical_req, model, ctx.stream);
+            ctx.client_has_cache_control = telemetry.client_has_cache_control;
+            ctx.auto_cache_applied = telemetry.auto_cache_applied;
+            Some(cached)
         }
-        "accio_compatible" => accio::inspect_prompt_cache_telemetry(&ctx.canonical_req, model),
+        "accio_compatible" => {
+            let telemetry = accio::inspect_prompt_cache_telemetry(&ctx.canonical_req, model);
+            ctx.client_has_cache_control = telemetry.client_has_cache_control;
+            ctx.auto_cache_applied = telemetry.auto_cache_applied;
+            None
+        }
         _ => {
             ctx.client_has_cache_control = false;
             ctx.auto_cache_applied = false;
-            return;
+            None
         }
     };
 
-    ctx.client_has_cache_control = telemetry.client_has_cache_control;
-    ctx.auto_cache_applied = telemetry.auto_cache_applied;
+    (original_messages_text, cached_anthropic_pack)
 }
 
 fn has_strict_tool_choice(req: &crate::protocol::canonical::CanonicalRelayRequest) -> bool {
@@ -32,20 +79,36 @@ fn has_strict_tool_choice(req: &crate::protocol::canonical::CanonicalRelayReques
 pub(super) fn maybe_apply_xml_tool_response_bridge(
     req_id: &uuid::Uuid,
     canonical_resp: &mut crate::protocol::canonical::CanonicalRelayResponse,
+    payload: &crate::routing::candidate::ProviderAccountPayload,
     original_tools: &[crate::protocol::canonical::CanonicalTool],
     original_tool_choice: Option<&serde_json::Value>,
     original_messages_text: Option<&str>,
+    canonical_req: &crate::protocol::canonical::CanonicalRelayRequest,
     tools_were_injected: bool,
 ) -> bool {
-    if original_tools.is_empty() || !canonical_resp.tool_calls.is_empty() {
+    if original_tools.is_empty()
+        || !canonical_resp.tool_calls.is_empty()
+        || crate::protocol::dim_oauth::business::owns_payload(payload)
+        || crate::protocol::nous_portal::business::owns_payload(payload)
+        || crate::protocol::amd_radeon::owns_payload(payload)
+    {
         return false;
     }
+
+    let computed_messages_text;
+    let messages_text = match original_messages_text {
+        Some(text) => Some(text),
+        None => {
+            computed_messages_text = canonical_req.messages_text();
+            Some(computed_messages_text.as_str())
+        }
+    };
 
     let parse_result = tool_inject::parse_tool_calls_from_text_with_context(
         &canonical_resp.text,
         original_tools,
         original_tool_choice,
-        original_messages_text,
+        messages_text,
     );
     if !parse_result.had_tool_calls {
         return false;
@@ -73,6 +136,7 @@ pub(super) fn use_text_only_tool_bridge(
         && !crate::protocol::nous_portal::business::owns_payload(payload)
         && !crate::protocol::agnes::owns_payload(payload)
         && !crate::protocol::zenmux::owns_payload(payload)
+        && !crate::protocol::amd_radeon::owns_payload(payload)
         && !crate::protocol::luma_inference::owns_payload(payload)
         && !crate::protocol::sensenova::owns_payload(payload)
         && !crate::protocol::commandcode::owns_payload(payload)

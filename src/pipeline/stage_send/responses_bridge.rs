@@ -89,7 +89,9 @@ pub(super) async fn send(
                 &reply_model,
                 original_tools.clone(),
                 original_tool_choice.clone(),
-                Some(original_messages_text.clone()),
+                original_messages_text
+                    .clone()
+                    .or_else(|| Some(ctx.canonical_req.messages_text())),
             )
             .await
             {

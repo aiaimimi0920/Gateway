@@ -30,6 +30,18 @@ mod tests;
 #[cfg(test)]
 mod transport_error_contract;
 
+pub(super) fn shared_quota_http_client() -> rquest::Client {
+    #[cfg(not(test))]
+    {
+        static CLIENT: std::sync::OnceLock<rquest::Client> = std::sync::OnceLock::new();
+        CLIENT.get_or_init(crate::http_client::client).clone()
+    }
+    #[cfg(test)]
+    {
+        crate::http_client::client()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GatewayProviderQuotaWindowView {

@@ -161,12 +161,16 @@ fn xml_tool_response_bridge_promotes_upstream_xml_when_tools_requested() {
         raw: HashMap::new(),
     }];
 
+    let candidate = make_candidate("openai_compatible");
+    let req = make_req(ProtocolFamily::OpenAi, EndpointKind::ChatCompletions);
     let changed = maybe_apply_xml_tool_response_bridge(
         &uuid::Uuid::nil(),
         &mut canonical_resp,
+        &candidate.payload,
         &tools,
         Some(&serde_json::json!("required")),
         Some("Use only the weather tool for Hangzhou."),
+        &req,
         false,
     );
 
@@ -209,12 +213,16 @@ fn xml_tool_response_bridge_skips_when_native_tool_calls_already_present() {
         raw: HashMap::new(),
     }];
 
+    let candidate = make_candidate("openai_compatible");
+    let req = make_req(ProtocolFamily::OpenAi, EndpointKind::ChatCompletions);
     let changed = maybe_apply_xml_tool_response_bridge(
         &uuid::Uuid::nil(),
         &mut canonical_resp,
+        &candidate.payload,
         &tools,
         None,
         None,
+        &req,
         true,
     );
 

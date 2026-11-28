@@ -171,6 +171,11 @@ fn protected_product(
         || luma_web::owns(provider, credential)
         || provider.preset.as_deref() == Some("river-api")
         || provider.preset.as_deref() == Some("zenmux-api")
+        || provider.preset.as_deref() == Some(crate::protocol::amd_radeon::PRESET)
+        || credential
+            .and_then(|c| c.auth_mode.as_deref())
+            .or(provider.auth_mode.as_deref())
+            == Some(crate::protocol::amd_radeon::AUTH_MODE)
         || crate::protocol::luma_inference::config::owns(provider)
         || provider
             .preset

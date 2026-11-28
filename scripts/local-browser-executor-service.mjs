@@ -1,12 +1,21 @@
 import http from "node:http";
-import { spawn, execFile } from "node:child_process";
-import { readFileSync, existsSync, unlinkSync, rmSync } from "node:fs";
-import { readFile as readFileAsync, rm as rmAsync, unlink as unlinkAsync, writeFile as writeFileAsync } from "node:fs/promises";
-import os from "node:os";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { unlink as unlinkAsync } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import crypto from "node:crypto";
+import {
+  authorized,
+  browserExecutionStatusFromError,
+  createWorkerResultFilePath,
+  normalizeWorkerResponse,
+  readJsonBody,
+  readResultFilePayload,
+  terminateChild,
+  unauthorized,
+  writeJson,
+} from "./local-browser-executor-helpers.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,114 +38,6 @@ const PROVIDER_SCRIPTS = {
 const activeProviderExecutions = new Map();
 const WORKER_DEADLINE_GRACE_MS = 10_000;
 
-function writeJson(res, status, payload) {
-  if (res.destroyed || res.writableEnded) {
-    return;
-  }
-  res.statusCode = status;
-  res.setHeader("content-type", "application/json; charset=utf-8");
-  res.end(JSON.stringify(payload));
-}
-
-function unauthorized(res) {
-  writeJson(res, 401, {
-    ok: false,
-    error: {
-      code: "browser_executor_unauthorized",
-      message: "Browser executor token is required.",
-      status: 401,
-    },
-  });
-}
-
-function authorized(req) {
-  if (!BEARER_TOKEN) {
-    return true;
-  }
-  const authHeader = req.headers.authorization;
-  const internalApiKey = req.headers["x-internal-api-key"];
-  const provided =
-    (typeof authHeader === "string" && authHeader.replace(/^Bearer\s+/i, "").trim()) ||
-    (typeof internalApiKey === "string" && internalApiKey.trim()) ||
-    null;
-  return provided === BEARER_TOKEN;
-}
-
-function readJsonBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-    req.on("end", () => {
-      try {
-        const text = Buffer.concat(chunks).toString("utf8");
-        resolve(text ? JSON.parse(text) : {});
-      } catch (error) {
-        reject(error);
-      }
-    });
-    req.on("error", reject);
-  });
-}
-
-function browserExecutionStatusFromError(error) {
-  const message = String(error?.message || error?.body || "").toLowerCase();
-  if (message.includes("challenge")) {
-    return "challenge_required";
-  }
-  if (message.includes("auth") || message.includes("unauthorized")) {
-    return "auth_required";
-  }
-  return "failed";
-}
-
-async function readResultFilePayload(filePath) {
-  const serialized = await readFileAsync(filePath, "utf8");
-  try {
-    await unlinkAsync(filePath);
-  } catch (_) {}
-  return JSON.parse(serialized);
-}
-
-function createWorkerResultFilePath(provider) {
-  const safeProvider = String(provider || "worker").replace(/[^a-z0-9._-]+/gi, "-");
-  return path.join(
-    os.tmpdir(),
-    `browser-executor-${safeProvider}-${crypto.randomUUID()}.json`,
-  );
-}
-
-function terminateChild(child) {
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    let completed = false;
-    const finish = () => {
-      if (completed) return;
-      completed = true;
-      resolve();
-    };
-    child.once("close", finish);
-    child.once("error", finish);
-    try {
-      child.kill("SIGTERM");
-    } catch (_) {}
-    const forceTimer = setTimeout(() => {
-      if (completed) return;
-      if (process.platform === "win32" && child.pid) {
-        execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"], () => finish());
-      } else {
-        try {
-          child.kill("SIGKILL");
-        } catch (_) {}
-      }
-    }, 500);
-    forceTimer.unref?.();
-    const deadlineTimer = setTimeout(finish, 5_000);
-    deadlineTimer.unref?.();
-  });
-}
-
 function spawnWorker(scriptPath, input, provider = "worker") {
   let cancel = () => undefined;
   const promise = new Promise((resolve, reject) => {
@@ -158,6 +59,7 @@ function spawnWorker(scriptPath, input, provider = "worker") {
     const child = spawn(process.execPath, [scriptPath], {
       cwd: REPO_ROOT,
       env: process.env,
+      detached: process.platform !== "win32",
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -300,30 +202,6 @@ function spawnWorker(scriptPath, input, provider = "worker") {
     child.stdin.end();
   });
   return { promise, cancel };
-}
-
-function normalizeWorkerResponse(workerResponse) {
-  if (
-    !workerResponse ||
-    typeof workerResponse !== "object" ||
-    typeof workerResponse.bodyFilePath !== "string" ||
-    !workerResponse.bodyFilePath.trim()
-  ) {
-    return workerResponse;
-  }
-  const filePath = workerResponse.bodyFilePath.trim();
-  const bodyText = readFileSync(filePath, "utf8");
-  try {
-    unlinkSync(filePath);
-  } catch (_) {}
-  try {
-    rmSync(path.dirname(filePath), { recursive: true, force: true });
-  } catch (_) {}
-  return {
-    ...workerResponse,
-    bodyFilePath: null,
-    bodyText,
-  };
 }
 
 async function handleHealth(_req, res) {
@@ -474,7 +352,7 @@ async function handleExecute(req, res, boundSuno = false) {
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
-    if (!authorized(req)) {
+    if (!authorized(req, BEARER_TOKEN)) {
       unauthorized(res);
       return;
     }

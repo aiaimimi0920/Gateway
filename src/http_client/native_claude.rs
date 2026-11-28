@@ -28,7 +28,11 @@ pub(crate) fn client(timeout: Duration) -> rquest::Client {
     super::builder()
         .tls_options(options())
         .http1_only()
-        .timeout(timeout)
+        .tcp_nodelay(true)
+        .tcp_keepalive(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(25))
+        .connect_timeout(timeout.min(Duration::from_secs(15)))
+        .read_timeout(timeout)
         .build()
         .expect("failed to build native Claude HTTP client")
 }

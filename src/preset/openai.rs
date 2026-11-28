@@ -146,6 +146,16 @@ pub(super) fn zenmux_api_preset() -> ProviderPreset {
     }
 }
 
+/// AMD Radeon Cloud Token Factory (`rc-...` key) serves Chat, bridged stateless Responses, and native Messages.
+#[cfg(feature = "line-amd-radeon-official-api")]
+pub(super) fn amd_radeon_api_preset() -> ProviderPreset {
+    ProviderPreset {
+        auth_mode: Some(crate::protocol::amd_radeon::AUTH_MODE.into()),
+        chat_completions_path: Some("/chat/completions".into()),
+        ..generic_openai_compatible_profile_preset(crate::protocol::amd_radeon::PRESET)
+    }
+}
+
 /// Luma token inference has a separate Key and billing product from Agents media.
 pub fn lumalabs_inference_api_preset() -> ProviderPreset {
     ProviderPreset {

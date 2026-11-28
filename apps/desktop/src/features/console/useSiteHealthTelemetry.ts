@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import type { GatewayApiClient } from "../../api/client";
+import { isDocumentVisible, subscribeDocumentVisible } from "../../utils/documentVisibility";
 import {
   siteHealthResponseSchema,
   siteSnapshotSchema,
@@ -32,8 +33,11 @@ export function useSiteHealthTelemetry(
     setReports(null);
     if (!open || !managementToken || !providerId) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
+      if (!isDocumentVisible() || controller.signal.aborted) {
+        return;
+      }
       try {
         const result = await client.request(
           "/v1/internal/gateway/site-health",
@@ -47,13 +51,22 @@ export function useSiteHealthTelemetry(
       } catch (error) {
         if (!controller.signal.aborted) setError(String(error));
       }
-      if (!controller.signal.aborted)
+      if (!controller.signal.aborted && isDocumentVisible()) {
         timer = setTimeout(() => void load(), 15000);
+      }
     };
     void load();
+    const unsubscribeVisible = subscribeDocumentVisible(() => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (!controller.signal.aborted) void load();
+    });
     return () => {
       controller.abort();
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
+      unsubscribeVisible();
     };
   }, [open, managementToken, client, refresh, providerId]);
   const detect = () => {

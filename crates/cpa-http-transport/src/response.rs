@@ -42,19 +42,6 @@ pub(crate) fn adapt(
         .filter(|s| !s.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();
-    let mut raw_total = 0usize;
-    let raw = incoming
-        .into_data_stream()
-        .map_err(|_| io::Error::other("CPA response read failed"))
-        .and_then(move |chunk| {
-            raw_total = raw_total.saturating_add(chunk.len());
-            futures::future::ready(if raw_total > LIMIT {
-                Err(io::Error::other(crate::BodyLimitExceeded))
-            } else {
-                Ok(chunk)
-            })
-        });
-    let mut reader: Reader = Box::new(StreamReader::new(raw));
     let no_body = method == http::Method::HEAD
         || parts.status.is_informational()
         || matches!(parts.status.as_u16(), 204 | 304)
@@ -64,13 +51,26 @@ pub(crate) fn adapt(
             .is_some_and(|v| v == "0");
     // Retain Gateway's decoding contract, rather than Go's auto-added-gzip-only API contract.
     // Bound nesting so untrusted response metadata cannot create an unbounded decoder stack.
-    if !no_body
+    let should_decompress = !no_body
         && !encodings.is_empty()
         && encodings.len() <= 8
         && encodings
             .iter()
-            .all(|e| matches!(e.as_str(), "gzip" | "deflate" | "br" | "zstd"))
-    {
+            .all(|e| matches!(e.as_str(), "gzip" | "deflate" | "br" | "zstd"));
+    let stream: ChunkStream = if should_decompress {
+        let mut raw_total = 0usize;
+        let raw = incoming
+            .into_data_stream()
+            .map_err(|_| io::Error::other("CPA response read failed"))
+            .and_then(move |chunk| {
+                raw_total = raw_total.saturating_add(chunk.len());
+                futures::future::ready(if raw_total > LIMIT {
+                    Err(io::Error::other(crate::BodyLimitExceeded))
+                } else {
+                    Ok(chunk)
+                })
+            });
+        let mut reader: Reader = Box::new(StreamReader::new(raw));
         for encoding in encodings.iter().rev() {
             let input = BufReader::new(reader);
             reader = match encoding.as_str() {
@@ -86,9 +86,17 @@ pub(crate) fn adapt(
         }
         parts.headers.remove(http::header::CONTENT_ENCODING);
         parts.headers.remove(http::header::CONTENT_LENGTH);
-    }
+        Box::pin(ReaderStream::with_capacity(reader, 32768))
+    } else {
+        // Absent or "identity" (or opaque passthrough) skips StreamReader + 32 KiB ReaderStream copy.
+        Box::pin(
+            incoming
+                .into_data_stream()
+                .map_err(|_| io::Error::other("CPA response read failed")),
+        )
+    };
     let state = State {
-        stream: Some(Box::pin(ReaderStream::with_capacity(reader, 32768))),
+        stream: Some(stream),
         lease: Some(lease),
         deadline,
         total: 0,

@@ -40,7 +40,26 @@ pub(super) fn compile_yaml_with_fingerprints(
             );
         }
     }
+    let mut credential_groups_builder: HashMap<String, Vec<String>> = HashMap::new();
+    for group in &groups {
+        let group_key = format!("group:{}", group.id);
+        let mut seen_members = HashSet::new();
+        for cred_id in &group.provider_credential_ids {
+            if seen_members.insert(cred_id.as_str()) {
+                credential_groups_builder
+                    .entry(cred_id.clone())
+                    .or_default()
+                    .push(group_key.clone());
+            }
+        }
+    }
+    let credential_groups: HashMap<String, Arc<[String]>> = credential_groups_builder
+        .into_iter()
+        .map(|(cred_id, group_keys)| (cred_id, Arc::from(group_keys)))
+        .collect();
+
     let mut providers = Vec::with_capacity(config.providers.len());
+    let mut provider_index = HashMap::with_capacity(config.providers.len());
     let mut fingerprints = HashMap::with_capacity(config.providers.len());
     for provider in config.providers {
         let substituted = subst_provider(provider);
@@ -53,6 +72,7 @@ pub(super) fn compile_yaml_with_fingerprints(
             .entry(compiled.id.clone())
             .and_modify(|existing| *existing = String::new())
             .or_insert(fingerprint);
+        provider_index.insert(compiled.id.clone(), providers.len());
         providers.push(compiled);
     }
 
@@ -67,6 +87,8 @@ pub(super) fn compile_yaml_with_fingerprints(
     Ok((
         RouteConfigInner {
             providers,
+            provider_index,
+            credential_groups,
             model_routes: config.model_routes,
             aliases,
             normalized_aliases,

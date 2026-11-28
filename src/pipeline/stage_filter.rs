@@ -12,7 +12,7 @@ use tracing::debug;
 use crate::access_balance::AccessBalanceStore;
 use crate::error::GatewayError;
 use crate::filter::chain::{run_filter_chain, FilterVerdict};
-use crate::redis::usage_tracking::{check_quota, deduct_quota, estimate_token_count};
+use crate::redis::usage_tracking::check_and_deduct_quota;
 use crate::state::AppState;
 
 use super::PipelineContext;
@@ -80,8 +80,8 @@ async fn enforce_quota(
         if session.access_key_kind.as_deref() == Some("auto_route") {
             return Ok(());
         }
-        let text = ctx.canonical_req.messages_text();
-        let estimated = estimate_token_count(&text).max(1);
+        let byte_len = ctx.canonical_req.messages_non_whitespace_byte_len();
+        let estimated = (((byte_len as u64) + 3) / 4).max(1);
         let estimated =
             ((estimated as f64) * state.config.quota_pre_deduct_estimate_ratio).ceil() as u64;
         let decision = AccessBalanceStore::from_state(state)?
@@ -112,12 +112,12 @@ async fn enforce_quota(
         return Ok(());
     }
 
-    let text = ctx.canonical_req.messages_text();
-    if text.trim().is_empty() {
+    let byte_len = ctx.canonical_req.messages_non_whitespace_byte_len();
+    if byte_len == 0 {
         return Ok(());
     }
 
-    let estimated = estimate_token_count(&text);
+    let estimated = ((byte_len as u64) + 3) / 4;
     if estimated == 0 {
         return Ok(());
     }
@@ -125,7 +125,7 @@ async fn enforce_quota(
         ((estimated as f64) * state.config.quota_pre_deduct_estimate_ratio).ceil() as u64;
     let estimated = estimated.max(1);
 
-    let quota = check_quota(&state.redis_pool, credential_id, estimated)
+    let quota = check_and_deduct_quota(&state.redis_pool, credential_id, estimated)
         .await
         .map_err(|error| GatewayError::service_unavailable(format!("检查额度失败: {error}")))?;
     if !quota.allowed {
@@ -142,9 +142,6 @@ async fn enforce_quota(
         ));
     }
 
-    deduct_quota(&state.redis_pool, credential_id, estimated)
-        .await
-        .map_err(|error| GatewayError::service_unavailable(format!("预扣额度失败: {error}")))?;
     ctx.quota_credential_id = Some(credential_id.to_string());
     ctx.quota_pre_deducted_tokens = estimated;
     Ok(())

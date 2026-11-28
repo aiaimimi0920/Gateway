@@ -289,6 +289,22 @@ fn extract_message_from_body(body: &str) -> Option<String> {
         }
     }
 
+    // Platform / FastAPI detail envelope: {"detail": "..."} or {"detail": {"error": {"message": "..."}}}.
+    if let Some(detail) = v.get("detail") {
+        if let Some(msg) = detail
+            .get("error")
+            .and_then(|e| e.get("message"))
+            .and_then(|m| m.as_str())
+            .or_else(|| detail.get("message").and_then(|m| m.as_str()))
+            .or_else(|| detail.as_str())
+        {
+            let trimmed = msg.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+
     None
 }
 
@@ -309,6 +325,23 @@ fn extract_code_from_body(body: &str) -> Option<String> {
             .get("error")
             .and_then(|e| e.get(key))
             .and_then(|c| c.as_str())
+        {
+            let trimmed = code.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+        // Nested inside `detail.error` or `detail` object (FastAPI/platform admissions).
+        if let Some(code) = v
+            .get("detail")
+            .and_then(|d| d.get("error"))
+            .and_then(|e| e.get(key))
+            .and_then(|c| c.as_str())
+            .or_else(|| {
+                v.get("detail")
+                    .and_then(|d| d.get(key))
+                    .and_then(|c| c.as_str())
+            })
         {
             let trimmed = code.trim();
             if !trimmed.is_empty() {

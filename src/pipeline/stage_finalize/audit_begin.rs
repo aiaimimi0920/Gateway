@@ -62,6 +62,19 @@ pub async fn begin_request_audit(ctx: &mut PipelineContext, state: &Arc<AppState
 }
 
 pub fn snapshot_request_audit(ctx: &PipelineContext) -> RequestAuditFinalizeSnapshot {
+    snapshot_request_audit_inner(ctx, true)
+}
+
+pub fn snapshot_request_audit_without_payload(
+    ctx: &PipelineContext,
+) -> RequestAuditFinalizeSnapshot {
+    snapshot_request_audit_inner(ctx, false)
+}
+
+fn snapshot_request_audit_inner(
+    ctx: &PipelineContext,
+    include_archive_payload: bool,
+) -> RequestAuditFinalizeSnapshot {
     RequestAuditFinalizeSnapshot {
         cash_credential_id: ctx
             .selected_provider_credential_id
@@ -135,7 +148,11 @@ pub fn snapshot_request_audit(ctx: &PipelineContext) -> RequestAuditFinalizeSnap
         protocol_family: protocol_family_name(ctx),
         endpoint_kind: endpoint_kind_name(ctx),
         requested_model: ctx.canonical_req.requested_model.clone(),
-        request_payload: build_archive_request_payload_from_ctx(ctx),
+        request_payload: if include_archive_payload {
+            build_archive_request_payload_from_ctx(ctx)
+        } else {
+            serde_json::Value::Null
+        },
         response_id: None,
         client_has_cache_control: ctx.client_has_cache_control,
         auto_cache_applied: ctx.auto_cache_applied,

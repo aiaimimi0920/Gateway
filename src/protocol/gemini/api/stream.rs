@@ -1,6 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
 use futures::{Stream, StreamExt};
 use serde_json::{json, Value};
 
@@ -30,9 +30,10 @@ pub(crate) fn accumulate_gemini_stream_bytes(
 }
 
 fn accumulate_gemini_stream_buffer(
-    mut buffer: Vec<u8>,
+    buffer: Vec<u8>,
     model: &str,
 ) -> Result<CanonicalRelayResponse, GatewayError> {
+    let mut buffer = BytesMut::from(buffer.as_slice());
     let mut parser = SseParseState::new();
     let mut text = String::new();
     let mut tool_calls = Vec::new();
@@ -43,14 +44,10 @@ fn accumulate_gemini_stream_buffer(
     let mut finish_reason = None;
 
     while let Some(pos) = buffer.iter().position(|byte| *byte == b'\n') {
-        let mut line = buffer.drain(..=pos).collect::<Vec<_>>();
-        if matches!(line.last(), Some(b'\n')) {
-            line.pop();
-        }
-        if matches!(line.last(), Some(b'\r')) {
-            line.pop();
-        }
-        let Ok(line) = std::str::from_utf8(&line) else {
+        let line_bytes = buffer.split_to(pos + 1);
+        let line = line_bytes.strip_suffix(b"\n").unwrap_or(&line_bytes);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let Ok(line) = std::str::from_utf8(line) else {
             continue;
         };
         let Some(frame) = parse_sse_line(line, &mut parser) else {
@@ -222,7 +219,7 @@ enum CandidateFinish {
 }
 
 struct GeminiStreamState {
-    buffer: Vec<u8>,
+    buffer: BytesMut,
     parser: SseParseState,
     outputs: VecDeque<Vec<u8>>,
     pending_tools: HashMap<usize, PendingGeminiToolCall>,
@@ -234,7 +231,7 @@ impl GeminiStreamState {
     fn new(model: String) -> Self {
         let _ = model;
         Self {
-            buffer: Vec::new(),
+            buffer: BytesMut::new(),
             parser: SseParseState::new(),
             outputs: VecDeque::new(),
             pending_tools: HashMap::new(),
@@ -245,14 +242,10 @@ impl GeminiStreamState {
 
     fn process_buffer(&mut self) {
         while let Some(pos) = self.buffer.iter().position(|byte| *byte == b'\n') {
-            let mut line = self.buffer.drain(..=pos).collect::<Vec<_>>();
-            if matches!(line.last(), Some(b'\n')) {
-                line.pop();
-            }
-            if matches!(line.last(), Some(b'\r')) {
-                line.pop();
-            }
-            let Ok(line) = std::str::from_utf8(&line) else {
+            let line_bytes = self.buffer.split_to(pos + 1);
+            let line = line_bytes.strip_suffix(b"\n").unwrap_or(&line_bytes);
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            let Ok(line) = std::str::from_utf8(line) else {
                 continue;
             };
             if let Some(frame) = parse_sse_line(line, &mut self.parser) {
@@ -485,5 +478,29 @@ data: [DONE]
         assert_eq!(response.text, "hello world");
         assert_eq!(response.finish_reason.as_deref(), Some("stop"));
         assert!(response.tool_calls.is_empty());
+    }
+
+    #[tokio::test]
+    async fn translate_openai_sse_to_gemini_stream_handles_fragmented_crlf_chunks() {
+        let chunks = vec![
+            Ok::<_, std::io::Error>(Bytes::from_static(b"data: {\"choices\":[{\"delta\":{\"con")),
+            Ok(Bytes::from_static(b"tent\":\"hel\"}},{\"index\":1}]}\r")),
+            Ok(Bytes::from_static(
+                b"\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\r\n\r\ndata: [DONE]\r\n\r\n",
+            )),
+        ];
+        let out = translate_openai_sse_to_gemini_stream_with_error(
+            futures::stream::iter(chunks),
+            "gemini-2.5-pro".to_string(),
+        )
+        .collect::<Vec<_>>()
+        .await;
+        let combined: String = out
+            .into_iter()
+            .map(|c| String::from_utf8(c.unwrap().to_vec()).unwrap())
+            .collect();
+        assert!(combined.contains("\"text\":\"hel\""));
+        assert!(combined.contains("\"text\":\"lo\""));
+        assert!(combined.contains("\"finishReason\":\"STOP\""));
     }
 }

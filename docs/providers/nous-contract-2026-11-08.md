@@ -1,16 +1,6 @@
 # Nous Portal：本地原生接入合同与客户端边界
 
-2026-11-08 匿名联网核对时尚未实现；2026-11-09 已新增协议与 received-grant 前置切片，
-见[前置协议证据](../progress/2026-11-09-nous-received-grant.md)及后续
-[typed storage 与未接入范围](../progress/2026-11-09-nous-typed-material.md)，不代表完整产品或真实授权、目录、推理验收。
-后续 [自动 Received worker 与目标旋转](../progress/2026-11-09-nous-worker-lifecycle.md) 也已通过本地定向验证，仍非完整产品验收。
-后续 [独立产品与公共推理切片](../progress/2026-11-09-nous-public-runtime.md) 已通过本地合成上游验证。
-[管理登录、明确保存与目录 UI 切片](../progress/2026-11-09-nous-management.md) 已补本地定向证据；
-初始 device receipt 仅有界进程内保管，已保存账号 refresh 仍由 durable owner 负责。
-后续 [双目标推理与实现线清单](../progress/2026-11-09-nous-inference-metadata.md) 已补
-Subscription／Welcome 的 Embeddings 与有限 legacy Completions 公共链路，最终 Nous 库 57 项通过。
-真实产品／独立 client 资格、浏览器视觉、Server 与原生包验收仍未完成。
-没有读取 Hermes profile、账号文件或 token，没有安装/执行参考包或进行真实上游推理。
+本地已实现 `nous-portal-oauth` 协议、received-grant 与 durable 刷新生命周期、模型目录、Chat / Embeddings / 受限 legacy Completions 公共推理及管理登录保存（单测 57 项全绿）；因官方 Portal SSO 目前仅限 Hermes 自有客户端、尚未开放第三方 `client_id` 注册，该渠道在 [服务商接入路线图](roadmap.md)（`#25`）中标记为 **资格受阻 / 暂缓**，未读取 Hermes 本地凭据或执行真实上游推理。
 
 来源固定到 [Hermes 3e82260b](https://github.com/NousResearch/hermes-agent/tree/3e82260ba041b75cf9eb20abf13bec937bb32e27)
 和 [社区插件 93dacd73](https://github.com/magpie-community/plugins/tree/93dacd738f2c35981cf0364ad1bfbfe7b427a78a/packages/nous)。

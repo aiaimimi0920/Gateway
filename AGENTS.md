@@ -2,6 +2,12 @@
 
 Scope: this independent Gateway repository and all of its subdirectories.
 
+## 场景驱动开发模式与权威路线图（2026-11-28）
+
+- 所有服务商立项、协议维护、验收分级与文档沉淀统一遵循 [`docs/development-mode.md`](docs/development-mode.md) 与 [`docs/providers/roadmap.md`](docs/providers/roadmap.md)。
+- 严格区分「服务商 → 产品 → 接入渠道 → 能力」，按「聊天可用 / 编码可用 / 专项能力」定义最小必要验收标准，按五档证据（`仅登记 / 已实现未实测 / 真实请求通过 / 已部署并复验 / 资格受阻`）如实记账，不伪造能力或用量。
+- 单一权威文档制：每个独立复杂服务商最多维护 1 份现行合同文档，禁止向 `docs/progress/`、`docs/status/` 或 `docs/plan/` 追加日常微切片过程日志。
+
 ## 日常手测与正式发布规则（2026-10-23）
 
 - 日常修复后的“编译、生成 EXE、出包、release 包”等普通请求，默认使用快速手测包。
@@ -29,22 +35,16 @@ Scope: this independent Gateway repository and all of its subdirectories.
 - **`/goal` 持续模式与整卡单次出包门禁，严禁微切片提前收口/反复打包**：在普通对话及 `/goal` 自动续跑模式下，开发单个服务商的剩余能力（或批量推进 3–4 个新服务商）时，**禁止每完成一个 100–200 行子功能就结束回合（`task_complete`）、重写台账或触发收口门禁**；必须在同一推进周期内将该服务商获准范围内的全部非账号代码切片（如认证、协议流、媒体/推理、持久化生命周期、计费归属与单测）一次性补齐并通过源码级 `nextest` 后，**仅在整张服务商卡片彻底写完的收口里程碑执行 1 次** `tools/package-gateway-devtest.ps1`（纯后端改动用 `-Edition api`，仅前端 UI 变动才用 `-Edition desktop`）、1 次权威 `npm run check:effective-lines --prefix scripts` 及 1 次汇总回执更新；严禁在服务商协议切片未全部写完前中途提前出包或反复点击 WebView2。
 - **单写者 `target/` 锁、双开礼让与禁建一次性冷编译目录**：同一检出目录同一时刻只允许一个会话执行主 `target/` Cargo 构建；当本机同时运行其他仓库 `rustc` 或可用内存紧张时自动降并发（如 `--jobs 3`）；严禁在 `linshi/` 下新建一次性空 `CARGO_TARGET_DIR`。后台构建单次设足等待窗口（`exec_command` 传 `yield_time_ms = 30000, login = false`，后续单次 `write_stdin` 传 `60000–120000`）并利用等待窗口并发预读下一批代码，严禁 `1000ms` 短轮询空等。
 
-## Active parallel refactor coordination
+## Repository boundary & refactor governance
 
-For the user-authorized 2026-09-08 parallel refactor, read
-`docs/plan/parallel-refactor-board.md` before selecting a write scope. The existing
-S06 executor retains its Rust/Gemini lane; other agents must not take over that
-scope. The coordinator may delegate code changes to default-role agents within
-the board's exclusive lanes. This is a task-scoped exception to the earlier
-read-only-subagent default, not permission to bypass any validation or safety gate.
-Shared build/release operations remain coordinator-owned and serialized.
+The 2026-09-08 effective-code-line parallel refactor is complete (governed source >500 effective lines = 0; closure archive in `docs/plan/parallel-refactor-board.md`). Shared build/release operations remain serialized under single-writer `target/` discipline.
 
 Gateway owns provider routing, protocols, credentials, management APIs, runtime
 workers, desktop console, and Gateway packaging. Do not move Platform, Loom,
 Otter, Talk, or Tea implementation into this repository merely to avoid a proper
 cross-project contract.
 
-Before development, read the repository README and the owning architecture,
+Before development, read the repository README, [`docs/development-mode.md`](docs/development-mode.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), and the owning
 protocol, security, test, and release documents. When this checkout is mounted
 inside Neuro, `../docs/DEVELOPMENT_STANDARD.md` is the canonical expanded common
 standard. This file remains self-contained for standalone Gateway checkouts.

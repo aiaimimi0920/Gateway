@@ -136,7 +136,7 @@ fn commandcode_rejects_lossy_or_unimplemented_requests_before_transport() {
         json!({"role":"assistant","content":"x","reasoning_content":"hidden"}),
         json!({"role":"tool","tool_call_id":"c","content":[{"type":"image_url","image_url":{"url":"https://image.invalid/a"}}]}),
         json!({"role":"assistant","tool_calls":[{"id":"c","type":"custom","custom":{"name":"x","input":"x"}}]}),
-        json!({"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"x","arguments":"{\"text\":\"&lt;\"}"}}]}),
+        json!({"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"x","arguments":"{&quot;text&quot;:1}"}}]}),
     ] {
         let req = openai::normalize_chat_completions(json!({"model":"alias","messages":[message]}))
             .unwrap();
@@ -155,6 +155,38 @@ fn commandcode_rejects_lossy_or_unimplemented_requests_before_transport() {
             .extend(extra.as_object().unwrap().clone());
         let req = anthropic::normalize_messages(raw).unwrap();
         assert!(runtime::plan(&payload(), &req, "opaque", false).is_err());
+    }
+}
+#[test]
+fn commandcode_native_chat_restores_only_unchanged_identified_function_arguments() {
+    let args = r#"{ "text" : "&lt;&amp;&quot;" }"#;
+    let req = crate::protocol::openai::normalize_chat_completions(json!({
+        "model":"alias","messages":[{"role":"assistant","tool_calls":[{"id":"c","type":"function",
+        "function":{"name":"lookup","arguments":args}}]}]
+    }))
+    .unwrap();
+    let p = payload();
+    let planned = runtime::plan(&p, &req, "opaque", false)
+        .unwrap()
+        .body
+        .unwrap();
+    assert_eq!(
+        planned["messages"][0]["tool_calls"][0]["function"]["arguments"],
+        args
+    );
+    for field in ["arguments", "id", "name", "type"] {
+        let mut edited = req.clone();
+        let call = &mut edited.messages[0].tool_calls[0];
+        match field {
+            "arguments" => call.arguments = Some("{}".into()),
+            "id" => call.id = Some("other".into()),
+            "name" => call.name = None,
+            _ => call.call_type = "custom".into(),
+        }
+        assert!(
+            runtime::plan(&p, &edited, "opaque", false).is_err(),
+            "{field}"
+        );
     }
 }
 fn payload() -> ProviderAccountPayload {

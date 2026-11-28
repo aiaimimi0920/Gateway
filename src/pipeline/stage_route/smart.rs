@@ -1,7 +1,69 @@
 //! Apply advisory dimensions only after eligibility filtering; keep projected rows aligned.
 use super::*;
+use crate::auth::session::AuthenticatedSession;
 use crate::routing::smart::{tier, Dimension, Order};
 use sha2::{Digest, Sha256};
+use std::hash::{Hash, Hasher};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+const PG_ROUTING_ORDER_TTL: Duration = Duration::from_secs(60);
+const PG_ROUTING_ORDER_CAPACITY: usize = 4_096;
+const COOLING_SWEEP_INTERVAL_MS: u64 = 5_000;
+
+type RoutingOrderCacheKey = (String, String, String);
+
+static PG_ROUTING_ORDER_CACHE: LazyLock<
+    dashmap::DashMap<RoutingOrderCacheKey, (Instant, Option<Order>)>,
+> = LazyLock::new(Default::default);
+
+pub(super) fn trigger_cooling_sweep(state: &Arc<AppState>) {
+    static LAST_SWEEP_MS: AtomicU64 = AtomicU64::new(0);
+    if state.shutdown.is_requested() {
+        return;
+    }
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis()
+        .min(u64::MAX as u128) as u64;
+    let previous = LAST_SWEEP_MS.load(Ordering::Relaxed);
+    if now_ms.saturating_sub(previous) < COOLING_SWEEP_INTERVAL_MS {
+        return;
+    }
+    if LAST_SWEEP_MS
+        .compare_exchange(previous, now_ms, Ordering::AcqRel, Ordering::Relaxed)
+        .is_ok()
+    {
+        let state = Arc::clone(state);
+        tokio::spawn(async move {
+            crate::provider_runtime::sweep_cooling_provider_accounts_best_effort(&state, 10).await;
+        });
+    }
+}
+
+fn hash_optional_field(hasher: &mut Sha256, value: Option<&str>) {
+    match value {
+        None => hasher.update([0u8]),
+        Some(text) => {
+            hasher.update([1u8]);
+            hasher.update((text.len() as u64).to_le_bytes());
+            hasher.update(text.as_bytes());
+        }
+    }
+}
+
+fn compute_session_scope_hex(identity: &AuthenticatedSession, session: &str) -> String {
+    let mut hasher = Sha256::new();
+    hash_optional_field(&mut hasher, Some(&identity.tenant_id));
+    hash_optional_field(&mut hasher, Some(&identity.project_id));
+    hash_optional_field(&mut hasher, identity.access_key_id.as_deref());
+    hash_optional_field(&mut hasher, identity.api_key_id.as_deref());
+    hash_optional_field(&mut hasher, identity.user_credential_id.as_deref());
+    hash_optional_field(&mut hasher, Some(session));
+    hex::encode(hasher.finalize())
+}
 
 pub(crate) fn session_scope(ctx: &PipelineContext) -> Option<String> {
     // These labels were bounded and disambiguated at the HTTP trust boundary.
@@ -21,15 +83,25 @@ pub(crate) fn session_scope(ctx: &PipelineContext) -> Option<String> {
         return None;
     }
     let identity = ctx.session.as_ref()?;
-    let key = serde_json::json!([
-        identity.tenant_id,
-        identity.project_id,
-        identity.access_key_id,
-        identity.api_key_id,
-        identity.user_credential_id,
-        session
-    ]);
-    Some(format!("{:x}", Sha256::digest(key.to_string().as_bytes())))
+    let mut tag_hasher = std::collections::hash_map::DefaultHasher::new();
+    (
+        identity.tenant_id.as_str(),
+        identity.project_id.as_str(),
+        identity.access_key_id.as_deref(),
+        identity.api_key_id.as_deref(),
+        identity.user_credential_id.as_deref(),
+        session,
+    )
+        .hash(&mut tag_hasher);
+    let input_tag = tag_hasher.finish();
+    let (cached_tag, cached_scope) = ctx
+        .session_scope_cache
+        .get_or_init(|| (input_tag, compute_session_scope_hex(identity, session)));
+    if *cached_tag == input_tag {
+        Some(cached_scope.clone())
+    } else {
+        Some(compute_session_scope_hex(identity, session))
+    }
 }
 
 pub(crate) fn preferred_account(
@@ -45,6 +117,55 @@ pub(crate) fn preferred_account(
     )
 }
 
+async fn cached_pg_routing_order(
+    pool: &sqlx::PgPool,
+    id: &str,
+    tenant_id: &str,
+    project_id: &str,
+) -> Result<Option<Order>, GatewayError> {
+    let cache_key = (
+        id.to_owned(),
+        tenant_id.to_owned(),
+        project_id.to_owned(),
+    );
+    if let Some(entry) = PG_ROUTING_ORDER_CACHE.get(&cache_key) {
+        if entry.0.elapsed() < PG_ROUTING_ORDER_TTL {
+            return Ok(entry.1.clone());
+        }
+    }
+    let value: Option<Option<serde_json::Value>> = sqlx::query_scalar(
+        "SELECT metadata->'routingOrder' FROM gateway_access_keys WHERE id=$1 AND resolved_tenant_id=$2 AND resolved_project_id=$3 AND status='active'",
+    )
+    .bind(id)
+    .bind(tenant_id)
+    .bind(project_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|_| GatewayError::server_error("Cannot read access key routing policy"))?;
+    let parsed = value
+        .flatten()
+        .filter(|v| !v.is_null())
+        .map(serde_json::from_value::<Order>)
+        .transpose()
+        .map_err(|_| GatewayError::bad_request("Invalid access key routingOrder"))?;
+    let now = Instant::now();
+    if PG_ROUTING_ORDER_CACHE.len() >= PG_ROUTING_ORDER_CAPACITY {
+        PG_ROUTING_ORDER_CACHE
+            .retain(|_, (cached_at, _)| now.saturating_duration_since(*cached_at) < PG_ROUTING_ORDER_TTL);
+        if PG_ROUTING_ORDER_CACHE.len() >= PG_ROUTING_ORDER_CAPACITY {
+            if let Some(oldest) = PG_ROUTING_ORDER_CACHE
+                .iter()
+                .min_by_key(|entry| entry.value().0)
+                .map(|entry| entry.key().clone())
+            {
+                PG_ROUTING_ORDER_CACHE.remove(&oldest);
+            }
+        }
+    }
+    PG_ROUTING_ORDER_CACHE.insert(cache_key, (now, parsed.clone()));
+    Ok(parsed)
+}
+
 pub(super) async fn apply(
     ctx: &mut PipelineContext,
     state: &Arc<AppState>,
@@ -58,16 +179,7 @@ pub(super) async fn apply(
         local.routing_order(id).await?
     } else if let (Some(pool), Some(session)) = (&state.pg_pool, &ctx.session) {
         if let Some(id) = session.access_key_id.as_deref() {
-            let value: Option<Option<serde_json::Value>> = sqlx::query_scalar(
-                "SELECT metadata->'routingOrder' FROM gateway_access_keys WHERE id=$1 AND resolved_tenant_id=$2 AND resolved_project_id=$3 AND status='active'")
-                .bind(id).bind(&session.tenant_id).bind(&session.project_id).fetch_optional(pool).await
-                .map_err(|_| GatewayError::server_error("Cannot read access key routing policy"))?;
-            value
-                .flatten()
-                .filter(|v| !v.is_null())
-                .map(serde_json::from_value::<Order>)
-                .transpose()
-                .map_err(|_| GatewayError::bad_request("Invalid access key routingOrder"))?
+            cached_pg_routing_order(pool, id, &session.tenant_id, &session.project_id).await?
         } else {
             None
         }
@@ -88,13 +200,16 @@ pub(super) async fn apply(
         .requested_model
         .as_deref()
         .unwrap_or_default();
-    let sticky = runtime.sticky(session_scope(ctx).as_deref(), model);
-    let account = preferred_account(ctx, state);
+    let scope = session_scope(ctx);
+    let sticky = runtime.sticky(scope.as_deref(), model);
+    let account = runtime.sticky_account(scope.as_deref(), model);
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let snapshot = state.route_config.snapshot();
     let mut pricing_cache: std::collections::HashMap<String, Option<serde_json::Value>> =
         std::collections::HashMap::new();
-    let mut scored = Vec::new();
+    let mut cooldown_cache: std::collections::HashMap<String, bool> =
+        std::collections::HashMap::new();
+    let mut scored = Vec::with_capacity(ctx.candidates.len());
     for (index, candidate) in ctx.candidates.iter().enumerate() {
         let measured = policy
             .measurements
@@ -143,14 +258,18 @@ pub(super) async fn apply(
             || candidate
                 .cooldown_until
                 .as_deref()
-                .and_then(|expiry| {
-                    time::OffsetDateTime::parse(
+                .is_some_and(|expiry| {
+                    if let Some(&in_cooldown) = cooldown_cache.get(expiry) {
+                        return in_cooldown;
+                    }
+                    let in_cooldown = time::OffsetDateTime::parse(
                         expiry,
                         &time::format_description::well_known::Rfc3339,
                     )
-                    .ok()
-                })
-                .is_some_and(|expiry| expiry.unix_timestamp() > now);
+                    .is_ok_and(|parsed| parsed.unix_timestamp() > now);
+                    cooldown_cache.insert(expiry.to_owned(), in_cooldown);
+                    in_cooldown
+                });
         scored.push((
             index,
             blocked,

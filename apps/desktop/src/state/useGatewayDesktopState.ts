@@ -7,6 +7,7 @@ import {
   runGatewayChatCompletionTest,
 } from "../lib/http";
 import { buildGatewayDiagnosticsReport } from "../lib/diagnostics";
+import { isDocumentHidden, subscribeDocumentVisible } from "../utils/documentVisibility";
 import { buildGatewayOnboardingSteps } from "../lib/onboarding";
 import {
   getGatewayProcessSnapshot,
@@ -366,9 +367,17 @@ export function useGatewayDesktopState(): GatewayDesktopState {
   useEffect(() => {
     void refreshRuntimeSignals();
     const timer = window.setInterval(() => {
-      void refreshRuntimeSignals();
+      if (!isDocumentHidden()) {
+        void refreshRuntimeSignals();
+      }
     }, 5000);
-    return () => window.clearInterval(timer);
+    const unsubscribeVisible = subscribeDocumentVisible(() => {
+      void refreshRuntimeSignals();
+    });
+    return () => {
+      window.clearInterval(timer);
+      unsubscribeVisible();
+    };
   }, [refreshRuntimeSignals]);
 
   useEffect(() => {

@@ -1,5 +1,5 @@
 import { OperationsRequestTable, requestOrigin } from "./OperationsRequestTable";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Button, Input, SegmentedControl } from "@neuro/ui";
 import { OperationsTrend } from "./OperationsTrend";
 import { OperationsStatusStrip } from "./OperationsStatusStrip";
@@ -24,15 +24,20 @@ export function OperationsRequestPanels(props: Props) {
   const [status, setStatus] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const visible = (requests.data ?? []).filter(row => {
-    const time = Date.parse(row.createdAt);
-    const start = period === "today" ? new Date().setHours(0, 0, 0, 0) : period === "custom" ? (from ? new Date(from + "T00:00:00").getTime() : -Infinity) : period === "all" ? -Infinity : Date.now() - Number(period) * 86400000;
-    const end = period === "custom" && to ? new Date(to + "T23:59:59.999").getTime() : Infinity;
-    return (period === "all" || (time >= start && time <= end)) &&
-      (status === "all" || (status === "failed" ? row.status === "failed" : row.status === "completed" && Number(row.routeTrace?.routeAttemptCount) > 1)) &&
-      (model === "__all" || (row.resolvedModel ?? row.requestedModel) === model) && (provider === "__all" || requestOrigin(row).provider === provider) &&
-      [row.id, row.requestedModel, row.resolvedModel, requestOrigin(row).provider, row.sessionId].some(value => value?.toLowerCase().includes(requestId.trim().toLowerCase()));
-  });
+  const visible = useMemo(() => {
+    const query = requestId.trim().toLowerCase();
+    return (requests.data ?? []).filter(row => {
+      const time = Date.parse(row.createdAt);
+      const start = period === "today" ? new Date().setHours(0, 0, 0, 0) : period === "custom" ? (from ? new Date(from + "T00:00:00").getTime() : -Infinity) : period === "all" ? -Infinity : Date.now() - Number(period) * 86400000;
+      const end = period === "custom" && to ? new Date(to + "T23:59:59.999").getTime() : Infinity;
+      const originProvider = provider === "__all" && !query ? null : requestOrigin(row).provider;
+      return (period === "all" || (time >= start && time <= end)) &&
+        (status === "all" || (status === "failed" ? row.status === "failed" : row.status === "completed" && Number(row.routeTrace?.routeAttemptCount) > 1)) &&
+        (model === "__all" || (row.resolvedModel ?? row.requestedModel) === model) &&
+        (provider === "__all" || originProvider === provider) &&
+        (!query || [row.id, row.requestedModel, row.resolvedModel, originProvider, row.sessionId].some(value => value?.toLowerCase().includes(query)));
+    });
+  }, [requests.data, period, from, to, status, model, provider, requestId]);
   return <>
     {samples && <small className="n-muted">{t("演示数据 · 仅用于界面预览，不计入真实请求", "Demo data · visual preview only, excluded from real requests")}</small>}
     <div className="nt-operations-period-row">

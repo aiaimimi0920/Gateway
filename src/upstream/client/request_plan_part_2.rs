@@ -292,7 +292,7 @@ impl UpstreamClient {
             );
 
             let response = self
-                .send_profiled_plan(payload, &plan, headers)?
+                .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
                 .send()
                 .await?;
 
@@ -520,7 +520,7 @@ impl UpstreamClient {
         debug!(url = %plan.url, model, "sending upstream request");
 
         let response = self
-            .send_profiled_plan(payload, &plan, headers)?
+            .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
             .send()
             .await?;
 

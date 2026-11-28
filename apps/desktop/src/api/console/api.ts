@@ -1,4 +1,10 @@
 import type { GatewayApiRequestOptions } from "../client";
+import type { ConsoleEventSubscription } from "../events";
+
+export type ConsoleEventStreamOptions = Omit<
+  ConsoleEventSubscription,
+  "host" | "managementToken"
+>;
 import type { CredentialPrunePreview, CredentialPruneReceipt, CredentialPruneSelection } from "../schemas/credential-prune";
 import type {
   BootstrapStatus,
@@ -367,4 +373,8 @@ export type ConsoleApi = {
     managementToken: string,
     revisionId: string,
   ): Promise<ConsoleRouteRevisionDetailResponse>;
+  subscribeToConsoleEvents?(
+    managementToken: string,
+    options: ConsoleEventStreamOptions,
+  ): Promise<void>;
 };

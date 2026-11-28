@@ -1,8 +1,8 @@
 //! Per-runtime advisory latency, never an authorization or health-state owner.
-//! Bounded keys and an expiry index keep memory and lock work predictable.
-use std::collections::{BTreeSet, HashMap};
+//! Sharded DashMap reads avoid global lock contention while bounding capacity and TTL.
 use std::time::{Duration, Instant};
 
+use dashmap::DashMap;
 use parking_lot::Mutex;
 
 use super::candidate::RouteCandidate;
@@ -54,19 +54,15 @@ impl LatencyKey {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Sample {
     ewma_ms: f64,
     updated_at: Instant,
 }
 
-#[derive(Default)]
-struct Cache {
-    samples: HashMap<LatencyKey, Sample>,
-    oldest: BTreeSet<(Instant, LatencyKey)>,
-}
-
 pub struct RoutingLatency {
-    cache: Mutex<Cache>,
+    samples: DashMap<LatencyKey, Sample>,
+    evict_lock: Mutex<()>,
     capacity: usize,
     ttl: Duration,
 }
@@ -74,7 +70,8 @@ pub struct RoutingLatency {
 impl Default for RoutingLatency {
     fn default() -> Self {
         Self {
-            cache: Mutex::new(Cache::default()),
+            samples: DashMap::new(),
+            evict_lock: Mutex::new(()),
             capacity: CAPACITY,
             ttl: TTL,
         }
@@ -93,50 +90,64 @@ impl RoutingLatency {
     fn record_at(&self, key: LatencyKey, elapsed: Duration, now: Instant) {
         // Finite, nonzero samples even on sub-ms clocks or enormous durations.
         let ms = elapsed.as_millis().clamp(1, 86_400_000) as f64;
-        let mut cache = self.cache.lock();
-        while cache
-            .oldest
-            .first()
-            .is_some_and(|(at, _)| now.saturating_duration_since(*at) >= self.ttl)
-        {
-            evict_oldest(&mut cache);
+        if let Some(mut existing) = self.samples.get_mut(&key) {
+            existing.ewma_ms = if now.saturating_duration_since(existing.updated_at) < self.ttl {
+                ALPHA * ms + (1.0 - ALPHA) * existing.ewma_ms
+            } else {
+                ms
+            };
+            existing.updated_at = now;
+            return;
         }
-        let previous = cache.samples.remove(&key);
-        let ewma_ms = if let Some(previous) = previous {
-            cache.oldest.remove(&(previous.updated_at, key.clone()));
-            ALPHA * ms + (1.0 - ALPHA) * previous.ewma_ms
-        } else {
-            ms
-        };
-        while cache.samples.len() >= self.capacity {
-            evict_oldest(&mut cache);
+
+        let _evict_guard = self.evict_lock.lock();
+        if self.samples.len() >= self.capacity && !self.samples.contains_key(&key) {
+            self.samples
+                .retain(|_, sample| now.saturating_duration_since(sample.updated_at) < self.ttl);
+            while self.samples.len() >= self.capacity {
+                let oldest = self
+                    .samples
+                    .iter()
+                    .min_by_key(|entry| entry.value().updated_at)
+                    .map(|entry| entry.key().clone());
+                let Some(victim) = oldest else {
+                    break;
+                };
+                self.samples.remove(&victim);
+            }
         }
-        cache.oldest.insert((now, key.clone()));
-        cache.samples.insert(
-            key,
-            Sample {
-                ewma_ms,
+        self.samples
+            .entry(key)
+            .and_modify(|existing| {
+                existing.ewma_ms = if now.saturating_duration_since(existing.updated_at) < self.ttl
+                {
+                    ALPHA * ms + (1.0 - ALPHA) * existing.ewma_ms
+                } else {
+                    ms
+                };
+                existing.updated_at = now;
+            })
+            .or_insert(Sample {
+                ewma_ms: ms,
                 updated_at: now,
-            },
-        );
+            });
     }
 
     fn estimate_at(&self, key: &LatencyKey, now: Instant) -> Option<f64> {
-        let mut cache = self.cache.lock();
-        let sample = cache.samples.get(key)?;
-        if now.saturating_duration_since(sample.updated_at) < self.ttl {
-            return Some(sample.ewma_ms);
+        if let Some(sample) = self.samples.get(key) {
+            if now.saturating_duration_since(sample.updated_at) < self.ttl {
+                return Some(sample.ewma_ms);
+            }
+        } else {
+            return None;
         }
-        let at = sample.updated_at;
-        cache.oldest.remove(&(at, key.clone()));
-        cache.samples.remove(key);
-        None
-    }
-}
-
-fn evict_oldest(cache: &mut Cache) {
-    if let Some((_, key)) = cache.oldest.pop_first() {
-        cache.samples.remove(&key);
+        self.samples
+            .remove_if(key, |_, sample| {
+                now.saturating_duration_since(sample.updated_at) >= self.ttl
+            });
+        self.samples.get(key).and_then(|sample| {
+            (now.saturating_duration_since(sample.updated_at) < self.ttl).then_some(sample.ewma_ms)
+        })
     }
 }
 

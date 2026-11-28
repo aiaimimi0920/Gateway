@@ -38,6 +38,7 @@ pub enum CatalogProvider {
     Groq,
     River,
     ZenMux,
+    AmdRadeon,
     Agnes,
     SenseNova,
     CommandCode,
@@ -57,6 +58,7 @@ impl CatalogProvider {
             Self::Groq => GROQ_SOURCE,
             Self::River => RIVER_SOURCE,
             Self::ZenMux => crate::protocol::zenmux::SOURCE,
+            Self::AmdRadeon => crate::protocol::amd_radeon::SOURCE,
             Self::Agnes => crate::protocol::agnes::SOURCE,
             Self::SenseNova => crate::protocol::sensenova::SOURCE,
             Self::CommandCode => crate::protocol::commandcode::SOURCE,
@@ -114,6 +116,10 @@ impl CatalogProvider {
                 preset == Some("zenmux-api")
                     && base.trim_end_matches('/') == crate::protocol::zenmux::BASE
             }
+            Self::AmdRadeon => {
+                preset == Some(crate::protocol::amd_radeon::PRESET)
+                    && base.trim_end_matches('/') == crate::protocol::amd_radeon::BASE
+            }
             Self::Poe => {
                 preset == Some("poe-openai")
                     && matches!(
@@ -144,6 +150,7 @@ impl CatalogProvider {
             | Self::Groq
             | Self::River
             | Self::ZenMux
+            | Self::AmdRadeon
             | Self::SenseNova
             | Self::CommandCode
             | Self::Agnes
@@ -209,6 +216,7 @@ impl ModelCatalog {
                         CatalogProvider::Groq,
                         CatalogProvider::River,
                         CatalogProvider::ZenMux,
+                        CatalogProvider::AmdRadeon,
                         CatalogProvider::Agnes,
                         CatalogProvider::SenseNova,
                         CatalogProvider::CommandCode,
@@ -245,6 +253,14 @@ impl ModelCatalog {
             "Agnes text catalog cannot include image or video models."
         );
         anyhow::ensure!(
+            preset != Some(crate::protocol::amd_radeon::PRESET)
+                || self
+                    .models
+                    .iter()
+                    .all(|id| crate::protocol::amd_radeon::chat_model(id)),
+            "AMD Radeon chat catalog cannot include non-chat special-endpoint models."
+        );
+        anyhow::ensure!(
             !self.models.is_empty()
                 && self.models.len() <= 2048
                 && unique.len() == self.models.len()
@@ -270,13 +286,18 @@ pub async fn fetch_catalog(kind: CatalogProvider, key: &str) -> Result<ModelCata
     #[cfg(test)]
     if matches!(
         kind,
-        CatalogProvider::Agnes | CatalogProvider::SenseNova | CatalogProvider::CommandCode
+        CatalogProvider::Agnes
+            | CatalogProvider::SenseNova
+            | CatalogProvider::CommandCode
+            | CatalogProvider::AmdRadeon
     ) {
         // 必须显式注入本地 scope，测试漏接时不能访问真实目录。
         let origin = if matches!(kind, CatalogProvider::CommandCode) {
             crate::protocol::commandcode::test_support::test_origin()
         } else if matches!(kind, CatalogProvider::SenseNova) {
             crate::protocol::sensenova::test_support::test_origin()
+        } else if matches!(kind, CatalogProvider::AmdRadeon) {
+            crate::protocol::amd_radeon::test_support::test_origin()
         } else {
             crate::protocol::agnes::test_support::test_origin()
         }
@@ -411,6 +432,11 @@ async fn fetch_from(
                 .filter(|id| valid_id(id))
                 .ok_or_else(unavailable)?;
             if matches!(kind, CatalogProvider::Agnes) && !crate::protocol::agnes::text_model(id) {
+                continue;
+            }
+            if matches!(kind, CatalogProvider::AmdRadeon)
+                && !crate::protocol::amd_radeon::catalog_accepts_item(item)
+            {
                 continue;
             }
             if matches!(kind, CatalogProvider::SenseNova)

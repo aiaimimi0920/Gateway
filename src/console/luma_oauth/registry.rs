@@ -11,25 +11,83 @@ use tokio::{
     task::JoinSet,
 };
 
+pub(super) struct WakeMutex<T> {
+    inner: Mutex<T>,
+    wake: Arc<tokio::sync::Notify>,
+}
+
+pub(super) struct WakeGuard<'a, T> {
+    guard: parking_lot::MutexGuard<'a, T>,
+    wake: &'a tokio::sync::Notify,
+    mutated: bool,
+}
+
+impl<T> std::ops::Deref for WakeGuard<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.guard
+    }
+}
+
+impl<T> std::ops::DerefMut for WakeGuard<'_, T> {
+    fn deref_mut(&mut self) -> &mut T {
+        self.mutated = true;
+        &mut self.guard
+    }
+}
+
+impl<T> Drop for WakeGuard<'_, T> {
+    fn drop(&mut self) {
+        if self.mutated {
+            self.wake.notify_one();
+        }
+    }
+}
+
+impl<T> WakeMutex<T> {
+    fn new(value: T, wake: Arc<tokio::sync::Notify>) -> Self {
+        Self {
+            inner: Mutex::new(value),
+            wake,
+        }
+    }
+    pub(super) fn lock(&self) -> WakeGuard<'_, T> {
+        WakeGuard {
+            guard: self.inner.lock(),
+            wake: &self.wake,
+            mutated: false,
+        }
+    }
+    fn lock_quiet(&self) -> parking_lot::MutexGuard<'_, T> {
+        self.inner.lock()
+    }
+    fn get_mut(&mut self) -> &mut T {
+        self.inner.get_mut()
+    }
+}
+
 pub struct Registry {
-    pub(super) sessions: Mutex<HashMap<String, Arc<Session>>>,
+    pub(super) sessions: WakeMutex<HashMap<String, Arc<Session>>>,
     pub(super) admissions: Semaphore,
     pub(super) creations: tokio::sync::RwLock<()>,
     pub(super) stop: watch::Sender<bool>,
+    wake: Arc<tokio::sync::Notify>,
     worker: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    pub(super) operations: Mutex<JoinSet<()>>,
-    pub(super) registrations: Mutex<HashMap<String, Arc<super::registration::Registration>>>,
+    pub(super) operations: WakeMutex<JoinSet<()>>,
+    pub(super) registrations: WakeMutex<HashMap<String, Arc<super::registration::Registration>>>,
 }
 impl Default for Registry {
     fn default() -> Self {
+        let wake = Arc::new(tokio::sync::Notify::new());
         Self {
-            sessions: Mutex::new(HashMap::new()),
+            sessions: WakeMutex::new(HashMap::new(), Arc::clone(&wake)),
             admissions: Semaphore::new(16),
             creations: tokio::sync::RwLock::new(()),
             stop: watch::channel(false).0,
+            operations: WakeMutex::new(JoinSet::new(), Arc::clone(&wake)),
+            registrations: WakeMutex::new(HashMap::new(), Arc::clone(&wake)),
+            wake,
             worker: Mutex::new(None),
-            operations: Mutex::new(JoinSet::new()),
-            registrations: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -159,22 +217,60 @@ impl Registry {
         }
         Ok(session.view())
     }
+    fn sweep_active(&self) -> bool {
+        let has_sessions = {
+            let mut sessions = self.sessions.lock_quiet();
+            sessions.retain(|_, s| s.retain());
+            !sessions.is_empty()
+        };
+        let has_prepared_registrations = self
+            .registrations
+            .lock_quiet()
+            .values()
+            .fold(false, |active, receipt| {
+                let status = receipt.view().status;
+                active || status == super::RegistrationStatus::Prepared
+            });
+        let has_operations = {
+            let mut operations = self.operations.lock_quiet();
+            reap(&mut operations);
+            !operations.is_empty()
+        };
+        has_sessions || has_prepared_registrations || has_operations
+    }
     pub fn spawn(self: &Arc<Self>, shutdown: GatewayShutdownHandle) {
         let mut worker = self.worker.lock();
         if worker.is_some() || *self.stop.borrow() {
             return;
         }
         let weak = Arc::downgrade(self);
+        let wake = Arc::clone(&self.wake);
         let mut stop = self.stop.subscribe();
         *worker = Some(tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(1));
             loop {
-                tokio::select! { biased;
-                    _=shutdown.wait()=>break,
-                    _=wait_stopped(&mut stop)=>break,
-                    _=tick.tick()=>{let Some(registry)=weak.upgrade() else {break;}; registry.sessions.lock().retain(|_,s|s.retain());
-                        for receipt in registry.registrations.lock().values() { receipt.view(); }
-                        reap(&mut registry.operations.lock());}
+                let notified = wake.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                let Some(registry) = weak.upgrade() else {
+                    break;
+                };
+                let active = registry.sweep_active();
+                drop(registry);
+                if active {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {},
+                    }
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => break,
+                        _ = wait_stopped(&mut stop) => break,
+                        _ = &mut notified => {},
+                    }
                 }
             }
             if let Some(registry) = weak.upgrade() {

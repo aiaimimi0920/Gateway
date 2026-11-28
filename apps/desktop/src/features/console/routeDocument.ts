@@ -11,7 +11,7 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
-function isRouteDocument(value: unknown): value is ConsoleRouteDocument {
+export function isRouteDocument(value: unknown): value is ConsoleRouteDocument {
   return (
     isRecord(value) &&
     Array.isArray(value.providers) &&

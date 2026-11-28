@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "gateway-line-manifest/v0-draft-1",
+  "id": "amd-radeon-official-api",
+  "identity": {
+    "serviceProviderKey": "amd-radeon",
+    "serviceProviderLabel": "AMD Radeon Cloud",
+    "providerSurfaceKey": "amd-radeon-api",
+    "providerSurfaceLabel": "AMD Radeon Cloud API",
+    "protocolProfile": "amd_radeon",
+    "implementationLine": "official_vendor_api",
+    "adapter": "openai_compatible",
+    "sourceKind": "official_vendor_api",
+    "executionMode": "direct_http",
+    "templateFamily": "openai_compatible_official_api_common"
+  },
+  "capabilities": {
+    "families": [
+      "conversation",
+      "models"
+    ],
+    "supportsModelsEndpoint": true
+  },
+  "credentials": {
+    "materialKinds": [
+      "api_key"
+    ],
+    "samplePath": "docs/providers/examples/amd-radeon.routes.sample.json",
+    "fieldsDocPath": "docs/providers/amd-radeon.md"
+  },
+  "docs": {
+    "overviewDocPath": "docs/providers/amd-radeon.md",
+    "buildDocPath": "docs/devtest-build.md"
+  },
+  "verification": {
+    "recommendedCargoTargetDirSlug": "amd-radeon-official-api-verify",
+    "focusedCargoFilters": [
+      "amd_radeon"
+    ],
+    "fixtureSuiteId": "amd_radeon_fixture",
+    "liveSuiteId": "amd_radeon_live_pending",
+    "useNoDefaultFeatures": true
+  },
+  "compilation": {
+    "compileLayer": "line_compile_gate",
+    "lineFeature": "line-amd-radeon-official-api",
+    "familyCommonFeatures": [
+      "family-openai-compatible-official-api"
+    ],
+    "binaryInclusionGroup": "amd-radeon-official-api"
+  },
+  "implementation": {
+    "protocolModule": "gateway/src/protocol/amd_radeon.rs",
+    "upstreamModule": "gateway/src/upstream/openai_compatible_official_api_common.rs",
+    "platformDeltaModule": "gateway/src/provider_discovery/model_catalog.rs"
+  }
+}

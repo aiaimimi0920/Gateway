@@ -47,6 +47,10 @@ impl UpstreamClient {
         }
         crate::protocol::nous_portal::runtime::validate_request(payload, req)?;
         crate::protocol::agnes::validate_request(payload, req)?;
+        if crate::protocol::amd_radeon::messages::selected(payload, req.endpoint_kind) {
+            return crate::protocol::amd_radeon::messages::plan(payload, req, model, stream);
+        }
+        crate::protocol::amd_radeon::validate_request(payload, req)?;
         crate::protocol::luma_inference::validate_request(payload, req)?;
         if crate::protocol::sensenova::native_messages::selected(payload, req.endpoint_kind) {
             return crate::protocol::sensenova::native_messages::plan(payload, req, model, stream);
@@ -190,6 +194,7 @@ impl UpstreamClient {
             ))
             || (crate::protocol::agnes::owns_payload(payload)
                 && req.endpoint_kind == EndpointKind::Messages)
+            || crate::protocol::amd_radeon::owns_payload(payload)
             || crate::protocol::sensenova::owns_payload(payload)
             || crate::protocol::luma_inference::owns_payload(payload)
         {
@@ -245,6 +250,7 @@ impl UpstreamClient {
         crate::protocol::dim_oauth::runtime::validate_plan(payload, &plan)?;
         crate::protocol::nous_portal::runtime::validate_plan(payload, &plan)?;
         crate::protocol::agnes::validate_plan(payload, &plan)?;
+        crate::protocol::amd_radeon::validate_plan(payload, &plan)?;
         crate::protocol::luma_inference::validate_plan(payload, &plan)?;
         crate::protocol::sensenova::chat_reasoning::restore_history(payload, req, &mut plan)?;
         crate::protocol::sensenova::validate_plan(payload, &plan)?;

@@ -170,6 +170,28 @@ impl SseUsageCapture {
             return;
         }
 
+        // Fast-path skip before allocating a full serde_json::Value DOM on ordinary content deltas.
+        match self.scope {
+            ObservationScope::NativeResponses(_) => {
+                if !matches!(
+                    event.as_deref(),
+                    Some("response.completed" | "response.incomplete")
+                ) {
+                    return;
+                }
+            }
+            ObservationScope::Messages => {
+                if !matches!(event.as_deref(), Some("message_start" | "message_delta")) {
+                    return;
+                }
+            }
+            ObservationScope::Generic => {
+                if !data.contains("\"usage\"") {
+                    return;
+                }
+            }
+        }
+
         let Ok(value) = serde_json::from_str::<Value>(&data) else {
             return;
         };

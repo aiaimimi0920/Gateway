@@ -22,7 +22,9 @@ pub struct GatewayProcessSnapshot {
 #[derive(Debug, Default)]
 pub struct GatewayProcessRuntime {
     pub child: Option<Child>,
+    pub job_guard: Option<crate::process::ChildJobGuard>,
     pub management_token: Option<String>,
+    pub drain_token: Option<String>,
     pub snapshot: GatewayProcessSnapshot,
 }
 
@@ -153,6 +155,7 @@ mod tests {
                     port: Some(port),
                     ..GatewayProcessSnapshot::default()
                 },
+                ..GatewayProcessRuntime::default()
             })),
         };
 

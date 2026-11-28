@@ -1,6 +1,6 @@
-# Security release gates
+# Security release gates & scan reporting policy
 
-## Scope
+## 1. Scope & Shared Reusable Gate
 
 `.github/workflows/security.yml` is the shared dependency and secret-scan gate for:
 
@@ -8,67 +8,36 @@
 - `docker.yml`: verified container images and optional GHCR publication;
 - `release-tag.yml`: tagged Windows and Docker deployment bundles.
 
-This closes the release dependency edge. It does not claim that every dependency
-finding is fixed, replace runtime acceptance, or complete Neuro's broader
-dependency-security rollout. CodeQL remains a separate source-analysis workflow.
+CodeQL remains a separate source-analysis workflow.
 
-## One source revision
+---
 
-The caller supplies the event commit, or the requested tag for a manually started
-tag release. The policy job resolves that ref once and exports `source_sha`.
-OSV and Gitleaks check out the resolved commit. Only a successful reusable
-workflow permits the caller's build/publish job to run, and that job checks out
-the same `source_sha`. Moving a branch or tag during scanning cannot silently
-change the payload selected for publication.
+## 2. Immutable Source Revision Handoff
 
-Policy, dependency, or secret-scan failure/cancellation blocks the publishing job.
-Do not add `always()` to bypass this dependency, suppress scanner errors, or
-replace the checked SHA with a fresh branch/tag lookup. Existing tag-format
-validation and package/runtime gates remain in force.
+The caller supplies the event commit (or the requested tag for a manual tag release). The policy job resolves that ref once and exports `source_sha`. OSV and Gitleaks check out the resolved commit. Only a successful reusable workflow with `findings_free == 'true'` permits the caller's build/publish job to run, and that job checks out the exact same `source_sha`. Moving a branch or tag during scanning cannot silently change the published payload.
 
-## Permissions and concurrency
+Caller security jobs grant only `actions: read`, `contents: read`, `pull-requests: read`, and `security-events: write`; they never inherit publishing credentials. Separate concurrency groups prevent standalone, Windows, and Docker security runs from cancelling each other.
 
-Caller security jobs grant only `actions: read`, `contents: read`,
-`pull-requests: read`, and `security-events: write`. The reusable workflow narrows
-each job further. It does not inherit publishing credentials or write access to
-repository contents/packages; checkouts do not persist credentials.
+---
 
-The security concurrency group includes the caller workflow name so standalone,
-Windows, and Docker security runs do not cancel one another's pending jobs.
+## 3. Advisory Development Reports vs Strict Publication Gates
 
-## Local checks and activation boundary
+| Mode | Where Used | Behavior |
+| --- | --- | --- |
+| **Advisory reporting** | Standalone dev security runs, `build-windows.yml` PRs / `scan_only: true` dispatches, and `docker.yml` PR image/stack verification | Runs complete OSV, Gitleaks, and `npm audit` checks, validates report schemas, and uploads redacted SARIF/JSON artifacts; valid vulnerability findings are reported without failing functional PR CI, whereas scanner execution/parse/upload errors still fail the job |
+| **Strict enforcement** | `main` pushes (`scan_only: false`), `docker.yml` non-PR builds/publishes, and `release-tag.yml` (`Vx.y.z`) | Requires complete validated reports **and** `findings_free == 'true'` before any candidate upload, GHCR push, or GitHub Release publication |
 
-Run these contracts from the repository root:
+**Scanner integrity rules**:
+- **OSV Scanner (`2.5.1`, SHA-256 verified)**: Scans all five committed lockfiles (`Cargo.lock`, `crates/gateway-local-data/Cargo.lock`, `apps/desktop/src-tauri/Cargo.lock`, `apps/desktop/package-lock.json`, `scripts/package-lock.json`) in both JSON and SARIF modes and reconciles them against database drift. Note: `crates/gateway-sqlx/Cargo.toml` is an internal path dependency governed by root `Cargo.lock` (guarded by `tests/python/test_gateway_sqlx_dependency_contract.py`).
+- **Gitleaks (`8.24.3`, SHA-256 verified)**: Uses `--exit-code=2` for findings vs `1` for scanner errors; uploaded SARIF retains rule, commit, and file location while redacting secret snippets and author metadata.
+- **Known tracked advisories**: Desktop GTK transitive crates (`glib 0.18.5` / `RUSTSEC-2024-0429`, `proc-macro-error 1.0.4` / `RUSTSEC-2024-0370`) remain visible in complete reports without silent baseline suppression until upstream Tauri/GTK migration closes them.
+
+---
+
+## 4. Local Policy Contract Tests
 
 ```powershell
 node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs
 ```
 
-The coverage contract enumerates all five committed first-party lockfiles and
-preserves pinned security actions, redacted secret scanning, and fail-on-finding
-behavior. The publication contract checks callers, permissions, resolved-SHA
-handoff, failure dependencies, and separate concurrency groups.
-
-The coverage contract also rejects withdrawn spin 0.9 patch versions through
-0.9.8 in all three Cargo locks. This narrow regression guard does not replace
-live registry metadata or full dependency scanning; the compatible 0.9.9 patch
-and remaining findings are recorded in
-[the dependency checkpoint](status/2026-09-30-dependency-spin-closure.md).
-
-`crates/gateway-sqlx/Cargo.toml` 是由根 `Cargo.lock` 管理的内部 path dependency，
-不是第六个独立构建/发布根。Dependabot 覆盖它的 manifest；
-`tests/python/test_gateway_sqlx_dependency_contract.py` 保护其官方版本/features、
-交付入口，以及根锁图不再引入 SQLx umbrella/MySQL/RSA 的约束。
-桌面和 local-data 锁图保留独立 owner。验证范围和剩余问题见
-[SQLx/RSA 迁移检查点](status/2026-09-30-sqlx-rsa-removal.md)；移除 RSA 不等于安全门禁通过。
-
-Local contracts and YAML validation cannot prove a GitHub-hosted scan or release
-has run. Activation requires reviewed commits on the relevant remote refs and
-successful real GitHub runs with the repository's effective permissions. No
-workflow should be described as remotely deployed from local checks alone.
-
-The actual GitHub scan and browser-worker TLS dependency repair are recorded in
-[the 2026-10-02 checkpoint](status/2026-10-02-browser-tls-security-closure.md).
-The remaining desktop GTK advisories still block release until fixed or covered
-by a genuinely approved, expiring advisory-level exception; no exception was
-silently added by that repair.
+See also [CI validation](ci-validation.md) and [HTTP client proxy policy](http-client-proxy-policy.md).

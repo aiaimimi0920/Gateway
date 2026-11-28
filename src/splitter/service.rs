@@ -8,7 +8,6 @@ use axum::middleware;
 use axum::routing::{any, get, post};
 use axum::Router;
 use parking_lot::RwLock;
-use rquest_util::Emulation;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -17,14 +16,18 @@ use tokio::sync::Mutex;
 impl SplitterManager {
     pub fn new(config: Config) -> anyhow::Result<Self> {
         let ready_client = crate::http_client::builder()
-            .emulation(Emulation::Chrome131)
+            .no_proxy()
+            .tcp_nodelay(true)
+            .pool_idle_timeout(Duration::from_secs(30))
             .timeout(Duration::from_secs(
                 config.splitter_ready_timeout_secs.max(10),
             ))
             .build()
             .context("failed to build splitter readiness HTTP client")?;
         let proxy_client = crate::http_client::builder()
-            .emulation(Emulation::Chrome131)
+            .no_proxy()
+            .tcp_nodelay(true)
+            .pool_idle_timeout(Duration::from_secs(30))
             .build()
             .context("failed to build splitter proxy HTTP client")?;
 
@@ -74,6 +77,7 @@ impl SplitterManager {
 
         let shutdown_manager = self.clone();
         let serve_result = axum::serve(listener, app)
+            .tcp_nodelay(true)
             .with_graceful_shutdown(splitter_shutdown_signal(shutdown_manager.clone()))
             .await;
 

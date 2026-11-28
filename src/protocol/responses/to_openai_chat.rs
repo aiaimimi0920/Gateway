@@ -362,6 +362,9 @@ impl ResponsesToOpenAiChatState {
 }
 
 fn frame_is_openai_chat(data: &str) -> bool {
+    if !data.contains("\"choices\"") && !data.contains("\\u") && !data.contains("\\U") {
+        return false;
+    }
     serde_json::from_str::<Value>(data)
         .ok()
         .and_then(|value| {

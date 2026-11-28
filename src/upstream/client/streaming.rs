@@ -394,7 +394,7 @@ impl UpstreamClient {
 
         let response = crate::upstream::kiro_oauth_runtime::receive_response(
             payload,
-            self.send_profiled_plan(payload, &plan, headers)?
+            self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
                 .send()
                 .await,
         )?;

@@ -2,7 +2,7 @@
 
 ## 所有权与数据边界
 
-定时探测并无公共 API Key、用户凭据或访问 Key。新增 `gateway_internal_model_probe_audits`，承载 Gateway 内部探测主体；不改 Platform 维护的 `001`、公共请求身份约束、公共查询聚合及用户结算。本合同描述专属 Command Code 文本模型探测，手动与定时执行复用同一发送器和生命周期。[SenseNova Token Plan](../progress/2026-11-22-sensenova-server-probe-audit.md) 后续复用同表和生命周期，通过不同产品标识隔离。其他探测、Local SQLite、公开推理、目录请求、Luma 媒体对账保持旧路径。
+定时探测并无公共 API Key、用户凭据或访问 Key。新增 `gateway_internal_model_probe_audits`，承载 Gateway 内部探测主体；不改 Platform 维护的 `001`、公共请求身份约束、公共查询聚合及用户结算。本合同描述专属 Command Code 文本模型探测，手动与定时执行复用同一发送器和生命周期。[SenseNova Token Plan](sensenova-token-plan-contract-2026-11-10.md) 后续复用同表和生命周期，通过不同产品标识隔离。其他探测、Local SQLite、公开推理、目录请求、Luma 媒体对账保持旧路径。
 
 该表只保存独立审计 ID、部署 namespace、产品、实际 route provider／credential ID、模型、起止时间、终态、已知 HTTP 状态和实际观察到的 token 数。无 API Key、请求或响应正文、原始远端错误、签名 URL、现金金额及用户字段。namespace 用于同一部署的分组，不是租户鉴权凭据。身份按入场时的配置快照保存，不依赖可删除的 Hosted row；独立 route 配置和 Hosted account 不能互相假冒。没有增加公共或普通管理路由。读回由已授权的数据库运维角色按 namespace、产品、provider 过滤，本次以有限查询验证；探测评估仍走现有管理结果入口。
 

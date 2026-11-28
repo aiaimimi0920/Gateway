@@ -42,14 +42,17 @@ pub(crate) fn schedule(state: &Arc<AppState>) {
             if shutdown.is_requested() {
                 return;
             }
+            let notified = wake.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             let Some(state) = weak.upgrade() else {
                 return;
             };
             if let Some(epoch) = state.lifecycle.model_circuits.network_probe_due() {
                 let reachable = tokio::select! {
                     biased;
-                    _=shutdown.wait()=>return,
-                    result=probe(&client,&TARGETS)=>result,
+                    _ = shutdown.wait() => return,
+                    result = probe(&client, &TARGETS) => result,
                 };
                 let result = health_control::complete_probe(&state, epoch, reachable).await;
                 if result.is_err() {
@@ -63,12 +66,37 @@ pub(crate) fn schedule(state: &Arc<AppState>) {
                     tracing::warn!(
                         "Egress recovery could not confirm health rollback; it will retry"
                     );
-                } else {
-                    tracing::info!(reachable, epoch, "Gateway egress network probe completed");
+                    drop(state);
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => return,
+                        _ = &mut notified => {},
+                        _ = tokio::time::sleep(Duration::from_secs(15)) => {},
+                    }
+                    continue;
+                }
+                tracing::info!(reachable, epoch, "Gateway egress network probe completed");
+                continue;
+            }
+            let wait_duration = state.lifecycle.model_circuits.network_probe_wait();
+            drop(state);
+            match wait_duration {
+                Some(delay) => {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => return,
+                        _ = &mut notified => {},
+                        _ = tokio::time::sleep(delay) => {},
+                    }
+                }
+                None => {
+                    tokio::select! {
+                        biased;
+                        _ = shutdown.wait() => return,
+                        _ = &mut notified => {},
+                    }
                 }
             }
-            drop(state);
-            tokio::select! { _=shutdown.wait()=>return, _=wake.notified()=>{}, _=tokio::time::sleep(Duration::from_secs(15))=>{} }
         }
     });
     // Admission and the business started flag share the network lock, including restart races.

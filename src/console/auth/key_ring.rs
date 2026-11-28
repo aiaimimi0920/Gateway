@@ -109,13 +109,9 @@ impl ConsoleAuthRuntime {
     }
 
     pub(super) fn load_key_ring(&self) -> Result<Option<KeyRing>, GatewayError> {
-        let path = self.admin_path();
-        self.persistence
-            .validate_optional_managed_file(&path)
-            .map_err(persistence_to_gateway_error)?;
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        let bytes = match self.read_admin_file_cached() {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(None),
             Err(_) => return Err(invalid_record()),
         };
         if bytes.len() > 128 * 1024 {
@@ -268,6 +264,7 @@ impl ConsoleAuthRuntime {
         self.persistence
             .atomic_write_json_locked(guard, &self.admin_path(), ring)
             .map_err(persistence_to_gateway_error)?;
+        self.invalidate_admin_file_cache();
         self.key_verifications.lock().clear();
         Ok(())
     }
@@ -301,6 +298,7 @@ impl ConsoleAuthRuntime {
         self.persistence
             .atomic_write_json_locked(&guard, &self.admin_path(), &ring)
             .map_err(persistence_to_gateway_error)?;
+        self.invalidate_admin_file_cache();
         self.key_verifications.lock().clear();
         self.secret_grants.lock().clear();
         Ok(())

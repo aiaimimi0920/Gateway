@@ -21,3 +21,58 @@ it("keeps invalid pending sessions out of render previews and rejects them at th
   act(() => { result.current.setEditorText(result.current.editorText.replace("https://evil.test", "https://grok.com")); });
   expect(result.current.parseDraft().secretPatches).toContainEqual({ path: "/providers/0/credentials/0/api_key", operation: "replace", value: "synthetic-staged-session" });
 });
+
+it("avoids re-parsing structured replaceEditorDocument updates and avoids re-stringifying server document on keystrokes", () => {
+  const document = { providers: [{ id: "p1", base_url: "https://api.example.test", credentials: [] }], model_routes: [], aliases: {} };
+  const routeConfig: ConsoleRouteConfigResponse = {
+    routeConfig: {
+      revision: { id: "fixture-r1", sequence: 1 },
+      source: "local",
+      document,
+      diagnostics: { diagnostics: [] },
+      requiresRepair: false,
+      mutationSupported: true,
+      secrets: [],
+    },
+  };
+  const options = {
+    routeConfig,
+    hasSecretAccess: false,
+    t: (zh: string) => zh,
+    invalidateCredentialProbes: vi.fn(),
+    accountGroupDraftRowsFromDocument: () => [],
+    onRouteConfigHydrated: vi.fn(),
+    setError: vi.fn(),
+    setSecretDialogOpen: vi.fn(),
+  };
+  const { result } = renderHook(() => useConsoleRouteDraft(options));
+  const parseSpy = vi.spyOn(JSON, "parse");
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    const nextDoc = { ...document, aliases: { fast: "gpt-5.4" } };
+    act(() => {
+      result.current.replaceEditorDocument(nextDoc);
+    });
+    expect(parseSpy).not.toHaveBeenCalled();
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    expect(result.current.draftDocumentState.document).toBe(nextDoc);
+    expect(result.current.draftDirty).toBe(true);
+
+    parseSpy.mockClear();
+    stringifySpy.mockClear();
+    act(() => {
+      result.current.setEditorText(JSON.stringify({ ...document, aliases: { slow: "gpt-5.4" } }, null, 2));
+    });
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+    parseSpy.mockClear();
+    stringifySpy.mockClear();
+    act(() => {
+      result.current.setCommitMessage("updated message");
+    });
+    expect(parseSpy).not.toHaveBeenCalled();
+    expect(stringifySpy).not.toHaveBeenCalled();
+  } finally {
+    parseSpy.mockRestore();
+    stringifySpy.mockRestore();
+  }
+});

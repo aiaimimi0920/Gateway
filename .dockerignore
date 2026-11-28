@@ -11,6 +11,13 @@ apps/desktop/.rsbuild/
 *.tsbuildinfo
 
 .runtime/
+.gateway-state/
+.playwright-cli/
+.superpowers/
+deploy/gateway_data/
+deploy/redis_data/
+artifacts/
+graphify-out/
 **/.ng/
 .ng/
 gateway/
@@ -22,6 +29,8 @@ temp/
 tmp/
 tmp-*
 *.log
+*.bak
+*.stackdump
 
 __pycache__/
 *.py[cod]

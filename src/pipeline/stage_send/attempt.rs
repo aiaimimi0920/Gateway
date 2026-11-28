@@ -19,7 +19,7 @@ pub(super) struct PreparedAttempt {
     pub(super) retry_policy: RetryPolicy,
     pub(super) original_tools: Vec<crate::protocol::canonical::CanonicalTool>,
     pub(super) original_tool_choice: Option<serde_json::Value>,
-    pub(super) original_messages_text: String,
+    pub(super) original_messages_text: Option<String>,
     pub(super) tools_were_injected: bool,
     pub(super) controller: Arc<crate::concurrency::aimd::AimdController>,
     pub(super) permit: crate::concurrency::aimd::ConcurrencyPermit,

@@ -144,7 +144,7 @@ pub(crate) use producer_browser_worker_process::{
 pub(crate) mod cloudflare_neuron_guard;
 #[cfg(test)]
 mod producer_browser_worker_security_tests;
-mod producer_browser_worker_tree;
+pub(crate) mod producer_browser_worker_tree;
 mod producer_media_helpers;
 mod producer_session_helpers;
 pub(crate) mod profiled_request;

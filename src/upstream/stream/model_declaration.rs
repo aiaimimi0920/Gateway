@@ -71,6 +71,13 @@ impl ObservationState {
                     self.data.clear();
                     return;
                 }
+                if !contains_model_field(&self.data) {
+                    if serde_json::from_slice::<serde::de::IgnoredAny>(&self.data).is_err() {
+                        self.disable("invalid_envelope");
+                    }
+                    self.data.clear();
+                    return;
+                }
                 match serde_json::from_slice::<Value>(&self.data) {
                     Ok(body) => self.observe(&body),
                     Err(_) => self.disable("invalid_envelope"),
@@ -182,6 +189,11 @@ impl<E> Drop for ModelDeclarationStream<E> {
         // A translator may drop its source at a valid terminal; not proof of client cancellation.
         self.finish("source_dropped");
     }
+}
+
+fn contains_model_field(data: &[u8]) -> bool {
+    data.windows(b"\"model\"".len()).any(|w| w == b"\"model\"")
+        || data.windows(2).any(|w| w == b"\\u" || w == b"\\U")
 }
 
 #[cfg(test)]

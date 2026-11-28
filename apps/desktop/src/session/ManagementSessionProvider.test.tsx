@@ -1,9 +1,10 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { lazy, Suspense } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthBoundary } from "../features/auth/AuthBoundary";
 import { readManagementSessionToken, writeManagementSessionToken } from "./storage";
-import { authenticatedSession, createApi, Providers, SessionHarness } from "./managementSessionTestFixtures";
+import { authenticatedSession, createApi, deferred, Providers, SessionHarness } from "./managementSessionTestFixtures";
 
 describe("ManagementSessionProvider", () => {
   beforeEach(() => {
@@ -80,6 +81,27 @@ describe("ManagementSessionProvider", () => {
 
     await waitFor(() => expect(screen.getByTestId("phase")).toHaveTextContent("authenticated"));
     expect(calls).toEqual(["bootstrap-status", "verify:stored-token"]);
+  });
+
+  it("keeps the verified session when Suspense reveals the lazy console on the same host", async () => {
+    const api = createApi();
+    writeManagementSessionToken("stored-token");
+    const chunk = deferred<{ default: typeof SessionHarness }>();
+    const Console = lazy(() => chunk.promise);
+    render(
+      <Suspense fallback={<p>Loading console module</p>}>
+        <Providers api={api}>
+          <AuthBoundary><Console /></AuthBoundary>
+        </Providers>
+      </Suspense>,
+    );
+
+    expect(await screen.findByText("Loading console module")).toBeVisible();
+    await act(async () => chunk.resolve({ default: SessionHarness }));
+    expect(await screen.findByTestId("phase")).toHaveTextContent("authenticated");
+    expect(screen.getByTestId("management-token")).toHaveTextContent("stored-token");
+    expect(api.getBootstrapStatus).toHaveBeenCalledOnce();
+    expect(api.verifySession).toHaveBeenCalledOnce();
   });
 
   it("persists a successful bootstrap token and recovers verification through retry", async () => {

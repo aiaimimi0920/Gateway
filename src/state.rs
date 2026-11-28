@@ -268,8 +268,7 @@ pub struct AppState {
         Arc<crate::credential_pool_automation::CredentialPoolAutomationRuntime>,
 }
 
-// SAFETY: AppState only contains Send+Sync-safe types.
-// FilterChainConfig holds `Box<dyn ContentFilter>` — the trait requires Send+Sync
-// (the concrete implementations are thread-safe).
-unsafe impl Send for AppState {}
-unsafe impl Sync for AppState {}
+const _: fn() = || {
+    fn assert_send_sync<T: Send + Sync>() {}
+    assert_send_sync::<AppState>();
+};

@@ -55,6 +55,9 @@ pub async fn discover_account(
         if crate::protocol::commandcode::owns_payload(&target.payload) {
             return Err(crate::protocol::commandcode::invalid());
         }
+        if crate::protocol::amd_radeon::owns_payload(&target.payload) {
+            return Err(crate::protocol::amd_radeon::invalid());
+        }
         if crate::protocol::sap_aicore::owns_payload(&target.payload) {
             return Err(crate::protocol::sap_aicore::invalid());
         }

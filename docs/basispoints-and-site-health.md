@@ -48,7 +48,7 @@ Responses 非流输出保留 reasoning、自定义工具和 namespace；Chat 等
 2026-10-24 起，主界面按 **New API、sub2api、One API、类型未确认的兼容网关** 选择通用适配器；
 具体性能摘要、slot、embed 等作为内部读取器自动协商，不为每个部署站点增加独立变种。
 官方服务保留独立适配器。旧配置与认证范围兼容规则见
-[网关适配器与内部读取器](site-health-gateway-adapters.md)。下表描述内部读取方式，而非顶层选择项。
+[网关适配器与内部读取器](official-site-health.md)。下表描述内部读取方式，而非顶层选择项。
 
 官方站点的固定地址、无需认证自动填充、独立读取方式和 ChatGPT Codex API 特例见
 [官方站点健康适配器](official-site-health.md)。官方分类状态不伪造模型成功率。
@@ -64,7 +64,6 @@ Responses 非流输出保留 reasoning、自定义工具和 namespace；Chat 等
 认证输入是密码框，需现有敏感信息授权，支持保留、替换、清空和撤销待提交操作。
 「控制策略」选择仅提示或低于阈值禁用；检测地址、适配器、远端分类、模型映射、
 刷新间隔、有效期及未知策略均在弹窗内配置。卡牌正反面尺寸不随表单长度改变。
-实现与离线浏览器证据见 [第二阶段](progress/2026-10-23-site-health-profiles-phase2.md)。
 
 | 自动模板 | 请求 |
 |---|---|
@@ -83,7 +82,7 @@ selection 返回的窗口。slot 必须给出明确监控分组，缺少时标�
 监控认证需要明确选择系统或保留旧固定读取器；自动模式只做公开探测，
 系统级认证也最多选择一个读取器，不向多个模板广播密钥。New API 与 sub2api 的接口已核验官方源码；其余四项为兼容模板，
 不代表官方 One API 或所有第三方站点都支持。证据见
-[适配器接口调查](plan/2026-10-23-site-health-adapter-evidence.md)。
+[适配器接口调查](official-site-health.md)。
 
 识别要求正确 JSON/schema，HTTP 200 或 HTML 页面不算成功。401/403 表示需授权，
 不等同站点故障；404/405、不合法 JSON、无样本、超时等分别记录。多个模板均可用时，
@@ -189,7 +188,4 @@ POST `/v1/internal/gateway/site-health/:providerId/profiles/:profileId/refresh`�
 真实调用失败的短时临时硬熔断与本站监控限制是两层独立准入，见
 [智能路由](smart-routing.md)。公开 `GET /v1/models` 的本地/YAML 和 PostgreSQL access-key/project
 路径均已接入硬准入；PG 保留原授权 provider、具体凭据和实际上游模型身份，过滤后再计算别名遮蔽，
-不会借全局同名模型扩大权限或为了列目录消耗试放/round-robin。实现与离线回归见
-[第三阶段](progress/2026-10-23-site-health-catalog-phase3.md)；未执行真实 PG 服务集成验收。
-
-本轮没有升级正在运行的 CPA 或 Gateway，也没有自动提交/推送或发布新安装包。
+不会借全局同名模型扩大权限或为了列目录消耗试放/round-robin。未执行真实 PG 服务集成验收。

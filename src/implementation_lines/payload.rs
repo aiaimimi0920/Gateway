@@ -21,6 +21,9 @@ pub fn line_for_payload(payload: &ProviderAccountPayload) -> Option<RefactoredIm
     if crate::protocol::agnes::owns_payload(payload) {
         return Some(RefactoredImplementationLine::AgnesOfficialApi);
     }
+    if crate::protocol::amd_radeon::owns_payload(payload) {
+        return Some(RefactoredImplementationLine::AmdRadeonOfficialApi);
+    }
     if crate::protocol::luma_inference::owns_payload(payload) {
         return Some(RefactoredImplementationLine::LumaLabsInferenceOfficialApi);
     }

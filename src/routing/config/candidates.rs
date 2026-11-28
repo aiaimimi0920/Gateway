@@ -49,11 +49,6 @@ pub(super) fn resolve_candidates_filtered(
     preferred: Option<&(String, String)>,
 ) -> CandidateResolution {
     let mut explicit_provider_ids: Option<Vec<String>> = None;
-    let provider_map: HashMap<&str, &CompiledProvider> = guard
-        .providers
-        .iter()
-        .map(|provider| (provider.id.as_str(), provider))
-        .collect();
 
     let resolved_alias = model.and_then(|model| resolve_alias_inner(guard, model));
     if model
@@ -181,8 +176,8 @@ pub(super) fn resolve_candidates_filtered(
     let candidates: Vec<RouteCandidate> = matched
         .into_iter()
         .flat_map(|matched| {
-            provider_map
-                .get(matched.id)
+            guard
+                .provider(matched.id)
                 .filter(|provider| search_tools::allows_model(provider, resolved))
                 .map_or_else(Vec::new, |provider| {
                     diagnostics::collect(
@@ -396,21 +391,16 @@ pub(super) fn credential_supports_model(
     }
     // A discovered catalogue names upstream models, not arbitrary local aliases.
     if credential.discovery.is_some() {
-        return translated.or(original).is_none_or(|model| {
-            credential
-                .supported_models
-                .iter()
-                .any(|supported| supported == model)
-        });
+        return translated
+            .or(original)
+            .is_none_or(|model| credential.supports_exact_model(model));
     }
     credential.supported_models.is_empty()
         || (original.is_none() && translated.is_none())
-        || original.into_iter().chain(translated).any(|model| {
-            credential
-                .supported_models
-                .iter()
-                .any(|supported| supported == model)
-        })
+        || original
+            .into_iter()
+            .chain(translated)
+            .any(|model| credential.supports_exact_model(model))
 }
 
 /// Catalog check without consuming the round-robin counter or cloning secrets.

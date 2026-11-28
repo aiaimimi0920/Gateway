@@ -220,7 +220,7 @@ async fn official_error_behavior_snapshot() {
     });
     // 期望取自独立官方 umbrella 对照，不从本次运行动态生成。
     let expected: Value =
-        serde_json::from_str(include_str!("fixtures/sqlx_error_snapshot.json")).unwrap();
+        serde_json::from_str(include_str!("../../fixtures/sqlx_error_snapshot.json")).unwrap();
     assert_eq!(snapshot, expected);
     println!("SQLX_ERROR_SNAPSHOT {snapshot}");
     pool.close().await;

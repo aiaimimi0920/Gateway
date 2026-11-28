@@ -59,6 +59,23 @@ impl ConcurrencyRegistry {
             .collect()
     }
 
+    /// Snapshot only the requested provider/credential IDs without locking or cloning
+    /// unrelated shards across the entire registry.
+    pub fn snapshot_for<'a>(
+        &self,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> HashMap<String, ConcurrencySnapshot> {
+        let mut out = HashMap::new();
+        for id in ids {
+            if !out.contains_key(id) {
+                if let Some(entry) = self.controllers.get(id) {
+                    out.insert(id.to_string(), entry.value().snapshot());
+                }
+            }
+        }
+        out
+    }
+
     /// Number of providers currently tracked.
     pub fn len(&self) -> usize {
         self.controllers.len()

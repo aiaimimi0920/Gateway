@@ -14,14 +14,9 @@ use tracing::{debug, warn};
 
 use crate::db;
 use crate::error::GatewayError;
-use crate::provider_runtime;
-use crate::redis::credential_cache::{get_credential, lookup_credentials_by_model, CredentialKind};
 use crate::routing::candidate::RouteCandidate;
 use crate::routing::config::RouteAccountGroupConstraint;
-use crate::routing::credential_routing::credential_to_candidate;
-use crate::routing::protocol_resolution::{
-    finalize_candidate_protocol_family, route_policy_family_matches_candidate,
-};
+use crate::routing::protocol_resolution::route_policy_family_matches_candidate;
 use crate::routing::queue::build_candidate_queue_with_latency;
 use crate::state::AppState;
 
@@ -30,6 +25,7 @@ use super::{CredentialSource, PipelineContext};
 
 mod account_group;
 mod candidate_policy;
+mod redis_candidates;
 pub(super) mod rejections;
 mod reservation;
 pub(super) use reservation::reserve_preselected_auto;
@@ -246,130 +242,15 @@ async fn run_inner(
     }
 
     // ── Phase 1: Try Redis credential resolution ─────────────────────────
-    let mut redis_candidates = Vec::new();
-
-    if let Some(ref cred_ref) = credential_ref {
-        // User-specific credential via X-Credential-Ref.
-        // SECURITY: verify the credential belongs to this user or is a
-        // platform credential in the same project.
-        match get_credential(&state.redis_pool, cred_ref).await {
-            Ok(Some(cred)) => {
-                let allowed = match cred.kind {
-                    // Personal credentials: must belong to the requesting user
-                    CredentialKind::UserOwned | CredentialKind::AccountCredential => {
-                        user_id.map_or(false, |uid| cred.user_id == uid)
-                    }
-                    // Platform credentials: same project is enough
-                    CredentialKind::PlatformUnlimited | CredentialKind::PlatformLimited => {
-                        cred.project_id == project_id
-                    }
-                };
-
-                if !allowed {
-                    warn!(
-                        req_id = %ctx.req_id,
-                        credential_ref = cred_ref,
-                        cred_user = %cred.user_id,
-                        req_user = ?user_id,
-                        "X-Credential-Ref ownership mismatch; rejecting"
-                    );
-                    return Err(GatewayError::unauthorized(
-                        "Credential does not belong to the requesting user",
-                    ));
-                }
-
-                let m = model.unwrap_or("");
-                if !m.is_empty() && !cred.supports_model(m) {
-                    return Err(GatewayError::bad_request(format!(
-                        "Requested credential '{}' does not support model '{}'",
-                        cred_ref, m
-                    )));
-                }
-
-                match credential_to_candidate(&cred, m) {
-                    Some(candidate) => redis_candidates.push(candidate),
-                    None => {
-                        return Err(GatewayError::bad_request(format!(
-                            "Requested credential '{}' is missing required runtime fields",
-                            cred_ref
-                        )));
-                    }
-                }
-            }
-            Ok(None) => {
-                warn!(
-                    req_id = %ctx.req_id,
-                    credential_ref = cred_ref,
-                    "X-Credential-Ref credential not found"
-                );
-                return Err(GatewayError::bad_request(format!(
-                    "Requested credential '{}' was not found",
-                    cred_ref
-                )));
-            }
-            Err(e) => {
-                warn!(
-                    req_id = %ctx.req_id,
-                    credential_ref = cred_ref,
-                    error = %e,
-                    "X-Credential-Ref lookup failed"
-                );
-                return Err(
-                    GatewayError::server_error("Failed to resolve requested credential")
-                        .with_code("credential_lookup_failed"),
-                );
-            }
-        }
-    }
-
-    // If no explicit credential resolved, query the credential pool.
-    // Two-tier cache: in-memory first (O(1)), then Redis model index.
-    if redis_candidates.is_empty() && state.local_runtime.is_none() {
-        if let Some(m) = model {
-            // Tier 1: In-memory cache (DashMap, per-process, 30s TTL)
-            if let Some(cached) = state.credential_cache.get(project_id, m) {
-                debug!(
-                    req_id = %ctx.req_id,
-                    model = m,
-                    count = cached.len(),
-                    "credential cache HIT (in-memory)"
-                );
-                for cred in &cached {
-                    if let Some(candidate) = credential_to_candidate(cred, m) {
-                        redis_candidates.push(candidate);
-                    }
-                }
-            }
-
-            // Tier 2: Cache miss -> Redis model index -> populate cache
-            if redis_candidates.is_empty() {
-                match lookup_credentials_by_model(&state.redis_pool, m, user_id).await {
-                    Ok(creds) => {
-                        debug!(
-                            req_id = %ctx.req_id,
-                            model = m,
-                            count = creds.len(),
-                            "credential cache MISS -> Redis model index"
-                        );
-                        // Populate the in-memory cache for next time
-                        state.credential_cache.put(project_id, m, creds.clone());
-                        for cred in &creds {
-                            if let Some(candidate) = credential_to_candidate(cred, m) {
-                                redis_candidates.push(candidate);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        debug!(
-                            req_id = %ctx.req_id,
-                            error = %e,
-                            "Redis credential lookup failed; falling back to YAML"
-                        );
-                    }
-                }
-            }
-        }
-    }
+    let redis_candidates = redis_candidates::resolve_redis_candidates(
+        ctx,
+        state,
+        credential_ref.as_deref(),
+        model,
+        project_id,
+        user_id,
+    )
+    .await?;
 
     // ── Phase 2: Fall back to static YAML config ─────────────────────────
     //
@@ -385,7 +266,7 @@ async fn run_inner(
             .as_ref()
             .filter(|_| local_access_key_id.is_none())
         {
-            provider_runtime::sweep_cooling_provider_accounts_best_effort(state, 10).await;
+            smart::trigger_cooling_sweep(state);
             let route_context = crate::db::resolve_route_candidates_allowing_empty(
                 pg_pool,
                 project_id,
@@ -551,7 +432,11 @@ async fn run_inner(
     }
 
     // Build an ordered queue using the priority_weighted strategy.
-    let concurrency_snapshots = state.concurrency_registry.snapshot_all();
+    let concurrency_snapshots = state.concurrency_registry.snapshot_for(
+        all_candidates
+            .iter()
+            .map(|candidate| candidate.provider_account_id.as_str()),
+    );
     let (all_candidates, health_snapshots) = collect_candidate_health_snapshots(
         all_candidates,
         Arc::clone(state),

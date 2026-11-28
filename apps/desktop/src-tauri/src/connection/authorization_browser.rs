@@ -86,6 +86,7 @@ impl AuthorizationBrowser {
 
     pub(super) fn open(&self, app: AppHandle, url: Url) {
         if !allowed(&url) {
+            notify_failure(&app);
             return;
         }
         let origin = app

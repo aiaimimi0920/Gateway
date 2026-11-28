@@ -140,6 +140,41 @@ impl SseCompletionSemanticsCapture {
             return;
         }
 
+        // Fast-path skip on ordinary token delta frames that carry no completion control fields.
+        match self.scope {
+            ObservationScope::NativeResponses(_) => {
+                if !matches!(
+                    event_name,
+                    Some("response.completed" | "response.incomplete")
+                ) {
+                    return;
+                }
+            }
+            ObservationScope::Messages => {
+                if event_name != Some("message_delta") {
+                    return;
+                }
+            }
+            ObservationScope::Generic => {
+                if !matches!(
+                    event_name,
+                    Some(
+                        "response.completed"
+                            | "responseCompleted"
+                            | "message_delta"
+                            | "messageDelta"
+                    )
+                ) && !contains_non_null_finish_reason(data)
+                    && !data.contains("stop_reason")
+                    && !data.contains("stopReason")
+                    && !data.contains("\"status\"")
+                    && !data.contains("\"output\"")
+                {
+                    return;
+                }
+            }
+        }
+
         let Ok(value) = serde_json::from_str::<Value>(data) else {
             return;
         };
@@ -249,6 +284,58 @@ fn map_completion_reason(value: &str) -> Option<&'static str> {
         }
         _ => "other_provider_reason",
     })
+}
+
+fn contains_non_null_finish_reason(data: &str) -> bool {
+    const NEEDLE: &[u8] = b"\"finish_reason\"";
+    let mut rest = data.as_bytes();
+    while let Some(pos) = rest.windows(NEEDLE.len()).position(|w| w == NEEDLE) {
+        let after_key = &rest[pos + NEEDLE.len()..];
+        let after_ws = after_key.trim_ascii_start();
+        if let Some(after_colon) = after_ws.strip_prefix(b":") {
+            let value = after_colon.trim_ascii_start();
+            let is_null = value.strip_prefix(b"null").is_some_and(|tail| {
+                matches!(
+                    tail.first(),
+                    None | Some(b',' | b'}' | b']' | b' ' | b'\t' | b'\r' | b'\n')
+                )
+            });
+            if !is_null {
+                return true;
+            }
+        }
+        rest = after_key;
+    }
+    false
+}
+
+#[test]
+fn openai_null_finish_reason_skips_parse_while_non_null_finish_reason_parses() {
+    let null_compact = r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason":null}]}"#;
+    let null_spaced = r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"content":"hi"},"finish_reason": null }]}"#;
+    assert!(!contains_non_null_finish_reason(null_compact));
+    assert!(!contains_non_null_finish_reason(null_spaced));
+
+    let stop_frame =
+        r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#;
+    let length_frame =
+        r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{},"finish_reason": "length"}]}"#;
+    let mixed_content_and_stop = r#"{"id":"chatcmpl-1","choices":[{"index":0,"delta":{"content":"\"finish_reason\":null"},"finish_reason":"stop"}]}"#;
+    assert!(contains_non_null_finish_reason(stop_frame));
+    assert!(contains_non_null_finish_reason(length_frame));
+    assert!(contains_non_null_finish_reason(mixed_content_and_stop));
+
+    let handle = Arc::new(Mutex::new(None));
+    let mut capture = SseCompletionSemanticsCapture::new(handle.clone());
+    capture.process_frame(None, null_compact);
+    capture.process_frame(None, null_spaced);
+    assert_eq!(*handle.lock().unwrap(), None);
+
+    capture.process_frame(None, stop_frame);
+    assert_eq!(handle.lock().unwrap().as_deref(), Some("stop"));
+
+    capture.process_frame(None, length_frame);
+    assert_eq!(handle.lock().unwrap().as_deref(), Some("length"));
 }
 
 #[test]

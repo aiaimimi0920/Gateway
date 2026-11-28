@@ -21,6 +21,13 @@ pub(super) async fn read(
     if crate::protocol::sensenova::owns_payload(payload) {
         return crate::protocol::sensenova::read_response(response).await;
     }
+    if crate::protocol::amd_radeon::messages::selected(payload, req.endpoint_kind) {
+        let body = crate::protocol::amd_radeon::messages::read(response).await?;
+        return crate::protocol::anthropic::unpack_anthropic_response(&body);
+    }
+    if crate::protocol::amd_radeon::owns_payload(payload) {
+        return crate::protocol::amd_radeon::read_response(response).await;
+    }
     if crate::protocol::qwen::workspace_api::owns_payload(payload) {
         // The workspace product always speaks Chat, independently of the caller's endpoint.
         return crate::protocol::qwen::workspace_response::read(response).await;

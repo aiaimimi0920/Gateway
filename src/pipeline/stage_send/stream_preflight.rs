@@ -289,6 +289,7 @@ pub(super) async fn normalize(
     // This product owns raw admission and fixed error diagnostics; generic early replay must not
     // interpret or expose its first error frame before that guard sees it.
     let sensenova = crate::protocol::sensenova::owns_payload(&attempt.effective_payload);
+    let amd_radeon = crate::protocol::amd_radeon::owns_payload(&attempt.effective_payload);
     let luma_inference = crate::protocol::luma_inference::owns_payload(&attempt.effective_payload);
     let sap = crate::protocol::sap_aicore::owns_payload(&attempt.effective_payload);
     let commandcode = crate::protocol::commandcode::owns_payload(&attempt.effective_payload);
@@ -298,6 +299,7 @@ pub(super) async fn normalize(
     let byte_stream = if !native_events
         && !qwen_workspace
         && !sensenova
+        && !amd_radeon
         && !luma_inference
         && !sap
         && !commandcode
@@ -394,6 +396,27 @@ pub(super) async fn normalize(
     } else {
         byte_stream
     };
+    let byte_stream: ByteStream = if crate::protocol::amd_radeon::messages::selected(
+        &attempt.effective_payload,
+        ctx.canonical_req.endpoint_kind,
+    ) {
+        Box::pin(crate::protocol::anthropic::native_stream::guard(
+            byte_stream,
+            attempt.reply_model.clone(),
+            crate::protocol::amd_radeon::messages::stream_error,
+            false,
+        ))
+    } else if amd_radeon {
+        Box::pin(
+            crate::protocol::openai::chat_stream::require_completion_with_reply_model(
+                byte_stream,
+                crate::protocol::amd_radeon::stream_error,
+                attempt.reply_model.clone(),
+            ),
+        )
+    } else {
+        byte_stream
+    };
     let byte_stream: ByteStream = if sap_responses {
         Box::pin(crate::protocol::sap_aicore::native_responses::guard(
             byte_stream,
@@ -452,6 +475,7 @@ pub(super) async fn normalize(
     } else if mapped_http_chat
         && !sap
         && !sensenova
+        && !amd_radeon
         && !commandcode
         && !luma_inference
         && !qwen_workspace

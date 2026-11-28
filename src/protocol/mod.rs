@@ -7,6 +7,7 @@ pub mod accio;
 pub mod accio_oauth;
 pub mod agnes;
 pub mod aistudio_web;
+pub mod amd_radeon;
 pub mod anthropic;
 pub mod anthropic_messages;
 pub mod antigravity;

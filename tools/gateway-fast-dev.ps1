@@ -79,6 +79,9 @@ try {
             if ($extra.Count -gt 0) { $nextestArgs += $extra }
             Write-Host "[gateway-fast-dev] cargo $($nextestArgs -join ' ')"
             $env:CARGO_TERM_COLOR = "never"
+            if ([string]::IsNullOrWhiteSpace($env:RUST_MIN_STACK)) {
+                $env:RUST_MIN_STACK = "8388608"
+            }
             if ([string]::IsNullOrWhiteSpace($env:NO_PROXY) -and [string]::IsNullOrWhiteSpace($env:no_proxy)) {
                 $env:NO_PROXY = "127.0.0.1,localhost,::1"
             }
@@ -101,6 +104,9 @@ try {
                 throw "No compiled neuro_gateway-*.exe test binary found in target/debug/deps."
             }
             $binArgs = @("--color", "never") + $filterArgs
+            if ([string]::IsNullOrWhiteSpace($env:RUST_MIN_STACK)) {
+                $env:RUST_MIN_STACK = "8388608"
+            }
             if ([string]::IsNullOrWhiteSpace($env:NO_PROXY) -and [string]::IsNullOrWhiteSpace($env:no_proxy)) {
                 $env:NO_PROXY = "127.0.0.1,localhost,::1"
             }

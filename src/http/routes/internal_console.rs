@@ -7,14 +7,16 @@ mod copilot_catalog;
 pub(crate) use copilot_catalog::mount as mount_copilot_catalog;
 mod cloudflare_catalog;
 pub use cloudflare_catalog::read_cloudflare_model_catalog;
+mod amd_radeon_usage;
 mod nvidia_catalog;
 mod qwen_catalog;
+pub use amd_radeon_usage::read_amd_radeon_usage;
 pub use nvidia_catalog::{
-    read_agnes_model_catalog, read_anthropic_model_catalog, read_cohere_model_catalog,
-    read_commandcode_model_catalog, read_gemini_model_catalog, read_groq_model_catalog,
-    read_mistral_model_catalog, read_nvidia_model_catalog, read_openai_model_catalog,
-    read_openrouter_model_catalog, read_poe_model_catalog, read_river_model_catalog,
-    read_sensenova_model_catalog, read_zenmux_model_catalog,
+    read_agnes_model_catalog, read_amd_radeon_model_catalog, read_anthropic_model_catalog,
+    read_cohere_model_catalog, read_commandcode_model_catalog, read_gemini_model_catalog,
+    read_groq_model_catalog, read_mistral_model_catalog, read_nvidia_model_catalog,
+    read_openai_model_catalog, read_openrouter_model_catalog, read_poe_model_catalog,
+    read_river_model_catalog, read_sensenova_model_catalog, read_zenmux_model_catalog,
 };
 pub use qwen_catalog::read_qwen_model_catalog;
 mod accio_oauth;
@@ -111,7 +113,7 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{
     header::AUTHORIZATION,
     header::{CACHE_CONTROL, ETAG},
-    HeaderMap, HeaderValue,
+    HeaderMap, HeaderValue, StatusCode,
 };
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -438,6 +440,18 @@ pub(super) fn json_with_no_store(value: Value) -> Response {
 
 fn json_with_no_store_and_etag(value: Value, revision_id: &str) -> Response {
     let mut response = json_with_no_store(value);
+    response.headers_mut().insert(
+        ETAG,
+        HeaderValue::from_str(&format!("\"{revision_id}\"")).expect("valid revision etag"),
+    );
+    response
+}
+
+pub(super) fn not_modified_with_etag(revision_id: &str) -> Response {
+    let mut response = StatusCode::NOT_MODIFIED.into_response();
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     response.headers_mut().insert(
         ETAG,
         HeaderValue::from_str(&format!("\"{revision_id}\"")).expect("valid revision etag"),

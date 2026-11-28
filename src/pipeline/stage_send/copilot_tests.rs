@@ -62,7 +62,7 @@ async fn prepared(f: &fixture::Fixture) -> PreparedAttempt {
         retry_policy: RetryPolicy::default(),
         original_tools: vec![],
         original_tool_choice: None,
-        original_messages_text: f.ctx.canonical_req.messages_text(),
+        original_messages_text: None,
         tools_were_injected: false,
         controller,
         permit,

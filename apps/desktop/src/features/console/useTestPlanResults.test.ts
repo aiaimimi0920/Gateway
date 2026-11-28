@@ -80,3 +80,30 @@ it("pauses while editing and ignores an old response after disable", async () =>
   await act(async () => {});
   expect(hook.result.current.results[0].assessment?.planId).toBe("new");
 });
+
+it("stops rescheduling poll timers while document is hidden and resumes on visibility restore", async () => {
+  vi.useFakeTimers();
+  let visibility: DocumentVisibilityState = "visible";
+  const spy = vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+  try {
+    const loader = vi.fn().mockImplementation(async () => response("live"));
+    const hook = renderHook(() => useTestPlanResults(["p"], loader, true));
+    await act(async () => {});
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    visibility = "hidden";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(TEST_RESULT_REFRESH_MS * 5);
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+
+    visibility = "visible";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(loader).toHaveBeenCalledTimes(2);
+    hook.unmount();
+  } finally {
+    spy.mockRestore();
+  }
+});

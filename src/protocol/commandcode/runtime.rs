@@ -23,9 +23,9 @@ pub fn plan(
     if req.endpoint_kind == EndpointKind::Responses && payload.responses_path.is_some() {
         return super::responses::plan(payload, req, model, stream);
     }
-    super::request::validate(req)?;
+    let req = super::request::prepare(req)?;
     // Do not infer reasoning-model parameters from a name. Preserve every system message.
-    let mut body = openai::pack_openai(req, "", stream);
+    let mut body = openai::pack_openai(&req, "", stream);
     body["model"] = serde_json::Value::String(model.into());
     body["messages"] = req
         .messages

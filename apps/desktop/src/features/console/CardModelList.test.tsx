@@ -300,4 +300,21 @@ describe("release-ranked callable models", () => {
     expect(summary.querySelector('[data-model-metric="requests"]')).toHaveTextContent("—");
     expect(summary.querySelector('[data-model-metric="success-rate"]')).toHaveTextContent("—");
   });
+
+  it("caps groups larger than 60 models initially and expands all rows on demand", async () => {
+    const user = userEvent.setup();
+    const hugeModels = Array.from({ length: 75 }, (_, index) => `custom/model-${index + 1}`);
+    const { container } = render(<CardModelList models={hugeModels} label="OpenRouter" t={t} />);
+    const summary = container.querySelector("summary")!;
+    expect(summary.querySelector(".nt-card-models__company-name")).toHaveTextContent("other(75)");
+    expect(container.querySelectorAll("li[data-card-model]")).toHaveLength(60);
+
+    await user.click(summary);
+    const expandButton = screen.getByRole("button", { name: "Show all 75 models" });
+    expect(expandButton).toBeVisible();
+    await user.click(expandButton);
+
+    expect(container.querySelectorAll("li[data-card-model]")).toHaveLength(75);
+    expect(screen.queryByRole("button", { name: "Show all 75 models" })).not.toBeInTheDocument();
+  });
 });

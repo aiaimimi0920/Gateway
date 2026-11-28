@@ -159,6 +159,7 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
             (DESKTOP_ROOT / "src/features/console" / owner).read_text(encoding="utf-8")
             for owner in [
                 "BrowserConsoleApp.tsx",
+                "ConsoleRouteWorkspace.tsx",
                 "useConsoleController.ts",
                 "routeAccountCatalog.ts",
                 "useConsoleRouteData.ts",

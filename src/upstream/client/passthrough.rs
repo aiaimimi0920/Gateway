@@ -14,37 +14,11 @@ impl UpstreamClient {
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
         crate::protocol::bedrock_turn::validate_request(payload, req)?;
-        if crate::protocol::commandcode::owns_payload(payload) {
-            return crate::protocol::commandcode::native_json::execute(self, payload, req, model)
-                .await;
-        }
-        if crate::protocol::sensenova::native_selected(payload, req.endpoint_kind) {
-            return Box::pin(crate::protocol::sensenova::execute_native(
-                self, payload, req, model,
-            ))
-            .await;
-        }
-        if crate::protocol::sap_aicore::native_responses::selected(payload, req.endpoint_kind) {
-            return Box::pin(crate::protocol::sap_aicore::native_responses::execute(
-                self, payload, req, model,
-            ))
-            .await;
-        }
-        if crate::protocol::sap_aicore::orchestration::native_selected(payload, req.endpoint_kind) {
-            return Box::pin(crate::protocol::sap_aicore::orchestration::execute_native(
-                self, payload, req, model,
-            ))
-            .await;
-        }
-        if flow.executor == crate::protocol::luma_agents::ADAPTER {
-            return crate::upstream::luma_agents::execute(
-                &self.http,
-                self.timeout,
-                payload,
-                req,
-                model,
-            )
-            .await;
+        if let Some(result) =
+            super::passthrough_native::try_execute_native(self, payload, &flow.executor, req, model)
+                .await
+        {
+            return result;
         }
         self.execute_prepared_json_passthrough(
             provider_account_id,

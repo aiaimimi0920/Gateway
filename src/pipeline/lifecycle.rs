@@ -4,7 +4,13 @@ use super::{
     PipelineContext, PipelineOutput,
 };
 use crate::{error::GatewayError, local_runtime::FinalizerGuard, state::AppState};
-use std::sync::{Arc, OnceLock};
+use futures::FutureExt;
+use std::any::Any;
+use std::panic::AssertUnwindSafe;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, OnceLock,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const LIFECYCLE_SLOTS: usize = 512;
@@ -46,21 +52,17 @@ pub(super) async fn run(
         .get_or_init(|| Arc::new(Semaphore::new(LIFECYCLE_SLOTS)))
         .clone();
     let mut owner = Owner::begin(ctx, state, limit).await?;
-    for stage in [
+    const ADMISSION_STAGES: &[Stage] = &[
         Stage::Audit,
         Stage::Filter,
         Stage::Route,
         Stage::RateLimit,
         Stage::Cash,
-    ] {
-        if let Err(error) = owner.check() {
-            return owner.finish(Err(error)).await;
-        }
-        let (next, result) = owner.step(stage).await?;
-        owner = next;
-        if let Err(error) = result {
-            return owner.finish(Err(error)).await;
-        }
+    ];
+    let (next, result) = owner.steps(ADMISSION_STAGES).await?;
+    owner = next;
+    if let Err(error) = result {
+        return owner.finish(Err(error)).await;
     }
     if let Err(error) = owner.check() {
         return owner.finish(Err(error)).await;
@@ -127,19 +129,15 @@ impl Owner {
         }
         ctx.request_budget.check()
     }
-    async fn step(
-        mut self,
-        stage: Stage,
-    ) -> Result<(Self, Result<(), GatewayError>), GatewayError> {
-        // Return the armed guard itself. A completed but unclaimed output still owns cancellation.
-        tokio::spawn(async move {
-            #[cfg(test)]
-            let hooks = self.hooks.clone();
-            #[cfg(test)]
-            hooks.before(stage).await;
-            let state = self.state.clone();
-            let ctx = self.ctx.as_mut().unwrap();
-            let result = match stage {
+    async fn run_stage_catching_unwind(&mut self, stage: Stage) -> Result<(), GatewayError> {
+        #[cfg(test)]
+        let hooks = self.hooks.clone();
+        #[cfg(test)]
+        hooks.before(stage).await;
+        let state = self.state.clone();
+        let ctx = self.ctx.as_mut().unwrap();
+        let stage_fut = async {
+            match stage {
                 Stage::Audit => {
                     stage_finalize::begin_request_audit(ctx, &state).await;
                     Ok(())
@@ -152,11 +150,63 @@ impl Owner {
                     Box::pin(stage_route::select_for_durable_reservation(ctx, &state)).await
                 }
                 Stage::AutoReserve => stage_route::reserve_preselected_auto(ctx, &state).await,
-            };
+            }
+        };
+        let result = match AssertUnwindSafe(stage_fut).catch_unwind().await {
+            Ok(result) => result,
+            Err(panic_payload) => Err(GatewayError::server_error(format!(
+                "Request admission task failed: {}",
+                format_panic_payload(panic_payload.as_ref())
+            ))),
+        };
+        #[cfg(test)]
+        hooks.after(stage).await;
+        result
+    }
+    async fn steps(
+        mut self,
+        stages: &'static [Stage],
+    ) -> Result<(Self, Result<(), GatewayError>), GatewayError> {
+        struct WaiterGuard(Arc<AtomicBool>);
+        impl Drop for WaiterGuard {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let waiter_dropped = Arc::new(AtomicBool::new(false));
+        let _waiter_guard = WaiterGuard(Arc::clone(&waiter_dropped));
+        // Run all admission stages in a single spawned task instead of N sequential
+        // tokio::spawn hops while still retaining ownership if the caller drops mid-SQL.
+        tokio::spawn(async move {
+            for &stage in stages {
+                if waiter_dropped.load(Ordering::Acquire) {
+                    return (
+                        self,
+                        Err(GatewayError::server_error("Request admission cancelled")),
+                    );
+                }
+                if let Err(error) = self.check() {
+                    return (self, Err(error));
+                }
+                let result = self.run_stage_catching_unwind(stage).await;
+                if let Err(error) = result {
+                    return (self, Err(error));
+                }
+            }
+            (self, Ok(()))
+        })
+        .await
+        .map_err(|_| GatewayError::server_error("Request admission task failed"))
+    }
+    async fn step(
+        mut self,
+        stage: Stage,
+    ) -> Result<(Self, Result<(), GatewayError>), GatewayError> {
+        // Return the armed guard itself. A completed but unclaimed output still owns cancellation.
+        tokio::spawn(async move {
+            let result = self.run_stage_catching_unwind(stage).await;
             #[cfg(test)]
-            hooks.after(stage).await;
-            #[cfg(test)]
-            hooks.returning();
+            self.hooks.returning();
             (self, result)
         })
         .await
@@ -220,6 +270,16 @@ impl Drop for Owner {
             drop(ctx);
             drop(lifetime);
         });
+    }
+}
+
+fn format_panic_payload(payload: &(dyn Any + Send)) -> &str {
+    if let Some(s) = payload.downcast_ref::<&'static str>() {
+        s
+    } else if let Some(s) = payload.downcast_ref::<String>() {
+        s.as_str()
+    } else {
+        "unknown panic payload"
     }
 }
 

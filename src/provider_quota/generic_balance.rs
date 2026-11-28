@@ -34,17 +34,12 @@ pub(super) async fn fetch_generic_balance_snapshot(
         .balance_path
         .as_deref()
         .ok_or_else(|| GatewayError::bad_request("当前 provider 未配置 balancePath"))?;
-    let client = crate::http_client::builder()
-        .timeout(Duration::from_secs(timeout_secs.max(1)))
-        .build()
-        .map_err(|error| {
-            GatewayError::server_error(format!("build provider quota client: {error}"))
-        })?;
-    let response = client
+    let response = super::shared_quota_http_client()
         .request(
             Method::GET,
             build_absolute_url(payload.base_url.trim_end_matches('/'), path),
         )
+        .timeout(Duration::from_secs(timeout_secs.max(1)))
         .headers(build_upstream_headers(payload))
         .send()
         .await

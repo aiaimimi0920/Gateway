@@ -22,9 +22,7 @@ pub(super) fn decode<T: serde::de::DeserializeOwned>(value: &str) -> Result<T, G
 pub(super) fn decode_account(value: &str) -> Result<Account, GatewayError> {
     let account: Account = decode(value)?;
     account.balance.validate()?;
-    if account.recorded_requests > 100_000
-        || account.balance.pending_requests > account.recorded_requests
-    {
+    if account.balance.pending_requests > account.recorded_requests {
         return Err(GatewayError::server_error("Invalid cash ledger account"));
     }
     Ok(account)
@@ -152,13 +150,8 @@ pub(super) async fn reserve(
         }
         return Err(GatewayError::conflict("Cash request ID cannot be reused"));
     }
-    if account.recorded_requests >= 100_000 {
-        return Err(GatewayError::conflict(
-            "Cash account receipt capacity reached",
-        ));
-    }
     account.balance.reserve(receipt.reserved_micros)?;
-    account.recorded_requests += 1;
+    account.recorded_requests = account.recorded_requests.saturating_add(1);
     receipt.status = "reserved".into();
     db.execute(
         "INSERT INTO gateway_cash_requests(id,account_id,payload,created) VALUES($1,$2,$3,$4)",

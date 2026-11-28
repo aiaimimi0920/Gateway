@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { pushAppToast } from "../../components/AppToast";
 import type { useConsoleRouteDraft } from "./useConsoleRouteDraft";
 import type { useConsoleRouteData } from "./useConsoleRouteData";
@@ -60,7 +60,12 @@ export function useConsoleDraftPersistence({
   t,
 }: ConsoleDraftPersistenceOptions) {
   /** The draft state autosave has already committed, so it commits it once. */
-  const autosaveSignatureRef = useRef<string | null>(null);
+  const autosaveSignatureRef = useRef<{
+    editorText: string;
+    commitMessage: string;
+    secretPatchesKey: string;
+    grantKey: string;
+  } | null>(null);
   const saving = useRef<ReturnType<ActionIdentity["beginConsoleActionRequest"]> | null>(null);
 
   // Persistence also owns the navigation guard until the same draft is saved.
@@ -142,10 +147,16 @@ export function useConsoleDraftPersistence({
   // any more, so a settled draft commits itself. The signature ref makes each
   // draft state commit at most once: a rejected commit surfaces through
   // `error` and waits for the next edit instead of retrying in a loop.
-  const changesSecrets = secretPatches.some(patch => patch.operation !== "keep");
+  const { changesSecrets, secretPatchesKey } = useMemo(() => {
+    const hasChanges = secretPatches.some((patch) => patch.operation !== "keep");
+    return {
+      changesSecrets: hasChanges,
+      secretPatchesKey: hasChanges ? JSON.stringify(secretPatches) : "",
+    };
+  }, [secretPatches]);
   // A newly confirmed grant permits one retry of the same rejected secret edit.
   // Other failures still wait for an edit; never loop on network/server errors.
-  const autosaveSignature = `${editorText}\u0000${commitMessage}\u0000${JSON.stringify(secretPatches)}\u0000${changesSecrets ? secretGrant ?? "" : ""}`;
+  const grantKey = changesSecrets ? secretGrant ?? "" : "";
   const autosaveReady =
     !editorLocked &&
     (!changesSecrets || Boolean(secretGrant)) &&
@@ -154,18 +165,30 @@ export function useConsoleDraftPersistence({
     incompleteAccountGroupDraftCount === 0 &&
     !selectedGroupIdInvalid &&
     !selectedGroupBillingInvalid;
-  const autosavePending = autosaveReady && autosaveSignatureRef.current !== autosaveSignature;
+  const committed = autosaveSignatureRef.current;
+  const alreadyCommitted =
+    committed !== null &&
+    committed.editorText === editorText &&
+    committed.commitMessage === commitMessage &&
+    committed.secretPatchesKey === secretPatchesKey &&
+    committed.grantKey === grantKey;
+  const autosavePending = autosaveReady && !alreadyCommitted;
   useEffect(() => {
-    if (!autosaveReady || autosaveSignatureRef.current === autosaveSignature) {
+    if (!autosavePending) {
       return;
     }
     // Inline id/name fields fire per keystroke, so the draft has to settle first.
     const timer = window.setTimeout(() => {
-      autosaveSignatureRef.current = autosaveSignature;
+      autosaveSignatureRef.current = {
+        editorText,
+        commitMessage,
+        secretPatchesKey,
+        grantKey,
+      };
       void handleSave({ silent: true });
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [autosaveReady, autosaveSignature, handleSave]);
+  }, [autosavePending, commitMessage, editorText, grantKey, handleSave, secretPatchesKey]);
 
   return { autosavePending, retrySave: handleSave };
 }

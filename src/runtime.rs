@@ -326,6 +326,7 @@ async fn serve_gateway_http(app_state: &Arc<AppState>, port: u16) -> anyhow::Res
         async move { Ok::<_, std::convert::Infallible>(app) }
     });
     axum::serve(listener, make_service)
+        .tcp_nodelay(true)
         .with_graceful_shutdown(shutdown_signal(shutdown_state))
         .await?;
 

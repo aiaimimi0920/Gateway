@@ -1,19 +1,21 @@
 # Gateway 文档导航
 
-日常使用从下表进入。产品合同说明当前行为；验收回执说明某一版本实际验证过什么；历史计划不是当前待办。
+日常研发、排期与运维统一从下表进入。所有新需求立项与渠道验收均遵循 **[场景驱动开发模式与验收标准](development-mode.md)**。
 
-| 要做什么 | 从哪里开始 |
+| 要做什么 | 权威入口 |
 | --- | --- |
-| 安装、运行、Docker | [项目 README](../README.zh-CN.md)、[Docker 部署与数据库迁移](../deploy/README.md)、[运维手册](operations-manual.md) |
-| 配置账号与模型 | [账号发现](account-discovery.md)、[账号模型选择](account-model-selection.md)、[账号分组](default-account-group.md)、[本地数据](local-data-storage.md)、[访问密钥](local-access-keys.md) |
-| 调整控制台、网络或备份 | [设置面板](settings.md)、[管理密钥](management-key-slots.md)、[备份与恢复](sync-backup.md) |
-| 查请求路由与产品协议 | [服务商调用流程](provider-call-flow.md)、[首批三家交付与验收](providers/first-three-closure-2026-11-13.md)、[跨项目集成合同](../INTEGRATION_CONTRACT.md) |
-| 处理运行问题 | [网络恢复](gateway-network-recovery.md)、[模型健康与恢复](model-health-recovery.md)、[官方站点健康](official-site-health.md) |
-| 构建或发布 | [日常手测包](devtest-build.md)、[发布版本形态](release-editions.md)、[安全发布门槛](security-release-gates.md)、[CI 验证](ci-validation.md) |
-| 继续未完成的工作 | [服务商扩展清单](providers/magpie-remaining-2026-11-13.md)、[计划与历史交接](plan/README.md) |
+| **了解开发模式、验收标准与当前排期** | **[场景驱动开发模式](development-mode.md)**、**[服务商接入路线图与决策总表](providers/roadmap.md)**、[有效代码行数门禁](effective-code-lines.md)、[日常快速手测包](devtest-build.md) |
+| **安装、部署、Docker 与日常运维** | [项目中文说明](../README.zh-CN.md)、[系统架构](../ARCHITECTURE.md)、[Docker 部署与迁移](../deploy/README.md)、[运维手册](operations-manual.md)、[SLI / SLO](sli-slo.md) |
+| **配置凭据池、发现、分组与访问密钥** | [凭据池与容量管理](credential-pool-capacity.md)、[账号发现、模型选择与默认分组](account-discovery.md)、[网页会话材料导入](provider-session-material-import.md)、[服务商池云存储](provider-pool-cloud-storage.md)、[本地数据目录](local-data-storage.md)、[本地访问密钥](local-access-keys.md)、[现金计费密钥](key-cash-billing.md) |
+| **调整路由、重试、预算与站点健康** | [服务商调用流程](provider-call-flow.md)、[智能路由与延迟加权](smart-routing.md)、[重试与恢复等待策略](retry-wait-policy.md)、[请求预算](request-budget.md)、[网络与模型健康恢复](gateway-network-recovery.md)、[官方站点健康](official-site-health.md)、[Basispoints 与站点健康](basispoints-and-site-health.md)、[上游客户端参数配置](request-client-profiles.md)、[Codex 与 OAuth 网络保真](codex-wire-fidelity.md) |
+| **调整控制台设置、管理密钥与备份** | [控制台设置与局域网/更新](settings.md)、[Neuro UI 组件集成](neuro-ui.md)、[管理密钥双槽](management-key-slots.md)、[出站代理策略](http-client-proxy-policy.md)、[同步与备份](sync-backup.md)、[凭证测试策略](credential-test-policies.md) |
+| **查阅具体服务商协议与收口边界** | [Cursor 协议与编码实测](providers/cursor-responses-tools.md)（[账号导入](providers/cursor-account-import.md)）、[Cline 请求核对](providers/cline-chat.md)、[云知声 U Plan](providers/unisound-u-plan.md)、[Vercel AI Gateway](providers/vercel-ai-gateway.md)、[Kilo 免费池](providers/kilo-free.md)、[首批三家收口](providers/first-three-closure-2026-11-13.md)、[跨项目集成合同](../INTEGRATION_CONTRACT.md) |
+| **正式构建、安全扫描与发布门禁** | [发布版本形态](release-editions.md)、[模型展示目录发布审查](model-display-catalog-release.md)、[安全发布门槛](security-release-gates.md)、[CI 验证策略](ci-validation.md)、[服务商证据规范](provider-evidence.md) |
 
-## 历史与验收
+## 目录结构约定
 
-- `progress/` 是分批开发及验证回执；平时不必逐篇阅读，按现行合同或收口页的链接核对具体能力。
-- `status/` 是历史检查点，不是当前部署状态。`plan/parallel-lanes/` 是分片交接记录，不是现行产品手册。
-- [证据目录](evidence/README.md) 保留独立快照和原始材料。不要用源码回归、隔离手测包或合成上游结果代替真实账号验收。
+- `docs/` 根目录：网关核心架构、运行时策略、控制台设置、运维与安全规范，以及受清单报告锁定的核心渠道合同。
+- `docs/providers/`：服务商接入路线图（[`roadmap.md`](providers/roadmap.md)）、各独立服务商唯一协议合同与路由配置示例（`examples/`）。
+- `docs/plan/`：仅保留重构收口说明（[`parallel-refactor-board.md`](plan/parallel-refactor-board.md)）、受清单引用的 Kiro 合同及受行数门禁锁定的基线元数据。
+- `docs/progress/`：仅归档受模板注册表、实现线清单或源码 `REFERENCE.md` 引用的里程碑验收回执（见 [`progress/README.md`](progress/README.md)），不再写入日常过程切片。
+- `docs/evidence/`、`docs/design/` 与 `docs/third-party/`：受打包契约、设计基线与开源许可约束的证据及许可证说明。

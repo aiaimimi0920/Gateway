@@ -239,9 +239,23 @@ async fn dispatch(
         ctx.canonical_req = original_request.clone();
         ctx.tools_were_injected = false;
         let refreshed = refresh_candidate(ctx, state, &candidate).await?;
-        let row = ctx.projected_access_candidates.get(waiting.index).cloned();
-        ctx.projected_access_candidates = row.into_iter().collect();
-        ctx.candidates = vec![refreshed];
+        let mut next_candidates =
+            Vec::with_capacity(ctx.candidates.len().saturating_sub(waiting.index));
+        next_candidates.push(refreshed);
+        if waiting.index + 1 < ctx.candidates.len() {
+            next_candidates.extend_from_slice(&ctx.candidates[waiting.index + 1..]);
+        }
+        if !ctx.projected_access_candidates.is_empty() {
+            let mut next_rows = Vec::new();
+            if let Some(row) = ctx.projected_access_candidates.get(waiting.index).cloned() {
+                next_rows.push(row);
+            }
+            if waiting.index + 1 < ctx.projected_access_candidates.len() {
+                next_rows.extend_from_slice(&ctx.projected_access_candidates[waiting.index + 1..]);
+            }
+            ctx.projected_access_candidates = next_rows;
+        }
+        ctx.candidates = next_candidates;
         round = round.saturating_add(1);
     }
 }
