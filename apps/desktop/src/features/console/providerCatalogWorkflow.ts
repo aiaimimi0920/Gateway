@@ -53,6 +53,9 @@ export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): Catal
   const special = specialAdapterForPreset(template.preset);
   const testPolicy = defaultTestPolicy();
   applySessionCatalogTestPolicy(template.id, testPolicy);
+  if (template.id === "mimo-api" || template.id === "mimo-token-plan") {
+    testPolicy.automaticEnabled = false; testPolicy.models = [];
+  }
   // These directories are not free-call grants; keep automatic tests off and invent no model.
   if (["lumalabs-inference-api", "sap-aicore-chat", "commandcode-api", "sensenova-token-plan", "minimax-m-plan", "minimax-m-plan-cn", "agnes-api", "river-api", "zenmux-api", "amd-radeon-api", "cloudflare-workers-ai", "dim-cn-oauth", "dim-global-oauth", "nous-portal-oauth", "lobsterai-session", "quick-oauth"].includes(template.id)) {
     testPolicy.automaticEnabled = false; testPolicy.models = template.id === "quick-oauth" ? ["smart"] : [];

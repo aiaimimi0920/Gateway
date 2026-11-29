@@ -71,6 +71,7 @@ async fn run_inner(
     ctx.local_key_fallback_provider_ids.clear();
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
+    use crate::protocol::mimo;
     let model = requested_model.as_deref();
     let requested_account_group_id = ctx.account_group_id.clone();
     let route_snapshot = state.route_config.snapshot();
@@ -165,6 +166,16 @@ async fn run_inner(
             route_context.candidates,
         );
         let had_authorized_candidates = !route_candidates.is_empty();
+        // Bind billing before admission/reservation, while rows and candidates are aligned.
+        let (route_candidates, projected_candidates) = if mimo::has_plan(&route_candidates) {
+            route_candidates
+                .into_iter()
+                .zip(projected_candidates)
+                .filter(|(c, _)| mimo::not_metered(c))
+                .unzip()
+        } else {
+            (route_candidates, projected_candidates)
+        };
         let (route_candidates, projected_candidates) = rejections::retain_queueable_pairs(
             ctx,
             state,
@@ -320,6 +331,9 @@ async fn run_inner(
     // the same validated group constraint used by access-catalog and YAML
     // routing before affinity or queue ordering can select an outside account.
     all_candidates = account_group_constraint.filter_candidates(all_candidates);
+    if mimo::has_plan(&all_candidates) {
+        all_candidates.retain(mimo::not_metered);
+    }
     let pre_queueable_candidates = all_candidates.clone();
     rejections::retain_queueable(ctx, state, &mut all_candidates);
     if key_groups.is_some() && all_candidates.is_empty() {

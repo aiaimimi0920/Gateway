@@ -100,7 +100,7 @@ pub(super) fn build_base_payload(
     }
 
     if let Some(preset_id) = &cfg.preset {
-        let preset = get_builtin_preset(preset_id).ok_or_else(|| {
+        let mut preset = get_builtin_preset(preset_id).ok_or_else(|| {
             anyhow::anyhow!("Unknown preset '{}' for provider '{}'", preset_id, cfg.id)
         })?;
 
@@ -142,6 +142,7 @@ pub(super) fn build_base_payload(
                 .or_else(|| cfg.endpoint_execution_modes.clone()),
         };
 
+        crate::protocol::mimo::select_wire(&mut preset, &overrides.base_url);
         let mut compiled = compile_provider_account(&preset, &overrides);
         // Preset fallback identity is not an operator override. An explicitly
         // native Codex lane can retain the caller's software identity instead.

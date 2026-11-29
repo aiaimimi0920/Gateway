@@ -79,6 +79,14 @@ pub(crate) fn payload_supported_wire_protocol_families(
     {
         return families;
     }
+    if crate::protocol::mimo::product(payload).is_some() {
+        return vec![if payload.adapter == "anthropic_compatible" {
+            ANTHROPIC_MESSAGES_FAMILY
+        } else {
+            OPENAI_CHAT_FAMILY
+        }
+        .into()];
+    }
     if crate::protocol::commandcode::owns_payload(payload)
         || crate::protocol::zenmux::owns_payload(payload)
     {

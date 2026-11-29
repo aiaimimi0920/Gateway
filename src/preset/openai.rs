@@ -146,6 +146,15 @@ pub(super) fn zenmux_api_preset() -> ProviderPreset {
     }
 }
 
+#[cfg(feature = "family-openai-compatible-official-api")]
+pub(super) fn mimo_key_preset(id: &str) -> ProviderPreset {
+    ProviderPreset {
+        auth_mode: Some("bearer".into()),
+        chat_completions_path: Some("/chat/completions".into()),
+        ..generic_openai_compatible_profile_preset(id)
+    }
+}
+
 /// AMD Radeon Cloud Token Factory (`rc-...` key) serves Chat, bridged stateless Responses, and native Messages.
 #[cfg(feature = "line-amd-radeon-official-api")]
 pub(super) fn amd_radeon_api_preset() -> ProviderPreset {
