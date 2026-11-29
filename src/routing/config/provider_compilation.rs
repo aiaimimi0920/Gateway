@@ -99,6 +99,7 @@ pub(super) fn compile_provider(
     crate::protocol::amd_radeon::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::agnes::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::zenmux::validate(cfg.preset.as_deref(), &payload)?;
+    crate::protocol::mimo::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::luma_inference::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::sensenova::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::commandcode::validate(&payload, payload.canonical_adapter())?;
@@ -219,6 +220,7 @@ pub(super) fn compile_provider(
                 )?;
                 crate::protocol::agnes::validate(&cred_payload, cred_payload.canonical_adapter())?;
                 crate::protocol::zenmux::validate(cfg.preset.as_deref(), &cred_payload)?;
+                crate::protocol::mimo::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::luma_inference::validate(
                     &cred_payload,
                     cred_payload.canonical_adapter(),

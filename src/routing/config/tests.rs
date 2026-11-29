@@ -17,6 +17,8 @@ mod catalogs;
 mod credentials;
 mod empty_pools;
 mod flowmusic;
+#[cfg(feature = "family-openai-compatible-official-api")]
+mod mimo;
 mod model_selection;
 mod probes;
 #[cfg(feature = "runtime-defaults")]

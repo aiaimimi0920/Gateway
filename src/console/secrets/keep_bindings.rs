@@ -8,6 +8,32 @@ mod perplexity;
 #[path = "qwen_web.rs"]
 mod qwen_web;
 
+#[cfg(test)]
+#[test]
+fn mimo_secret_keep_cannot_retarget_the_other_product() {
+    use super::{redact_route_document, resolve_secret_patches, SecretPatch};
+    use crate::protocol::mimo::{METERED, METERED_BASE, PLAN, PLAN_BASE};
+    let active: RouteConfigYaml = serde_json::from_value(serde_json::json!({"providers":[{
+        "id":"pool","preset":PLAN,"base_url":PLAN_BASE,"credentials":[{"id":"one","api_key":"tp-synthetic"}]
+    }]})).unwrap();
+    let mut draft = redact_route_document(&active).unwrap().document;
+    assert!(!serde_json::to_string(&draft)
+        .unwrap()
+        .contains("tp-synthetic"));
+    let ops = [SecretPatch::keep(
+        "/providers/0/credentials/0/api_key".to_string(),
+    )];
+    assert!(resolve_secret_patches(&active, draft.clone(), &ops).is_ok());
+    draft.providers[0].preset = Some(METERED.into());
+    draft.providers[0].base_url = METERED_BASE.into();
+    assert_eq!(
+        resolve_secret_patches(&active, draft, &ops)
+            .unwrap_err()
+            .code(),
+        "secret_keep_destination_changed"
+    );
+}
+
 use super::pointers::{parse_array_index, ParsedPointer};
 use super::SecretPatchError;
 use crate::routing::config::{ProviderConfigYaml, ProviderCredentialYaml, RouteConfigYaml};
@@ -171,6 +197,7 @@ fn protected_product(
         || luma_web::owns(provider, credential)
         || provider.preset.as_deref() == Some("river-api")
         || provider.preset.as_deref() == Some("zenmux-api")
+        || crate::protocol::mimo::base(provider.preset.as_deref()).is_some()
         || provider.preset.as_deref() == Some(crate::protocol::amd_radeon::PRESET)
         || credential
             .and_then(|c| c.auth_mode.as_deref())

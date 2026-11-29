@@ -2,6 +2,9 @@ use super::*;
 #[cfg(feature = "line-cloudflare-workers-ai")]
 #[path = "cloudflare_wire_tests.rs"]
 pub(crate) mod cloudflare_wire_tests;
+#[cfg(feature = "family-openai-compatible-official-api")]
+#[path = "mimo_wire_tests.rs"]
+mod mimo_wire_tests;
 #[cfg(feature = "line-river-official-api")]
 #[path = "river_wire_tests.rs"]
 mod river_wire_tests;

@@ -16,6 +16,7 @@ import { LUMA_CATALOG_TEMPLATES, lumaMcpCatalogProvider } from "./lumaMcpCatalog
 import { KIRO_OAUTH_TEMPLATE, writeKiroOAuthCatalog } from "./kiroOAuthCatalog";
 import { RIVER_TEMPLATE } from "./riverCatalog";
 import { zenmux } from "./zenmuxCatalog";
+import { mimoProducts } from "./mimoCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
 import { AGNES_TEMPLATE } from "./agnesCatalog";
 import { MINIMAX_TEMPLATES } from "./minimaxCatalog";
@@ -354,6 +355,7 @@ const STANDARD_CATALOG_TEMPLATES = [
   VERCEL_FREE_TEMPLATE,
   RIVER_TEMPLATE,
   zenmux.template,
+  ...mimoProducts.map(product => product.template),
   { ...amdRadeon.template, protocolProfile: "amd_radeon" },
   AGNES_TEMPLATE,
   ...MINIMAX_TEMPLATES,
@@ -401,6 +403,8 @@ export function providerDefinitionFromCatalogDraft(
   draft: ProviderCatalogDraft,
 ): Record<string, unknown> {
   if (template.id === CURSOR_TEMPLATE.id) return cursorProvider(draft);
+  const mimo = mimoProducts.find(p => p.template.id === template.id);
+  if (mimo && !mimo.isApprovedBaseUrl(draft.baseUrl)) throw new Error("MiMo Key 必须使用所选产品的官方地址。");
   if (template.id === zenmux.template.id && !zenmux.isApprovedBaseUrl(draft.baseUrl)) {
     throw new Error("ZenMux API Key 仅支持官方 API 地址。");
   }

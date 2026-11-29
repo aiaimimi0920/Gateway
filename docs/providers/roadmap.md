@@ -85,7 +85,7 @@
 | 11 | Factory / 客户端专属接入 | 编码 | **仅登记**（未核实公开网关合同） | **不做** | Agent 客户端专属入口，不复刻第三方客户端产品 |
 | 12 | Grok Build / Device & Code OAuth（同 `R05` `grok-oauth`） | 编码 / 聊天 | **资格受阻**（[登录合同](../provider-grok-oauth-login.md)，代码已实现未实测） | **暂缓** | 缺获准第三方 OAuth `client_id`，不借用官方 CLI 身份；xAI 需求优先走官方 `xai-api`（`R04`） |
 | 13 | Command Code / Studio Provider API Key（`commandcode-api`） | 聊天 + 编码 | **已实现未实测**（[收口回执](first-three-closure-2026-11-13.md)、[合同](commandcode-chat-contract-2026-11-10.md)） | **补验收** | 见排期 P5：取得真实 Studio Key 后验文本、SSE 流式与隔离四步编码闭环；OAuth 自动签发与 System One 现金不做 |
-| 14 | MiMo / 小米模型接口 | 聊天 | **仅登记**（仅前端品牌表登记，未核实独立网关合同） | **暂缓** | 若有明确使用场景且官方提供标准 OpenAI 兼容 API Key，直接用 `custom-api` 或声明式模板接入；私有入口不做 |
+| 14 | 小米 MiMo：按量 `mimo-api` / 订阅 `mimo-token-plan` | 标准 Chat Completions；可选同产品 `/anthropic` Messages | **已实现未实测**（无真实账号证据） | 两个独立 Key 账号池 | 依[官方接入说明](https://mimo.mi.com/docs/en-US/quick-start/summary/first-api-call)选择产品 Key 和模型。同一模型同时匹配两个产品时保留订阅，不以按量补位；使用按量须将模型单独绑定到按量池。不声明原生 Responses、余额或免费资格。 |
 | 15 | Cursor / 个人账号远端纯 Rust H2 链路（`cursor-remote`） | 编码 + 聊天 + 图片输入 | **已部署并复验**（[收尾与实测回执](cursor-responses-tools.md)） | **保留** | `4200` 已部署并通过 `codex-cli` 读→改→测→回复复验，**封板不重做**；未证实的 Free 扣额与未实现的 Anthropic/legacy 保持明确拒绝，不算通过 |
 | 16 | Kiro / CLI 订阅 Key 与 OAuth（同 `R02` `kiro-api-key` / `kiro-oauth`） | 编码 + 聊天 | **已实现未实测**（[OAuth 合同](../plan/provider-kiro-oauth-contract.md)） | **补验收** | 优先用真实 Kiro CLI Key 验文本、流式与四步编码闭环；`kiro-oauth` 待客户端 scope 资格确认后再验 |
 | 17 | MiniMax Code / Agent OAuth（相邻 `minimax-m-plan` 订阅 Key 已实现） | 编码 + 聊天 | **资格受阻**（[Code OAuth 合同](minimax-code-oauth-contract-2026-11-12.md)；[M Plan 合同](minimax-m-plan-contract-2026-11-10.md)为**已实现未实测**） | **合并** | 放弃无第三方资格的 `mcode-public` Agent OAuth；统一归并至已实现的官方 `minimax-m-plan`（国际/国内）订阅 Key 补跑真实验收 |

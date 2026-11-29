@@ -146,6 +146,23 @@ pub(super) fn resolve_candidates_filtered(
         }
     };
 
+    // Decide the billing boundary before account health/admission can hide an exhausted plan.
+    use crate::protocol::mimo;
+    if matched.iter().any(|m| {
+        guard
+            .provider(m.id)
+            .is_some_and(|p| mimo::product(&p.payload) == Some(mimo::PLAN))
+    }) {
+        let not_metered = |id: &str| {
+            !guard
+                .provider(id)
+                .is_some_and(|p| mimo::product(&p.payload) == Some(mimo::METERED))
+        };
+        matched.retain(|m| not_metered(m.id));
+        if let Some(ids) = &mut explicit_provider_ids {
+            ids.retain(|id| not_metered(id));
+        }
+    }
     // Runtime group membership is an explicit account allow-list. Keep the configured
     // providers preferred, but retain authorized alternatives when those are disabled
     // or reject admission. A disabled model rule still disables the model entirely.
@@ -158,6 +175,7 @@ pub(super) fn resolve_candidates_filtered(
     {
         for provider in &guard.providers {
             if !matched.iter().any(|entry| entry.id == provider.id)
+                && mimo::product(&provider.payload).is_none()
                 && resolved
                     .is_some_and(|model| model_mapping::provider_supports_model(provider, model))
             {

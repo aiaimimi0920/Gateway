@@ -115,6 +115,10 @@ pub fn builtin_presets() -> HashMap<String, ProviderPreset> {
     presets.push(river_api_preset());
     #[cfg(feature = "line-zenmux-official-api")]
     presets.push(super::openai::zenmux_api_preset());
+    #[cfg(feature = "family-openai-compatible-official-api")]
+    for id in [crate::protocol::mimo::METERED, crate::protocol::mimo::PLAN] {
+        presets.push(super::openai::mimo_key_preset(id));
+    }
     #[cfg(feature = "line-amd-radeon-official-api")]
     presets.push(super::openai::amd_radeon_api_preset());
     #[cfg(feature = "line-agnes-official-api")]
