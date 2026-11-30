@@ -101,6 +101,18 @@ fn pack_with_state(
     {
         return Err(invalid());
     }
+    if req.endpoint_kind == EndpointKind::Responses {
+        // Resolve aliases against the continuation actually retained by policy.
+        if let Some(previous) = &req.previous_response_id {
+            body["previous_response_id"] = json!(previous);
+        } else {
+            body.as_object_mut().unwrap().remove("previous_response_id");
+        }
+        if let Some(conversation) = req.extra.get("conversation") {
+            body["conversation"] = conversation.clone();
+        }
+        responses::normalize_input_call_ids(&mut body)?;
+    }
     let packed = rebuilt(req, model, stream);
     history::sync(req, &original, &mut body, &packed, invalid)?;
     if !equal(&req.tools, &original.tools) {
@@ -155,10 +167,6 @@ fn pack_with_state(
     if responses {
         // These fields have canonical owners, including removal by policy.
         for (key, value) in [
-            (
-                "previous_response_id",
-                req.previous_response_id.as_ref().map(|v| json!(v)),
-            ),
             ("metadata", req.metadata.as_ref().map(|v| json!(v))),
             ("user", req.explicit_session_key.as_ref().map(|v| json!(v))),
         ] {

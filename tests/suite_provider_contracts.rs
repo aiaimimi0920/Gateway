@@ -108,6 +108,8 @@ mod request_budget_wait_contract;
 mod request_client_profiles_contract;
 #[path = "consolidated_suites/provider_contracts/responses_input_arguments_contract.rs"]
 mod responses_input_arguments_contract;
+#[path = "consolidated_suites/provider_contracts/responses_input_call_ids_contract.rs"]
+mod responses_input_call_ids_contract;
 #[path = "consolidated_suites/provider_contracts/responses_native_completion_contract.rs"]
 mod responses_native_completion_contract;
 #[path = "consolidated_suites/provider_contracts/responses_reasoning_config_contract.rs"]

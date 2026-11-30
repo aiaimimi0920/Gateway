@@ -90,8 +90,49 @@ pub(super) fn sync(
     }
     body.as_object_mut().unwrap().remove(top);
     body[history] = packed[history].clone();
+    if responses {
+        crate::protocol::responses::normalize_input_call_ids(body)?;
+    }
     if let Some(value) = packed.get(top) {
         body[top] = value.clone();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::{native_text_request::pack, responses::normalize_responses};
+
+    #[test]
+    fn rebuilt_responses_history_repairs_the_final_call_ids() {
+        let mut req = normalize_responses(json!({"input":[
+            {"type":"function_call","call_id":"old","name":"f","arguments":"{}"},
+            {"type":"function_call_output","call_id":"old","output":"ok"}
+        ]}))
+        .unwrap();
+        req.messages[0].tool_calls[0].id = None;
+        req.messages[1].tool_call_id = None;
+        let body = pack(&req, "fixture", false, || {
+            GatewayError::bad_request("invalid")
+        })
+        .unwrap();
+        assert!(body["input"][0]["call_id"]
+            .as_str()
+            .is_some_and(|id| !id.is_empty()));
+        assert_eq!(body["input"][1]["call_id"], body["input"][0]["call_id"]);
+    }
+
+    #[test]
+    fn removed_continuation_cannot_authorize_a_remote_only_alias() {
+        let mut req = normalize_responses(json!({"previous_response_id":"resp_prev","input":[
+            {"type":"function_call_output","tool_call_id":"remote","output":"ok"}
+        ]}))
+        .unwrap();
+        req.previous_response_id = None;
+        assert!(pack(&req, "fixture", false, || GatewayError::bad_request(
+            "invalid"
+        ))
+        .is_err());
+    }
 }

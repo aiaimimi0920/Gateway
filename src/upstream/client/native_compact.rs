@@ -46,6 +46,7 @@ pub(super) fn plan(
         }
     }
     responses::normalize_input_arguments(&mut body);
+    responses::normalize_input_call_ids(&mut body)?;
     plan.body = Some(body);
     Ok(plan)
 }

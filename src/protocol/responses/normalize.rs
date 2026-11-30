@@ -8,6 +8,27 @@ use crate::protocol::canonical::{
 
 use super::normalize_arguments_value;
 
+/// Only native replay preserves computer actions, screenshots and safety acknowledgements.
+pub(crate) fn reject_native_computer_repack(
+    req: &CanonicalRelayRequest,
+) -> Result<(), GatewayError> {
+    if req.endpoint_kind == EndpointKind::Responses
+        && req.raw_body["input"].as_array().is_some_and(|items| {
+            items.iter().any(|item| {
+                matches!(
+                    item["type"].as_str(),
+                    Some("computer_call" | "computer_call_output")
+                )
+            })
+        })
+    {
+        return Err(GatewayError::bad_request(
+            "Computer tool history requires native Responses replay",
+        ));
+    }
+    Ok(())
+}
+
 /// Normalize an OpenAI Responses API request body into a
 /// [`CanonicalRelayRequest`].
 pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, GatewayError> {
@@ -53,7 +74,8 @@ pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, Gateway
             });
         }
         Some(Value::Array(arr)) => {
-            for item in arr {
+            let items = super::input_call_ids::canonical_input(&body, arr)?;
+            for item in items.iter() {
                 messages.extend(normalize_responses_input_item(item)?);
             }
         }
@@ -120,48 +142,57 @@ fn normalize_responses_input_item(item: &Value) -> Result<Vec<CanonicalMessage>,
     match item_type {
         // Native Responses replay uses raw_body. A reasoning record is not a user turn.
         Some("reasoning") => Ok(vec![]),
-        Some("function_call_output") | Some("custom_tool_call_output") => {
+        Some("function_call_output")
+        | Some("custom_tool_call_output")
+        | Some("local_shell_call_output") => Ok(vec![CanonicalMessage {
+            role: MessageRole::Tool,
+            content: parse_responses_output_content(item.get("output")),
+            name: None,
+            tool_call_id: item
+                .get(if item_type == Some("local_shell_call_output") {
+                    "id"
+                } else {
+                    "call_id"
+                })
+                .and_then(|value| value.as_str())
+                .map(str::to_string),
+            tool_calls: vec![],
+        }]),
+        Some("function_call") | Some("custom_tool_call") | Some("local_shell_call") => {
+            let is_custom = item_type == Some("custom_tool_call");
+            let is_shell = item_type == Some("local_shell_call");
             Ok(vec![CanonicalMessage {
-                role: MessageRole::Tool,
-                content: parse_responses_output_content(item.get("output")),
+                role: MessageRole::Assistant,
+                content: vec![],
                 name: None,
-                tool_call_id: item
-                    .get("call_id")
-                    .or_else(|| item.get("id"))
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-                tool_calls: vec![],
+                tool_call_id: None,
+                tool_calls: vec![CanonicalToolCall {
+                    id: item
+                        .get("call_id")
+                        .or_else(|| item.get("id"))
+                        .and_then(|value| value.as_str())
+                        .map(str::to_string),
+                    call_type: if is_shell {
+                        "function".to_string()
+                    } else {
+                        item_type.unwrap_or("function").to_string()
+                    },
+                    name: item
+                        .get("name")
+                        .and_then(|value| value.as_str())
+                        .or_else(|| is_shell.then_some("local_shell"))
+                        .map(str::to_string),
+                    arguments: item
+                        .get(if is_custom { "input" } else { "arguments" })
+                        .or_else(|| is_shell.then(|| item.get("action")).flatten())
+                        .map(normalize_arguments_value),
+                    raw: item
+                        .as_object()
+                        .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                        .unwrap_or_default(),
+                }],
             }])
         }
-        Some("function_call") | Some("custom_tool_call") => Ok(vec![CanonicalMessage {
-            role: MessageRole::Assistant,
-            content: vec![],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![CanonicalToolCall {
-                id: item
-                    .get("call_id")
-                    .or_else(|| item.get("id"))
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-                call_type: item_type.unwrap_or("function").to_string(),
-                name: item
-                    .get("name")
-                    .and_then(|value| value.as_str())
-                    .map(str::to_string),
-                arguments: item
-                    .get(if item_type == Some("custom_tool_call") {
-                        "input"
-                    } else {
-                        "arguments"
-                    })
-                    .map(normalize_arguments_value),
-                raw: item
-                    .as_object()
-                    .map(|map| map.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
-                    .unwrap_or_default(),
-            }],
-        }]),
         _ => {
             let role_str = item.get("role").and_then(|v| v.as_str()).unwrap_or("user");
             let role = match role_str {
