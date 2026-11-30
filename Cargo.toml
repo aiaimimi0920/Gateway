@@ -290,6 +290,15 @@ opt-level = 3
 codegen-units = 1
 strip = "symbols"
 
+[profile.release.build-override]
+opt-level = 3
+codegen-units = 16
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
 
 # Daily functional validation; never relabel these artifacts as release builds.
 # Optimize proc-macros (serde, sqlx, tokio, rust-embed) and build scripts once for fast expansion.

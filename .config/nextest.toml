@@ -1,7 +1,12 @@
-# Gateway Nextest 配置：每个测试独立子进程隔离运行，默认 6 并发，单测超时自动强杀防挂死。
+# Gateway Nextest 配置：每个测试独立子进程隔离运行，默认按逻辑核并发，单测超时自动强杀防挂死。
 [profile.default]
-test-threads = 6
+test-threads = "num-cpus"
 fail-fast = false
 slow-timeout = { period = "30s", terminate-after = 3 }
 status-level = "fail"
 final-status-level = "flaky"
+
+# 真实时钟 / 定时器与长窗口测试优先在 t=0 派发，使 30-60s 睡眠与其余 6600+ 快测完全重叠，消除尾延迟。
+[[profile.default.overrides]]
+filter = 'test(/scheduler_real_/) | test(/whole_round_deadline/) | test(/stalled_start_uses_real_supervisor_deadline/) | test(/finish_deadline_releases_capacity/) | test(/kiro_oauth_local_tcp_/) | test(/kiro_oauth_runtime_integrity_/) | test(/vertex_oauth_management_session_capacity/) | test(/lobsterai_management_cancel_shutdown/)'
+priority = 100

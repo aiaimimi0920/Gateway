@@ -2,7 +2,9 @@
 param(
     [switch]$DryRun,
     [ValidateSet("api", "web", "desktop", "all")][string]$Edition = "desktop",
-    [switch]$UseInstalledDependencies
+    [switch]$UseInstalledDependencies,
+    # 0 = resource-assessed default; an explicit value (1..32) overrides it for this build only.
+    [ValidateRange(0, 32)][int]$Jobs = 0
 )
 
 Set-StrictMode -Version Latest
@@ -12,7 +14,10 @@ if ($env:GATEWAY_DEVTEST_ISOLATED -eq "1") { throw "Unset GATEWAY_DEVTEST_ISOLAT
 $repoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot ".."))
 $desktopRoot = Join-Path $repoRoot "apps\\desktop"
 $maxNpmCiAttempts = 3
-$defaultCargoBuildJobs = 1
+# Release builds stay non-incremental; parallelism is resource-assessed instead of fixed at 1.
+# With one job Cargo's jobserver also serialises rustc's LLVM codegen units, which made the
+# backend crate alone take ~45 minutes on a 12-thread / 32 GB workstation.
+$maxDefaultCargoBuildJobs = 6
 $scriptsRoot = Join-Path $repoRoot "scripts"
 $minimumNodeVersion = [version]"22.22.0"
 
@@ -27,7 +32,7 @@ if ($DryRun) {
 if ($Edition -eq "all") {
     # Shared Cargo/frontend output has one coordinator and is never built in parallel.
     foreach ($selectedEdition in $editions) {
-        & $PSCommandPath -Edition $selectedEdition -UseInstalledDependencies:$UseInstalledDependencies
+        & $PSCommandPath -Edition $selectedEdition -UseInstalledDependencies:$UseInstalledDependencies -Jobs $Jobs
     }
     return
 }
@@ -39,16 +44,37 @@ function Test-RetryableNpmCiFailure {
     return ($Output -match "EPERM|EBUSY|ENOTEMPTY")
 }
 
-function Initialize-GatewayBuildThrottle {
-    param([int]$DefaultJobs = $defaultCargoBuildJobs)
+function Get-GatewayReleaseBuildJobs {
+    param([int]$Requested = 0)
 
-    if ($DefaultJobs -ne 1) {
-        throw "Gateway release builds require exactly one Cargo build job."
+    if ($Requested -gt 0) { return $Requested }
+    # Never inherit the caller's CARGO_BUILD_JOBS: assess this machine instead.
+    $logical = [Math]::Max(1, [Environment]::ProcessorCount)
+    $selected = [Math]::Min($maxDefaultCargoBuildJobs, $logical)
+    try {
+        $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
+        $freeGb = [double]$os.FreePhysicalMemory / 1MB
+        $otherRustc = @(Get-CimInstance Win32_Process -Filter "Name = 'rustc.exe'" -ErrorAction SilentlyContinue)
+        # opt-level 3 codegen units need more memory than devtest; back off before swapping.
+        if ($freeGb -lt 6.0) {
+            $selected = 1
+        } elseif ($freeGb -lt 12.0 -or $otherRustc.Count -gt 0) {
+            $selected = [Math]::Min(3, $selected)
+        }
+    } catch {
+        $selected = [Math]::Min(3, $selected)
     }
-    $env:CARGO_BUILD_JOBS = "1"
+    return [Math]::Max(1, $selected)
+}
+
+function Initialize-GatewayBuildThrottle {
+    param([int]$RequestedJobs = $Jobs)
+
+    $selectedJobs = Get-GatewayReleaseBuildJobs -Requested $RequestedJobs
+    $env:CARGO_BUILD_JOBS = [string]$selectedJobs
     $env:CARGO_INCREMENTAL = "0"
-    Write-Output "[gateway-release] enforcing CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0"
-    return $DefaultJobs
+    Write-Output "[gateway-release] using CARGO_BUILD_JOBS=$selectedJobs CARGO_INCREMENTAL=0 (resource-assessed; override with -Jobs)"
+    return $selectedJobs
 }
 
 function Invoke-GatewayReleaseStep {
@@ -92,25 +118,46 @@ function Resolve-NativeExecutable {
 function Write-NewCaptureLines {
     param(
         [Parameter(Mandatory = $true)][string]$Path,
-        [Parameter(Mandatory = $true)][ref]$LastLineIndex
+        [Parameter(Mandatory = $true)][ref]$LastLineIndex,
+        [switch]$FlushPartial
     )
 
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
         return @()
     }
 
+    $rawText = ""
     try {
-        $lines = @(Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop)
+        $stream = [System.IO.File]::Open($Path, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            $offset = [int64]$LastLineIndex.Value
+            if ($offset -ge $stream.Length) { return @() }
+            $null = $stream.Seek($offset, [System.IO.SeekOrigin]::Begin)
+            $remaining = [int]($stream.Length - $offset)
+            $buffer = New-Object byte[] $remaining
+            $read = $stream.Read($buffer, 0, $remaining)
+            if ($read -le 0) { return @() }
+            $endByte = $read
+            if (-not $FlushPartial) {
+                $lastLf = [Array]::LastIndexOf($buffer, [byte]10, $read - 1)
+                if ($lastLf -lt 0) { return @() }
+                $endByte = $lastLf + 1
+            }
+            $LastLineIndex.Value = $offset + $endByte
+            $rawText = [System.Text.Encoding]::UTF8.GetString($buffer, 0, $endByte)
+            if ($offset -eq 0 -and $rawText.Length -gt 0 -and [int]$rawText[0] -eq 0xFEFF) {
+                $rawText = $rawText.Substring(1)
+            }
+        } finally {
+            $stream.Dispose()
+        }
     } catch {
         return @()
     }
 
-    if ($LastLineIndex.Value -ge $lines.Count) {
-        return @()
-    }
-
-    $newLines = @($lines[$LastLineIndex.Value..($lines.Count - 1)])
-    $LastLineIndex.Value = $lines.Count
+    if ($rawText.Length -eq 0) { return @() }
+    $trimmed = $rawText -replace "\r?\n\z", ""
+    $newLines = @($trimmed -split "\r?\n")
     foreach ($line in $newLines) {
         [Console]::Out.WriteLine($line)
     }
@@ -131,8 +178,8 @@ function Invoke-NativeCommandCapture {
     )
     $stdoutPath = Join-Path $captureRoot "stdout.log"
     $stderrPath = Join-Path $captureRoot "stderr.log"
-    $stdoutLineIndex = 0
-    $stderrLineIndex = 0
+    $stdoutLineIndex = 0L
+    $stderrLineIndex = 0L
     New-Item -ItemType Directory -Path $captureRoot -Force | Out-Null
 
     try {
@@ -149,23 +196,23 @@ function Invoke-NativeCommandCapture {
         # Retain the Windows process handle before polling HasExited. Otherwise
         # PowerShell can lose ExitCode and [int]$null would falsely report success.
         $null = $process.Handle
-        $stdoutLines = @()
-        $stderrLines = @()
+        $stdoutLines = [System.Collections.Generic.List[string]]::new()
+        $stderrLines = [System.Collections.Generic.List[string]]::new()
         while (-not $process.HasExited) {
-            $stdoutLines += @(Write-NewCaptureLines -Path $stdoutPath -LastLineIndex ([ref]$stdoutLineIndex))
-            $stderrLines += @(Write-NewCaptureLines -Path $stderrPath -LastLineIndex ([ref]$stderrLineIndex))
+            foreach ($l in @(Write-NewCaptureLines -Path $stdoutPath -LastLineIndex ([ref]$stdoutLineIndex))) { $stdoutLines.Add([string]$l) }
+            foreach ($l in @(Write-NewCaptureLines -Path $stderrPath -LastLineIndex ([ref]$stderrLineIndex))) { $stderrLines.Add([string]$l) }
             Start-Sleep -Milliseconds 200
         }
         $process.WaitForExit()
         if ($null -eq $process.ExitCode) {
             throw "Native build command completed without an exit code: $Command"
         }
-        $stdoutLines += @(Write-NewCaptureLines -Path $stdoutPath -LastLineIndex ([ref]$stdoutLineIndex))
-        $stderrLines += @(Write-NewCaptureLines -Path $stderrPath -LastLineIndex ([ref]$stderrLineIndex))
+        foreach ($l in @(Write-NewCaptureLines -Path $stdoutPath -LastLineIndex ([ref]$stdoutLineIndex) -FlushPartial)) { $stdoutLines.Add([string]$l) }
+        foreach ($l in @(Write-NewCaptureLines -Path $stderrPath -LastLineIndex ([ref]$stderrLineIndex) -FlushPartial)) { $stderrLines.Add([string]$l) }
 
         return [pscustomobject]@{
             ExitCode = [int]$process.ExitCode
-            Output = @($stdoutLines + $stderrLines)
+            Output = @($stdoutLines.ToArray() + $stderrLines.ToArray())
         }
     } finally {
         if (Test-Path -LiteralPath $captureRoot) {
@@ -406,8 +453,12 @@ try {
             $previousPrebuiltWebUi = $env:GATEWAY_PREBUILT_WEB_UI
             try {
                 $env:GATEWAY_PREBUILT_WEB_UI = if ($layout.WebUi) { "1" } else { "0" }
-                # Keep the large backend's release link within the local memory budget.
-                $cargoArguments = @("build", "--locked", "--release", "--bin", "gateway", "--config", "profile.release.package.gateway.codegen-units=16")
+                # Parallelize dependency and backend LLVM CGUs across Cargo's jobserver while ThinLTO still optimizes cross-unit.
+                $cargoArguments = @(
+                    "build", "--locked", "--release", "--bin", "gateway",
+                    "--config", "profile.release.codegen-units=16",
+                    "--config", "profile.release.package.gateway.codegen-units=16"
+                )
                 if (-not $layout.WebUi) {
                     $cargoArguments += @("--no-default-features", "--features", "runtime-defaults")
                 }

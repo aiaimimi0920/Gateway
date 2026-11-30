@@ -22,6 +22,19 @@ tauri = { version = "=2.11.2", features = ["tray-icon", "unstable"] }
 
 [workspace]
 
+[profile.dev]
+debug = 0
+
+[profile.dev.build-override]
+opt-level = 3
+
+[profile.release]
+strip = "symbols"
+
+[profile.release.build-override]
+opt-level = 3
+codegen-units = 16
+
 [profile.devtest]
 inherits = "dev"
 opt-level = 1
