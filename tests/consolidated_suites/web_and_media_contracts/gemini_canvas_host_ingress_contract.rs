@@ -1,6 +1,4 @@
 //! The public route selector must admit implemented host operations, not legacy program edits.
-// Match the library limit when compiling the full ingress future in this test crate.
-#![recursion_limit = "256"]
 use neuro_gateway::{
     protocol::{canonical::EndpointKind, gemini_business, registry::*},
     routing::{
@@ -22,6 +20,7 @@ fn candidate(adapter: &str) -> RouteCandidate {
     RouteCandidate {
         provider_account_id: "fixture-provider".into(),
         provider_credential_id: Some("fixture-credential".into()),
+        max_concurrent_requests: None,
         label: "fixture".into(),
         payload,
         protocol_family: GEMINI_CANVAS_MUSIC_FAMILY.into(),

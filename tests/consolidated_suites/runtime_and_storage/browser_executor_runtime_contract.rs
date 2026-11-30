@@ -1,6 +1,8 @@
+#[path = "../../console_contract_support/mod.rs"]
 mod console_contract_support;
-#[path = "browser_executor_runtime_contract/fixture.rs"]
+#[path = "../../browser_executor_runtime_contract/fixture.rs"]
 mod fixture;
+#[path = "../../support/mod.rs"]
 mod support;
 
 use fixture::LeaseFixture;

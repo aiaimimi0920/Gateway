@@ -121,6 +121,7 @@ jobs:
           load: true
           tags: ${{ env.IMAGE_NAME }}:${{ steps.verify_tag.outputs.tag }}
           build-args: |
+            CARGO_BUILD_JOBS=4
             GATEWAY_AUDIT_NONCE=${{ github.run_id }}-${{ github.run_attempt }}
             GATEWAY_AUDIT_MODE=${{ env.NPM_AUDIT_MODE }}
           cache-from: type=gha
@@ -143,6 +144,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
+            CARGO_BUILD_JOBS=4
             GATEWAY_AUDIT_NONCE=${{ github.run_id }}-${{ github.run_attempt }}
             GATEWAY_AUDIT_MODE=strict
           cache-from: type=gha

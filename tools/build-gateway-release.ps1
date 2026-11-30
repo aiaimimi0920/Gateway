@@ -51,6 +51,10 @@ function Get-GatewayReleaseBuildJobs {
     # Never inherit the caller's CARGO_BUILD_JOBS: assess this machine instead.
     $logical = [Math]::Max(1, [Environment]::ProcessorCount)
     $selected = [Math]::Min($maxDefaultCargoBuildJobs, $logical)
+    if ($env:GITHUB_ACTIONS -eq "true") {
+        # Dedicated hosted VMs have no concurrent repos; use all available vCPUs up to cap.
+        return [Math]::Max(1, $selected)
+    }
     try {
         $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
         $freeGb = [double]$os.FreePhysicalMemory / 1MB
@@ -73,6 +77,15 @@ function Initialize-GatewayBuildThrottle {
     $selectedJobs = Get-GatewayReleaseBuildJobs -Requested $RequestedJobs
     $env:CARGO_BUILD_JOBS = [string]$selectedJobs
     $env:CARGO_INCREMENTAL = "0"
+    if ([string]::IsNullOrWhiteSpace($env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER)) {
+        $lldCandidates = @(
+            (Get-Command "lld-link.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+            (Join-Path $env:ProgramFiles "LLVM\bin\lld-link.exe")
+        ) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) -and (Test-Path -LiteralPath $_ -PathType Leaf) }
+        if (@($lldCandidates).Count -gt 0) {
+            $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $lldCandidates[0]
+        }
+    }
     Write-Output "[gateway-release] using CARGO_BUILD_JOBS=$selectedJobs CARGO_INCREMENTAL=0 (resource-assessed; override with -Jobs)"
     return $selectedJobs
 }
@@ -387,6 +400,7 @@ function Write-BuildProvenance {
 
 $previousCargoBuildJobs = $env:CARGO_BUILD_JOBS
 $previousCargoIncremental = $env:CARGO_INCREMENTAL
+$previousMsvcLinker = $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
 
 Push-Location -LiteralPath $repoRoot
 try {
@@ -482,14 +496,24 @@ try {
 
     if ($layout.DesktopUi) {
         Invoke-GatewayReleaseStep -Name "build desktop Tauri shell" -Action {
-            $tauriResult = Invoke-NativeCommandCapture `
-                -Command "npm" `
-                -Arguments @("run", "tauri", "--", "build", "--no-bundle") `
-                -WorkingDirectory $desktopRoot
-            $tauriOutput = @($tauriResult.Output)
-            $tauriExitCode = [int]$tauriResult.ExitCode
-            if ($tauriExitCode -ne 0) {
-                throw "tauri build failed for Gateway desktop UI"
+            $previousReleaseCgu = $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS
+            try {
+                $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "16"
+                $tauriResult = Invoke-NativeCommandCapture `
+                    -Command "npm" `
+                    -Arguments @("run", "tauri", "--", "build", "--no-bundle") `
+                    -WorkingDirectory $desktopRoot
+                $tauriOutput = @($tauriResult.Output)
+                $tauriExitCode = [int]$tauriResult.ExitCode
+                if ($tauriExitCode -ne 0) {
+                    throw "tauri build failed for Gateway desktop UI"
+                }
+            } finally {
+                if ([string]::IsNullOrEmpty($previousReleaseCgu)) {
+                    Remove-Item Env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS -ErrorAction SilentlyContinue
+                } else {
+                    $env:CARGO_PROFILE_RELEASE_CODEGEN_UNITS = $previousReleaseCgu
+                }
             }
         }
     }
@@ -525,5 +549,10 @@ try {
         Remove-Item Env:CARGO_INCREMENTAL -ErrorAction SilentlyContinue
     } else {
         $env:CARGO_INCREMENTAL = $previousCargoIncremental
+    }
+    if ($null -eq $previousMsvcLinker) {
+        Remove-Item Env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER -ErrorAction SilentlyContinue
+    } else {
+        $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = $previousMsvcLinker
     }
 }

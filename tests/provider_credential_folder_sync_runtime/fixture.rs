@@ -42,7 +42,7 @@ impl Fixture {
             ..ConsoleConfigValues::default()
         })
         .unwrap();
-        let mut config = crate::config::test_config(console);
+        let mut config = super::config::test_config(console);
         config.redis_url = redis_url;
         config.provider_credential_folder_sync_enabled = enabled;
         config.provider_credential_folder_sync_watch_enabled = watch;
@@ -50,7 +50,7 @@ impl Fixture {
             configured.then(|| root.to_string_lossy().into_owned());
         // An immediate activation cannot be mistaken for the periodic fallback.
         config.provider_credential_folder_sync_interval_secs = 3600;
-        let state = crate::support::build_test_app_state(config, RouteConfigStore::new(), None);
+        let state = super::support::build_test_app_state(config, RouteConfigStore::new(), None);
         let mut connection = state.redis_pool.get().await.unwrap();
         let guard: Option<String> = connection
             .get("gw:folder-startup:contract_run")

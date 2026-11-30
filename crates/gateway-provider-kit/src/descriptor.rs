@@ -8,7 +8,9 @@ use url::Url;
 #[serde(rename_all = "snake_case")]
 pub enum ProviderAuthKind {
     BearerApiKey,
-    CustomHeaderKey { header_name: &'static str },
+    CustomHeaderKey {
+        header_name: &'static str,
+    },
     OAuthToken,
     ServiceKeyJson,
     BrowserSessionCookie,

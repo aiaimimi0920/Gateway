@@ -78,10 +78,23 @@ fn wait_for_prebuilt_web_ui_snapshot(snapshot_root: &Path) -> Result<(), String>
     Err(last_error)
 }
 
+fn normalize_repo_root(manifest_dir: &Path) -> PathBuf {
+    let canonical = fs::canonicalize(manifest_dir.join("../..")).expect("resolve Gateway root");
+    #[cfg(windows)]
+    if let Some(raw) = canonical.to_str() {
+        if let Some(stripped) = raw.strip_prefix(r"\\?\") {
+            if stripped.len() >= 3 && stripped.as_bytes()[1] == b':' {
+                return PathBuf::from(stripped);
+            }
+        }
+    }
+    canonical
+}
+
 fn main() {
     let manifest_dir =
         PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
-    let repo_root = fs::canonicalize(manifest_dir.join("../..")).expect("resolve Gateway root");
+    let repo_root = normalize_repo_root(&manifest_dir);
     env::set_current_dir(&repo_root).expect("enter Gateway root for web UI snapshot");
 
     println!("cargo:rerun-if-env-changed={PREBUILT_WEB_UI_ENV}");
@@ -116,6 +129,7 @@ fn main() {
     if !prebuilt_enabled {
         let npm_program = if cfg!(windows) { "npm.cmd" } else { "npm" };
         let status = Command::new(npm_program)
+            .current_dir(&repo_root)
             .args(["run", "build:web", "--prefix", "apps/desktop"])
             .env("GATEWAY_WEB_PRUNE_LIVE", "1")
             .status()

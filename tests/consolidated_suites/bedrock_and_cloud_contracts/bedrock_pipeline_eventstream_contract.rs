@@ -84,6 +84,7 @@ fn candidate(server: &Server) -> RouteCandidate {
     RouteCandidate {
         provider_account_id: format!("cred:bedrock-fixture-{}", uuid::Uuid::new_v4()),
         provider_credential_id: None,
+        max_concurrent_requests: None,
         label: "bedrock-wire".into(),
         payload: serde_json::from_value(
             json!({"adapter":"bedrock_converse_compatible","base_url":server.base,

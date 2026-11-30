@@ -41,6 +41,7 @@ fn candidate() -> RouteCandidate {
     RouteCandidate {
         provider_account_id: "fixture-provider".into(),
         provider_credential_id: Some("fixture-credential".into()),
+        max_concurrent_requests: None,
         label: "fixture".into(),
         payload: payload(),
         protocol_family: GEMINI_WEB_CHAT_FAMILY.into(),

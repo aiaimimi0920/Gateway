@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! Consolidated integration contract suite (web_and_media_contracts) to reduce redundant binary linking.
 #[path = "consolidated_suites/web_and_media_contracts/chatgpt_catalog_key_import_contract.rs"]
 mod chatgpt_catalog_key_import_contract;
@@ -15,6 +16,8 @@ mod flowmusic_managed_ingress_contract;
 mod flowmusic_music_ingress_contract;
 #[path = "consolidated_suites/web_and_media_contracts/gateway_mature_phases_contract.rs"]
 mod gateway_mature_phases_contract;
+#[path = "consolidated_suites/web_and_media_contracts/gemini_canvas_host_ingress_contract.rs"]
+mod gemini_canvas_host_ingress_contract;
 #[path = "consolidated_suites/web_and_media_contracts/gemini_web_cookie_chain_contract.rs"]
 mod gemini_web_cookie_chain_contract;
 #[path = "consolidated_suites/web_and_media_contracts/gemini_web_http_checkpoint_contract.rs"]

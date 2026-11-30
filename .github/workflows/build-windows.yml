@@ -41,6 +41,10 @@ jobs:
           ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
            (github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false')) }}
     runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
+      GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -78,9 +82,16 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@1.98.0
 
-      - name: Cache Rust builds
+      - name: Setup isolated Nextest runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+
+      - name: Cache Rust test and release candidate builds
         uses: Swatinem/rust-cache@v2
         with:
+          shared-key: windows-candidate-v2
+          cache-all-crates: true
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
@@ -110,14 +121,18 @@ jobs:
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py
 
+      - name: Build web console assets for embedded Rust snapshot
+        working-directory: apps/desktop
+        run: npm run build:web
+
       - name: Test Rust gateway
-        run: cargo test --locked -- --test-threads=1
+        run: cargo nextest run --locked --profile ci --no-tests=fail
 
       - name: Build Gateway release binaries
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-gateway-release.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-gateway-release.ps1 -UseInstalledDependencies
 
       - name: Package Gateway release candidate
         shell: powershell

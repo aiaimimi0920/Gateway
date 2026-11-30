@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 COPY Cargo.toml Cargo.lock build.rs ./
 COPY build_support ./build_support
 COPY .cargo/config.toml ./.cargo/config.toml
-COPY apps/desktop ./apps/desktop
+COPY apps/desktop/src-tauri/icons/icon.ico ./apps/desktop/src-tauri/icons/icon.ico
 COPY --from=ui-builder /app/apps/desktop/dist/web ./apps/desktop/dist/web
 COPY --from=ui-builder /app/apps/desktop/dist/.gateway-web-ready ./apps/desktop/dist/.gateway-web-ready
 COPY src ./src
@@ -53,6 +53,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
   --mount=type=cache,target=/usr/local/cargo/git \
   --mount=type=cache,target=/cargo-target \
   cargo build --locked --release --bin gateway \
+    --config profile.release.codegen-units=16 \
+    --config profile.release.package.gateway.codegen-units=16 \
   && cp /cargo-target/release/gateway /app/gateway-release
 
 FROM node:22-bookworm-slim

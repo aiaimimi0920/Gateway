@@ -19,6 +19,8 @@ mod bedrock_console_keepalive_contract;
 mod bedrock_console_secret_contract;
 #[path = "consolidated_suites/routing_and_console/console_backup_contract.rs"]
 mod console_backup_contract;
+#[path = "consolidated_suites/routing_and_console/console_config_contract.rs"]
+mod console_config_contract;
 #[path = "consolidated_suites/routing_and_console/console_diagnostics_contract.rs"]
 mod console_diagnostics_contract;
 #[path = "consolidated_suites/routing_and_console/console_document_contract.rs"]
@@ -77,6 +79,8 @@ mod dim_model_routing_contract;
 mod model_catalog_reasoning_contract;
 #[path = "consolidated_suites/routing_and_console/model_evidence_contract.rs"]
 mod model_evidence_contract;
+#[path = "consolidated_suites/routing_and_console/operator_summary_contract.rs"]
+mod operator_summary_contract;
 #[path = "consolidated_suites/routing_and_console/provider_discovery_alias_contract.rs"]
 mod provider_discovery_alias_contract;
 #[path = "consolidated_suites/routing_and_console/qwen_catalog_binding_contract.rs"]

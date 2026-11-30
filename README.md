@@ -255,6 +255,8 @@ secrets, persistence, and verification. Fresh loopback (`127.0.0.1`) helper depl
 see the [schema and migration instructions](deploy/README.md#postgresql-and-the-gateway-schema);
 do not remove the persistent volume to upgrade.
 
+To verify a fresh dependency-audited image locally, run `.\tools\verify-gateway-docker-stack.ps1 -BuildImage` or pass `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"` to `docker build` (a raw cached `docker build` does not prove that the dependency audit was refreshed).
+
 For management after startup, see the [operations manual](docs/operations-manual.md)
 and [credential test policies](docs/credential-test-policies.md).
 

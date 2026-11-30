@@ -308,6 +308,31 @@ opt-level = 3
 [profile.test.build-override]
 opt-level = 3
 
+# Optimize immutable crypto, TLS, compression, and codec dependencies once in dev/test caches
+# so CI runners and local test harnesses execute TLS/hashing/archive fixtures 3-10x faster.
+[profile.dev.package.argon2]
+opt-level = 2
+[profile.dev.package.crc32fast]
+opt-level = 2
+[profile.dev.package.flate2]
+opt-level = 2
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.miniz_oxide]
+opt-level = 2
+[profile.dev.package.png]
+opt-level = 2
+[profile.dev.package.ring]
+opt-level = 2
+[profile.dev.package.rustls]
+opt-level = 2
+[profile.dev.package.sha1]
+opt-level = 2
+[profile.dev.package.sha2]
+opt-level = 2
+[profile.dev.package.sha3]
+opt-level = 2
+
 [profile.devtest]
 inherits = "dev"
 opt-level = 1

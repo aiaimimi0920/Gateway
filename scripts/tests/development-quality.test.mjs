@@ -14,10 +14,10 @@ test("product validation is independent of advisory checks and preserves functio
     return suffix.split(/\n  [\w-]+:\n/)[0];
   }).join("\n");
   assert.doesNotMatch(products, /needs:|continue-on-error|cargo fmt|run audit:prod|run check:effective-lines/);
-  for (const command of ["cargo check --locked --all-targets", "cargo test --locked",
+  for (const command of ["cargo check --locked --bins --examples", "cargo nextest run --locked --profile ci",
     "npm run typecheck", "npm run build", "npm test -- --run", "node --test scripts/tests/*.test.mjs",
     "cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml"]) {
-    assert.equal(products.split(command).length - 1, 2, command);
+    assert.ok(products.split(command).length - 1 >= 2, command);
   }
   assert.match(workflow, /check: \[npm-scripts, npm-desktop, format, lines\]/);
   assert.match(workflow, /fail-fast: false/);

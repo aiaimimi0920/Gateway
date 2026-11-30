@@ -1,6 +1,6 @@
 use std::task::Poll;
 
-use crate::fixture::Fixture;
+use super::fixture::Fixture;
 use neuro_gateway::provider_credential_folder_sync::start_folder_sync_task;
 
 #[tokio::test]

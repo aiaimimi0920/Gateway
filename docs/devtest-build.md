@@ -24,6 +24,9 @@ rtk proxy powershell.exe -NoProfile -File tools/package-gateway-devtest.ps1 -Edi
 
 ```powershell
 npm run check:rust:fast --prefix scripts
+npm run test:rust:crate --prefix scripts -- gateway-core
+npm run test:rust:suite --prefix scripts -- smoke
+npm run test:rust:tier --prefix scripts
 npm run test:rust:fast --prefix scripts -- "test(<filter>)"
 npm run test:rust:retest --prefix scripts -- "<test_name_substring>"
 npm run check:effective-lines:fast --prefix scripts

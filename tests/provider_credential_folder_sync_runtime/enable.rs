@@ -7,7 +7,7 @@ use neuro_gateway::provider_credential_folder_sync::{
 use neuro_gateway::redis::keys;
 use redis::AsyncCommands;
 
-use crate::fixture::Fixture;
+use super::fixture::Fixture;
 
 async fn enabled_override(fixture: &Fixture) -> Option<String> {
     fixture

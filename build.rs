@@ -20,6 +20,7 @@ use snapshot::copy_validated_files_to_directory;
 use snapshot::publish_web_ui_snapshot;
 
 use sha2::{Digest, Sha256};
+#[allow(unused_imports)]
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -28,6 +29,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+#[allow(dead_code)]
 const PREBUILT_WEB_UI_ENV: &str = "GATEWAY_PREBUILT_WEB_UI";
 const WEB_UI_SNAPSHOT_ENV: &str = "GATEWAY_WEB_UI_SNAPSHOT";
 const WEB_UI_SNAPSHOT_DIR_NAME: &str = "gateway-web-ui-snapshot";
@@ -110,6 +112,9 @@ where
 fn main() {
     println!("cargo:rerun-if-changed=build_support/windows.rc");
     println!("cargo:rerun-if-changed=apps/desktop/src-tauri/icons/icon.ico");
+    // Suppress missing crypto.pdb probes (LNK4099) from prebuilt BoringSSL objects on MSVC/lld-link.
+    #[cfg(target_env = "msvc")]
+    println!("cargo:rustc-link-arg=/IGNORE:4099");
     // Only the headless EXE owns this resource; Web UI embedding lives in crates/gateway-embedded-ui.
     #[cfg(not(test))]
     embed_resource::compile_for(

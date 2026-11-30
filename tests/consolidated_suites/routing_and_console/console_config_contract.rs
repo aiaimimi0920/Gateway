@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use neuro_gateway::console::{validate_state_directory, ConsoleConfig, ConsoleConfigValues};
 use neuro_gateway::routing::config::RouteConfigStore;
 
+#[path = "../../support/mod.rs"]
 mod support;
 
 static ENV_LOCK: Mutex<()> = Mutex::new(());
@@ -43,7 +44,7 @@ fn release_state_directory_must_not_be_inside_release_payload() {
 
 #[test]
 fn shared_state_builder_is_used_by_existing_integration_contracts() {
-    let smoke = include_str!("smoke.rs");
+    let smoke = include_str!("../../smoke.rs");
     let operator_summary = include_str!("operator_summary_contract.rs");
 
     assert!(smoke.contains("build_test_app_state("));
@@ -54,7 +55,7 @@ fn shared_state_builder_is_used_by_existing_integration_contracts() {
 
 #[test]
 fn runtime_uses_the_resolved_console_routes_path_as_its_only_yaml_source() {
-    let runtime = include_str!("../src/runtime.rs");
+    let runtime = include_str!("../../../src/runtime.rs");
 
     assert!(!runtime.contains("pub async fn load_route_config("));
     assert!(!runtime.contains("std::env::var(\"GATEWAY_ROUTES_FILE\")"));
