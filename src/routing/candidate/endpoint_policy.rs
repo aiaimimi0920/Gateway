@@ -70,6 +70,7 @@ impl ProviderAccountPayload {
             || crate::protocol::quick_oauth::owns_payload(self)
             || crate::protocol::agnes::owns_payload(self)
             || crate::protocol::amd_radeon::owns_payload(self)
+            || crate::protocol::opencode::owns_payload(self)
             || crate::protocol::cloudflare_workers_ai::owns_payload(self)
         {
             return false;
@@ -93,6 +94,7 @@ impl ProviderAccountPayload {
         endpoint_kind: EndpointKind,
     ) -> bool {
         if crate::protocol::sensenova::owns_payload(self)
+            || crate::protocol::opencode::owns_payload(self)
             || crate::protocol::sap_aicore::native_responses::selected(self, endpoint_kind)
             || (crate::protocol::commandcode::owns_payload(self) && self.responses_path.is_some())
         {

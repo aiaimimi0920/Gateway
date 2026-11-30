@@ -16,7 +16,7 @@ impl UpstreamClient {
         self.send_profiled_plan_with_context(payload, plan, headers, None)
     }
 
-    pub(in crate::upstream::client) fn send_profiled_plan_with_context(
+    pub(crate) fn send_profiled_plan_with_context(
         &self,
         payload: &ProviderAccountPayload,
         plan: &RequestPlan,
@@ -69,6 +69,13 @@ impl UpstreamClient {
             crate::protocol::amd_radeon::test_support::transport_plan(payload, plan);
         #[cfg(test)]
         let plan = amd_radeon_plan.as_ref().unwrap_or(plan);
+        let opencode_aligned =
+            crate::protocol::opencode::headers::finalize(payload, plan, &mut headers, context)?;
+        let plan = opencode_aligned.as_ref().unwrap_or(plan);
+        #[cfg(test)]
+        let opencode_plan = crate::protocol::opencode::test_support::transport_plan(payload, plan);
+        #[cfg(test)]
+        let plan = opencode_plan.as_ref().unwrap_or(plan);
         crate::protocol::luma_inference::finalize_headers(payload, plan, &mut headers)?;
         #[cfg(test)]
         let luma_plan =
@@ -138,6 +145,13 @@ impl UpstreamClient {
             .as_ref()
             .filter(|_| crate::protocol::sensenova::owns_payload(payload));
         let vibe_wire = mistral_vibe_wire::matches(payload, plan);
+        // OpenCode keeps the CLI's Bun header order; the transport is applied after framing.
+        let (headers, opencode_order) = if crate::protocol::opencode::owns_payload(payload) {
+            let (headers, order) = crate::protocol::opencode::cli_identity::order(headers);
+            (headers, Some(order))
+        } else {
+            (headers, None)
+        };
         let builder = if let Some(http) = fixture {
             if !super::super::sensenova_fixture::synthetic_key(&payload.api_key) {
                 return Err(GatewayError::bad_request(
@@ -153,7 +167,9 @@ impl UpstreamClient {
         } else {
             self.send_plan(plan, headers)
         };
-        let builder = if vibe_wire {
+        let builder = if let Some(order) = opencode_order {
+            crate::protocol::opencode::cli_transport::apply(builder, order)
+        } else if vibe_wire {
             mistral_vibe_wire::envelope(builder)
         } else if cline
             || crate::protocol::nous_portal::business::owns_payload(payload)

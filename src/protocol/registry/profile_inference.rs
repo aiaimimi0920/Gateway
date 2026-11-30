@@ -70,6 +70,8 @@ fn profile_from_hint(value: &str) -> Option<&'static str> {
         "river" | "river_api" => Some("river"),
         "zenmux" => Some("zenmux"),
         "amd_radeon" => Some("amd_radeon"),
+        "opencode" => Some("opencode"),
+        "opencode_go" => Some("opencode_go"),
         "agnes_api" => Some("agnes_api"),
         "lumalabs_inference" => Some("lumalabs_inference"),
         "sensenova_token_plan" => Some("sensenova_token_plan"),
@@ -130,6 +132,11 @@ fn profile_from_base_url(adapter: &str, base_url: &str) -> Option<&'static str> 
         && base_url.trim_end_matches('/') == crate::protocol::amd_radeon::BASE
     {
         return Some("amd_radeon");
+    }
+    if adapter.trim() == "openai_compatible" {
+        if let Some(prod) = crate::protocol::opencode::product_for_base_url(base_url) {
+            return Some(prod.profile());
+        }
     }
     if adapter.trim() == "openai_compatible"
         && crate::protocol::cloudflare_workers_ai::Endpoint::parse(base_url).is_some()

@@ -14,7 +14,7 @@ const CIPHERS: &str = concat!(
     "AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA"
 );
 
-fn options() -> TlsOptions {
+pub(crate) fn options() -> TlsOptions {
     TlsOptions::builder()
         .alpn_protocols([AlpnProtocol::HTTP1])
         .cipher_list(CIPHERS)

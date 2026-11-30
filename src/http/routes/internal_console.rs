@@ -9,6 +9,8 @@ mod cloudflare_catalog;
 pub use cloudflare_catalog::read_cloudflare_model_catalog;
 mod amd_radeon_usage;
 mod nvidia_catalog;
+mod opencode;
+pub(crate) use opencode::mount as mount_opencode;
 mod qwen_catalog;
 pub use amd_radeon_usage::read_amd_radeon_usage;
 pub use nvidia_catalog::{

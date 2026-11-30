@@ -39,6 +39,8 @@ pub enum CatalogProvider {
     River,
     ZenMux,
     AmdRadeon,
+    OpenCodeMetered,
+    OpenCodeGo,
     Agnes,
     SenseNova,
     CommandCode,
@@ -59,6 +61,8 @@ impl CatalogProvider {
             Self::River => RIVER_SOURCE,
             Self::ZenMux => crate::protocol::zenmux::SOURCE,
             Self::AmdRadeon => crate::protocol::amd_radeon::SOURCE,
+            Self::OpenCodeMetered => crate::protocol::opencode::METERED_SOURCE,
+            Self::OpenCodeGo => crate::protocol::opencode::GO_SOURCE,
             Self::Agnes => crate::protocol::agnes::SOURCE,
             Self::SenseNova => crate::protocol::sensenova::SOURCE,
             Self::CommandCode => crate::protocol::commandcode::SOURCE,
@@ -120,6 +124,14 @@ impl CatalogProvider {
                 preset == Some(crate::protocol::amd_radeon::PRESET)
                     && base.trim_end_matches('/') == crate::protocol::amd_radeon::BASE
             }
+            Self::OpenCodeMetered => {
+                preset == Some(crate::protocol::opencode::METERED_PRESET)
+                    && base.trim_end_matches('/') == crate::protocol::opencode::METERED_BASE
+            }
+            Self::OpenCodeGo => {
+                preset == Some(crate::protocol::opencode::GO_PRESET)
+                    && base.trim_end_matches('/') == crate::protocol::opencode::GO_BASE
+            }
             Self::Poe => {
                 preset == Some("poe-openai")
                     && matches!(
@@ -151,6 +163,8 @@ impl CatalogProvider {
             | Self::River
             | Self::ZenMux
             | Self::AmdRadeon
+            | Self::OpenCodeMetered
+            | Self::OpenCodeGo
             | Self::SenseNova
             | Self::CommandCode
             | Self::Agnes
@@ -217,6 +231,8 @@ impl ModelCatalog {
                         CatalogProvider::River,
                         CatalogProvider::ZenMux,
                         CatalogProvider::AmdRadeon,
+                        CatalogProvider::OpenCodeMetered,
+                        CatalogProvider::OpenCodeGo,
                         CatalogProvider::Agnes,
                         CatalogProvider::SenseNova,
                         CatalogProvider::CommandCode,
@@ -261,6 +277,12 @@ impl ModelCatalog {
             "AMD Radeon chat catalog cannot include non-chat special-endpoint models."
         );
         anyhow::ensure!(
+            self.models.iter().all(|id| {
+                crate::protocol::opencode::catalog::callable_model_for_preset(preset, id)
+            }),
+            "OpenCode metered catalog cannot include client-restricted free chat models."
+        );
+        anyhow::ensure!(
             !self.models.is_empty()
                 && self.models.len() <= 2048
                 && unique.len() == self.models.len()
@@ -282,36 +304,14 @@ impl ModelCatalog {
     }
 }
 
+#[cfg(test)]
+#[path = "catalog_test_loopback.rs"]
+mod catalog_test_loopback;
+
 pub async fn fetch_catalog(kind: CatalogProvider, key: &str) -> Result<ModelCatalog, GatewayError> {
     #[cfg(test)]
-    if matches!(
-        kind,
-        CatalogProvider::Agnes
-            | CatalogProvider::SenseNova
-            | CatalogProvider::CommandCode
-            | CatalogProvider::AmdRadeon
-    ) {
-        // 必须显式注入本地 scope，测试漏接时不能访问真实目录。
-        let origin = if matches!(kind, CatalogProvider::CommandCode) {
-            crate::protocol::commandcode::test_support::test_origin()
-        } else if matches!(kind, CatalogProvider::SenseNova) {
-            crate::protocol::sensenova::test_support::test_origin()
-        } else if matches!(kind, CatalogProvider::AmdRadeon) {
-            crate::protocol::amd_radeon::test_support::test_origin()
-        } else {
-            crate::protocol::agnes::test_support::test_origin()
-        }
-        .expect("Product catalog requires loopback scope");
-        let url = url::Url::parse(&origin).expect("test origin");
-        assert_eq!(url.scheme(), "http");
-        assert_eq!(url.host_str(), Some("127.0.0.1"));
-        let client = rquest::Client::builder()
-            .no_proxy()
-            .redirect(rquest::redirect::Policy::none())
-            .build()
-            .unwrap();
-        let path = url::Url::parse(kind.source()).unwrap().path().to_owned();
-        return fetch_from(&client, &format!("{origin}{path}"), key, kind).await;
+    if let Some((client, url)) = catalog_test_loopback::test_target(kind) {
+        return fetch_from(&client, &url, key, kind).await;
     }
     let client = crate::http_client::builder()
         .redirect(rquest::redirect::Policy::none())
@@ -438,6 +438,16 @@ async fn fetch_from(
                 && !crate::protocol::amd_radeon::catalog_accepts_item(item)
             {
                 continue;
+            }
+            if let CatalogProvider::OpenCodeMetered | CatalogProvider::OpenCodeGo = kind {
+                let prod = if matches!(kind, CatalogProvider::OpenCodeGo) {
+                    crate::protocol::opencode::Product::Go
+                } else {
+                    crate::protocol::opencode::Product::Metered
+                };
+                if !crate::protocol::opencode::catalog::catalog_accepts_item(prod, item) {
+                    continue;
+                }
             }
             if matches!(kind, CatalogProvider::SenseNova)
                 && (!crate::protocol::sensenova::text_model(id)

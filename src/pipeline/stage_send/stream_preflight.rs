@@ -38,12 +38,17 @@ pub(super) async fn normalize(
         &attempt.effective_payload,
         ctx.canonical_req.endpoint_kind,
     );
+    let opencode_responses = crate::protocol::opencode::responses::selected(
+        &attempt.effective_payload,
+        ctx.canonical_req.endpoint_kind,
+    );
     let needs_completion = matches!(&stream_response, UpstreamStreamingResponse::Native(_))
         || (matches!(&stream_response, UpstreamStreamingResponse::Http(_))
             && attempt.effective_payload.canonical_adapter() == "openai_compatible"
             && ctx.canonical_req.endpoint_kind == EndpointKind::Responses
             && !sensenova_responses
             && !sap_responses
+            && !opencode_responses
             && !attempt
                 .effective_payload
                 .bridges_openai_responses_to_chat_completions(ctx.canonical_req.endpoint_kind));
@@ -290,6 +295,7 @@ pub(super) async fn normalize(
     // interpret or expose its first error frame before that guard sees it.
     let sensenova = crate::protocol::sensenova::owns_payload(&attempt.effective_payload);
     let amd_radeon = crate::protocol::amd_radeon::owns_payload(&attempt.effective_payload);
+    let opencode = crate::protocol::opencode::owns_payload(&attempt.effective_payload);
     let luma_inference = crate::protocol::luma_inference::owns_payload(&attempt.effective_payload);
     let sap = crate::protocol::sap_aicore::owns_payload(&attempt.effective_payload);
     let commandcode = crate::protocol::commandcode::owns_payload(&attempt.effective_payload);
@@ -300,6 +306,7 @@ pub(super) async fn normalize(
         && !qwen_workspace
         && !sensenova
         && !amd_radeon
+        && !opencode
         && !luma_inference
         && !sap
         && !commandcode
@@ -417,6 +424,12 @@ pub(super) async fn normalize(
     } else {
         byte_stream
     };
+    let byte_stream = crate::protocol::opencode::headers::guard_stream(
+        &attempt.effective_payload,
+        ctx.canonical_req.endpoint_kind,
+        byte_stream,
+        &attempt.reply_model,
+    );
     let byte_stream: ByteStream = if sap_responses {
         Box::pin(crate::protocol::sap_aicore::native_responses::guard(
             byte_stream,

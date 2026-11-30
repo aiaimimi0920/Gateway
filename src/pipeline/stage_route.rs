@@ -71,7 +71,7 @@ async fn run_inner(
     ctx.local_key_fallback_provider_ids.clear();
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
-    use crate::protocol::mimo;
+    use crate::protocol::{mimo, opencode};
     let model = requested_model.as_deref();
     let requested_account_group_id = ctx.account_group_id.clone();
     let route_snapshot = state.route_config.snapshot();
@@ -172,6 +172,15 @@ async fn run_inner(
                 .into_iter()
                 .zip(projected_candidates)
                 .filter(|(c, _)| mimo::not_metered(c))
+                .unzip()
+        } else {
+            (route_candidates, projected_candidates)
+        };
+        let (route_candidates, projected_candidates) = if opencode::has_go_plan(&route_candidates) {
+            route_candidates
+                .into_iter()
+                .zip(projected_candidates)
+                .filter(|(c, _)| opencode::not_metered(c))
                 .unzip()
         } else {
             (route_candidates, projected_candidates)
@@ -333,6 +342,9 @@ async fn run_inner(
     all_candidates = account_group_constraint.filter_candidates(all_candidates);
     if mimo::has_plan(&all_candidates) {
         all_candidates.retain(mimo::not_metered);
+    }
+    if opencode::has_go_plan(&all_candidates) {
+        all_candidates.retain(opencode::not_metered);
     }
     let pre_queueable_candidates = all_candidates.clone();
     rejections::retain_queueable(ctx, state, &mut all_candidates);

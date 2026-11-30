@@ -142,6 +142,8 @@ pub(super) async fn send(
         crate::protocol::sensenova::native_selected(&payload, canonical_req.endpoint_kind);
     let amd_radeon_native =
         crate::protocol::amd_radeon::native_selected(&payload, canonical_req.endpoint_kind);
+    let opencode_native =
+        crate::protocol::opencode::native_selected(&payload, canonical_req.endpoint_kind);
     let sap_responses = crate::protocol::sap_aicore::native_responses::selected(
         &payload,
         canonical_req.endpoint_kind,
@@ -156,6 +158,7 @@ pub(super) async fn send(
             || payload.is_discovered_native(&canonical_req)
             || sensenova_native
             || amd_radeon_native
+            || opencode_native
             || sap_responses
             || sap_orchestration
             || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
@@ -255,6 +258,7 @@ pub(super) async fn send(
 
                 if sensenova_native
                     || amd_radeon_native
+                    || opencode_native
                     || sap_responses
                     || sap_orchestration
                     || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)

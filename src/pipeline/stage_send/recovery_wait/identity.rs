@@ -147,6 +147,8 @@ pub(super) fn refresh(
             fresh.provider_account_id == target
                 && crate::protocol::mimo::product(&fresh.payload)
                     == crate::protocol::mimo::product(&candidate.payload)
+                && crate::protocol::opencode::product(&fresh.payload)
+                    == crate::protocol::opencode::product(&candidate.payload)
                 && fresh.payload.credential_id == candidate.payload.credential_id
                 && fresh.upstream_model == candidate.upstream_model
                 && fresh.adapter == candidate.adapter

@@ -41,12 +41,17 @@ pub(super) fn translate(
         &attempt.effective_payload,
         ctx.canonical_req.endpoint_kind,
     );
+    let opencode_messages = crate::protocol::opencode::messages::selected(
+        &attempt.effective_payload,
+        ctx.canonical_req.endpoint_kind,
+    );
     let responses_observer =
         responses_wire::observer(&attempt.effective_payload, ctx.canonical_req.endpoint_kind);
     let (byte_stream, stream_usage_handle) = if candidate.adapter == "kiro_compatible" {
         (byte_stream, None)
     } else if sensenova_messages
         || amd_radeon_messages
+        || opencode_messages
         || crate::protocol::commandcode::messages::selected(&attempt.effective_payload)
     {
         let (stream, handle) = crate::upstream::stream::tap_messages_usage_with_error(byte_stream);
@@ -73,7 +78,12 @@ pub(super) fn translate(
         && (candidate.payload.is_discovered_native(&ctx.canonical_req)
             || sensenova_messages
             || amd_radeon_messages
+            || opencode_messages
             || crate::protocol::sensenova::native_responses::selected(
+                &attempt.effective_payload,
+                ctx.canonical_req.endpoint_kind,
+            )
+            || crate::protocol::opencode::responses::selected(
                 &attempt.effective_payload,
                 ctx.canonical_req.endpoint_kind,
             )

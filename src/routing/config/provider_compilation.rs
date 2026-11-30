@@ -42,6 +42,7 @@ pub(super) fn compile_provider(
     }
     qwen_workspace::validate_declaration(&cfg)?;
     crate::protocol::amd_radeon::validate_declaration(&cfg)?;
+    crate::protocol::opencode::validate_declaration(&cfg)?;
     crate::protocol::agnes::validate_declaration(&cfg)?;
     crate::protocol::luma_inference::config::validate(&cfg)?;
     crate::protocol::sensenova::validate_declaration(&cfg)?;
@@ -97,6 +98,7 @@ pub(super) fn compile_provider(
         cloudflare_workers_ai::validate_final(&cfg, &payload)?;
     }
     crate::protocol::amd_radeon::validate(&payload, payload.canonical_adapter())?;
+    crate::protocol::opencode::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::agnes::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::zenmux::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::mimo::validate(cfg.preset.as_deref(), &payload)?;
@@ -215,6 +217,10 @@ pub(super) fn compile_provider(
                 cloudflare_workers_ai::validate_account(&cfg, cred, &cred_payload)?;
                 crate::protocol::vercel_free::validate(&cfg, &cred_payload)?;
                 crate::protocol::amd_radeon::validate(
+                    &cred_payload,
+                    cred_payload.canonical_adapter(),
+                )?;
+                crate::protocol::opencode::validate(
                     &cred_payload,
                     cred_payload.canonical_adapter(),
                 )?;

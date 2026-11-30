@@ -17,6 +17,7 @@ pub const LINE_GROQ_OPENAI_OFFICIAL_VENDOR_API_FEATURE: &str =
     "line-groq-openai-official-vendor-api";
 pub const LINE_RIVER_OFFICIAL_API_FEATURE: &str = "line-river-official-api";
 pub const LINE_AMD_RADEON_OFFICIAL_API_FEATURE: &str = "line-amd-radeon-official-api";
+pub const LINE_OPENCODE_OFFICIAL_API_FEATURE: &str = "line-opencode-official-api";
 pub const LINE_AGNES_OFFICIAL_API_FEATURE: &str = "line-agnes-official-api";
 pub const LINE_LUMALABS_INFERENCE_OFFICIAL_API_FEATURE: &str =
     "line-lumalabs-inference-official-api";
@@ -103,6 +104,7 @@ pub enum RefactoredImplementationLine {
     RiverOfficialApi,
     ZenMuxOfficialApi,
     AmdRadeonOfficialApi,
+    OpenCodeOfficialApi,
     AgnesOfficialApi,
     LumaLabsInferenceOfficialApi,
     MiniMaxMPlan,
@@ -167,6 +169,7 @@ impl RefactoredImplementationLine {
             Self::RiverOfficialApi => "river",
             Self::ZenMuxOfficialApi => "zenmux",
             Self::AmdRadeonOfficialApi => "amd_radeon",
+            Self::OpenCodeOfficialApi => "opencode",
             Self::AgnesOfficialApi => "agnes_api",
             Self::LumaLabsInferenceOfficialApi => "lumalabs_inference",
             Self::MiniMaxMPlan => "minimax_m_plan",
@@ -235,6 +238,7 @@ impl RefactoredImplementationLine {
             Self::RiverOfficialApi => LINE_RIVER_OFFICIAL_API_FEATURE,
             Self::ZenMuxOfficialApi => "line-zenmux-official-api",
             Self::AmdRadeonOfficialApi => LINE_AMD_RADEON_OFFICIAL_API_FEATURE,
+            Self::OpenCodeOfficialApi => LINE_OPENCODE_OFFICIAL_API_FEATURE,
             Self::AgnesOfficialApi => LINE_AGNES_OFFICIAL_API_FEATURE,
             Self::LumaLabsInferenceOfficialApi => LINE_LUMALABS_INFERENCE_OFFICIAL_API_FEATURE,
             Self::MiniMaxMPlan => LINE_MINIMAX_M_PLAN_FEATURE,
@@ -321,6 +325,7 @@ impl RefactoredImplementationLine {
             Self::RiverOfficialApi => cfg!(feature = "line-river-official-api"),
             Self::ZenMuxOfficialApi => cfg!(feature = "line-zenmux-official-api"),
             Self::AmdRadeonOfficialApi => cfg!(feature = "line-amd-radeon-official-api"),
+            Self::OpenCodeOfficialApi => cfg!(feature = "line-opencode-official-api"),
             Self::AgnesOfficialApi => cfg!(feature = "line-agnes-official-api"),
             Self::LumaLabsInferenceOfficialApi => {
                 cfg!(feature = "line-lumalabs-inference-official-api")

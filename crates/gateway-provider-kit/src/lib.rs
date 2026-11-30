@@ -5,6 +5,7 @@
 //! bounded SSE/wire primitives from [`sse`] without recompiling the full Gateway crate.
 
 pub mod descriptor;
+pub mod opencode;
 pub mod sse;
 
 #[cfg(test)]

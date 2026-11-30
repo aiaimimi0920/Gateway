@@ -7,7 +7,20 @@ pub(super) async fn try_execute_native(
     executor: &str,
     req: &CanonicalRelayRequest,
     model: &str,
+    extra_headers: Option<&std::collections::HashMap<String, String>>,
 ) -> Option<Result<Value, GatewayError>> {
+    if crate::protocol::opencode::native_selected(payload, req.endpoint_kind) {
+        return Some(
+            Box::pin(crate::protocol::opencode::execute_native(
+                client,
+                payload,
+                req,
+                model,
+                extra_headers,
+            ))
+            .await,
+        );
+    }
     if crate::protocol::commandcode::owns_payload(payload) {
         return Some(
             crate::protocol::commandcode::native_json::execute(client, payload, req, model).await,

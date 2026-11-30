@@ -5,6 +5,7 @@ use axum::{routing::post, Router};
 use std::sync::Arc;
 
 pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
+    let router = internal_console::mount_opencode(router);
     router
         .route(
             "/v1/internal/gateway/console/chatgpt-model-catalog",

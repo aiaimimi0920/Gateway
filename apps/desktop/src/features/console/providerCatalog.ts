@@ -18,6 +18,7 @@ import { RIVER_TEMPLATE } from "./riverCatalog";
 import { zenmux } from "./zenmuxCatalog";
 import { mimoProducts } from "./mimoCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
+import { assertApprovedOpenCodeDraft, opencodeProducts } from "./opencodeCatalog";
 import { AGNES_TEMPLATE } from "./agnesCatalog";
 import { MINIMAX_TEMPLATES } from "./minimaxCatalog";
 import { SENSENOVA_TEMPLATE } from "./sensenovaCatalog";
@@ -357,6 +358,7 @@ const STANDARD_CATALOG_TEMPLATES = [
   zenmux.template,
   ...mimoProducts.map(product => product.template),
   { ...amdRadeon.template, protocolProfile: "amd_radeon" },
+  ...opencodeProducts.map(product => product.template),
   AGNES_TEMPLATE,
   ...MINIMAX_TEMPLATES,
   SENSENOVA_TEMPLATE,
@@ -414,6 +416,7 @@ export function providerDefinitionFromCatalogDraft(
   if (template.id === amdRadeon.template.id && !amdRadeon.isApprovedBaseUrl(draft.baseUrl)) {
     throw new Error("AMD Radeon Cloud 仅支持官方 Token Factory API 地址。");
   }
+  assertApprovedOpenCodeDraft(template, draft);
   if (template.id === "lumalabs-mcp") return lumaMcpCatalogProvider(draft);
   if (template.id === "accio-oauth" && draft.baseUrl !== "https://phoenix-gw.alibaba.com") {
     throw new Error("Accio OAuth 仅支持固定的 https://phoenix-gw.alibaba.com 地址。");

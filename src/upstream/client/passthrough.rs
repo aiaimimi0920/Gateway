@@ -14,9 +14,15 @@ impl UpstreamClient {
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
         crate::protocol::bedrock_turn::validate_request(payload, req)?;
-        if let Some(result) =
-            super::passthrough_native::try_execute_native(self, payload, &flow.executor, req, model)
-                .await
+        if let Some(result) = super::passthrough_native::try_execute_native(
+            self,
+            payload,
+            &flow.executor,
+            req,
+            model,
+            extra_headers,
+        )
+        .await
         {
             return result;
         }
@@ -248,7 +254,7 @@ impl UpstreamClient {
             debug!(url = %plan.url, model, "sending upstream passthrough request");
 
             let response = self
-                .send_profiled_plan(payload, &plan, headers)?
+                .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
                 .send()
                 .await?;
 

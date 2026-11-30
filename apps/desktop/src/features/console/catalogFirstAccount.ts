@@ -1,11 +1,12 @@
 import type { ConsoleRouteDocument } from "../../api/contracts";
 import { addExplicitCredential, type CredentialSecretEdit } from "./credentialDocument";
 import type { ProviderCatalogDraft, ProviderCatalogTemplate } from "./providerCatalog";
+import { isOpenCodePreset, isValidOpenCodeApiKey } from "./opencodeCatalog";
 import { UNISOUND_TEMPLATE } from "./unisoundCatalog";
 
 // Typed OAuth/session and vendor material bindings remain owned by their existing dialogs.
 export function supportsCatalogApiKey(template: ProviderCatalogTemplate): boolean {
-  if (template.preset === "mimo-api" || template.preset === "mimo-token-plan") return true;
+  if (template.preset === "mimo-api" || template.preset === "mimo-token-plan" || isOpenCodePreset(template.preset)) return true;
   return template.id === UNISOUND_TEMPLATE.id || Boolean(template.custom) || ["openai", "anthropic", "gemini-api", "groq-openai", "openrouter-openai", "zenmux-api", "amd-radeon-api", "nvidia-openai", "poe-openai", "cohere-chat", "vercel-ai-gateway"].includes(template.preset ?? "");
 }
 export function addCatalogFirstAccount(document: ConsoleRouteDocument, template: ProviderCatalogTemplate, draft: ProviderCatalogDraft): ConsoleRouteDocument {
@@ -21,6 +22,9 @@ export function addCatalogFirstAccount(document: ConsoleRouteDocument, template:
   if (uPlan && !draft.apiKey.trim().startsWith("tp-")) throw new Error("请输入 U Plan 套餐专属 Key，而非按量付费 Key。");
   if (template.preset === "amd-radeon-api" && !draft.apiKey.trim().startsWith("rc-")) {
     throw new Error("请输入 rc- 开头的 AMD Radeon Token Factory API Key。");
+  }
+  if (isOpenCodePreset(template.preset) && !isValidOpenCodeApiKey(draft.apiKey)) {
+    throw new Error("请输入 oc_sk_ 或 sk- 开头的 OpenCode 官方 API Key（不支持 public 匿名令牌）。");
   }
   return addExplicitCredential(document, { providerId: draft.providerId, credential: {
     id: draft.credentialId.trim(), account_name: draft.accountName?.trim() || undefined,
