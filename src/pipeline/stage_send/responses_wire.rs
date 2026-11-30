@@ -15,6 +15,7 @@ pub(super) fn observer(
 ) -> Option<Observer> {
     if sensenova::native_responses::selected(payload, endpoint)
         || sap_aicore::native_responses::selected(payload, endpoint)
+        || crate::protocol::opencode::responses::selected(payload, endpoint)
     {
         Some(responses::native_admission::observe)
     } else if endpoint == EndpointKind::Responses

@@ -123,11 +123,7 @@ async fn cached_pg_routing_order(
     tenant_id: &str,
     project_id: &str,
 ) -> Result<Option<Order>, GatewayError> {
-    let cache_key = (
-        id.to_owned(),
-        tenant_id.to_owned(),
-        project_id.to_owned(),
-    );
+    let cache_key = (id.to_owned(), tenant_id.to_owned(), project_id.to_owned());
     if let Some(entry) = PG_ROUTING_ORDER_CACHE.get(&cache_key) {
         if entry.0.elapsed() < PG_ROUTING_ORDER_TTL {
             return Ok(entry.1.clone());
@@ -150,8 +146,9 @@ async fn cached_pg_routing_order(
         .map_err(|_| GatewayError::bad_request("Invalid access key routingOrder"))?;
     let now = Instant::now();
     if PG_ROUTING_ORDER_CACHE.len() >= PG_ROUTING_ORDER_CAPACITY {
-        PG_ROUTING_ORDER_CACHE
-            .retain(|_, (cached_at, _)| now.saturating_duration_since(*cached_at) < PG_ROUTING_ORDER_TTL);
+        PG_ROUTING_ORDER_CACHE.retain(|_, (cached_at, _)| {
+            now.saturating_duration_since(*cached_at) < PG_ROUTING_ORDER_TTL
+        });
         if PG_ROUTING_ORDER_CACHE.len() >= PG_ROUTING_ORDER_CAPACITY {
             if let Some(oldest) = PG_ROUTING_ORDER_CACHE
                 .iter()
@@ -255,21 +252,18 @@ pub(super) async fn apply(
             }
         }
         let blocked = candidate.routing_score.is_some_and(|score| score <= 0.0)
-            || candidate
-                .cooldown_until
-                .as_deref()
-                .is_some_and(|expiry| {
-                    if let Some(&in_cooldown) = cooldown_cache.get(expiry) {
-                        return in_cooldown;
-                    }
-                    let in_cooldown = time::OffsetDateTime::parse(
-                        expiry,
-                        &time::format_description::well_known::Rfc3339,
-                    )
-                    .is_ok_and(|parsed| parsed.unix_timestamp() > now);
-                    cooldown_cache.insert(expiry.to_owned(), in_cooldown);
-                    in_cooldown
-                });
+            || candidate.cooldown_until.as_deref().is_some_and(|expiry| {
+                if let Some(&in_cooldown) = cooldown_cache.get(expiry) {
+                    return in_cooldown;
+                }
+                let in_cooldown = time::OffsetDateTime::parse(
+                    expiry,
+                    &time::format_description::well_known::Rfc3339,
+                )
+                .is_ok_and(|parsed| parsed.unix_timestamp() > now);
+                cooldown_cache.insert(expiry.to_owned(), in_cooldown);
+                in_cooldown
+            });
         scored.push((
             index,
             blocked,

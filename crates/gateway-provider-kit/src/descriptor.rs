@@ -12,6 +12,8 @@ pub enum ProviderAuthKind {
     OAuthToken,
     ServiceKeyJson,
     BrowserSessionCookie,
+    /// 匿名通道：不携带真实凭据（如 OpenCode 免费层的 `Bearer public`）。
+    Anonymous,
 }
 
 /// Public or native inference surface supported by a provider.

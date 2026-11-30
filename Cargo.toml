@@ -49,6 +49,7 @@ runtime-defaults = [
     "line-river-official-api",
     "line-zenmux-official-api",
     "line-amd-radeon-official-api",
+    "line-opencode-official-api",
     "line-agnes-official-api",
     "line-minimax-m-plan",
     "line-sensenova-token-plan",
@@ -116,6 +117,7 @@ line-groq-openai-official-vendor-api = ["family-openai-compatible-official-api"]
 line-river-official-api = ["family-openai-compatible-official-api"]
 line-zenmux-official-api = ["family-openai-compatible-official-api"]
 line-amd-radeon-official-api = ["family-openai-compatible-official-api"]
+line-opencode-official-api = ["family-openai-compatible-official-api"]
 line-agnes-official-api = ["family-openai-compatible-official-api"]
 line-minimax-m-plan = ["family-anthropic-compatible-official-api"]
 line-sensenova-token-plan = ["family-openai-compatible-official-api"]
@@ -287,6 +289,7 @@ lto = "thin"
 opt-level = 3
 codegen-units = 1
 strip = "symbols"
+
 
 # Daily functional validation; never relabel these artifacts as release builds.
 # Optimize proc-macros (serde, sqlx, tokio, rust-embed) and build scripts once for fast expansion.

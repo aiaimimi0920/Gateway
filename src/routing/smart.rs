@@ -281,9 +281,9 @@ impl SmartRouting {
         let query: &dyn AvailabilityLookup = &lookup;
         if let Some(mut existing) = self.availability.get_mut(query) {
             let (prev_score, prev_at) = *existing.value();
-            let next_score =
-                (recovered(prev_score, now.saturating_duration_since(prev_at)) + delta)
-                    .clamp(0.0, 100.0);
+            let next_score = (recovered(prev_score, now.saturating_duration_since(prev_at))
+                + delta)
+                .clamp(0.0, 100.0);
             *existing.value_mut() = (next_score, now);
             return;
         }

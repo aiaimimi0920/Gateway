@@ -280,7 +280,7 @@ pub async fn read_gemini_model_catalog(
     .await
 }
 
-async fn read_catalog(
+pub(super) async fn read_catalog(
     kind: CatalogProvider,
     state: Arc<AppState>,
     connect_info: Option<ConnectInfo<SocketAddr>>,

@@ -147,7 +147,7 @@ pub(super) fn resolve_candidates_filtered(
     };
 
     // Decide the billing boundary before account health/admission can hide an exhausted plan.
-    use crate::protocol::mimo;
+    use crate::protocol::{mimo, opencode};
     if matched.iter().any(|m| {
         guard
             .provider(m.id)
@@ -157,6 +157,21 @@ pub(super) fn resolve_candidates_filtered(
             !guard
                 .provider(id)
                 .is_some_and(|p| mimo::product(&p.payload) == Some(mimo::METERED))
+        };
+        matched.retain(|m| not_metered(m.id));
+        if let Some(ids) = &mut explicit_provider_ids {
+            ids.retain(|id| not_metered(id));
+        }
+    }
+    if matched.iter().any(|m| {
+        guard
+            .provider(m.id)
+            .is_some_and(|p| opencode::product(&p.payload) == Some(opencode::Product::Go))
+    }) {
+        let not_metered = |id: &str| {
+            !guard
+                .provider(id)
+                .is_some_and(|p| opencode::product(&p.payload) == Some(opencode::Product::Metered))
         };
         matched.retain(|m| not_metered(m.id));
         if let Some(ids) = &mut explicit_provider_ids {
@@ -176,6 +191,7 @@ pub(super) fn resolve_candidates_filtered(
         for provider in &guard.providers {
             if !matched.iter().any(|entry| entry.id == provider.id)
                 && mimo::product(&provider.payload).is_none()
+                && opencode::product(&provider.payload).is_none()
                 && resolved
                     .is_some_and(|model| model_mapping::provider_supports_model(provider, model))
             {

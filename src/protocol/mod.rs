@@ -132,4 +132,5 @@ pub mod xfyun_websocket;
 pub use search_api as linkup;
 mod generation_parameters;
 pub mod mimo;
+pub mod opencode;
 pub mod zenmux;

@@ -121,6 +121,12 @@ pub fn builtin_presets() -> HashMap<String, ProviderPreset> {
     }
     #[cfg(feature = "line-amd-radeon-official-api")]
     presets.push(super::openai::amd_radeon_api_preset());
+    #[cfg(feature = "line-opencode-official-api")]
+    presets.extend([
+        super::openai::opencode_api_preset(crate::protocol::opencode::Product::Metered),
+        super::openai::opencode_api_preset(crate::protocol::opencode::Product::Go),
+        super::openai::opencode_api_preset(crate::protocol::opencode::Product::Free),
+    ]);
     #[cfg(feature = "line-agnes-official-api")]
     presets.push(agnes_api_preset());
     #[cfg(feature = "line-lumalabs-inference-official-api")]

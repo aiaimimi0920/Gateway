@@ -165,6 +165,9 @@ fn generic_models_url(
     if crate::protocol::amd_radeon::owns_payload(payload) {
         return Err(crate::protocol::amd_radeon::invalid());
     }
+    if crate::protocol::opencode::owns_payload(payload) {
+        return Err(crate::protocol::opencode::invalid());
+    }
     if crate::protocol::sap_aicore::owns_payload(payload) {
         return Err(crate::protocol::sap_aicore::invalid());
     }

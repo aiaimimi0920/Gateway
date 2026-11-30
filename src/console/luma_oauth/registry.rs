@@ -223,14 +223,14 @@ impl Registry {
             sessions.retain(|_, s| s.retain());
             !sessions.is_empty()
         };
-        let has_prepared_registrations = self
-            .registrations
-            .lock_quiet()
-            .values()
-            .fold(false, |active, receipt| {
-                let status = receipt.view().status;
-                active || status == super::RegistrationStatus::Prepared
-            });
+        let has_prepared_registrations =
+            self.registrations
+                .lock_quiet()
+                .values()
+                .fold(false, |active, receipt| {
+                    let status = receipt.view().status;
+                    active || status == super::RegistrationStatus::Prepared
+                });
         let has_operations = {
             let mut operations = self.operations.lock_quiet();
             reap(&mut operations);

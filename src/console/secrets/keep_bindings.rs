@@ -203,6 +203,13 @@ fn protected_product(
             .and_then(|c| c.auth_mode.as_deref())
             .or(provider.auth_mode.as_deref())
             == Some(crate::protocol::amd_radeon::AUTH_MODE)
+        || crate::protocol::opencode::product_for_preset(provider.preset.as_deref()).is_some()
+        || crate::protocol::opencode::product_for_auth_mode(
+            credential
+                .and_then(|c| c.auth_mode.as_deref())
+                .or(provider.auth_mode.as_deref()),
+        )
+        .is_some()
         || crate::protocol::luma_inference::config::owns(provider)
         || provider
             .preset

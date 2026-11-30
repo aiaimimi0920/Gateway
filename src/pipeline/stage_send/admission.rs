@@ -59,6 +59,7 @@ pub(super) fn validate_plan(
     // Reject before begin_attempt so local input errors neither claim a send nor
     // poison credential health. Reuse that planner instead of duplicating its rules.
     if crate::protocol::sensenova::owns_payload(payload)
+        || crate::protocol::opencode::owns_payload(payload)
         || ctx
             .canonical_req
             .raw_body

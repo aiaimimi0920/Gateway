@@ -76,27 +76,27 @@ pub(super) fn model_has_available_candidate(
     let available = |id: &str| {
         available_provider_ids.contains(id)
             && guard.provider(id).is_some_and(|provider| {
-                    if crate::protocol::vercel_free::owns_payload(&provider.payload) {
-                        return admission::provider_available(provider, resolved_model, None, None);
-                    }
-                    super::search_tools::allows_model(provider, Some(resolved_model))
-                        && model_mapping::mapping_available(provider, resolved_model)
-                        && (provider.model_map_targets.contains_key(resolved_model)
-                            || !provider
-                                .credential_pool
-                                .iter()
-                                .any(|c| c.explicit_model_selection)
-                            || provider.credential_pool.iter().any(|c| {
-                                c.enabled
-                                    && !c.discovery_required
-                                    && provider.credential_pool_auth_policy.allows(c)
-                                    && candidates::credential_supports_model(
-                                        c,
-                                        Some(resolved_model),
-                                        provider.model_map.get(resolved_model).map(String::as_str),
-                                    )
-                            }))
-                })
+                if crate::protocol::vercel_free::owns_payload(&provider.payload) {
+                    return admission::provider_available(provider, resolved_model, None, None);
+                }
+                super::search_tools::allows_model(provider, Some(resolved_model))
+                    && model_mapping::mapping_available(provider, resolved_model)
+                    && (provider.model_map_targets.contains_key(resolved_model)
+                        || !provider
+                            .credential_pool
+                            .iter()
+                            .any(|c| c.explicit_model_selection)
+                        || provider.credential_pool.iter().any(|c| {
+                            c.enabled
+                                && !c.discovery_required
+                                && provider.credential_pool_auth_policy.allows(c)
+                                && candidates::credential_supports_model(
+                                    c,
+                                    Some(resolved_model),
+                                    provider.model_map.get(resolved_model).map(String::as_str),
+                                )
+                        }))
+            })
     };
 
     let mut matched_route = false;

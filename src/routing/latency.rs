@@ -141,10 +141,9 @@ impl RoutingLatency {
         } else {
             return None;
         }
-        self.samples
-            .remove_if(key, |_, sample| {
-                now.saturating_duration_since(sample.updated_at) >= self.ttl
-            });
+        self.samples.remove_if(key, |_, sample| {
+            now.saturating_duration_since(sample.updated_at) >= self.ttl
+        });
         self.samples.get(key).and_then(|sample| {
             (now.saturating_duration_since(sample.updated_at) < self.ttl).then_some(sample.ewma_ms)
         })

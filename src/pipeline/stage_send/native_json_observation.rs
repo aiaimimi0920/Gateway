@@ -19,8 +19,20 @@ pub(super) fn observe(
         );
         ctx.observed_usage = Some(usage);
         ctx.canonical_completion_semantics = Some(completion.into());
-    } else if sensenova_native || amd_radeon_native || sap_responses {
+    } else if sensenova_native
+        || amd_radeon_native
+        || crate::protocol::opencode::native_selected(payload, canonical_req.endpoint_kind)
+        || sap_responses
+    {
         let (usage, completion) = match canonical_req.endpoint_kind {
+            EndpointKind::ChatCompletions
+                if crate::protocol::opencode::native_selected(
+                    payload,
+                    canonical_req.endpoint_kind,
+                ) =>
+            {
+                crate::protocol::opencode::chat::observe(json_resp)
+            }
             EndpointKind::ChatCompletions if amd_radeon_native => {
                 crate::protocol::amd_radeon::chat::observe(json_resp)
             }

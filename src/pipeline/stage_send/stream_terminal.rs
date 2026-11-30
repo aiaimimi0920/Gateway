@@ -43,7 +43,8 @@ pub(in super::super) fn track(
     } else if ctx.canonical_req.endpoint_kind == EndpointKind::Messages
         && (crate::protocol::commandcode::owns_payload(&candidate.payload)
             || crate::protocol::sensenova::owns_payload(&candidate.payload)
-            || crate::protocol::amd_radeon::owns_payload(&candidate.payload))
+            || crate::protocol::amd_radeon::owns_payload(&candidate.payload)
+            || crate::protocol::opencode::owns_payload(&candidate.payload))
     {
         let (stream, handle) =
             crate::upstream::stream::tap_messages_completion_with_error(byte_stream);

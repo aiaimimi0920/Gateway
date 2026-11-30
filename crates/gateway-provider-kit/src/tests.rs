@@ -1,6 +1,10 @@
 use crate::descriptor::{
     find_by_preset, EndpointSurface, ProviderAuthKind, ProviderDescriptor, ProviderUiFieldSpec,
 };
+use crate::opencode::{
+    valid_opencode_api_key, OPENCODE_CONSOLE_DESCRIPTOR, OPENCODE_DESCRIPTORS,
+    OPENCODE_GO_DESCRIPTOR,
+};
 use crate::sse::{BoundedSseDecoder, SseEventFrame};
 
 const SAMPLE_FIELDS: &[ProviderUiFieldSpec] = &[ProviderUiFieldSpec {
@@ -109,4 +113,43 @@ fn sse_decoder_handles_split_chunks_crlf_comments_and_overflow_bounds() {
     assert_eq!(batch_frames.len(), 80);
     assert_eq!(batch_frames[0].data, "{\"n\":0}");
     assert_eq!(batch_frames[79].data, "{\"n\":79}");
+}
+
+#[test]
+fn opencode_descriptors_lock_console_and_go_origins_and_keys() {
+    // Console and Go must stay registered; other OpenCode lanes may coexist in the list.
+    assert!(OPENCODE_DESCRIPTORS.len() >= 2);
+    assert_eq!(
+        find_by_preset(OPENCODE_DESCRIPTORS, "opencode-api")
+            .unwrap()
+            .default_base_url,
+        "https://opencode.ai/inference/openai/v1"
+    );
+    assert_eq!(
+        find_by_preset(OPENCODE_DESCRIPTORS, "opencode-go-api")
+            .unwrap()
+            .default_base_url,
+        "https://opencode.ai/inference/go/openai/v1"
+    );
+    assert!(OPENCODE_CONSOLE_DESCRIPTOR
+        .validate_base_url(OPENCODE_GO_DESCRIPTOR.default_base_url)
+        .is_err());
+    assert!(OPENCODE_GO_DESCRIPTOR
+        .validate_base_url(OPENCODE_CONSOLE_DESCRIPTOR.default_base_url)
+        .is_err());
+    assert!(valid_opencode_api_key("oc_sk_1a2b3c4d5e6f_synthetic"));
+    assert!(valid_opencode_api_key("sk-legacy-zen-synthetic"));
+    for bad in [
+        "",
+        "public",
+        "PUBLIC",
+        "sk-your-zen-key",
+        "oc_sk_...",
+        "oc_sk_",
+        "sk-",
+        "oc_sk_has space",
+        "bearer_token_without_prefix",
+    ] {
+        assert!(!valid_opencode_api_key(bad), "expected rejection for {bad}");
+    }
 }

@@ -165,6 +165,16 @@ pub(super) fn amd_radeon_api_preset() -> ProviderPreset {
     }
 }
 
+/// OpenCode Console (`opencode-api`) and OpenCode Go (`opencode-go-api`) isolated API Key pools.
+#[cfg(feature = "line-opencode-official-api")]
+pub(super) fn opencode_api_preset(product: crate::protocol::opencode::Product) -> ProviderPreset {
+    ProviderPreset {
+        auth_mode: Some(product.auth_mode().into()),
+        chat_completions_path: Some("/chat/completions".into()),
+        ..generic_openai_compatible_profile_preset(product.preset())
+    }
+}
+
 /// Luma token inference has a separate Key and billing product from Agents media.
 pub fn lumalabs_inference_api_preset() -> ProviderPreset {
     ProviderPreset {

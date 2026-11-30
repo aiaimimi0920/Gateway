@@ -91,6 +91,7 @@ pub(super) fn maybe_apply_xml_tool_response_bridge(
         || crate::protocol::dim_oauth::business::owns_payload(payload)
         || crate::protocol::nous_portal::business::owns_payload(payload)
         || crate::protocol::amd_radeon::owns_payload(payload)
+        || crate::protocol::opencode::owns_payload(payload)
     {
         return false;
     }
@@ -137,6 +138,7 @@ pub(super) fn use_text_only_tool_bridge(
         && !crate::protocol::agnes::owns_payload(payload)
         && !crate::protocol::zenmux::owns_payload(payload)
         && !crate::protocol::amd_radeon::owns_payload(payload)
+        && !crate::protocol::opencode::owns_payload(payload)
         && !crate::protocol::luma_inference::owns_payload(payload)
         && !crate::protocol::sensenova::owns_payload(payload)
         && !crate::protocol::commandcode::owns_payload(payload)

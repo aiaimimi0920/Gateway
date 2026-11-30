@@ -98,6 +98,9 @@ pub(crate) fn payload_supported_wire_protocol_families(
     if crate::protocol::amd_radeon::owns_payload(payload) {
         return crate::protocol::amd_radeon::families();
     }
+    if crate::protocol::opencode::owns_payload(payload) {
+        return crate::protocol::opencode::families();
+    }
     if crate::protocol::kilo_free::owns_payload(payload)
         || crate::protocol::vercel_free::owns_payload(payload)
     {

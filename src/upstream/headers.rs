@@ -100,6 +100,7 @@ pub fn build_upstream_headers_with(
     if crate::protocol::sap_aicore::owns_payload(payload)
         || crate::protocol::commandcode::owns_payload(payload)
         || crate::protocol::amd_radeon::owns_payload(payload)
+        || crate::protocol::opencode::owns_payload(payload)
     {
         return HeaderMap::new();
     }
