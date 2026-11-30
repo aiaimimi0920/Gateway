@@ -95,3 +95,21 @@ async fn compact_native_transport_preserves_raw_request_and_replaces_credentials
     assert!(headers.contains("x-openai-subagent: compact\r\n"));
     assert!(!headers.contains("caller-secret"));
 }
+
+#[test]
+fn compact_normalizes_standalone_function_call_output_missing_call_id() {
+    let raw = json!({
+        "model": "gpt-fixture",
+        "input": [
+            {"type": "message", "role": "user", "content": "hi"},
+            {"type": "function_call_output", "output": "standalone context"}
+        ]
+    });
+    let req = responses::normalize_responses(raw).unwrap();
+    let planned = plan(&payload("https://fixture.invalid/v1"), &req, "gpt-fixture")
+        .unwrap()
+        .body
+        .unwrap();
+    assert_eq!(planned["input"][1]["type"], "message");
+    assert_eq!(planned["input"][1]["role"], "user");
+}

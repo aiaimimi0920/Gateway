@@ -7,12 +7,22 @@
 mod accumulate;
 mod completeness;
 mod input_arguments;
+mod input_call_ids;
 mod input_ids;
 pub(crate) mod native_admission;
 pub(crate) mod native_stream;
 mod normalize;
 pub(crate) use input_arguments::normalize_input_arguments;
+pub(crate) use input_call_ids::normalize_input_call_ids;
 pub(crate) use input_ids::sanitize_replayed_message_ids;
+
+pub(crate) fn normalize_outbound_input(
+    body: &mut serde_json::Value,
+) -> Result<(), crate::error::GatewayError> {
+    normalize_input_arguments(body);
+    sanitize_replayed_message_ids(body);
+    normalize_input_call_ids(body)
+}
 mod pack;
 mod response;
 mod stream_support;
@@ -30,6 +40,7 @@ pub use accumulate::{
 };
 pub use completeness::require_responses_completion;
 pub use normalize::normalize_responses;
+pub(crate) use normalize::reject_native_computer_repack;
 pub use pack::{pack_responses, pack_responses_bridge, pack_responses_preserving_system};
 use response::normalize_arguments_value;
 pub use response::{build_responses_success, unpack_responses_response};

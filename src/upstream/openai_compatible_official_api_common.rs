@@ -91,6 +91,7 @@ pub fn build_request_plan(
     };
 
     let mut body = if cline::selected(payload, path, req.endpoint_kind) {
+        responses::reject_native_computer_repack(req)?;
         cline::pack(req, model, stream)
     } else if payload.is_discovered_native(req) {
         merge_model_and_stream_into_body(req.raw_body.clone(), model, Some(stream))
@@ -108,17 +109,16 @@ pub fn build_request_plan(
                 openai::pack_openai(req, model, stream)
             }
             EndpointKind::Responses if use_chat_bridge_for_responses => {
+                responses::reject_native_computer_repack(req)?;
                 openai::pack_openai(req, model, stream)
             }
             EndpointKind::Responses
                 if use_responses_minimal_pack || responses_request_was_tool_injected =>
             {
+                responses::reject_native_computer_repack(req)?;
                 responses::pack_responses(req, model, stream)
             }
-            EndpointKind::Responses => {
-                merge_model_and_stream_into_body(req.raw_body.clone(), model, Some(stream))
-            }
-            EndpointKind::Completions => {
+            EndpointKind::Responses | EndpointKind::Completions => {
                 merge_model_and_stream_into_body(req.raw_body.clone(), model, Some(stream))
             }
             EndpointKind::Embeddings | EndpointKind::AudioSpeech => {
@@ -136,8 +136,7 @@ pub fn build_request_plan(
     if (req.endpoint_kind == EndpointKind::Responses && !use_chat_bridge_for_responses)
         || use_responses_bridge
     {
-        responses::normalize_input_arguments(&mut body);
-        responses::sanitize_replayed_message_ids(&mut body);
+        responses::normalize_outbound_input(&mut body)?;
     }
     Ok(RequestPlan {
         method: Method::POST,
