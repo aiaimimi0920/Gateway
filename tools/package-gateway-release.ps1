@@ -9,6 +9,7 @@ param(
     [switch]$AllowCustomReleaseRoot,
     [ValidateSet("api", "web", "desktop")][string]$Edition = "desktop",
     [ValidateSet("release", "devtest")][string]$BuildKind = "release",
+    [ValidateRange(0, 32)][int]$Jobs = 0,
     [Alias("CleanStage", "CleanStaging")]
     [switch]$Clean
 )
@@ -213,7 +214,9 @@ if (-not $buildSkipped) {
 
     $powershellExecutable = Resolve-PowerShellExecutable
     Write-Output "[gateway-package] building Gateway binaries"
-    & $powershellExecutable -NoProfile -ExecutionPolicy Bypass -File $buildScript -Edition $Edition
+    $buildArgs = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $buildScript, "-Edition", $Edition)
+    if ($Jobs -gt 0) { $buildArgs += @("-Jobs", "$Jobs") }
+    & $powershellExecutable @buildArgs
     if ($LASTEXITCODE -ne 0) {
         throw "Gateway build failed with exit code $LASTEXITCODE"
     }
@@ -315,47 +318,47 @@ try {
     New-Item -ItemType Directory -Path $staging -Force | Out-Null
     Assert-PathUnderRoot -Root $releaseRootFull -Path $staging
 
-    $exeRecords = @()
-    $supportRecords = @()
+    $exeRecords = [System.Collections.Generic.List[object]]::new()
+    $supportRecords = [System.Collections.Generic.List[object]]::new()
 
     $headlessDestination = Copy-PayloadFile `
         -Source $headlessSource `
         -PackageRoot $staging `
         -DestinationRelativePath "gateway.exe"
-    $exeRecords += New-ArtifactRecord -PackageRoot $staging -Path $headlessDestination -Kind "exe"
+    $exeRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $headlessDestination -Kind "exe"))
 
     if ($layout.DesktopUi) {
     $uiDestination = Copy-PayloadFile `
         -Source $uiSource `
         -PackageRoot $staging `
         -DestinationRelativePath "gateway-ui.exe"
-    $exeRecords += New-ArtifactRecord -PackageRoot $staging -Path $uiDestination -Kind "exe"
+    $exeRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $uiDestination -Kind "exe"))
     }
 
     $startupExample = Join-Path $gatewayRoot "gateway.example.json"
     if (Test-Path -LiteralPath $startupExample -PathType Leaf) {
         $exampleDestination = Copy-PayloadFile -Source $startupExample -PackageRoot $staging `
             -DestinationRelativePath "gateway.example.json"
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $exampleDestination -Kind "startup-config-example"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $exampleDestination -Kind "startup-config-example"))
     }
 
     $environmentTemplateDestination = Copy-PayloadFile `
         -Source $environmentTemplateSource `
         -PackageRoot $staging `
         -DestinationRelativePath ".env.example"
-    $supportRecords += New-ArtifactRecord `
+    $supportRecords.Add((New-ArtifactRecord `
         -PackageRoot $staging `
         -Path $environmentTemplateDestination `
-        -Kind "environment-template"
+        -Kind "environment-template"))
 
     $buildProvenanceDestination = Copy-PayloadFile `
         -Source $buildProvenanceSource `
         -PackageRoot $staging `
         -DestinationRelativePath "gateway-build-provenance.json"
-    $supportRecords += New-ArtifactRecord `
+    $supportRecords.Add((New-ArtifactRecord `
         -PackageRoot $staging `
         -Path $buildProvenanceDestination `
-        -Kind "build-provenance"
+        -Kind "build-provenance"))
 
     foreach ($routeSource in $routeSources) {
         $routeFile = Get-Item -LiteralPath $routeSource.source
@@ -363,13 +366,13 @@ try {
             -Source $routeFile.FullName `
             -PackageRoot $staging `
             -DestinationRelativePath $routeSource.destination
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $routeDestination -Kind "route-config"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $routeDestination -Kind "route-config"))
     }
 
     Copy-FilteredTree -Source $manifestsSource -Destination (Join-Path $staging "manifests")
     $manifestFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "manifests") -Recurse -File | Sort-Object FullName)
     foreach ($manifestFile in $manifestFiles) {
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $manifestFile.FullName -Kind "gateway-manifest"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $manifestFile.FullName -Kind "gateway-manifest"))
     }
 
     Copy-FilteredTree -Source $scriptsSource -Destination (Join-Path $staging "scripts")
@@ -377,7 +380,7 @@ try {
     Copy-AistudioHttpRuntime -ScriptsRoot $scriptsSource -PackageScripts (Join-Path $staging "scripts") -BuildKind $BuildKind
     $scriptFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "scripts") -Recurse -File | Sort-Object FullName)
     foreach ($scriptFile in $scriptFiles) {
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $scriptFile.FullName -Kind "script"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $scriptFile.FullName -Kind "script"))
     }
 
     Copy-FilteredTree `
@@ -387,7 +390,7 @@ try {
         -ExcludedRootDirectories @("analysis", "plan", "progress", "superpowers")
     $documentationFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "docs") -Recurse -File | Sort-Object FullName)
     foreach ($documentationFile in $documentationFiles) {
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $documentationFile.FullName -Kind "documentation"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $documentationFile.FullName -Kind "documentation"))
     }
 
     foreach ($deployRelativePath in $deployPayloadRelativePaths) {
@@ -395,23 +398,23 @@ try {
             -Source (Join-Path $deploySource $deployRelativePath) `
             -PackageRoot $staging `
             -DestinationRelativePath (Join-Path "deploy" $deployRelativePath)
-        $supportRecords += New-ArtifactRecord `
+        $supportRecords.Add((New-ArtifactRecord `
             -PackageRoot $staging `
             -Path $deployDestination `
-            -Kind "docker-deploy"
+            -Kind "docker-deploy"))
     }
 
     Copy-FilteredTree `
         -Source $toolsSource `
         -Destination (Join-Path $staging "tools") `
         -ExcludedRootDirectories @("line-evidence") `
-        -ExcludedFileNames @("run-gateway-line-evidence.ps1")
+        -ExcludedFileNames @("run-gateway-line-evidence.ps1", "run-python-tests-fast.py")
     $toolFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "tools") -Recurse -File | Sort-Object FullName)
     foreach ($toolFile in $toolFiles) {
-        $supportRecords += New-ArtifactRecord -PackageRoot $staging -Path $toolFile.FullName -Kind "tool"
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $toolFile.FullName -Kind "tool"))
     }
 
-    $payloadRecords = @($exeRecords + $supportRecords)
+    $payloadRecords = @($exeRecords.ToArray() + $supportRecords.ToArray())
     $routePaths = @($supportRecords | Where-Object { $_.kind -eq "route-config" } | ForEach-Object { $_.path })
     $sourceRevision = Get-GitValue -Root $gatewayRoot -GitArguments @("rev-parse", "HEAD")
     if ([string]::IsNullOrWhiteSpace($sourceRevision)) {
@@ -448,8 +451,8 @@ try {
             deploy = "deploy/"
             tools = "tools/"
         }
-        exes = @($exeRecords)
-        supportFiles = @($supportRecords)
+        exes = @($exeRecords.ToArray())
+        supportFiles = @($supportRecords.ToArray())
         files = @($payloadRecords)
         checksums = "checksums.sha256"
     }
@@ -458,17 +461,24 @@ try {
     Write-Utf8NoBom -Path $manifestPath -Value (($manifest | ConvertTo-Json -Depth 12) + [Environment]::NewLine)
 
     $checksumPath = Join-Path $staging "checksums.sha256"
-    # Hash every file already selected into the payload, including .env.example.
+    $knownHashes = [System.Collections.Generic.Dictionary[string, string]]::new([System.StringComparer]::Ordinal)
+    foreach ($rec in $payloadRecords) {
+        $knownHashes[[string]$rec.path] = [string]$rec.sha256
+    }
+    # Hash every file already selected into the payload, reusing known SHA-256 digests and hashing manifest.json once.
     $checksumFiles = @(Get-ChildItem -LiteralPath $staging -Recurse -File -Force |
         Where-Object { $_.FullName -ne (Resolve-FullPath -Path $checksumPath) } |
         Sort-Object FullName)
-    $checksumLines = @()
+    $checksumLines = [System.Collections.Generic.List[string]]::new($checksumFiles.Count)
     foreach ($checksumFile in $checksumFiles) {
         $relative = Get-RelativeUnixPath -BasePath $staging -Path $checksumFile.FullName
-        $hash = (Get-FileHash -LiteralPath $checksumFile.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-        $checksumLines += "$hash  $relative"
+        $hash = $null
+        if (-not $knownHashes.TryGetValue($relative, [ref]$hash)) {
+            $hash = Get-FastFileSha256Hex -LiteralPath $checksumFile.FullName
+        }
+        $checksumLines.Add("$hash  $relative")
     }
-    Write-Ascii -Path $checksumPath -Value (($checksumLines -join "`r`n") + "`r`n")
+    Write-Ascii -Path $checksumPath -Value (($checksumLines.ToArray() -join "`r`n") + "`r`n")
 
     $publishSourceTreeState = Get-SourceTreeState -Root $gatewayRoot
     if ([string]$publishSourceTreeState.fingerprint -ne [string]$sourceTreeState.fingerprint) {

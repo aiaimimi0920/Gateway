@@ -23,8 +23,13 @@ if ($DryRun) {
     -SkipBuild -UseExampleRoutes -ReleaseRoot $scratch -AllowCustomReleaseRoot
 $package = Join-Path $scratch $VersionId
 New-Item -ItemType Directory -Path $release -Force | Out-Null
-# Creating the directory first fails on a publication race, rather than merging trees.
-New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
-Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $destination -Recurse
+# Atomic same-volume move avoids re-copying ~6,000 staged files while failing closed on destination races.
+$sameVolume = [string]::Equals([IO.Path]::GetPathRoot($package), [IO.Path]::GetPathRoot($destination), [StringComparison]::OrdinalIgnoreCase)
+if ($sameVolume) {
+    [System.IO.Directory]::Move($package, $destination)
+} else {
+    New-Item -ItemType Directory -Path $destination -ErrorAction Stop | Out-Null
+    Get-ChildItem -LiteralPath $package -Force | Copy-Item -Destination $destination -Recurse
+}
 & "$PSScriptRoot/smoke-gateway-ui-release.ps1" -ReleaseDir $destination
 Write-Host "[gateway-devtest] published $destination"

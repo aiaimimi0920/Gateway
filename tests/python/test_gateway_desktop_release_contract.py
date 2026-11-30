@@ -131,7 +131,7 @@ class GatewayDesktopReleaseContractTests(unittest.TestCase):
             "checksums.sha256",
             "gateway.exe",
             "gateway-ui.exe",
-            "Get-FileHash",
+            "Get-SmokeFileSha256Hex",
             "bytesMatch",
             "shaMatch",
             "Start-Process",

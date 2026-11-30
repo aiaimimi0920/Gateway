@@ -133,8 +133,10 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
             'export CARGO_INCREMENTAL="${GATEWAY_DEV_CARGO_INCREMENTAL}"',
             entrypoint,
         )
-        self.assertIn("$defaultCargoBuildJobs = 1", release_builder)
-        self.assertIn('$env:CARGO_BUILD_JOBS = "1"', release_builder)
+        # Release parallelism is resource-assessed (never inherited) and stays non-incremental.
+        self.assertIn("function Get-GatewayReleaseBuildJobs", release_builder)
+        self.assertIn("$maxDefaultCargoBuildJobs = 6", release_builder)
+        self.assertIn("$env:CARGO_BUILD_JOBS = [string]$selectedJobs", release_builder)
         self.assertIn('$env:CARGO_INCREMENTAL = "0"', release_builder)
         self.assertNotIn("using caller-provided CARGO_BUILD_JOBS", release_builder)
 

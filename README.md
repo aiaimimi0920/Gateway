@@ -186,8 +186,10 @@ also install and audit the desktop dependencies, typecheck, and perform
 `npm run build:web` before the Cargo release build. It exports
 `GATEWAY_PREBUILT_WEB_UI=1` for that Cargo step so the root `build.rs` reuses
 prebuilt web assets instead of launching another implicit browser-console
-build. Desktop additionally builds the Tauri shell. The script enforces one
-Cargo job with incremental compilation disabled.
+build. Desktop additionally builds the Tauri shell. Incremental compilation stays
+disabled; Cargo parallelism is resource-assessed per build (`min(6, logical CPUs)`,
+3 when another `rustc` runs or free RAM is below 12 GB, 1 below 6 GB) and never
+inherited from the caller. Pass `-Jobs <n>` to override for one build.
 
 The package command can build for you when `-SkipBuild` is omitted. A skipped
 build is accepted only when the edition-specific provenance matches the
