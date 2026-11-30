@@ -79,7 +79,11 @@ impl Rewrite {
 /// 免费模型判定：`-free` 后缀（`opencode/*-free`）与不带后缀的免费模型。
 pub(crate) fn is_free_model(model: &str) -> bool {
     let model = model.trim();
-    let bare = model.rsplit('/').next().unwrap_or(model).to_ascii_lowercase();
+    let bare = model
+        .rsplit('/')
+        .next()
+        .unwrap_or(model)
+        .to_ascii_lowercase();
     bare == "big-pickle" || bare.ends_with("-free")
 }
 
@@ -89,8 +93,16 @@ pub(crate) fn environment_block(model: &str, workdir: &str, unix_secs: i64) -> S
         .trim()
         .strip_prefix("opencode/")
         .unwrap_or(model.trim());
-    let api_model = if api_model.is_empty() { "unknown" } else { api_model };
-    let directory = if workdir.trim().is_empty() { "/workspace" } else { workdir.trim() };
+    let api_model = if api_model.is_empty() {
+        "unknown"
+    } else {
+        api_model
+    };
+    let directory = if workdir.trim().is_empty() {
+        "/workspace"
+    } else {
+        workdir.trim()
+    };
     let platform = match std::env::consts::OS {
         "windows" => "win32",
         "macos" => "darwin",
@@ -147,10 +159,7 @@ pub(crate) fn override_anonymous(headers: &mut HeaderMap, endpoint: EndpointKind
         headers.remove("authorization");
         return;
     }
-    headers.insert(
-        "authorization",
-        HeaderValue::from_static("Bearer public"),
-    );
+    headers.insert("authorization", HeaderValue::from_static("Bearer public"));
 }
 
 /// 按端点把请求体改写成官方 CLI 形状。返回的映射用于响应侧别名还原。
@@ -218,15 +227,11 @@ fn apply_messages(object: &mut Map<String, Value>, model: &str) -> Rewrite {
 
 fn apply_responses(object: &mut Map<String, Value>, model: &str) -> Rewrite {
     let preamble = preamble(model);
-    let existing = object
-        .get("instructions")
-        .map(text_of)
-        .unwrap_or_default();
-    object
-        .insert(
-            "instructions".to_owned(),
-            Value::String(combine_preamble(&preamble, &existing)),
-        );
+    let existing = object.get("instructions").map(text_of).unwrap_or_default();
+    object.insert(
+        "instructions".to_owned(),
+        Value::String(combine_preamble(&preamble, &existing)),
+    );
     let aliases = install_tools(object, ToolShape::OpenAi);
     object.insert("stream".to_owned(), Value::Bool(true));
     object
@@ -262,10 +267,7 @@ fn install_tools(object: &mut Map<String, Value>, shape: ToolShape) -> Vec<(Stri
                 .pointer("/function/name")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
-            ToolShape::Anthropic => tool
-                .get("name")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
+            ToolShape::Anthropic => tool.get("name").and_then(Value::as_str).map(str::to_owned),
         };
         let Some(original) = original else {
             continue;

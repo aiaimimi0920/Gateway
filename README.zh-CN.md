@@ -217,6 +217,8 @@ node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
 
 配置 Compose（含 `deploy/docker-deploy.sh` 与 `tools/deploy-gateway-docker.ps1`）、密钥、持久化和验证见[部署手册](deploy/README.md#quick-start)。已有数据库按[迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)升级，不要删卷。
 
+若需在本机验证包含最新依赖审计的镜像构建，请运行 `.\tools\verify-gateway-docker-stack.ps1 -BuildImage` 或为 `docker build` 传入 `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"`（直接命中缓存的裸构建不能证明本次重新执行了依赖审计）。
+
 启动后的管理操作见[运维手册](docs/operations-manual.md)和[凭据测试策略](docs/credential-test-policies.md)。
 
 ## GitHub Actions

@@ -6,6 +6,12 @@ on:
       - main
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_tests:
+        description: Force full Rust Nextest inventory and doctests
+        required: false
+        default: false
+        type: boolean
   schedule:
     - cron: "17 3 * * 0"
 
@@ -41,6 +47,9 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 120
     env:
+      # Override conservative local jobs=1 fallback on dedicated 4-vCPU hosted runners.
+      CARGO_BUILD_JOBS: "4"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       # Feature-coverage binaries are not release/debug artifacts; keep caches and links small.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
@@ -69,8 +78,8 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: . -> target/line-matrix
-          # Keep feature variants separate; do not cache only the default target.
-          key: lines-v1-${{ matrix.shard }}-${{ hashFiles('src/**/*.rs', 'crates/**/*.rs', 'build.rs', 'build_support/**', 'manifests/**') }}
+          # Use shared-key per shard so source edits still restore all 600+ compiled external crates.
+          shared-key: lines-v2-shard-${{ matrix.shard }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci --prefix scripts --no-audit --no-fund
@@ -113,12 +122,20 @@ jobs:
     name: Windows product tests
     runs-on: windows-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
+      GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           # The effective-line baseline records the pre-adoption source commit.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Use runner-local temporary storage
         shell: powershell
@@ -137,6 +154,20 @@ jobs:
       - name: Install Python validation dependencies
         run: python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
 
+      - name: Select CI test tier
+        id: tier
+        env:
+          FORCE_FULL: ${{ inputs.full_tests }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+
+      - name: Find previous main-push Nextest failures
+        id: previous
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tier.outputs.tier != 'skip'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/ci-previous-failures.py --workflow ci.yml --job-name "Windows product tests"
+
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -149,12 +180,24 @@ jobs:
       - name: Test effective-code-line checker
         run: npm run test:effective-lines --prefix scripts
 
+      - name: Validate documentation contracts on docs-only changes
+        if: steps.tier.outputs.tier == 'skip'
+        run: python tools/run-python-tests-fast.py --jobs 4 docs standalone_ci
+
       - name: Setup Rust
+        if: steps.tier.outputs.tier != 'skip'
         uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rustfmt
 
+      - name: Setup isolated Nextest runner
+        if: steps.tier.outputs.tier != 'skip'
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+
       - name: Cache Rust builds
+        if: steps.tier.outputs.tier != 'skip'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -162,12 +205,15 @@ jobs:
             apps/desktop/src-tauri -> target
 
       - name: Install browser worker dependencies
+        if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix scripts --no-audit --no-fund
 
       - name: Install desktop dependencies
+        if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix apps/desktop --no-audit --no-fund
 
       - name: Test desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm test -- --run
 
@@ -175,44 +221,95 @@ jobs:
         run: python tools/validate-gateway-line-manifests.py
 
       - name: Run python-tests
-        run: python -m unittest discover -s tests/python -p "test_*.py" -v
+        if: steps.tier.outputs.tier != 'skip'
+        run: python tools/run-python-tests-fast.py --jobs 4
 
       - name: Run live provider canary preflight
+        if: steps.tier.outputs.tier != 'skip'
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\invoke-gateway-live-provider-canary.ps1 -AsJson
 
       - name: Run browser-worker-tests
+        if: steps.tier.outputs.tier != 'skip'
         run: node --test scripts/tests/*.test.mjs
 
-      - name: Check Rust targets
-        run: cargo check --locked --all-targets
-
-      - name: Test Rust gateway
-        run: cargo test --locked -- --test-threads=1
-
       - name: Typecheck desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm run typecheck
 
+      - name: Build web console assets for embedded Rust snapshot
+        if: steps.tier.outputs.tier != 'skip'
+        working-directory: apps/desktop
+        run: npm run build:web
+
       - name: Build desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm run build
 
+      - name: Check Rust targets
+        if: steps.tier.outputs.tier != 'skip'
+        run: cargo check --locked --bins --examples
+
+      - name: Retest prior failed Nextest cases before normal tier
+        if: steps.tier.outputs.tier != 'skip' && steps.previous.outputs.filter != ''
+        shell: powershell
+        env:
+          PRIOR_FAILURES: ${{ steps.previous.outputs.filter }}
+        run: |
+          cargo nextest run --locked --profile ci --no-tests=warn -E $env:PRIOR_FAILURES
+          if ($LASTEXITCODE -eq 94) {
+            Write-Warning "Prior failure filter no longer matches test graph; running normal tier."
+            exit 0
+          }
+          exit $LASTEXITCODE
+
+      - name: Test Rust gateway (slim tier)
+        if: steps.tier.outputs.tier == 'slim'
+        shell: powershell
+        env:
+          NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ([string]::IsNullOrWhiteSpace($env:NEXTEST_FILTER)) {
+            throw "Slim tier requires a non-empty Nextest filter."
+          }
+          cargo nextest run --locked --profile ci --no-tests=fail -E $env:NEXTEST_FILTER
+
+      - name: Test Rust gateway (full tier)
+        if: steps.tier.outputs.tier == 'full'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          cargo nextest run --locked --profile ci --no-tests=fail
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --doc --locked -- --test-threads=1
+
       - name: Check Tauri wrapper
+        if: steps.tier.outputs.tier != 'skip'
         run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
   linux:
     name: Linux product validation
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CARGO_BUILD_JOBS: "4"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           # The effective-line baseline records the pre-adoption source commit.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -222,6 +319,20 @@ jobs:
       - name: Install Python validation dependencies
         run: python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
 
+      - name: Select CI test tier
+        id: tier
+        env:
+          FORCE_FULL: ${{ inputs.full_tests }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+
+      - name: Find previous main-push Nextest failures
+        id: previous
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.tier.outputs.tier != 'skip'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: python tools/ci-previous-failures.py --workflow ci.yml --job-name "Linux product validation"
+
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
@@ -234,12 +345,24 @@ jobs:
       - name: Test effective-code-line checker
         run: npm run test:effective-lines --prefix scripts
 
+      - name: Validate documentation contracts on docs-only changes
+        if: steps.tier.outputs.tier == 'skip'
+        run: python tools/run-python-tests-fast.py --jobs 4 docs standalone_ci
+
       - name: Setup Rust
+        if: steps.tier.outputs.tier != 'skip'
         uses: dtolnay/rust-toolchain@1.98.0
         with:
           components: rustfmt
 
+      - name: Setup isolated Nextest runner
+        if: steps.tier.outputs.tier != 'skip'
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+
       - name: Cache Rust builds
+        if: steps.tier.outputs.tier != 'skip'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
@@ -247,10 +370,12 @@ jobs:
             apps/desktop/src-tauri -> target
 
       - name: Install native dependencies
+        if: steps.tier.outputs.tier != 'skip'
         run: |
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends \
             clang \
+            lld \
             cmake \
             libayatana-appindicator3-dev \
             libxdo-dev \
@@ -261,12 +386,15 @@ jobs:
             pkg-config
 
       - name: Install browser worker dependencies
+        if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix scripts --no-audit --no-fund
 
       - name: Install desktop dependencies
+        if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix apps/desktop --no-audit --no-fund
 
       - name: Test desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm test -- --run
 
@@ -274,26 +402,63 @@ jobs:
         run: python tools/validate-gateway-line-manifests.py
 
       - name: Validate standalone repository contract
+        if: steps.tier.outputs.tier != 'skip'
         run: python -m unittest discover -s tests/python -p "test_gateway_standalone*.py" -v
 
       - name: Run browser-worker-tests
+        if: steps.tier.outputs.tier != 'skip'
         run: node --test scripts/tests/*.test.mjs
 
-      - name: Check Rust targets
-        run: cargo check --locked --all-targets
-
-      - name: Test Rust gateway
-        run: cargo test --locked -- --test-threads=1
-
       - name: Typecheck desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm run typecheck
 
+      - name: Build web console assets for embedded Rust snapshot
+        if: steps.tier.outputs.tier != 'skip'
+        working-directory: apps/desktop
+        run: npm run build:web
+
       - name: Build desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
         run: npm run build
 
+      - name: Check Rust targets
+        if: steps.tier.outputs.tier != 'skip'
+        run: cargo check --locked --bins --examples
+
+      - name: Retest prior failed Nextest cases before normal tier
+        if: steps.tier.outputs.tier != 'skip' && steps.previous.outputs.filter != ''
+        env:
+          PRIOR_FAILURES: ${{ steps.previous.outputs.filter }}
+        run: |
+          set +e
+          cargo nextest run --locked --profile ci --no-tests=warn -E "$PRIOR_FAILURES"
+          rc=$?
+          set -e
+          if [ "$rc" -eq 94 ]; then
+            echo "Prior failure filter no longer matches test graph; running normal tier."
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: Test Rust gateway (slim tier)
+        if: steps.tier.outputs.tier == 'slim'
+        env:
+          NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
+        run: |
+          test -n "$NEXTEST_FILTER"
+          cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
+
+      - name: Test Rust gateway (full tier)
+        if: steps.tier.outputs.tier == 'full'
+        run: |
+          cargo nextest run --locked --profile ci --no-tests=fail
+          cargo test --doc --locked -- --test-threads=1
+
       - name: Check Tauri wrapper
+        if: steps.tier.outputs.tier != 'skip'
         run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
   quality:

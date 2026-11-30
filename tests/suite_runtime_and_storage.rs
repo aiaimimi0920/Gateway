@@ -1,6 +1,8 @@
 #![recursion_limit = "256"]
 //! Consolidated integration contract suite (runtime_and_storage) to reduce redundant binary linking.
 
+#[path = "consolidated_suites/runtime_and_storage/browser_executor_runtime_contract.rs"]
+mod browser_executor_runtime_contract;
 #[path = "consolidated_suites/runtime_and_storage/http_client_connection_contract.rs"]
 mod http_client_connection_contract;
 #[path = "consolidated_suites/runtime_and_storage/http_client_proxy_contract.rs"]
@@ -15,6 +17,8 @@ mod pipeline_send_runtime_contract;
 mod provider_credential_folder_sync_database;
 #[path = "consolidated_suites/runtime_and_storage/provider_credential_folder_sync_deletion.rs"]
 mod provider_credential_folder_sync_deletion;
+#[path = "consolidated_suites/runtime_and_storage/provider_credential_folder_sync_runtime.rs"]
+mod provider_credential_folder_sync_runtime;
 #[path = "consolidated_suites/runtime_and_storage/provider_credential_snapshot_contract.rs"]
 mod provider_credential_snapshot_contract;
 #[path = "consolidated_suites/runtime_and_storage/provider_management_deletion.rs"]

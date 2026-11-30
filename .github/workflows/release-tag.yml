@@ -31,6 +31,10 @@ jobs:
     needs: security
     if: ${{ needs.security.result == 'success' && needs.security.outputs.findings_free == 'true' }}
     runs-on: windows-latest
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
+      GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout release ref
         uses: actions/checkout@v5
@@ -38,6 +42,15 @@ jobs:
           ref: ${{ needs.security.outputs.source_sha }}
           # Worker tests validate the effective-line baseline's historical commit.
           fetch-depth: 0
+
+      - name: Use runner-local temporary storage
+        shell: powershell
+        run: |
+          $ErrorActionPreference = "Stop"
+          $gatewayTemp = Join-Path $env:RUNNER_TEMP "gateway-release-temp"
+          New-Item -ItemType Directory -Force -Path $gatewayTemp | Out-Null
+          "TEMP=$gatewayTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "TMP=$gatewayTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup Python
         uses: actions/setup-python@v6
@@ -61,9 +74,17 @@ jobs:
         with:
           components: rustfmt
 
-      - name: Cache Rust builds
+      - name: Setup isolated Nextest runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+
+      - name: Cache Rust test and release builds
         uses: Swatinem/rust-cache@v2
         with:
+          # Match build-windows.yml shared-key so tagged commits on main reuse warm release caches.
+          shared-key: windows-candidate-v2
+          cache-all-crates: true
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
@@ -99,7 +120,7 @@ jobs:
         run: python tools/validate-gateway-line-manifests.py
 
       - name: Run Python validation
-        run: python -m unittest discover -s tests/python -p "test_*.py" -v
+        run: python tools/run-python-tests-fast.py --jobs 4
 
       - name: Run browser worker tests
         run: node --test scripts/tests/*.test.mjs
@@ -107,24 +128,21 @@ jobs:
       - name: Check Rust formatting
         run: cargo fmt --all -- --check
 
-      - name: Test Rust gateway
-        run: cargo test --locked -- --test-threads=1
-
-      - name: Typecheck desktop frontend
-        working-directory: apps/desktop
-        run: npm run typecheck
-
       - name: Check Tauri formatting
         run: cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
 
-      - name: Check Tauri wrapper
-        run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Build web console assets for embedded Rust snapshot
+        working-directory: apps/desktop
+        run: npm run build:web
+
+      - name: Test Rust gateway
+        run: cargo nextest run --locked --profile ci --no-tests=fail
 
       - name: Build Gateway release binaries
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-gateway-release.ps1
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-gateway-release.ps1 -UseInstalledDependencies
 
       - name: Package Gateway release
         shell: powershell

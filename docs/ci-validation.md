@@ -1,53 +1,27 @@
-# CI 分层与编译反馈
+# CI 分层、并发编译与打包加速
 
-## 日常 PR / main
+## 1. 日常 PR / `main` 分层策略
 
-Windows 与 Linux 默认产品验证仍运行既有 Rust 检查和全量测试、前端测试、
-类型检查、构建及 Tauri 检查。测试线程策略和安全扫描没有放宽。
-Windows 的 44 条 feature 线路不再串在默认产品测试之前。
+产品 CI 采用参照 Otter `v0.3.2` 的不可变 Git diff 三档测试分层（`tools/plan-gateway-ci-tier.py`）与进程级隔离的 `cargo-nextest`（`.config/nextest.toml` `profile.ci`）：
 
-`tools/plan-gateway-line-matrix.py` 根据事件的 base/before 与实际 checkout SHA
-做完整 Git diff，不依赖 GitHub 文件列表分页或路径筛选的文件数上限。
-只有已知 UI/文档文件集合可跳过 feature 矩阵；默认产品验证仍必须运行。
-Rust、依赖、manifest、构建脚本、工作流以及未知路径均触发完整矩阵。
-比较失败、缺失历史、空 diff 也执行完整矩阵；重命名同时检查旧路径和新路径。
+1. **`skip`（仅文档变更）**：仅修改已知普通文件（`100644`）的 Markdown 文档或 `docs/assets/` 图片时，Windows 与 Linux 产品任务仅运行有效行数检查器、manifest 校验及文档/CI 契约单测，跳过 600+ Rust 依赖编译、前端打包与 Tauri 检查；符号链接、重命名移出源码目录、空 diff 均自动回退至 `full`。
+2. **`slim`（有界叶子模块变更）**：日常 PR 与普通 `main` push 若仅触及受控叶子域（如 `src/protocol/*`、`src/upstream/*`、`apps/desktop/src/*`、`scripts/*`、`manifests/lines/*` 或特定 `tests/consolidated_suites/*`），Nextest 强制执行核心底座（`gateway-core`、`gateway-provider-kit`、`cpa-*`、`smoke`、`prebuilt_web_ui_build_contract`）叠加变更域对应的聚合套与库内模块命名空间（带 `--no-tests=fail` 防空跑）。
+3. **`full`（核心或全量回归）**：触及 `Cargo.toml` / `Cargo.lock`、`src/pipeline/`、`src/routing/`、`src/http/`、`src/db/`、`crates/`、`build.rs`、工作流、`tools/` 或未知路径，以及每周日定时任务、`Vx.y.z` 标签和手动勾选 `full_tests=true` 时，执行 100% 全量 Nextest 套件加 Cargo doctests。
 
-完整矩阵在独立 Windows job 中分为 6 片，每片约 7–8 条线路，最多 6 片并行。
-各片使用现有 verifier 和完全相同的测试筛选条件；不将失败忽略为成功。
-默认产品测试与分片同时进行，耗时不再相加。实际排队时间受账户并发额度限制。
-`Windows product validation` 保留原检查名称，聚合产品测试、计划和必要的全部分片；
-失败、取消或非预期跳过均不能通过该检查。Linux 检查名称不变。
+在 `main` 分支修复 push 上，`tools/ci-previous-failures.py` 会先提取上一提交失败 run 中的精确 Nextest 用例（自动剥离重定向 `Authorization` 头并限制日志体积）做秒级前置重测：前置重测失败立即快速中止，前置重测通过或日志缺失仍继续执行完整的必跑分层门禁。
 
-## 缓存与资源
+## 2. Feature 线路矩阵与缓存复用
 
-矩阵的 `SharedCargoTargetDir` 与 rust-cache 都指向 `target/line-matrix`，
-按分片、Rust 源码/manifest 指纹及 action 自带的工具链/依赖指纹区分缓存。
-启用 workspace crate 缓存；仅 main 写入，PR 只读取可访问缓存。
-矩阵专用 dev/test profile 不生成 debug info，减少链接与缓存体积，
-不关闭 debug assertions、不修改发布 profile。默认产品测试的调试配置不变。
-缓存失效时仍执行真实编译与测试，不把 cache hit 当作测试通过。
+- `tools/plan-gateway-line-matrix.py` 对完整 Git diff 判定是否需要运行 59 条 feature 线路隔离矩阵；仅已知纯 UI/文档变更可跳过矩阵。
+- 完整矩阵在独立 Windows job 中均分为 6 片并行（`shard: [0..5]`），显式启用 `CARGO_BUILD_JOBS=4` 与 `lld-link.exe`。
+- `Swatinem/rust-cache@v2` 采用按分片稳定的 `shared-key: lines-v2-shard-<n>` 配合 `target/line-matrix`：任意 `.rs` 源码改动仍可命中并恢复全部 600+ 第三方依赖缓存，由 Cargo 自身指纹精确重编变更的 workspace crate。
+- `Windows product validation` 保持既有必过检查名称，聚合 `line-plan`、`line-matrix` 与 `windows` 结果；失败、取消或非预期跳过均无法通过。
 
-每个产品/矩阵 job 最长 120 分钟。相同事件、PR/ref 的新 CI 自动取消旧 CI，
-不同 PR、手动、定时任务互不取消。该设置不取消独立的发布工作流。
+## 3. 编译、链接与发布打包优化
 
-## 完整验证与发布边界
-
-每周日 03:17 UTC 的 CI 和手动 `workflow_dispatch` 强制运行所有线路。
-现有 `verify-gateway-release-candidate.ps1` 的默认全量线路验证保持不变；
-`build-windows.yml`、`release-tag.yml` 及安全、签名、打包流程未在本次调整中修改。
-这次优化不代表 release 已通过，也不新增或声称已有跨工作流的发布依赖。
-
-本地原有 `verify-gateway-line.ps1 -All` 仍执行所有线路。可用
-`-All -ShardIndex 0 -ShardCount 6` 运行第 0 片；索引从 0 开始，所有片必须完成
-才能称为全矩阵验证。`-ListOnly -AsJson` 可检查分配；空片和非法参数会失败。
-
-## 验证与效果口径
-
-聚焦回归：`test_gateway_standalone_ci_plan.py`、`test_verify_gateway_line_shards.py`，
-以及现有 verifier execution/list-only、standalone CI、release candidate 契约。
-必须验证 6 片无遗漏、无重复、数量均衡，以及错误比较和未知路径不会静默跳过。
-
-调整前 Windows job 为约 310 分钟，其中线路矩阵 259 分钟。
-本次移除了普通 UI/文档 PR 的该项成本；全量改动将该成本分片并与产品测试重叠。
-并行减少墙钟等待，不保证减少总 runner 分钟；首轮冷缓存、排队和缓存驱逐仍影响时间。
-实际提速需以新提交的 GitHub job 耗时验证，不将理论除以 6 当成已测结果。
+- **多核与快速链接器**：GitHub 托管 4 核 runner 统一显式设置 `CARGO_BUILD_JOBS=4`（覆盖仓库 `.cargo/config.toml` 面向本地保守兜底的 `jobs = 1`），Windows 统一启用 `lld-link.exe`（并在根 `build.rs` 抑制预编译 BoringSSL 缺失 PDB 的 `LNK4099` 探针告警），Linux 启用 `clang` + `lld`，`Dockerfile` 与 `build-gateway-release.ps1` 统一在保留 ThinLTO 的前提下启用 `codegen-units=16` 并行代码生成。
+- **消除重复构建与串行等待**：
+  - Python 契约测试在 CI 与标签发布中统一走 `tools/run-python-tests-fast.py --jobs 4`（重任务优先 LPT 并行调度）。
+  - 集成测试顶层二进制收敛为 `smoke`、`prebuilt_web_ui_build_contract`、`gemini_web_disabled_execution_contract` 与 7 个 `suite_*.rs` 聚合入口，避免重复链接数百 MB 测试可执行文件。
+  - 各工作流在 Cargo 步骤前单次执行 `npm run build:web` 并注入 `GATEWAY_PREBUILT_WEB_UI=1`，`build-windows.yml` 与 `release-tag.yml` 在完成独立 `npm ci` + `audit:prod` 后向 `build-gateway-release.ps1` 传入 `-UseInstalledDependencies`，并共享 `windows-candidate-v2` 全量 crate 缓存，避免在 Windows NTFS 上二次清空重装 `node_modules` 或重复编译 Release 依赖。
+  - 安全门禁（`security.yml`、OSV 全锁文件扫描、Gitleaks 历史扫描、不可变 `source_sha` 交接与打包哈希回执校验）保持严格不变。

@@ -14,6 +14,7 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use tower::ServiceExt;
 
+#[path = "../../support/mod.rs"]
 mod support;
 use support::build_test_app_state;
 
@@ -296,7 +297,7 @@ async fn operator_summary_degrades_when_redis_probe_times_out() {
 #[test]
 fn operations_alerts_are_parseable_and_probe_the_summary_endpoint() {
     let alerts: serde_yaml::Value =
-        serde_yaml::from_str(include_str!("../docs/operations-alerts.yaml"))
+        serde_yaml::from_str(include_str!("../../../docs/operations-alerts.yaml"))
             .expect("operations alerts must be valid YAML");
     let groups = alerts["groups"]
         .as_sequence()

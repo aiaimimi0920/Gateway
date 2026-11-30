@@ -1,4 +1,10 @@
-# Gateway Nextest 配置：每个测试独立子进程隔离运行，默认按逻辑核并发，单测超时自动强杀防挂死。
+# Gateway Nextest configuration: isolate every test in its own OS process so
+# pure protocol/routing/pipeline/storage cases run across all CPU cores without
+# env/cwd races, while heavy subprocess/lock contracts serialize in a bounded group.
+
+[test-groups.serial-heavy]
+max-threads = 1
+
 [profile.default]
 test-threads = "num-cpus"
 fail-fast = false
@@ -6,7 +12,26 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 status-level = "fail"
 final-status-level = "flaky"
 
-# 真实时钟 / 定时器与长窗口测试优先在 t=0 派发，使 30-60s 睡眠与其余 6600+ 快测完全重叠，消除尾延迟。
+# Dispatch real-clock timer and long-deadline cases at t=0 so 30-60s sleeps overlap fast unit tests.
 [[profile.default.overrides]]
 filter = 'test(/scheduler_real_/) | test(/whole_round_deadline/) | test(/stalled_start_uses_real_supervisor_deadline/) | test(/finish_deadline_releases_capacity/) | test(/kiro_oauth_local_tcp_/) | test(/kiro_oauth_runtime_integrity_/) | test(/vertex_oauth_management_session_capacity/) | test(/lobsterai_management_cancel_shutdown/)'
 priority = 100
+
+[[profile.default.overrides]]
+filter = 'binary(prebuilt_web_ui_build_contract) | test(/cursor_local_auto::/) | test(/cursor_official_fixed::/)'
+test-group = "serial-heavy"
+
+[profile.ci]
+test-threads = "num-cpus"
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 3 }
+status-level = "fail"
+final-status-level = "flaky"
+
+[[profile.ci.overrides]]
+filter = 'test(/scheduler_real_/) | test(/whole_round_deadline/) | test(/stalled_start_uses_real_supervisor_deadline/) | test(/finish_deadline_releases_capacity/) | test(/kiro_oauth_local_tcp_/) | test(/kiro_oauth_runtime_integrity_/) | test(/vertex_oauth_management_session_capacity/) | test(/lobsterai_management_cancel_shutdown/)'
+priority = 100
+
+[[profile.ci.overrides]]
+filter = 'binary(prebuilt_web_ui_build_contract) | test(/cursor_local_auto::/) | test(/cursor_official_fixed::/)'
+test-group = "serial-heavy"

@@ -66,6 +66,7 @@ class GatewayStandaloneCiTests(GatewayRepositoryTextFixture, unittest.TestCase):
         dockerfile = (GATEWAY_ROOT / "Dockerfile").read_text(encoding="utf-8")
         build_sources = [
             GATEWAY_ROOT / "build.rs",
+            GATEWAY_ROOT / "crates/gateway-embedded-ui/build.rs",
             *sorted((GATEWAY_ROOT / "build_support").glob("*.rs")),
         ]
         build_entry = build_sources[0].read_text(encoding="utf-8")
@@ -269,7 +270,7 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
                     self.assertEqual(job.count(desktop_install), 1)
                     self.assertEqual(job.count(desktop_audit), 1)
                     self.assertEqual(
-                        job.count("cargo test --locked -- --test-threads=1"), 1
+                        job.count("cargo nextest run --locked --profile ci --no-tests=fail"), 1
                     )
                     self._assert_markers_in_order(
                         job,
@@ -297,7 +298,7 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
             self.assertNotIn("cargo fmt", job)
             self.assertIn("npm ci --prefix scripts --no-audit --no-fund", job)
             self.assertIn("npm ci --prefix apps/desktop --no-audit --no-fund", job)
-            self.assertIn("cargo test --locked -- --test-threads=1", job)
+            self.assertIn("cargo nextest run --locked --profile ci", job)
 
     def test_docker_workflow_audits_both_node_trees_outside_buildkit_cache(self):
         workflow = (GATEWAY_ROOT / ".github/workflows/docker.yml").read_text(
@@ -414,7 +415,7 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
         self.assertIn("pull_request:", ci)
         self.assertIn("python-tests", ci)
         self.assertIn("browser-worker-tests", ci)
-        self.assertIn("cargo test --locked", ci)
+        self.assertIn("cargo nextest run --locked", ci)
         self.assertIn("package-gateway-release.ps1", build)
         self.assertIn("actions/upload-artifact", build)
         self.assertIn("ghcr.io/aiaimimi0920/gateway", docker)

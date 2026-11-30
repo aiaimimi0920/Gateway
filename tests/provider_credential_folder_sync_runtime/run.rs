@@ -6,7 +6,7 @@ use neuro_gateway::provider_credential_folder_sync::{run_folder_sync_once, Folde
 use neuro_gateway::redis::keys;
 use redis::AsyncCommands;
 
-use crate::fixture::Fixture;
+use super::fixture::Fixture;
 
 fn assert_busy(error: GatewayError) {
     assert_eq!(error.http_status, Some(409));

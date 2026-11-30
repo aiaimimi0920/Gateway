@@ -1,16 +1,14 @@
-// Match the library's limit for nested SDK futures in folder-sync regressions.
-#![recursion_limit = "256"]
-
-#[path = "pipeline_send_runtime/config.rs"]
+#[path = "../../pipeline_send_runtime/config.rs"]
 mod config;
-#[path = "provider_credential_folder_sync_runtime/enable.rs"]
+#[path = "../../provider_credential_folder_sync_runtime/enable.rs"]
 mod enable;
-#[path = "provider_credential_folder_sync_runtime/fixture.rs"]
+#[path = "../../provider_credential_folder_sync_runtime/fixture.rs"]
 mod fixture;
-#[path = "provider_credential_folder_sync_runtime/run.rs"]
+#[path = "../../provider_credential_folder_sync_runtime/run.rs"]
 mod run;
-#[path = "provider_credential_folder_sync_runtime/shutdown.rs"]
+#[path = "../../provider_credential_folder_sync_runtime/shutdown.rs"]
 mod shutdown;
+#[path = "../../support/mod.rs"]
 mod support;
 
 use std::task::Poll;

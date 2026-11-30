@@ -16,8 +16,8 @@ use neuro_gateway::routing::config::RouteConfigStore;
 use neuro_gateway::state::AppState;
 use redis::AsyncCommands;
 
-use crate::console_contract_support::test_config;
-use crate::support::build_test_app_state;
+use super::console_contract_support::test_config;
+use super::support::build_test_app_state;
 
 pub struct LeaseFixture {
     pub state: Arc<AppState>,
