@@ -55,8 +55,18 @@ pub(super) fn adapt_search(body: &mut Value) -> Result<(), GatewayError> {
         return Ok(());
     }
     // Sources are conditional output for a search call, not a request to execute one.
-    if let Some(include) = body.get_mut("include").and_then(Value::as_array_mut) {
-        include.retain(|field| field != "web_search_call.action.sources");
+    let empty_include = body
+        .get_mut("include")
+        .and_then(Value::as_array_mut)
+        .is_some_and(|include| {
+            let before = include.len();
+            include.retain(|field| field != "web_search_call.action.sources");
+            before > 0 && include.is_empty()
+        });
+    if empty_include {
+        if let Some(map) = body.as_object_mut() {
+            map.remove("include");
+        }
     }
     tracing::warn!(
         code = "optional_web_search_omitted",

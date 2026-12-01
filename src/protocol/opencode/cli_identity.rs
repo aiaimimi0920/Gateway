@@ -1,12 +1,6 @@
 //! OpenCode CLI wire identity: one header envelope for every entrance (OpenCode CLI via Gateway,
 //! Codex via Gateway) so the official Console/Go endpoints receive what the CLI sends directly.
 //!
-//! Reference: `packages/core/src/session/model-request.ts` (`@opencode/cli` 2.4.x) sets
-//! `User-Agent: opencode/<channel>/<version>/<name>`, `x-opencode-{client,project,session,
-//! session-id}`, `x-session-{affinity,id}` and derives `promptCacheKey` from the affinity session.
-//! Bun then emits user headers in byte order followed by a fixed tail (Connection, Accept, Host,
-//! Accept-Encoding, Content-Length). Credentials stay the account's own key; this never supplies
-//! anonymous or free-tier client markers.
 use super::*;
 use crate::http::request_headers::opencode_session as ctx_keys;
 use rquest::header::{HeaderMap, HeaderName, HeaderValue, OrigHeaderMap};

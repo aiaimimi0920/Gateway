@@ -7,10 +7,11 @@ use serde_json::Value;
 /// OpenCode Go (`opencode-go-api`) explicitly permits Go's included `-free` fallback models.
 pub fn metered_free_chat_restricted(model: &str) -> bool {
     let lower = model.trim().to_ascii_lowercase();
-    if lower == "big-pickle" {
+    let bare = lower.strip_prefix("opencode/").unwrap_or(&lower);
+    if bare == "big-pickle" {
         return true;
     }
-    lower.ends_with("-free") && !lower.starts_with("jev-")
+    bare.ends_with("-free") && !bare.starts_with("jev-")
 }
 
 pub(crate) fn ensure_model_callable(product: Product, model: &str) -> Result<(), GatewayError> {

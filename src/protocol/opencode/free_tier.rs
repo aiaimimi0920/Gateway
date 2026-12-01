@@ -69,10 +69,9 @@ pub(crate) struct Renames {
     pub(crate) table: ToolRenames,
 }
 
-/// 一次改写的结果：是否生效，以及响应侧需要还原的工具别名。
+/// 一次改写的结果：响应侧需要还原的工具别名。
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Rewrite {
-    pub(crate) applied: bool,
     pub(crate) table: ToolRenames,
 }
 
@@ -85,8 +84,6 @@ impl Rewrite {
         })
     }
 }
-
-pub(crate) use identity::is_free_model;
 
 #[cfg(test)]
 #[path = "free_tier/rewrite_tests.rs"]

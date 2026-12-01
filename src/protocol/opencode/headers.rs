@@ -47,7 +47,7 @@ pub fn finalize(
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let rewrite = free_tier::apply(plan.response_kind, &mut rewritten, &model);
+        let rewrite = free_tier::apply(plan.response_kind, &mut rewritten, &model)?;
         // 响应侧只按端点选择还原位置；Embeddings 不走免费层改写，映射不参与。
         let wire = match plan.response_kind {
             EndpointKind::Messages => free_tier::Wire::Messages,
