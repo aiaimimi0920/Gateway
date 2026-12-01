@@ -15,10 +15,12 @@ import { validateLumaAgentsProvider } from "./lumaAgents";
 import { LUMA_CATALOG_TEMPLATES, lumaMcpCatalogProvider } from "./lumaMcpCatalog";
 import { KIRO_OAUTH_TEMPLATE, writeKiroOAuthCatalog } from "./kiroOAuthCatalog";
 import { RIVER_TEMPLATE } from "./riverCatalog";
+import { together } from "./togetherCatalog";
 import { zenmux } from "./zenmuxCatalog";
 import { mimoProducts } from "./mimoCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
 import { assertApprovedOpenCodeDraft, opencodeProducts } from "./opencodeCatalog";
+import { OPENCODE_FREE_ID, OPENCODE_FREE_TEMPLATE } from "./opencodeFreeCatalog";
 import { AGNES_TEMPLATE } from "./agnesCatalog";
 import { MINIMAX_TEMPLATES } from "./minimaxCatalog";
 import { SENSENOVA_TEMPLATE } from "./sensenovaCatalog";
@@ -355,10 +357,12 @@ const STANDARD_CATALOG_TEMPLATES = [
   KILO_FREE_TEMPLATE,
   VERCEL_FREE_TEMPLATE,
   RIVER_TEMPLATE,
+  together.template,
   zenmux.template,
   ...mimoProducts.map(product => product.template),
   { ...amdRadeon.template, protocolProfile: "amd_radeon" },
   ...opencodeProducts.map(product => product.template),
+  OPENCODE_FREE_TEMPLATE,
   AGNES_TEMPLATE,
   ...MINIMAX_TEMPLATES,
   SENSENOVA_TEMPLATE,
@@ -407,6 +411,8 @@ export function providerDefinitionFromCatalogDraft(
   if (template.id === CURSOR_TEMPLATE.id) return cursorProvider(draft);
   const mimo = mimoProducts.find(p => p.template.id === template.id);
   if (mimo && !mimo.isApprovedBaseUrl(draft.baseUrl)) throw new Error("MiMo Key 必须使用所选产品的官方地址。");
+  if (template.id === together.template.id && !together.isApprovedBaseUrl(draft.baseUrl)) throw new Error("Together AI API Key 仅支持官方 v1 API 地址。");
+  if (template.id === "perplexity-search" && draft.baseUrl !== template.baseUrl) throw new Error("Perplexity Search API 仅支持固定的官方 API 地址。");
   if (template.id === zenmux.template.id && !zenmux.isApprovedBaseUrl(draft.baseUrl)) {
     throw new Error("ZenMux API Key 仅支持官方 API 地址。");
   }
@@ -417,6 +423,9 @@ export function providerDefinitionFromCatalogDraft(
     throw new Error("AMD Radeon Cloud 仅支持官方 Token Factory API 地址。");
   }
   assertApprovedOpenCodeDraft(template, draft);
+  if (template.id === OPENCODE_FREE_ID && draft.baseUrl !== OPENCODE_FREE_TEMPLATE.baseUrl) {
+    throw new Error("OpenCode Free 仅支持固定的官方推理地址。");
+  }
   if (template.id === "lumalabs-mcp") return lumaMcpCatalogProvider(draft);
   if (template.id === "accio-oauth" && draft.baseUrl !== "https://phoenix-gw.alibaba.com") {
     throw new Error("Accio OAuth 仅支持固定的 https://phoenix-gw.alibaba.com 地址。");
@@ -460,7 +469,7 @@ export function providerDefinitionFromCatalogDraft(
     writeCatalogWorkflow(provider, draft.workflow);
     // The anonymous preset owns its wire profile; generic "auto" can inherit
     // a client fingerprint from the rest of the route document.
-    if (template.id !== KILO_FREE_ID) writeProviderCallFlow(provider, template, draft);
+    if (![KILO_FREE_ID, OPENCODE_FREE_ID].includes(template.id)) writeProviderCallFlow(provider, template, draft);
   }
   if (template.id === "lumalabs-api") validateLumaAgentsProvider(provider);
   writeDimProvider(provider, template);

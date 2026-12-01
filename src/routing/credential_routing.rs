@@ -81,9 +81,22 @@ pub fn credential_to_candidate(cred: &CredentialEntry, model: &str) -> Option<Ro
         build_raw_payload(cred, base_url, api_key)
     };
 
+    if let Some(catalog_value) = cred
+        .account_payload
+        .as_ref()
+        .and_then(|raw| raw.get("model_catalog").or_else(|| raw.get("modelCatalog")))
+    {
+        if let Ok(catalog) = serde_json::from_value(catalog_value.clone()) {
+            crate::protocol::together::configure(&mut payload, &catalog);
+        }
+    }
     if super::call_flow::hydrate_cached_policy(&mut payload, cred.account_payload.as_ref()).is_err()
     {
         tracing::warn!(credential_id = %cred.id, "skip malformed credential call-flow policy");
+        return None;
+    }
+    if crate::protocol::together::validate(cred.preset_name(), &payload).is_err() {
+        tracing::warn!(credential_id = %cred.id, "skip invalid Together AI credential payload");
         return None;
     }
     let adapter = canonicalize_adapter_name(&payload.adapter);

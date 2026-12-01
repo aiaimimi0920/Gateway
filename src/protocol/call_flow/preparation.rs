@@ -30,6 +30,8 @@ pub fn is_api_adapter(adapter: &str) -> bool {
 }
 
 pub fn prepare(payload: &ProviderAccountPayload) -> Result<PreparedCallFlow<'_>, GatewayError> {
+    crate::protocol::together::validate(None, payload)
+        .map_err(|_| GatewayError::bad_request("Invalid Together AI provider payload."))?;
     crate::protocol::luma_mcp::boundary::reject_generic(payload)?;
     crate::protocol::opencode::validate(payload, payload.canonical_adapter())?;
     crate::protocol::agnes::validate(payload, payload.canonical_adapter())?;
@@ -136,6 +138,8 @@ pub fn prepare(payload: &ProviderAccountPayload) -> Result<PreparedCallFlow<'_>,
     crate::protocol::vercel_free::validate_payload(effective.as_ref(), adapter)?;
     crate::protocol::vertex_oauth::business::validate(effective.as_ref(), adapter)?;
     crate::protocol::nous_portal::runtime::validate(effective.as_ref(), adapter)?;
+    crate::protocol::together::validate(None, effective.as_ref())
+        .map_err(|_| GatewayError::bad_request("Invalid Together AI provider payload."))?;
     tracing::trace!(call_adapter = adapter, executor = %payload.adapter,
         fingerprint = ?flow.fingerprint_adapter, "call flow prepared");
     let call_adapter = if adapter == payload.adapter {

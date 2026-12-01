@@ -58,9 +58,9 @@ npx --prefix apps/desktop vitest run src/features/console/opencodeCatalog.test.t
 
 ## 4. 匿名免费层（`opencode-free-api`）
 
-预设 `opencode-free-api`（profile `opencode_free`、auth mode `opencode_public`）只用于匿名公开线路，仍为**已实现未实测**。本地 HTTP 回环验证不代表真实上游资格、可用性或已部署。
+控制台模板 **`opencode-free`** 无需添加账号或填写 API Key，默认配置 `big-pickle` 路由。模板沿用预设 `opencode-free-api`（profile `opencode_free`、auth mode `opencode_public`），以 `explicit_credentials_only: false`、空 `credentials` 使用匿名公开线路，不写入密钥；最小账号池为 `0`，默认关闭自动测试，固定官方推理地址。真实调用结论为**上游调用链路已验证，资源受限（429）**：2026-12-01 新手测包已收到真实上游 `Free usage limit reached` 响应，推理因免费用量限制未完成。五档证据按 `HTTP 200` 推理回执判定，推理验收暂记**已实现未实测**；该 `429` 本身不作为「资格受阻」的判据。
 
-- **凭据与模型边界**：只接受空 Key 或字面量 `public`，拒绝真实 API Key；只允许 `*-free`、`big-pickle` 模型，付费模型返回 `opencode_anonymous_paid_model`。此线路仅支持手动路由，不注册控制台模型目录探测；模型准入由 `ensure_model_callable` 负责。Console 按量池继续以 `opencode_free_tier_client_restricted` 拒绝免费聊天模型，Go 订阅的免费回退模型规则不变。
+- **凭据与模型边界**：只接受空 Key 或字面量 `public`，拒绝真实 API Key；只允许 `*-free`、`big-pickle` 模型，付费模型返回 `opencode_anonymous_paid_model`。模板创建默认模型路由，其他免费模型仍需手动配置；不注册控制台模型目录探测，模型准入由 `ensure_model_callable` 负责。Console 按量池继续以 `opencode_free_tier_client_restricted` 拒绝免费聊天模型，Go 订阅的免费回退模型规则不变。
 - **请求头**：`headers::finalize` 为 OpenAI 族使用 `authorization: Bearer public`，Messages 只用 `x-api-key: public`（移除 `authorization`），并生成每请求独立的 40 位十六进制 `x-opencode-project`。
 - **协议执行归属**：`protocol::opencode::runtime` 持有单次免费对话的改写计划和工具授权表，发送后包装响应流；通用 `Pending` 不存储 OpenCode 工具别名状态。发送继续经过共享配额边界，Embeddings 不进入免费对话的流式执行分支。
 
@@ -93,3 +93,9 @@ Chat 可接受 ID 前导和跨事件名称片段，但在完整别名获授权�
 ### 本地验收范围
 
 免费 Chat、Messages、Responses 都是 **stream-only**。`stream` 缺省或为 `false` 时，Router 在发送前返回 `400 opencode_free_chat_stream_required`；不向 JSON 调用方返回 SSE，也不聚合成 JSON。`free_wire_tests` 使用 `build_router` 与本地 HTTP `MockPeer`，覆盖 `normalize → stage_route → stage_send → stream_preflight → guard_stream`：三种完整合法工具流、全部注入工具 Schema、预算与系统块保真、未知/注入工具的失败终止，以及非流式/不支持工具的零发送拒绝。付费 Console/Go 的既有原生 JSON/SSE 回环继续保留。
+
+### 真实调用与运行状态
+
+2026-12-01 已通过管理接口将无账号 `opencode-free` 与精确 `big-pickle` 路由添加至日常实例 `127.0.0.1:4200`（`r620-1f010c9e9f2c`）；其余配置和既有秘密描述符/指纹保持不变。该实例仍运行 `gateway-release-search-learning-20261130-182121`，真实流式请求返回 `401 Invalid credential`。未切换日常运行包。
+
+隔离启动已生成的 desktop **devtest** 包 `gateway-devtest-opencode-free-20261201-124743`，经 Gateway 的免费层运行链路向真实上游发起同类流式请求，返回 `429`，正文为 `Free usage limit reached. Free models work in OpenCode …`。因此已确认新包的上游调用链路，当前生成受资源限制，不能由该响应推断限制范围、恢复时间或网关接入资格。两次只读 SQLite 审计均归属 `opencode-free`、`routeAttemptCount = 1`，无成功推理或 SSE 终态；用量均为 `null`，不计为零。两枚临时访问密钥均已撤销，隔离进程已停止。原始脱敏回执位于 `target/provider-evidence/opencode-free-live-20261201-132150.json`（日常实例）与 `opencode-free-live-20261201-132508.json`（新包隔离实测）。按 `HTTP 200` 推理成功标准，尚未达到「真实请求通过」或「已部署并复验」，也未验收编码工具闭环。

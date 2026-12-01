@@ -7,7 +7,7 @@ import { UNISOUND_TEMPLATE } from "./unisoundCatalog";
 // Typed OAuth/session and vendor material bindings remain owned by their existing dialogs.
 export function supportsCatalogApiKey(template: ProviderCatalogTemplate): boolean {
   if (template.preset === "mimo-api" || template.preset === "mimo-token-plan" || isOpenCodePreset(template.preset)) return true;
-  return template.id === UNISOUND_TEMPLATE.id || Boolean(template.custom) || ["openai", "anthropic", "gemini-api", "groq-openai", "openrouter-openai", "zenmux-api", "amd-radeon-api", "nvidia-openai", "poe-openai", "cohere-chat", "vercel-ai-gateway"].includes(template.preset ?? "");
+  return template.id === UNISOUND_TEMPLATE.id || Boolean(template.custom) || ["openai", "anthropic", "gemini-api", "groq-openai", "openrouter-openai", "together-openai", "zenmux-api", "amd-radeon-api", "nvidia-openai", "poe-openai", "cohere-chat", "vercel-ai-gateway"].includes(template.preset ?? "");
 }
 export function addCatalogFirstAccount(document: ConsoleRouteDocument, template: ProviderCatalogTemplate, draft: ProviderCatalogDraft): ConsoleRouteDocument {
   if (!draft.credentialId) return document;

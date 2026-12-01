@@ -100,6 +100,7 @@ pub(super) fn compile_provider(
     crate::protocol::amd_radeon::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::opencode::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::agnes::validate(&payload, payload.canonical_adapter())?;
+    crate::protocol::together::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::zenmux::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::mimo::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::luma_inference::validate(&payload, payload.canonical_adapter())?;
@@ -200,6 +201,7 @@ pub(super) fn compile_provider(
                 if let Some(catalog) = &cred.model_catalog {
                     catalog.validate(cfg.preset.as_deref(), &cred_payload.base_url)?;
                     crate::protocol::commandcode::catalog::configure(&mut cred_payload, catalog);
+                    crate::protocol::together::configure(&mut cred_payload, catalog);
                     if cred.model_selection.is_none() {
                         catalog.append_models_to(&mut supported_models);
                     }
@@ -225,6 +227,7 @@ pub(super) fn compile_provider(
                     cred_payload.canonical_adapter(),
                 )?;
                 crate::protocol::agnes::validate(&cred_payload, cred_payload.canonical_adapter())?;
+                crate::protocol::together::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::zenmux::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::mimo::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::luma_inference::validate(

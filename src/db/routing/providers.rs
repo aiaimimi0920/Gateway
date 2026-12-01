@@ -113,6 +113,15 @@ pub(super) fn provider_payload_from_value(
         );
     }
     crate::protocol::commandcode::catalog::hydrate(&mut payload, Some(&payload_value))?;
+    if crate::protocol::together::hydrate(&mut payload, Some(&payload_value)).is_err()
+        || crate::protocol::together::validate(None, &payload).is_err()
+    {
+        tracing::warn!(
+            provider_account_id = %row.id,
+            "skip invalid Together AI provider payload"
+        );
+        return Ok(None);
+    }
     Ok(Some(crate::routing::call_flow::prepare_owned(payload)?))
 }
 

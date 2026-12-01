@@ -8,6 +8,9 @@ mod mimo_wire_tests;
 #[cfg(feature = "line-river-official-api")]
 #[path = "river_wire_tests.rs"]
 mod river_wire_tests;
+#[cfg(feature = "line-together-openai-aggregator-api")]
+#[path = "together_wire_tests.rs"]
+mod together_wire_tests;
 #[cfg(feature = "line-zenmux-official-api")]
 #[path = "zenmux_wire_tests.rs"]
 mod zenmux_wire_tests;

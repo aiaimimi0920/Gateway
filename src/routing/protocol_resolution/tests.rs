@@ -119,3 +119,18 @@ fn make_candidate(protocol_family: &str) -> RouteCandidate {
         routing_degradation_reasons: Vec::new(),
     }
 }
+
+#[test]
+fn together_text_template_does_not_advertise_dedicated_embeddings() {
+    let mut candidate = make_candidate(OPENAI_CHAT_FAMILY);
+    candidate.payload.base_url = crate::protocol::together::BASE.to_string();
+
+    let families = payload_supported_wire_protocol_families(
+        &candidate.payload,
+        &candidate.protocol_family,
+        candidate.upstream_model.as_deref(),
+    );
+
+    assert!(families.contains(&OPENAI_CHAT_FAMILY.to_string()));
+    assert!(!families.contains(&OPENAI_EMBEDDINGS_FAMILY.to_string()));
+}

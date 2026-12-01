@@ -96,6 +96,7 @@ fn groq_and_together_presets_use_nonduplicating_chat_paths() {
 
     let together = together_openai_preset();
     assert_eq!(together.adapter, "openai_compatible");
+    assert_eq!(together.auth_mode.as_deref(), Some("bearer"));
     assert_eq!(
         together.chat_completions_path.as_deref(),
         Some("/chat/completions")

@@ -67,12 +67,18 @@ mod console_nvidia_model_probe_contract;
 mod console_openai_catalog_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_openrouter_catalog_contract.rs"]
 mod console_openrouter_catalog_contract;
+#[cfg(feature = "line-perplexity-search-official-vendor-api")]
+#[path = "consolidated_suites/console_probes_and_catalogs/console_perplexity_search_probe_contract.rs"]
+mod console_perplexity_search_probe_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_poe_catalog_contract.rs"]
 mod console_poe_catalog_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_qwen_catalog_contract.rs"]
 mod console_qwen_catalog_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_tavily_search_probe_contract.rs"]
 mod console_tavily_search_probe_contract;
+#[cfg(feature = "line-together-openai-aggregator-api")]
+#[path = "consolidated_suites/console_probes_and_catalogs/console_together_catalog_contract.rs"]
+mod console_together_catalog_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_websearchapi_search_probe_contract.rs"]
 mod console_websearchapi_search_probe_contract;
 #[path = "consolidated_suites/console_probes_and_catalogs/console_you_search_probe_contract.rs"]

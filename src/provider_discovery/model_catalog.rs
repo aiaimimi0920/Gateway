@@ -23,6 +23,7 @@ mod cohere;
 mod commandcode_endpoints;
 pub use cloudflare::fetch_catalog as fetch_cloudflare_catalog;
 mod gemini;
+mod item_filter;
 mod qwen;
 pub mod qwen_endpoint;
 pub use qwen::fetch_catalog as fetch_qwen_catalog;
@@ -34,6 +35,7 @@ pub enum CatalogProvider {
     OpenAi,
     Nvidia,
     OpenRouter,
+    Together,
     Poe,
     Groq,
     River,
@@ -56,6 +58,7 @@ impl CatalogProvider {
             Self::OpenAi => OPENAI_SOURCE,
             Self::Nvidia => NVIDIA_SOURCE,
             Self::OpenRouter => OPENROUTER_SOURCE,
+            Self::Together => crate::protocol::together::SOURCE,
             Self::Poe => POE_SOURCE,
             Self::Groq => GROQ_SOURCE,
             Self::River => RIVER_SOURCE,
@@ -116,6 +119,10 @@ impl CatalogProvider {
                 preset == Some("river-api")
                     && base.trim_end_matches('/') == "https://api.river.ai/v1"
             }
+            Self::Together => {
+                preset == Some(crate::protocol::together::PRESET)
+                    && crate::protocol::together::is_official_base_url(base)
+            }
             Self::ZenMux => {
                 preset == Some("zenmux-api")
                     && base.trim_end_matches('/') == crate::protocol::zenmux::BASE
@@ -170,7 +177,7 @@ impl CatalogProvider {
             | Self::Agnes
             | Self::Cohere
             | Self::Mistral { .. } => LIMIT,
-            Self::OpenRouter => 8 * 1024 * 1024,
+            Self::OpenRouter | Self::Together => 8 * 1024 * 1024,
         }
     }
 }
@@ -205,7 +212,19 @@ fn valid_id(id: &str) -> bool {
 
 impl ModelCatalog {
     pub fn validate(&self, preset: Option<&str>, base: &str) -> anyhow::Result<()> {
-        commandcode_endpoints::validate(self, preset)?;
+        if !self.supported_endpoints.is_empty() {
+            match self.source_url.as_str() {
+                crate::protocol::commandcode::SOURCE => {
+                    commandcode_endpoints::validate(self, preset)?;
+                }
+                crate::protocol::together::SOURCE | crate::protocol::together::ALT_SOURCE => {
+                    crate::protocol::together::validate_catalog(self, preset)?;
+                }
+                _ => anyhow::bail!(
+                    "Endpoint declarations require a supported official model catalog."
+                ),
+            }
+        }
         let qwen = preset == Some("qwen-official-api")
             && qwen_endpoint::QwenEndpoint::parse(base).is_some_and(|endpoint| {
                 endpoint.matches_catalog(&self.source_url, self.account_base_url.as_deref())
@@ -226,6 +245,7 @@ impl ModelCatalog {
                         CatalogProvider::OpenAi,
                         CatalogProvider::Nvidia,
                         CatalogProvider::OpenRouter,
+                        CatalogProvider::Together,
                         CatalogProvider::Poe,
                         CatalogProvider::Groq,
                         CatalogProvider::River,
@@ -240,7 +260,10 @@ impl ModelCatalog {
                         CatalogProvider::Mistral { vibe: false },
                     ]
                     .iter()
-                    .any(|kind| kind.accepts(preset, base) && self.source_url == kind.source())),
+                    .any(|kind| kind.accepts(preset, base)
+                        && (self.source_url == kind.source()
+                            || matches!(kind, CatalogProvider::Together)
+                                && crate::protocol::together::is_catalog_source(&self.source_url)))),
             "Model catalog does not match official account origin."
         );
         anyhow::ensure!(
@@ -298,6 +321,13 @@ impl ModelCatalog {
         declared.extend(
             self.models
                 .iter()
+                .filter(|id| {
+                    !(self.source_url == crate::protocol::together::ALT_SOURCE
+                        && self
+                            .supported_endpoints
+                            .get(*id)
+                            .is_some_and(|routes| routes.as_slice() == ["/embeddings"]))
+                })
                 .filter(|id| seen.insert((*id).clone()))
                 .cloned(),
         );
@@ -397,33 +427,31 @@ async fn fetch_from(
             bytes.extend_from_slice(&chunk);
         }
         let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
-        let data = body["data"]
-            .as_array()
-            .filter(|data| !data.is_empty() && data.len() <= 2048)
-            .ok_or_else(unavailable)?;
+        let data = if matches!(kind, CatalogProvider::Together) {
+            crate::protocol::together::extract_catalog_items(&body)
+        } else {
+            body["data"]
+                .as_array()
+                .map(Vec::as_slice)
+                .filter(|data| !data.is_empty() && data.len() <= 2048)
+        }
+        .ok_or_else(unavailable)?;
         let mut seen = HashSet::new();
         let mut models = Vec::new();
         let mut supported_endpoints = std::collections::BTreeMap::new();
         for item in data {
-            // The Gateway Mistral presets use Chat, not FIM, OCR, ASR or embeddings.
             if matches!(kind, CatalogProvider::Mistral { .. })
                 && item["capabilities"]["completion_chat"].as_bool() != Some(true)
             {
                 continue;
             }
+            if matches!(kind, CatalogProvider::Together)
+                && !crate::protocol::together::catalog_accepts_item(item)
+            {
+                continue;
+            }
             if matches!(kind, CatalogProvider::CommandCode)
-                && !item["supported_endpoints"]
-                    .as_array()
-                    .is_some_and(|routes| {
-                        routes.iter().any(|route| {
-                            matches!(
-                                route.as_str(),
-                                Some(
-                                    "/chat/completions" | "/responses" | "/messages" | "/systemone"
-                                )
-                            )
-                        })
-                    })
+                && !item_filter::commandcode_has_supported_route(item)
             {
                 continue;
             }
@@ -431,36 +459,18 @@ async fn fetch_from(
                 .as_str()
                 .filter(|id| valid_id(id))
                 .ok_or_else(unavailable)?;
-            if matches!(kind, CatalogProvider::Agnes) && !crate::protocol::agnes::text_model(id) {
-                continue;
-            }
-            if matches!(kind, CatalogProvider::AmdRadeon)
-                && !crate::protocol::amd_radeon::catalog_accepts_item(item)
-            {
-                continue;
-            }
-            if let CatalogProvider::OpenCodeMetered | CatalogProvider::OpenCodeGo = kind {
-                let prod = if matches!(kind, CatalogProvider::OpenCodeGo) {
-                    crate::protocol::opencode::Product::Go
-                } else {
-                    crate::protocol::opencode::Product::Metered
-                };
-                if !crate::protocol::opencode::catalog::catalog_accepts_item(prod, item) {
-                    continue;
-                }
-            }
-            if matches!(kind, CatalogProvider::SenseNova)
-                && (!crate::protocol::sensenova::text_model(id)
-                    || !item["output_modalities"]
-                        .as_array()
-                        .is_some_and(|m| m.iter().any(|v| v == "text")))
-            {
+            if !item_filter::accepts_item(kind, item, id) {
                 continue;
             }
             if seen.insert(id) {
                 models.push(id.to_owned());
                 if matches!(kind, CatalogProvider::CommandCode) {
                     supported_endpoints.insert(id.to_owned(), commandcode_endpoints::read(item)?);
+                } else if matches!(kind, CatalogProvider::Together) {
+                    supported_endpoints.insert(
+                        id.to_owned(),
+                        crate::protocol::together::catalog_routes(item),
+                    );
                 }
             }
         }
@@ -499,6 +509,9 @@ mod river_tests;
 #[cfg(test)]
 #[path = "model_catalog_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "together_catalog_tests.rs"]
+mod together_tests;
 #[cfg(test)]
 #[path = "zenmux_catalog_tests.rs"]
 mod zenmux_tests;

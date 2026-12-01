@@ -129,6 +129,11 @@ fn profile_from_base_url(adapter: &str, base_url: &str) -> Option<&'static str> 
         return Some("zenmux");
     }
     if adapter.trim() == "openai_compatible"
+        && crate::protocol::together::is_official_base_url(base_url)
+    {
+        return Some("together");
+    }
+    if adapter.trim() == "openai_compatible"
         && base_url.trim_end_matches('/') == crate::protocol::amd_radeon::BASE
     {
         return Some("amd_radeon");
@@ -210,9 +215,6 @@ fn profile_from_base_url(adapter: &str, base_url: &str) -> Option<&'static str> 
     if base_url.contains("api.groq.com") || base_url.contains("console.groq.com") {
         return Some("groq");
     }
-    if base_url.contains("api.together.xyz") || base_url.contains("api.together.ai") {
-        return Some("together");
-    }
     if base_url.contains("openrouter.ai") {
         return Some("openrouter");
     }
@@ -237,7 +239,10 @@ fn profile_from_base_url(adapter: &str, base_url: &str) -> Option<&'static str> 
     if base_url.contains("integrate.api.nvidia.com") || base_url.contains("api.nvidia.com") {
         return Some("nvidia");
     }
-    if base_url.contains("api.perplexity.ai") {
+    if url::Url::parse(base_url).ok().is_some_and(|u| {
+        u.host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("api.perplexity.ai"))
+    }) {
         return Some(if adapter.trim() == "search_api_compatible" {
             "perplexity_search"
         } else {

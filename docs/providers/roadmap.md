@@ -77,7 +77,7 @@
 | 3 | GitHub Copilot / 本地 CLI + 官方 Rust SDK（`copilot-sdk-runtime`） | 聊天 / 编码 | **已实现未实测**（[SDK 合同](copilot-sdk-runtime-contract-2026-11-12.md)） | **暂缓** | 当前仅单轮非流式文本，不支持流式、多轮与工具且依赖本地 CLI；冻结现有非默认 feature 代码，不继续扩写 |
 | 4 | JoyCode / 客户端专属接入 | 编码 | **仅登记**（未核实公开网关合同） | **不做** | 客户端专属私有入口，编码需求由 Codex OAuth / Cursor / OpenAI 等既有渠道覆盖 |
 | 5 | Kimi Work / 客户端工作区专属接入 | 聊天 / 编码 | **仅登记**（[盘点](magpie-expansion-2026-11-08.md)） | **不做** | 客户端私有入口；Kimi 模型需求统一通过 Moonshot 官方开放 API（`custom-api`）满足 |
-| 6 | OpenCode Zen Free | 免费聊天 ||
+| 6 | OpenCode 匿名免费层（`opencode-free` 模板 / `opencode-free-api` 预设） | 免费流式聊天 | **已实现未实测**（推理成功待验；[合同](opencode.md#4-匿名免费层opencode-free-api)） | 上游调用链路已验证，资源受限 | 无需账号或 API Key，默认 `big-pickle`；已添加至 `4200`，旧运行包实测 `401`；2026-12-01 新 devtest 已收到真实上游 `429 Free usage limit reached`，单次路由，推理正文与完整 SSE 待资源恢复后验证；不据此判定资格受阻 |
 | 7 | ZCode / IDE 客户端专属接入 | 编码 | **仅登记**（未核实公开网关合同） | **不做** | 客户端专属私有入口；GLM 模型走官方开放 API 或已接入聚合渠道 |
 | 8 | Qoder（含 CN、QwenWork 双卡 / COSY 签名） | 编码 | **仅登记**（[盘点](magpie-expansion-2026-11-08.md)） | **不做** | 依赖客户端 COSY 加密签名或官方 WASM；通义模型已由官方 `Qwen 普通 API / DashScope` 满足 |
 | 9 | Devin / Connect + protobuf 私有协议 | 编码 | **仅登记**（[盘点](magpie-expansion-2026-11-08.md)） | **不做** | 独立 Agent 产品私有协议，非通用模型推理上游 |
@@ -101,7 +101,6 @@
 | 27 | SenseNova Token Plan / 官方订阅 Key（`sensenova-token-plan`） | 聊天 + 编码 + 图片输入 | **已实现未实测**（[收口回执](first-three-closure-2026-11-13.md)、[合同](sensenova-token-plan-contract-2026-11-10.md)） | **补验收** | 见排期 P5：取得 `token.sensenova.cn` 真实订阅 Key 后验文本、SSE 流式、四步编码闭环及图片输入；网页 OAuth/积分池不做 |
 | 28 | InkStone / 客户端专属接入 | 聊天 | **仅登记**（未核实公开网关合同） | **不做** | 客户端专属私有入口 |
 | 29 | AutoClaw / 国内与国际客户端专属接入 | 编码 | **仅登记**（未核实公开网关合同） | **不做** | 客户端专属私有入口 |
-| 30 | CodeArts / OfficeAce（PKCE + DPoP + STS + HMAC 签名链） | 编码 | **仅登记**（[盘点](magpie-expansion-2026-11-08.md)） | **不做** | 强绑定第一方客户端的多层动态签名链，无受支持第三方网关授权 |
 | 31 | GCP AI / Vertex OAuth & Express（同 `R11`）+ 本地 ADC | 聊天 + 编码 | **已实现未实测**（[签名轮次合同](../provider-vertex-signed-turns.md)，ADC 未实现） | **合并** | 保留已实现的 `vertex-express-api` 与 `vertex-oauth` 按企业需求补验；日常 Gemini 已由 `gemini-api` 满足，本机 ADC 自动扫描**不做** |
 | 32 | Cloudflare Workers AI / Account Token + Neurons 门禁 | 聊天 + Embedding | **真实请求通过**（[实现与门禁](magpie-expansion-2026-11-08.md)，`4200` 已有 15 次非流式 Chat 200 成功） | **补验收** | **排期 P3**：补验真实 Chat SSE 流式输出、9,000 Neurons 阈值拦截与按需 Embeddings 返回 |
 | 33 | River / 官方 API Key（`river-api`） | 聊天 + 编码 | **已实现未实测**（[实现说明](magpie-expansion-2026-11-08.md)） | **补验收** | 标准 Bearer API 代码已就绪；有真实账号需求时补跑聊天流式与工具调用验收 |
@@ -153,6 +152,8 @@
 | NEW-03 | Mistral AI / Studio & Vibe API（`mistral-studio-api` / `mistral-vibe-api`） | 聊天 + 编码 | **真实请求通过**（[线级对照回执](../progress/2026-11-24-mistral-studio-vibe-api.md)，`4200` 分别 1,298 / 813 次非流式 200） | **补验收** | **排期 P5**：实测 SSE 流式与 `codestral` 隔离四步编码闭环，核对无跨渠道回退 |
 | NEW-04 | Amazon / QuickWork Social OAuth（`quick-oauth` 双向 WS） | 聊天 / 编码 | **已实现未实测**（[Quick 合同](quick-oauth-contract.md)） | **暂缓** | 本地 OIDC 动态注册与 EventStream WS 已落地；无真实账号刚需前暂缓，不空跑开发 |
 | NEW-05 | OpenCode：按量 `opencode-api` / 订阅 `opencode-go-api` | 聊天 + 编码 + Embedding（原生 Chat / Responses / Messages / Embeddings） | **已实现未实测**（[接入合同](opencode.md)，无真实账号回执） | 两个独立 Key 账号池 | 依官方 Console / Go 规范使用 `oc_sk_` / `sk-` Key 与 `x-opencode-session` 会话头；共享模型命中 Go 订阅池时不向按量池溢出；按量池过滤并拒绝仅限官方客户端的零价免费聊天模型；含 Go `/v1/usage` 只读额度查询。待填入真实 Key 后验流式与四步编码闭环 |
+| NEW-06 | Together AI / 官方聚合推理 API（`together-api` / `together-openai`） | 聊天 + 编码 | **已实现未实测**（[接入合同](together.md)，无真实账号回执） | **补验收** | 已补齐桌面模板、`/v1/models` 目录解析（仅文本类型）、原生函数工具保真、`together-status` 状态页与回环线测；Embeddings 需专用推理端点，不纳入当前固定公共 API 模板；待填入真实 API Key 后验流式与工具往返 |
+| NEW-07 | Perplexity / 官方 Search API（`perplexity-search-api` / `perplexity-search`） | 专项能力（网页搜索） | **已实现未实测**（[搜索工具说明](../search-fetch-tools.md)，无真实搜索回执） | **补验收** | 已独立于 Sonar 聊天 `perplexity-api` 补齐桌面搜索模板、`POST /search` 探测契约、`perplexity-status` 状态页与 `search` 通用池映射（不含 Fetch）；待填入真实 Key 验 1 次真实网页搜索返回 |
 | R04 | xAI / 官方模型 API（`xai-api`） | 聊天 + 编码 | **已实现未实测**（[审查回执](../progress/2026-10-27-xai-api-template-review.md)，当前 `4200` Key 返回 `403`） | **补验收** | 代码复用标准 OpenAI 兼容底座；更换有效额度 API Key 后按聊天流式 + 编码四步标准补验 |
 | R08 | 阿里云 / 旧 Qwen 免费 OAuth | 聊天 | **资格受阻**（上游原免费 OAuth 已停用） | **不做** | 官方入口已下线，通义需求统一走 `R09a` 普通 API |
 | R09a | 阿里云 / Qwen 普通 API（`qwen-api` / DashScope） | 聊天 + 编码 | **已部署并复验**（[收尾抽查](cursor-responses-tools.md#1-当前交付与部署状态已部署并复验)，`4200` SSE + 原生 usage 对账通过） | **保留** | 聊天流式与计量已复验；后续若将通义接入编程 CLI，再按需补跑一次四步工具闭环 |

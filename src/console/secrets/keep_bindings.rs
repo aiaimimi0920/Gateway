@@ -196,6 +196,8 @@ fn protected_product(
         || crate::routing::config::luma_mcp::owns(provider)
         || luma_web::owns(provider, credential)
         || provider.preset.as_deref() == Some("river-api")
+        || provider.preset.as_deref() == Some(crate::protocol::together::PRESET)
+        || provider.preset.as_deref() == Some("perplexity-search")
         || provider.preset.as_deref() == Some("zenmux-api")
         || crate::protocol::mimo::base(provider.preset.as_deref()).is_some()
         || provider.preset.as_deref() == Some(crate::protocol::amd_radeon::PRESET)

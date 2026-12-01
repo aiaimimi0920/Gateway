@@ -27,6 +27,7 @@ async fn mistral_catalog_reads_chat_models_with_product_bound_headers() {
                 {"id":"mistral-medium-3.5","capabilities":{"completion_chat":true}},
                 {"id":"mistral-embed","capabilities":{"completion_chat":false,"embeddings":true}},
                 {"id":"unknown-capability"},
+                {"capabilities":{"completion_chat":false}},
                 {"id":"mistral-medium-3.5","capabilities":{"completion_chat":true}}
             ]}))
         }),

@@ -71,6 +71,27 @@ async fn call_flow_hosted_builder_uses_effective_adapter_before_model_policy() {
 }
 
 #[test]
+fn together_hosted_reader_preserves_implicit_bearer_and_skips_invalid_rows() {
+    let raw = json!({"adapter":"openai_compatible","base_url":"https://api.together.xyz/v1",
+        "chat_completions_path":"/chat/completions","api_key":"fixture"});
+    let provider = row(raw.clone());
+    let restored = provider_payload_from_value(&provider, raw.clone())
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.api_key, "fixture");
+    for (field, invalid) in [
+        ("auth_mode", json!("x-api-key")),
+        ("model_catalog", json!("invalid")),
+    ] {
+        let mut bad = raw.clone();
+        bad[field] = invalid;
+        assert!(provider_payload_from_value(&provider, bad)
+            .unwrap()
+            .is_none());
+    }
+}
+
+#[test]
 fn call_flow_hosted_payload_reader_rejects_invalid_special_executor() {
     let raw = json!({"adapter":"freebuff_compatible","base_url":"https://fixture.test","api_key":"fixture",
         "call_flow":{"call_adapter":"anthropic","special_adapter":"none"}});

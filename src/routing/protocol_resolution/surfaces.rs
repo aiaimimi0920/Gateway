@@ -110,6 +110,16 @@ pub(crate) fn payload_supported_wire_protocol_families(
             OPENAI_RESPONSES_FAMILY.to_string(),
         ];
     }
+    if crate::protocol::together::owns_payload(payload) {
+        if let Some(families) = crate::protocol::together::families(payload, upstream_model) {
+            return families;
+        }
+        return vec![
+            OPENAI_CHAT_FAMILY.to_string(),
+            OPENAI_LEGACY_COMPLETIONS_FAMILY.to_string(),
+            OPENAI_RESPONSES_FAMILY.to_string(),
+        ];
+    }
     if crate::protocol::cloudflare_workers_ai::owns_payload(payload) {
         return vec![
             OPENAI_CHAT_FAMILY.to_string(),
