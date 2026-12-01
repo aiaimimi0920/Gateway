@@ -151,6 +151,7 @@ mod producer_session_helpers;
 pub(crate) mod profiled_request;
 pub mod qwen;
 mod request_profile;
+pub(crate) use request_profile::apply_body as apply_request_profile_body;
 pub(crate) mod vercel_credit_guard;
 pub(crate) use request_profile::context as request_identity_context;
 pub(crate) mod request_time_browser_policy;

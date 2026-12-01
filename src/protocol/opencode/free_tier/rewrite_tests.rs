@@ -93,8 +93,7 @@ fn messages_request_is_rewritten_into_cli_shape() {
     let system = text_of(&body["system"]);
     assert!(system.starts_with(PROMPT_MARKER));
     assert!(system.ends_with("be terse"));
-    // 官方工具始终提交；调用方没有工具时不得退回 `tool_choice=none`。
-    assert!(body.get("tool_choice").is_none(), "{}", body["tool_choice"]);
+    assert_eq!(body["tool_choice"], json!({"type":"none"}));
     assert_eq!(
         body["tools"].as_array().unwrap().len(),
         OFFICIAL_TOOL_NAMES.len()
@@ -198,20 +197,25 @@ fn tool_choice_auto_only_filled_when_absent() {
 }
 
 #[test]
-fn responses_builtin_tools_are_left_untouched() {
+fn responses_all_tools_use_flat_function_definitions() {
     let mut body = json!({
         "model": "big-pickle",
         "input": "hi",
         "tools": [
-            { "type": "web_search" },
-            { "type": "function", "name": "lookup_weather", "parameters": { "type": "object" } }
+            { "type": "function", "name": "lookup_weather", "strict": true, "parameters": { "type": "object" } }
         ]
     });
     let rewrite = apply(EndpointKind::Responses, &mut body, "big-pickle");
     let tools = body["tools"].as_array().unwrap();
-    assert_eq!(tools[0]["type"], json!("web_search"));
-    assert!(tools[0].get("name").is_none());
-    let renamed = tools[1]["name"].as_str().unwrap();
+    assert_eq!(tools.len(), 14);
+    for tool in tools {
+        assert_eq!(tool["type"], "function");
+        assert!(tool["name"].as_str().is_some_and(|s| !s.is_empty()));
+        assert!(tool["parameters"].is_object());
+        assert!(tool.get("function").is_none());
+    }
+    assert_eq!(tools[0]["strict"], true);
+    let renamed = tools[0]["name"].as_str().unwrap();
     assert!(renamed.starts_with("mcp_"), "{renamed}");
     let table = rewrite.renames(Wire::Responses).unwrap().table;
     assert_eq!(table.resolve(renamed), Some("lookup_weather"));
@@ -301,10 +305,92 @@ fn responses_history_references_follow_the_wire_names() {
 }
 
 #[test]
-fn no_caller_tools_means_no_rename_layer() {
-    let mut body = json!({ "messages": [{ "role": "user", "content": "hi" }] });
+fn no_caller_tools_still_requires_response_authorization() {
+    let mut body = json!({
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tool_choice": null
+    });
     // 无 `tools` 字段时上游仍会看到官方清单；这里只断言调用方别名表为空。
     let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
     assert!(rewrite.table.is_empty());
-    assert!(rewrite.renames(Wire::Chat).is_none());
+    assert!(rewrite.renames(Wire::Chat).is_some());
+    assert_eq!(body["tool_choice"], "none");
+}
+
+#[test]
+fn chat_budget_is_migrated_without_overriding_the_caller() {
+    for (fields, expected) in [
+        (json!({}), 32000),
+        (json!({"max_tokens":128}), 128),
+        (json!({"max_completion_tokens":16}), 16),
+        (json!({"max_tokens":128,"max_completion_tokens":8}), 8),
+    ] {
+        let mut body = fields;
+        body["messages"] = json!([]);
+        apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
+        assert_eq!(body["max_completion_tokens"], expected);
+        assert!(body.get("max_tokens").is_none());
+    }
+}
+
+#[test]
+fn structured_system_blocks_and_developer_role_are_preserved() {
+    let blocks = json!([
+        {"type":"text", "text":"first", "cache_control":{"type":"ephemeral"}},
+        {"type":"text", "text":"second", "extra":{"keep":true}}
+    ]);
+    let mut body = json!({"system":blocks,"max_tokens":16,"messages":[]});
+    apply(EndpointKind::Messages, &mut body, "big-pickle");
+    assert_eq!(
+        &body["system"].as_array().unwrap()[1..],
+        blocks.as_array().unwrap()
+    );
+    let once = body["system"].clone();
+    super::envelope::prepend_text(&mut body["system"], "unused");
+    assert_eq!(body["system"], once);
+
+    let second = json!({"role":"system","content":"later"});
+    let mut chat =
+        json!({"messages":[{"role":"developer","content":blocks,"name":"policy"},second]});
+    apply(EndpointKind::ChatCompletions, &mut chat, "big-pickle");
+    assert_eq!(chat["messages"][0]["role"], "developer");
+    assert_eq!(chat["messages"][0]["name"], "policy");
+    assert_eq!(
+        &chat["messages"][0]["content"].as_array().unwrap()[1..],
+        blocks.as_array().unwrap()
+    );
+    assert_eq!(chat["messages"][1], second);
+}
+
+#[test]
+fn unsupported_tool_shapes_are_rejected_before_rewrite() {
+    for tool in [
+        json!({"type":"web_search"}),
+        json!({"type":"custom","name":"run"}),
+        json!({"type":"function","function":{"name":"nested"}}),
+    ] {
+        let mut body = json!({"input":"hi","tools":[tool]});
+        let before = body.clone();
+        assert_eq!(
+            super::apply(EndpointKind::Responses, &mut body, "big-pickle")
+                .unwrap_err()
+                .code
+                .as_deref(),
+            Some("invalid_opencode_api")
+        );
+        assert_eq!(body, before);
+    }
+
+    let mut messages = json!({"system":[],"messages":[],"tools":[{
+        "type":"custom","name":"run","input_schema":{"type":"object"}
+    }]});
+    let before = messages.clone();
+    assert_eq!(
+        super::apply(EndpointKind::Messages, &mut messages, "big-pickle")
+            .unwrap_err()
+            .code
+            .as_deref(),
+        Some("invalid_opencode_api")
+    );
+    assert_eq!(messages, before);
 }

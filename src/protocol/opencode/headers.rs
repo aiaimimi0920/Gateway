@@ -8,7 +8,7 @@ type BoxByteStream<E> = Pin<Box<dyn futures::Stream<Item = Result<bytes::Bytes, 
 #[derive(Debug, Default)]
 pub(crate) struct Framed {
     pub(crate) plan: Option<RequestPlan>,
-    /// 仅匿名免费层且调用方带工具时存在；只在内存中随本次传输传递，绝不进请求头。
+    /// 免费推理必须携带，空表表示禁止任何工具调用；只在本次协议执行中持有。
     pub(crate) renames: Option<free_tier::Renames>,
 }
 
@@ -56,7 +56,11 @@ pub fn finalize(
         };
         return Ok(Framed {
             plan: Some(replan(rewritten)),
-            renames: rewrite.renames(wire),
+            renames: if plan.response_kind == EndpointKind::Embeddings {
+                None
+            } else {
+                rewrite.renames(wire)
+            },
         });
     }
 

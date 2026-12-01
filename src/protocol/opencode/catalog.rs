@@ -52,10 +52,6 @@ pub(crate) fn catalog_accepts_item(product: Product, item: &Value) -> bool {
             return false;
         }
     }
-    if product == Product::Free {
-        // 匿名通道只列官方免费模型；付费模型必须走 Console/Go。
-        return metered_free_chat_restricted(id);
-    }
     if product == Product::Metered {
         if metered_free_chat_restricted(id) {
             return false;

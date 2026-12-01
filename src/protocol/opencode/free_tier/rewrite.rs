@@ -9,12 +9,12 @@ use serde_json::{json, Map, Value};
 
 use super::aliases::ToolRenames;
 use super::envelope::{
-    combine_preamble, first_system_text, official_tools, rename_field, text_of, tool_name,
-    write_system_message,
+    combine_preamble, official_tools, prepend_chat_system, prepend_text, rename_field, text_of,
+    tool_name,
 };
 use super::forward::ToolShape;
 use super::identity::preamble;
-use super::{Rewrite, MAX_COMPLETION_TOKENS, OFFICIAL_TOOL_NAMES, PROMPT_MARKER};
+use super::{Rewrite, MAX_COMPLETION_TOKENS, OFFICIAL_TOOL_NAMES};
 use crate::error::GatewayError;
 use crate::protocol::opencode::EndpointKind;
 
@@ -25,6 +25,7 @@ pub(crate) fn apply(
     model: &str,
 ) -> Result<Rewrite, GatewayError> {
     validate_choice(endpoint, body)?;
+    crate::protocol::opencode::tools::validate(endpoint, body.get("tools"))?;
     let Some(object) = body.as_object_mut() else {
         return Ok(Rewrite::default());
     };
@@ -68,19 +69,16 @@ fn unsupported_choice() -> GatewayError {
 
 fn apply_chat(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, GatewayError> {
     let preamble = preamble(model);
-    let (index, system_text) = first_system_text(object);
-    let combined = combine_preamble(&preamble, &system_text);
-    write_system_message(object, index, combined);
+    prepend_chat_system(object, &preamble);
 
-    let table = install_tools(object, ToolShape::OpenAi)?;
-    rename_history(object, ToolShape::OpenAi, &table);
+    let table = install_tools(object, ToolShape::Chat)?;
+    rename_history(object, ToolShape::Chat, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
-    object.insert(
-        "max_completion_tokens".to_owned(),
-        Value::from(MAX_COMPLETION_TOKENS),
-    );
     // 免费档只接受 max_completion_tokens；同时下发 max_tokens 会被判为旧客户端。
-    object.remove("max_tokens");
+    let legacy_limit = object.remove("max_tokens");
+    object
+        .entry("max_completion_tokens")
+        .or_insert_with(|| legacy_limit.unwrap_or_else(|| Value::from(MAX_COMPLETION_TOKENS)));
     let options = object
         .entry("stream_options")
         .or_insert_with(|| Value::Object(Map::new()));
@@ -92,19 +90,11 @@ fn apply_chat(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, G
 
 fn apply_messages(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, GatewayError> {
     let preamble = preamble(model);
-    let existing = object.remove("system");
-    let text = existing.as_ref().map(text_of).unwrap_or_default();
-    let merged = json!([{ "type": "text", "text": combine_preamble(&preamble, &text) }]);
-    if text.trim_start().starts_with(PROMPT_MARKER) {
-        if let Some(original) = existing {
-            object.insert("system".to_owned(), original);
-        }
-    } else {
-        object.insert("system".to_owned(), merged);
-    }
+    let system = object.entry("system").or_insert_with(|| json!([]));
+    prepend_text(system, &preamble);
 
-    let table = install_tools(object, ToolShape::Anthropic)?;
-    rename_history(object, ToolShape::Anthropic, &table);
+    let table = install_tools(object, ToolShape::Messages)?;
+    rename_history(object, ToolShape::Messages, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
     object
         .entry("max_tokens")
@@ -119,8 +109,8 @@ fn apply_responses(object: &mut Map<String, Value>, model: &str) -> Result<Rewri
         "instructions".to_owned(),
         Value::String(combine_preamble(&preamble, &existing)),
     );
-    let table = install_tools(object, ToolShape::OpenAi)?;
-    rename_history(object, ToolShape::OpenAi, &table);
+    let table = install_tools(object, ToolShape::Responses)?;
+    rename_history(object, ToolShape::Responses, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
     object
         .entry("max_output_tokens")
@@ -150,25 +140,15 @@ fn install_tools(
     let mut tools = Vec::with_capacity(caller.len() + OFFICIAL_TOOL_NAMES.len());
     let mut table = ToolRenames::default();
     for tool in caller {
-        let Some(original) = client_tool_name(shape, &tool) else {
-            // 没有客户端名字的条目（Responses 内置工具，如 `web_search`）保持原样。
-            tools.push(tool);
-            continue;
-        };
+        let original = tool_name(shape, &tool).ok_or_else(crate::protocol::opencode::invalid)?;
         let alias = table.try_add(&original)?;
         let mut renamed = tool;
         match shape {
-            ToolShape::OpenAi => {
-                if let Some(field) = renamed.pointer_mut("/function/name") {
-                    *field = Value::String(alias.clone());
-                } else if let Some(map) = renamed.as_object_mut() {
-                    map.insert("name".to_owned(), Value::String(alias.clone()));
-                }
+            ToolShape::Chat => {
+                renamed["function"]["name"] = Value::String(alias);
             }
-            ToolShape::Anthropic => {
-                if let Some(map) = renamed.as_object_mut() {
-                    map.insert("name".to_owned(), Value::String(alias.clone()));
-                }
+            ToolShape::Responses | ToolShape::Messages => {
+                renamed["name"] = Value::String(alias);
             }
         }
         tools.push(renamed);
@@ -176,28 +156,23 @@ fn install_tools(
     tools.extend(official_tools(shape));
 
     object.insert("tools".to_owned(), Value::Array(tools));
-    // tool_choice 不按调用方工具数量重置：官方工具始终可用，`none` 会让
-    // 模型无法调用任何工具，`auto` 又会覆盖调用方的显式选择。
-    if !table.is_empty() && !object.contains_key("tool_choice") {
-        object.insert("tool_choice".to_owned(), Value::String("auto".to_owned()));
+    // 注入清单只用于上游信封，不授予调用方任何额外工具执行权。
+    if table.is_empty() {
+        let none = if shape == ToolShape::Messages {
+            json!({"type":"none"})
+        } else {
+            json!("none")
+        };
+        object.insert("tool_choice".to_owned(), none);
+    } else if object.get("tool_choice").is_none_or(Value::is_null) {
+        let auto = if shape == ToolShape::Messages {
+            json!({"type":"auto"})
+        } else {
+            json!("auto")
+        };
+        object.insert("tool_choice".to_owned(), auto);
     }
     Ok(table)
-}
-
-/// 调用方工具名：Chat 取 `/function/name`，Anthropic 取扁平 `name`。
-///
-/// Responses 的扁平 `{type,name}` 工具与内置工具同形，只用 [`client_tool_name`]
-/// 区分：`function`/`custom` 才算调用方工具，其余（如 `web_search`）原样透传。
-fn client_tool_name(shape: ToolShape, tool: &Value) -> Option<String> {
-    if shape == ToolShape::OpenAi && tool.get("function").is_none() {
-        return match tool.get("type").and_then(Value::as_str) {
-            Some("function" | "custom") => {
-                tool.get("name").and_then(Value::as_str).map(str::to_owned)
-            }
-            _ => None,
-        };
-    }
-    tool_name(shape, tool)
 }
 
 /// 把历史消息里的客户端工具名改写成线上别名。
@@ -209,7 +184,7 @@ fn client_tool_name(shape: ToolShape, tool: &Value) -> Option<String> {
 /// Chat 的历史在 `messages`，Responses 的历史在 `input`（字符串或条目数组），
 /// 两处都按同一张别名表改写。
 fn rename_history(object: &mut Map<String, Value>, shape: ToolShape, table: &ToolRenames) {
-    let key = if shape == ToolShape::OpenAi && object.contains_key("instructions") {
+    let key = if shape == ToolShape::Responses {
         "input"
     } else {
         "messages"
@@ -224,7 +199,7 @@ fn rename_history(object: &mut Map<String, Value>, shape: ToolShape, table: &Too
             continue;
         };
         match shape {
-            ToolShape::OpenAi => {
+            ToolShape::Chat => {
                 if let Some(function) = entry
                     .get_mut("function_call")
                     .and_then(Value::as_object_mut)
@@ -240,16 +215,13 @@ fn rename_history(object: &mut Map<String, Value>, shape: ToolShape, table: &Too
                         }
                     }
                 }
-                // Responses 的 `input[]` 条目：`function_call` / `custom_tool_call`
-                // 是扁平 `{type,name,call_id,...}`，没有 `function` 包裹层。
-                if matches!(
-                    entry.get("type").and_then(Value::as_str),
-                    Some("function_call" | "custom_tool_call")
-                ) {
+            }
+            ToolShape::Responses => {
+                if entry.get("type").and_then(Value::as_str) == Some("function_call") {
                     rename_field(entry, "name", &aliases);
                 }
             }
-            ToolShape::Anthropic => {
+            ToolShape::Messages => {
                 let Some(Value::Array(blocks)) = entry.get_mut("content") else {
                     continue;
                 };

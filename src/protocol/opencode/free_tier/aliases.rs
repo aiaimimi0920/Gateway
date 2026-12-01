@@ -5,7 +5,7 @@
 //! 生成、只存在内存里，绝不放进 HTTP 头或落盘，避免泄露调用方工具名。
 //!
 //! 还原只改协议规定的工具名位置（Chat `tool_calls`、Responses `function_call`/
-//! `custom_tool_call`、Anthropic `tool_use`），任意文本里出现的同形字符串保持原样。
+//! Anthropic `tool_use`），任意文本里出现的同形字符串保持原样。
 
 use std::collections::HashMap;
 
@@ -17,7 +17,7 @@ const PREFIX: &str = "mcp_";
 const DIGEST_HEX: usize = 12;
 const MAX_ALIASES: usize = 256;
 
-/// 一次免费层请求的工具名映射；找不到表的响应按原字节透传。
+/// 一次免费层请求的函数授权表；只有线上别名能解析为调用方工具。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct ToolRenames {
     pairs: Vec<(String, String)>,
@@ -63,13 +63,16 @@ impl ToolRenames {
             .collect()
     }
 
-    /// 把线上别名精确解析回调用方原名（单测核验使用）。
-    #[cfg(test)]
+    /// 把线上别名精确解析回调用方原名；原名本身不构成线上授权。
     pub(crate) fn resolve(&self, wire: &str) -> Option<&str> {
         self.pairs
             .iter()
             .find(|(w, _)| w == wire)
             .map(|(_, c)| c.as_str())
+    }
+
+    pub(super) fn has_prefix(&self, prefix: &str) -> bool {
+        self.pairs.iter().any(|(wire, _)| wire.starts_with(prefix))
     }
 
     #[cfg(test)]
@@ -107,28 +110,7 @@ fn is_alias_shaped(name: &str) -> bool {
         })
 }
 
-/// 快速路径：只有可能携带工具名的帧才解析 JSON，避免普通文本增量被反复解码。
-pub(crate) fn may_carry_tool_name(frame: &[u8]) -> bool {
-    [
-        b"mcp_".as_slice(),
-        b"\"tool_calls\"",
-        b"\"function_call\"",
-        b"\"custom_tool_call\"",
-        b"\"tool_use\"",
-        b"\"server_tool_use\"",
-    ]
-    .iter()
-    .any(|needle| contains(frame, needle))
-}
-
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack
-        .windows(needle.len())
-        .any(|window| window == needle)
-}
-
-/// 按协议区分响应侧工具名位置。Chat 与 Responses 共用 `function` 形态，
-/// Anthropic Messages 使用 `tool_use` 内容块。
+/// 响应侧的三种独立协议。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wire {
     Chat,
@@ -136,11 +118,12 @@ pub(crate) enum Wire {
     Messages,
 }
 
-/// 原地还原响应中的工具名；返回是否有改动。未找到映射的位置保持原样。
-pub(crate) fn restore_json(wire: Wire, renames: &ToolRenames, value: &mut Value) -> bool {
-    if renames.is_empty() {
-        return false;
-    }
+/// 只还原协议工具位置；未声明或非 function 工具一律拒绝。
+pub(crate) fn restore_json(
+    wire: Wire,
+    renames: &ToolRenames,
+    value: &mut Value,
+) -> Result<bool, ()> {
     let map = renames.as_map();
     match wire {
         Wire::Chat => chat_choices(value, &map),
@@ -149,19 +132,19 @@ pub(crate) fn restore_json(wire: Wire, renames: &ToolRenames, value: &mut Value)
     }
 }
 
-fn rename(map: &mut Map<String, Value>, key: &str, aliases: &HashMap<&str, &str>) -> bool {
-    let Some(Value::String(current)) = map.get(key) else {
-        return false;
-    };
-    let Some(original) = aliases.get(current.as_str()) else {
-        return false;
-    };
+fn rename(
+    map: &mut Map<String, Value>,
+    key: &str,
+    aliases: &HashMap<&str, &str>,
+) -> Result<bool, ()> {
+    let current = map.get(key).and_then(Value::as_str).ok_or(())?;
+    let original = aliases.get(current).ok_or(())?;
     let original = (*original).to_owned();
     map.insert(key.to_owned(), Value::String(original));
-    true
+    Ok(true)
 }
 
-fn chat_choices(value: &mut Value, aliases: &HashMap<&str, &str>) -> bool {
+fn chat_choices(value: &mut Value, aliases: &HashMap<&str, &str>) -> Result<bool, ()> {
     let mut changed = false;
     for choice in containers(value, "choices") {
         for slot in ["message", "delta"] {
@@ -170,58 +153,84 @@ fn chat_choices(value: &mut Value, aliases: &HashMap<&str, &str>) -> bool {
             };
             if let Some(calls) = carrier.get_mut("tool_calls").and_then(Value::as_array_mut) {
                 for function in calls.iter_mut().filter_map(|call| call.get_mut("function")) {
-                    changed |= function
-                        .as_object_mut()
-                        .is_some_and(|f| rename(f, "name", aliases));
+                    let function = function.as_object_mut().ok_or(())?;
+                    if function.contains_key("name") {
+                        changed |= rename(function, "name", aliases)?;
+                    }
                 }
             }
             if let Some(function) = carrier
                 .get_mut("function_call")
                 .and_then(Value::as_object_mut)
             {
-                changed |= rename(function, "name", aliases);
+                if function.contains_key("name") {
+                    changed |= rename(function, "name", aliases)?;
+                }
             }
         }
     }
-    changed
+    Ok(changed)
 }
 
-fn responses_items(value: &mut Value, aliases: &HashMap<&str, &str>) -> bool {
+fn responses_items(value: &mut Value, aliases: &HashMap<&str, &str>) -> Result<bool, ()> {
     let mut changed = false;
-    let mut pending = vec![value];
-    while let Some(node) = pending.pop() {
-        match node {
-            Value::Object(map) => {
-                let kind = map.get("type").and_then(Value::as_str);
-                if matches!(kind, Some("function_call" | "custom_tool_call")) {
-                    changed |= rename(map, "name", aliases);
-                }
-                pending.extend(map.values_mut());
+    if let Some(item) = value.get_mut("item") {
+        changed |= response_item(item, aliases)?;
+    }
+    for carrier in ["response", ""] {
+        let body = if carrier.is_empty() {
+            Some(&mut *value)
+        } else {
+            value.get_mut(carrier)
+        };
+        let Some(body) = body else { continue };
+        if let Some(items) = body.get_mut("output").and_then(Value::as_array_mut) {
+            for item in items {
+                changed |= response_item(item, aliases)?;
             }
-            Value::Array(items) => pending.extend(items.iter_mut()),
-            _ => {}
         }
     }
-    changed
+    Ok(changed)
 }
 
-fn messages_content(value: &mut Value, aliases: &HashMap<&str, &str>) -> bool {
+fn response_item(item: &mut Value, aliases: &HashMap<&str, &str>) -> Result<bool, ()> {
+    let kind = item["type"].as_str().ok_or(())?;
+    if kind == "function_call" {
+        return rename(item.as_object_mut().ok_or(())?, "name", aliases);
+    }
+    if kind.ends_with("_call") || kind.starts_with("mcp_") {
+        return Err(());
+    }
+    Ok(false)
+}
+
+fn messages_content(value: &mut Value, aliases: &HashMap<&str, &str>) -> Result<bool, ()> {
     let mut changed = false;
-    let mut pending = vec![value];
-    while let Some(node) = pending.pop() {
-        match node {
-            Value::Object(map) => {
-                let is_tool_use = map.get("type").and_then(Value::as_str) == Some("tool_use");
-                if is_tool_use {
-                    changed |= rename(map, "name", aliases);
-                }
-                pending.extend(map.values_mut());
+    if let Some(block) = value.get_mut("content_block") {
+        changed |= message_block(block, aliases)?;
+    }
+    for carrier in ["message", ""] {
+        let body = if carrier.is_empty() {
+            Some(&mut *value)
+        } else {
+            value.get_mut(carrier)
+        };
+        let Some(body) = body else { continue };
+        if let Some(blocks) = body.get_mut("content").and_then(Value::as_array_mut) {
+            for block in blocks {
+                changed |= message_block(block, aliases)?;
             }
-            Value::Array(items) => pending.extend(items.iter_mut()),
-            _ => {}
         }
     }
-    changed
+    Ok(changed)
+}
+
+fn message_block(block: &mut Value, aliases: &HashMap<&str, &str>) -> Result<bool, ()> {
+    match block["type"].as_str() {
+        Some("tool_use") => rename(block.as_object_mut().ok_or(())?, "name", aliases),
+        Some(kind) if kind == "server_tool_use" || kind.ends_with("_tool_result") => Err(()),
+        _ => Ok(false),
+    }
 }
 
 fn containers<'a>(value: &'a mut Value, key: &str) -> Vec<&'a mut Map<String, Value>> {

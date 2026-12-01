@@ -94,6 +94,16 @@ impl UpstreamClient {
         }
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if crate::protocol::opencode::runtime::free_selected(payload, req.endpoint_kind) {
+            return crate::protocol::opencode::runtime::execute_stream(
+                self,
+                payload,
+                req,
+                model,
+                extra_headers,
+            )
+            .await;
+        }
         if crate::protocol::lobsterai::owns_payload(payload) {
             return crate::protocol::lobsterai::runtime::execute_stream(self, payload, req, model)
                 .await;
@@ -392,9 +402,8 @@ impl UpstreamClient {
             );
         }
 
-        let mut pending =
+        let pending =
             self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?;
-        let opencode_renames = pending.take_opencode_renames();
         let response =
             crate::upstream::kiro_oauth_runtime::receive_response(payload, pending.send().await)?;
 
@@ -407,16 +416,7 @@ impl UpstreamClient {
             .await);
         }
 
-        Ok(match opencode_renames {
-            Some((wire, renames)) => UpstreamStreamingResponse::Bytes(
-                crate::protocol::opencode::free_tier::stream::restore(
-                    Box::pin(response.bytes_stream()),
-                    wire,
-                    renames,
-                ),
-            ),
-            None => UpstreamStreamingResponse::Http(response),
-        })
+        Ok(UpstreamStreamingResponse::Http(response))
     }
 
     // ── helpers ───────────────────────────────────────────────────────────

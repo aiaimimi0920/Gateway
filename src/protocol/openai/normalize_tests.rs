@@ -23,10 +23,10 @@ fn normalization_errors_preserve_status_and_exact_messages() {
         ),
         (
             normalize_chat_completions(json!({
-                "messages": [{"role": "developer", "content": "unsupported"}]
+                "messages": [{"role": "unknown", "content": "unsupported"}]
             }))
             .unwrap_err(),
-            "unknown message role: developer",
+            "unknown message role: unknown",
         ),
         (
             normalize_legacy_completions(json!({})).unwrap_err(),

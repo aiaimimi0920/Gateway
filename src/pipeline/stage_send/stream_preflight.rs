@@ -57,7 +57,11 @@ pub(super) async fn normalize(
     let byte_stream: ByteStream = match stream_response {
         UpstreamStreamingResponse::NativeEvents(stream)
             if attempt.effective_payload.canonical_adapter()
-                == "chatgpt_web_reverse_compatible" =>
+                == "chatgpt_web_reverse_compatible"
+                || crate::protocol::opencode::runtime::free_selected(
+                    &attempt.effective_payload,
+                    ctx.canonical_req.endpoint_kind,
+                ) =>
         {
             Box::pin(crate::upstream::stream::tap_model_declaration(
                 stream,

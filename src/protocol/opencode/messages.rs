@@ -23,20 +23,7 @@ pub(crate) fn plan(
             "OpenCode /anthropic/v1/messages does not support server-side mcp_servers.",
         ));
     }
-    if body.get("tools").is_some_and(|tools| {
-        !tools.is_null()
-            && tools.as_array().is_none_or(|items| {
-                items.iter().any(|tool| {
-                    !tool.get("type").is_none_or(|kind| kind == "custom")
-                        || !tool["name"]
-                            .as_str()
-                            .is_some_and(|name| !name.trim().is_empty())
-                        || !tool["input_schema"].is_object()
-                })
-            })
-    }) {
-        return Err(invalid());
-    }
+    tools::validate(req.endpoint_kind, body.get("tools"))?;
     validate_media_blocks(&body)?;
     let plan = RequestPlan {
         method: rquest::Method::POST,

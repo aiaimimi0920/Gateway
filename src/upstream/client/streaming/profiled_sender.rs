@@ -29,6 +29,9 @@ impl UpstreamClient {
         if crate::protocol::sap_aicore::owns_payload(payload) {
             return Err(crate::protocol::sap_aicore::invalid());
         }
+        if crate::protocol::opencode::runtime::free_selected(payload, plan.response_kind) {
+            return Err(crate::protocol::opencode::invalid());
+        }
         crate::upstream::request_profile::finalize_cpa_full_headers(payload, plan, &mut headers)?;
         crate::upstream::openai_compatible_common::finalize_vibe_affinity(
             payload,
@@ -71,7 +74,6 @@ impl UpstreamClient {
         let plan = amd_radeon_plan.as_ref().unwrap_or(plan);
         let opencode_framed =
             crate::protocol::opencode::headers::finalize(payload, plan, &mut headers, context)?;
-        let opencode_renames = opencode_framed.renames;
         let plan = opencode_framed.plan.as_ref().unwrap_or(plan);
         #[cfg(test)]
         let opencode_plan = crate::protocol::opencode::test_support::transport_plan(payload, plan);
@@ -213,7 +215,6 @@ impl UpstreamClient {
                 .with_cloudflare(cloudflare)
                 .with_kilo_free(kilo)
                 .with_vercel(vercel)
-                .with_opencode_renames(opencode_renames)
         })
     }
 }
