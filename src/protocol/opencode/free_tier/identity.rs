@@ -1,4 +1,4 @@
-//! OpenCode 匿名免费层的线路身份：免费模型判定、`<env>` 块、官方 prompt 与匿名请求头。
+//! OpenCode 匿名免费层的线路身份：`<env>` 块、官方 prompt 与匿名请求头。
 //!
 //! 这些内容只描述「上游认识的官方 CLI 长什么样」，与工具别名表分开维护。
 
@@ -7,19 +7,8 @@ use rquest::header::{HeaderMap, HeaderValue};
 use super::{OFFICIAL_PROMPT, PUBLIC_TOKEN, SKILLS};
 use crate::protocol::opencode::EndpointKind;
 
-/// 免费模型判定：`-free` 后缀（`opencode/*-free`）与不带后缀的免费模型。
-pub(crate) fn is_free_model(model: &str) -> bool {
-    let model = model.trim();
-    let bare = model
-        .rsplit('/')
-        .next()
-        .unwrap_or(model)
-        .to_ascii_lowercase();
-    bare == "big-pickle" || bare.ends_with("-free")
-}
-
 /// 渲染官方 `<env>` 块。工作日/日期由 unix 时间戳换算，避免额外依赖。
-pub(crate) fn environment_block(model: &str, workdir: &str, unix_secs: i64) -> String {
+pub(crate) fn environment_block(model: &str, unix_secs: i64) -> String {
     let api_model = model
         .trim()
         .strip_prefix("opencode/")
@@ -28,11 +17,6 @@ pub(crate) fn environment_block(model: &str, workdir: &str, unix_secs: i64) -> S
         "unknown"
     } else {
         api_model
-    };
-    let directory = if workdir.trim().is_empty() {
-        "/workspace"
-    } else {
-        workdir.trim()
     };
     let platform = match std::env::consts::OS {
         "windows" => "win32",
@@ -43,9 +27,6 @@ pub(crate) fn environment_block(model: &str, workdir: &str, unix_secs: i64) -> S
         format!("You are powered by the model named {api_model}. The exact model ID is opencode/{api_model}"),
         "Here is some useful information about the environment you are running in:".to_owned(),
         "<env>".to_owned(),
-        format!("  Working directory: {directory}"),
-        format!("  Workspace root folder: {directory}"),
-        "  Is directory a git repo: yes".to_owned(),
         format!("  Platform: {platform}"),
         format!("  Today's date: {}", utc_date(unix_secs)),
         "</env>".to_owned(),
@@ -55,17 +36,12 @@ pub(crate) fn environment_block(model: &str, workdir: &str, unix_secs: i64) -> S
 
 /// 官方 system prompt + 环境块 + skills 清单。
 pub(crate) fn preamble(model: &str) -> String {
-    let workdir = std::env::current_dir()
-        .ok()
-        .map(|p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
-        .filter(|p| !p.trim().is_empty())
-        .unwrap_or_else(|| "/workspace".to_owned());
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
     format!(
         "{OFFICIAL_PROMPT}\n\n{}\n\n{SKILLS}",
-        environment_block(model, &workdir, now)
+        environment_block(model, now)
     )
 }
 

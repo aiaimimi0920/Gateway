@@ -29,9 +29,15 @@ impl ToolRenames {
     }
 
     /// 注册调用方工具，返回线上别名。冲突时追加 `_2`、`_3`…，仍保持可逆。
-    pub(crate) fn add(&mut self, client: &str) -> String {
+    pub(super) fn try_add(&mut self, client: &str) -> Result<String, crate::error::GatewayError> {
         if let Some((wire, _)) = self.pairs.iter().find(|(_, c)| c == client) {
-            return wire.clone();
+            return Ok(wire.clone());
+        }
+        if self.pairs.len() >= MAX_ALIASES {
+            return Err(crate::error::GatewayError::bad_request(
+                "Anonymous OpenCode requests support at most 256 distinct caller tool names.",
+            )
+            .with_code("opencode_free_tool_limit"));
         }
         let base = alias_for(client);
         let mut wire = base.clone();
@@ -40,10 +46,13 @@ impl ToolRenames {
             wire = format!("{base}_{suffix}");
             suffix += 1;
         }
-        if self.pairs.len() < MAX_ALIASES {
-            self.pairs.push((wire.clone(), client.to_owned()));
-        }
-        wire
+        self.pairs.push((wire.clone(), client.to_owned()));
+        Ok(wire)
+    }
+
+    #[cfg(test)]
+    pub(super) fn add(&mut self, client: &str) -> String {
+        self.try_add(client).unwrap()
     }
 
     /// 请求侧 `原名 -> 线上别名` 的检索索引；每次请求只建一次。
@@ -54,7 +63,8 @@ impl ToolRenames {
             .collect()
     }
 
-    /// 把线上别名精确解析回调用方原名（写入响应时使用）。
+    /// 把线上别名精确解析回调用方原名（单测核验使用）。
+    #[cfg(test)]
     pub(crate) fn resolve(&self, wire: &str) -> Option<&str> {
         self.pairs
             .iter()
@@ -62,6 +72,7 @@ impl ToolRenames {
             .map(|(_, c)| c.as_str())
     }
 
+    #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
         self.pairs.len()
     }
@@ -74,12 +85,13 @@ impl ToolRenames {
     }
 }
 
-/// 第 1 个调用方工具用 12 hex 摘要；其后同名冲突由 [`ToolRenames::add`] 加后缀。
+/// 第 1 个调用方工具用 12 hex 摘要；其后同名冲突由 [`ToolRenames::try_add`] 加后缀。
 pub(crate) fn alias_for(client: &str) -> String {
     let digest = hex::encode(Sha256::digest(client.as_bytes()));
     format!("{PREFIX}{}", &digest[..DIGEST_HEX])
 }
 
+#[cfg(test)]
 fn is_alias_shaped(name: &str) -> bool {
     let Some(rest) = name.strip_prefix(PREFIX) else {
         return false;

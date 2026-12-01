@@ -152,6 +152,13 @@ fn opencode_catalog_and_request_gate_enforce_free_tier_boundary() {
             .as_deref(),
         Some("opencode_free_tier_client_restricted")
     );
+    assert_eq!(
+        catalog::ensure_model_callable(Product::Metered, "opencode/big-pickle")
+            .unwrap_err()
+            .code
+            .as_deref(),
+        Some("opencode_free_tier_client_restricted")
+    );
     assert!(catalog::ensure_model_callable(Product::Go, "beam-free").is_ok());
 }
 
@@ -255,11 +262,51 @@ fn opencode_free_tier_frames_a_real_anonymous_request() {
         "tools": [{ "type": "function", "function": { "name": "lookup_weather", "parameters": { "type": "object" } } }]
     }))
     .unwrap();
-    let plan = crate::upstream::client::UpstreamClient::build_request_plan(
+    let rejected = crate::upstream::client::UpstreamClient::build_request_plan(
         &account,
         &req,
         "big-pickle",
         false,
+    )
+    .err()
+    .expect("buffered Chat must fail before building a sendable plan");
+    assert_eq!(
+        rejected.code.as_deref(),
+        Some("opencode_free_chat_stream_required")
+    );
+    let msg_req = crate::protocol::anthropic::normalize_messages(json!({
+        "model": "big-pickle",
+        "max_tokens": 64,
+        "messages": [{ "role": "user", "content": "hi" }]
+    }))
+    .unwrap();
+    assert_eq!(
+        messages::plan(&account, &msg_req, "big-pickle", false)
+            .unwrap_err()
+            .code
+            .as_deref(),
+        Some("opencode_free_chat_stream_required")
+    );
+    let resp_req = responses_proto::normalize_responses(json!({
+        "model": "big-pickle",
+        "input": "hi"
+    }))
+    .unwrap();
+    assert_eq!(
+        responses::plan(&account, &resp_req, "big-pickle", false)
+            .unwrap_err()
+            .code
+            .as_deref(),
+        Some("opencode_free_chat_stream_required")
+    );
+    let mut streaming = req.raw_body.clone();
+    streaming["stream"] = json!(true);
+    let req = openai::normalize_chat_completions(streaming).unwrap();
+    let plan = crate::upstream::client::UpstreamClient::build_request_plan(
+        &account,
+        &req,
+        "big-pickle",
+        true,
     )
     .unwrap();
     let mut hdrs = rquest::header::HeaderMap::new();

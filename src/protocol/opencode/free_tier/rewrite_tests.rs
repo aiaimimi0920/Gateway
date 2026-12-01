@@ -4,22 +4,38 @@ use super::*;
 use crate::protocol::opencode::EndpointKind;
 use serde_json::{json, Value};
 
+fn apply(endpoint: EndpointKind, body: &mut Value, model: &str) -> Rewrite {
+    super::apply(endpoint, body, model).unwrap()
+}
+
 #[test]
 fn free_model_detection() {
-    assert!(is_free_model("opencode/grok-code-fast-free"));
-    assert!(is_free_model("big-pickle"));
-    assert!(!is_free_model("opencode/claude-sonnet-4-5"));
+    use crate::protocol::opencode::catalog::metered_free_chat_restricted;
+    assert!(metered_free_chat_restricted("opencode/grok-code-fast-free"));
+    assert!(metered_free_chat_restricted("big-pickle"));
+    assert!(metered_free_chat_restricted("opencode/big-pickle"));
+    assert!(!metered_free_chat_restricted("jev-embed-free"));
+    assert!(!metered_free_chat_restricted("opencode/claude-sonnet-4-5"));
 }
 
 #[test]
 fn env_block_matches_cli_shape() {
     // 2024-01-01T00:00:00Z -> Mon Jan 01 2024
-    let block = environment_block("opencode/grok-code-fast-free", "/workspace", 1_704_067_200);
+    let block = environment_block("opencode/grok-code-fast-free", 1_704_067_200);
     assert!(block.contains("The exact model ID is opencode/grok-code-fast-free"));
     // 残缺数组（重复开头、缺 </env>）必须在这里暴露；只查 contains 会漏掉。
     assert_eq!(block.matches("<env>").count(), 1, "{block}");
-    assert!(block.contains("  Working directory: /workspace"), "{block}");
-    assert!(block.contains("  Is directory a git repo: yes"), "{block}");
+    let generated = identity::preamble("test-model");
+    for field in [
+        "Working directory:",
+        "Workspace root folder:",
+        "Is directory a git repo:",
+    ] {
+        assert!(
+            !generated.contains(field),
+            "unexpected gateway-injected field: {field}"
+        );
+    }
     assert!(block.contains("Today's date: Mon Jan 01 2024"), "{block}");
     assert!(block.trim_end().ends_with("</env>"), "{block}");
 }
@@ -36,7 +52,6 @@ fn chat_request_is_rewritten_into_cli_shape() {
         &mut body,
         "opencode/grok-code-fast-free",
     );
-    assert!(rewrite.applied);
     assert_eq!(body["stream"], json!(true));
     assert_eq!(body["max_completion_tokens"], json!(MAX_COMPLETION_TOKENS));
     assert_eq!(body["stream_options"]["include_usage"], json!(true));
@@ -72,7 +87,7 @@ fn messages_request_is_rewritten_into_cli_shape() {
         &mut body,
         "opencode/grok-code-fast-free",
     );
-    assert!(rewrite.applied);
+    assert!(rewrite.table.is_empty());
     assert_eq!(body["stream"], json!(true));
     assert_eq!(body["max_tokens"], json!(16));
     let system = text_of(&body["system"]);
@@ -113,7 +128,7 @@ fn project_id_is_40_hex() {
 }
 
 #[test]
-fn caller_tool_named_like_official_is_still_aliased() {
+fn named_choice_cannot_select_an_injected_tool() {
     // 免费档拒绝携带其它客户端词汇的工具名；同名工具也必须改名，官方项照常追加。
     let mut body = json!({
         "model": "big-pickle",
@@ -121,19 +136,53 @@ fn caller_tool_named_like_official_is_still_aliased() {
         "tools": [{ "type": "function", "function": { "name": "edit", "parameters": { "type": "object" } } }],
         "tool_choice": { "type": "function", "function": { "name": "edit" } }
     });
-    let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
-    let tools = body["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), OFFICIAL_TOOL_NAMES.len() + 1);
-    let renamed = tools[0]["function"]["name"].as_str().unwrap();
-    assert!(renamed.starts_with("mcp_"), "{renamed}");
-    assert_eq!(
-        tools.last().unwrap()["function"]["name"],
-        json!(OFFICIAL_TOOL_NAMES[OFFICIAL_TOOL_NAMES.len() - 1])
-    );
-    // 显式 tool_choice 从不被覆盖，也不改写（与 opencode2api 一致）。
-    assert_eq!(body["tool_choice"]["function"]["name"], json!("edit"));
-    let table = rewrite.renames(Wire::Chat).unwrap().table;
-    assert_eq!(table.resolve(renamed), Some("edit"));
+    for (endpoint, choice) in [
+        (EndpointKind::ChatCompletions, body["tool_choice"].clone()),
+        (
+            EndpointKind::Responses,
+            json!({"type":"function","name":"read"}),
+        ),
+        (EndpointKind::Messages, json!({"type":"tool","name":"edit"})),
+        (
+            EndpointKind::Responses,
+            json!({"type":"allowed_tools","tools":[{"type":"function","name":"edit"}]}),
+        ),
+    ] {
+        body["tool_choice"] = choice;
+        let original = body.clone();
+        let err = super::apply(endpoint, &mut body, "big-pickle").unwrap_err();
+        assert_eq!(
+            err.code.as_deref(),
+            Some("opencode_free_tool_choice_unsupported")
+        );
+        assert_eq!(body, original);
+    }
+}
+
+#[test]
+fn tool_limit_counts_distinct_names_and_never_issues_untracked_aliases() {
+    let tools: Vec<_> = (0..256)
+        .map(|i| json!({"type":"function","function":{"name":format!("f{i}")}}))
+        .collect();
+    let mut body = json!({"messages":[],"tools":tools});
+    body["tools"].as_array_mut().unwrap().push(tools[0].clone());
+    let mut accepted = body.clone();
+    let table = apply(EndpointKind::ChatCompletions, &mut accepted, "big-pickle").table;
+    for (i, t) in accepted["tools"].as_array().unwrap()[..257]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            table.resolve(t["function"]["name"].as_str().unwrap()),
+            tools[i % 256]["function"]["name"].as_str()
+        );
+    }
+    body["tools"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"function","function":{"name":"overflow"}}));
+    let err = super::apply(EndpointKind::ChatCompletions, &mut body, "big-pickle").unwrap_err();
+    assert_eq!(err.code.as_deref(), Some("opencode_free_tool_limit"));
 }
 
 #[test]
@@ -256,7 +305,6 @@ fn no_caller_tools_means_no_rename_layer() {
     let mut body = json!({ "messages": [{ "role": "user", "content": "hi" }] });
     // 无 `tools` 字段时上游仍会看到官方清单；这里只断言调用方别名表为空。
     let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
-    assert!(rewrite.applied);
     assert!(rewrite.table.is_empty());
     assert!(rewrite.renames(Wire::Chat).is_none());
 }

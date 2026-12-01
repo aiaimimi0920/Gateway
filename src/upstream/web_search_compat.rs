@@ -204,6 +204,13 @@ mod tests {
             );
         })
         .await;
+        let mut adapted = raw.clone();
+        Scope::run(scope(&wire, &raw).unwrap(), async {
+            prepare(url, &mut adapted).unwrap();
+        })
+        .await;
+        assert_eq!(adapted["tools"], json!([]));
+        assert!(adapted.get("include").is_none());
         let mut forced = raw.clone();
         forced["tool_choice"] = json!({"type":"web_search"});
         assert!(scope(&wire, &forced).is_err());

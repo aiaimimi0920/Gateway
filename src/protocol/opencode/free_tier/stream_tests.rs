@@ -153,3 +153,65 @@ async fn frames_larger_than_the_cap_are_flushed_verbatim() {
     .await;
     assert_eq!(out, frame);
 }
+
+#[tokio::test]
+async fn untouched_bytes_keep_order_across_chunks_eof_and_transport_error() {
+    let input = b"data:{}\r\n: comment\r\nid: 7\r\n\r\ndata: [DONE]\n:partial";
+    let out = collect(restore(
+        boxed(input.chunks(1).map(|p| p.to_vec()).collect()),
+        Wire::Chat,
+        chat_table(),
+    ))
+    .await;
+    assert_eq!(out, input);
+    let source =
+        futures::stream::iter([Ok(Bytes::from_static(b"data:{}\n:partial")), Err(FakeError)]);
+    let mut stream = restore(Box::pin(source), Wire::Chat, chat_table());
+    assert_eq!(
+        stream.next().await.unwrap().unwrap().as_ref(),
+        b"data:{}\n:partial"
+    );
+    assert!(stream.next().await.unwrap().is_err());
+    assert!(stream.next().await.is_none());
+}
+
+#[tokio::test]
+async fn oversized_unfinished_frames_emit_before_eof_then_resume_rewriting() {
+    for fill in [b'x', b'\n'] {
+        let mut block = vec![b'x'; 65536];
+        if fill == b'\n' {
+            for byte in block.iter_mut().skip(127).step_by(128) {
+                *byte = fill;
+            }
+        }
+        let block = Bytes::from(block);
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Result<Bytes, FakeError>>();
+        let source = futures::stream::unfold(rx, |mut rx| async move {
+            rx.recv().await.map(|item| (item, rx))
+        });
+        let mut stream = restore(Box::pin(source), Wire::Chat, chat_table());
+        for _ in 0..MAX_FRAME_BYTES / block.len() {
+            tx.send(Ok(block.clone())).unwrap();
+        }
+        tx.send(Ok(Bytes::from_static(b"tail"))).unwrap();
+        let first = tokio::time::timeout(std::time::Duration::from_secs(8), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.len(), MAX_FRAME_BYTES);
+        assert!(first.chunks(block.len()).all(|part| part == block.as_ref()));
+        assert_eq!(stream.next().await.unwrap().unwrap().as_ref(), b"tail");
+        tx.send(Ok(Bytes::from_static(b"\r\n\r"))).unwrap();
+        tx.send(Ok(Bytes::from(format!(
+            "\n{}",
+            chat_frame(&alias_of("lookup_weather"))
+        ))))
+        .unwrap();
+        drop(tx);
+        assert_eq!(
+            collect(stream).await,
+            format!("\r\n\r\n{}", chat_frame("lookup_weather")).as_bytes()
+        );
+    }
+}

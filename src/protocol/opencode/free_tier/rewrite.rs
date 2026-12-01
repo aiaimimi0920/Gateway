@@ -15,28 +15,64 @@ use super::envelope::{
 use super::forward::ToolShape;
 use super::identity::preamble;
 use super::{Rewrite, MAX_COMPLETION_TOKENS, OFFICIAL_TOOL_NAMES, PROMPT_MARKER};
+use crate::error::GatewayError;
 use crate::protocol::opencode::EndpointKind;
 
 /// 按端点把请求体改写成官方 CLI 形状。返回的映射用于响应侧别名还原。
-pub(crate) fn apply(endpoint: EndpointKind, body: &mut Value, model: &str) -> Rewrite {
+pub(crate) fn apply(
+    endpoint: EndpointKind,
+    body: &mut Value,
+    model: &str,
+) -> Result<Rewrite, GatewayError> {
+    validate_choice(endpoint, body)?;
     let Some(object) = body.as_object_mut() else {
-        return Rewrite::default();
+        return Ok(Rewrite::default());
     };
     match endpoint {
         EndpointKind::Messages => apply_messages(object, model),
         EndpointKind::Responses => apply_responses(object, model),
-        EndpointKind::Embeddings => Rewrite::default(),
+        EndpointKind::Embeddings => Ok(Rewrite::default()),
         _ => apply_chat(object, model),
     }
 }
 
-fn apply_chat(object: &mut Map<String, Value>, model: &str) -> Rewrite {
+pub(crate) fn validate_choice(endpoint: EndpointKind, object: &Value) -> Result<(), GatewayError> {
+    // No named selector or allowlist may accidentally bind to an injected tool.
+    // Messages also represents its non-named modes as objects.
+    if let Some(choice) = object.get("tool_choice").filter(|v| !v.is_null()) {
+        let mode = choice
+            .as_str()
+            .is_some_and(|s| matches!(s, "none" | "auto" | "required"))
+            || (endpoint == EndpointKind::Messages
+                && choice.as_object().is_some_and(|v| {
+                    matches!(choice["type"].as_str(), Some("auto" | "any" | "none"))
+                        && v.keys()
+                            .all(|k| matches!(k.as_str(), "type" | "disable_parallel_tool_use"))
+                }));
+        if !mode {
+            return Err(unsupported_choice());
+        }
+    }
+    if object.get("function_call").is_some_and(Value::is_object) {
+        return Err(unsupported_choice());
+    }
+    Ok(())
+}
+
+fn unsupported_choice() -> GatewayError {
+    GatewayError::bad_request(
+        "Anonymous OpenCode requests do not support named tool choices or tool allowlists.",
+    )
+    .with_code("opencode_free_tool_choice_unsupported")
+}
+
+fn apply_chat(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, GatewayError> {
     let preamble = preamble(model);
     let (index, system_text) = first_system_text(object);
     let combined = combine_preamble(&preamble, &system_text);
     write_system_message(object, index, combined);
 
-    let table = install_tools(object, ToolShape::OpenAi);
+    let table = install_tools(object, ToolShape::OpenAi)?;
     rename_history(object, ToolShape::OpenAi, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
     object.insert(
@@ -51,10 +87,10 @@ fn apply_chat(object: &mut Map<String, Value>, model: &str) -> Rewrite {
     if let Value::Object(map) = options {
         map.insert("include_usage".to_owned(), Value::Bool(true));
     }
-    finish(table)
+    Ok(finish(table))
 }
 
-fn apply_messages(object: &mut Map<String, Value>, model: &str) -> Rewrite {
+fn apply_messages(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, GatewayError> {
     let preamble = preamble(model);
     let existing = object.remove("system");
     let text = existing.as_ref().map(text_of).unwrap_or_default();
@@ -67,40 +103,40 @@ fn apply_messages(object: &mut Map<String, Value>, model: &str) -> Rewrite {
         object.insert("system".to_owned(), merged);
     }
 
-    let table = install_tools(object, ToolShape::Anthropic);
+    let table = install_tools(object, ToolShape::Anthropic)?;
     rename_history(object, ToolShape::Anthropic, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
     object
         .entry("max_tokens")
         .or_insert_with(|| Value::from(MAX_COMPLETION_TOKENS));
-    finish(table)
+    Ok(finish(table))
 }
 
-fn apply_responses(object: &mut Map<String, Value>, model: &str) -> Rewrite {
+fn apply_responses(object: &mut Map<String, Value>, model: &str) -> Result<Rewrite, GatewayError> {
     let preamble = preamble(model);
     let existing = object.get("instructions").map(text_of).unwrap_or_default();
     object.insert(
         "instructions".to_owned(),
         Value::String(combine_preamble(&preamble, &existing)),
     );
-    let table = install_tools(object, ToolShape::OpenAi);
+    let table = install_tools(object, ToolShape::OpenAi)?;
     rename_history(object, ToolShape::OpenAi, &table);
     object.insert("stream".to_owned(), Value::Bool(true));
     object
         .entry("max_output_tokens")
         .or_insert_with(|| Value::from(MAX_COMPLETION_TOKENS));
-    finish(table)
+    Ok(finish(table))
 }
 
 fn finish(table: ToolRenames) -> Rewrite {
-    Rewrite {
-        applied: true,
-        table,
-    }
+    Rewrite { table }
 }
 
 /// 调用方工具全部改名为 `mcp_<12 hex>` 别名，随后追加官方工具清单。
-fn install_tools(object: &mut Map<String, Value>, shape: ToolShape) -> ToolRenames {
+fn install_tools(
+    object: &mut Map<String, Value>,
+    shape: ToolShape,
+) -> Result<ToolRenames, GatewayError> {
     let caller = object
         .remove("tools")
         .and_then(|value| match value {
@@ -119,7 +155,7 @@ fn install_tools(object: &mut Map<String, Value>, shape: ToolShape) -> ToolRenam
             tools.push(tool);
             continue;
         };
-        let alias = table.add(&original);
+        let alias = table.try_add(&original)?;
         let mut renamed = tool;
         match shape {
             ToolShape::OpenAi => {
@@ -145,7 +181,7 @@ fn install_tools(object: &mut Map<String, Value>, shape: ToolShape) -> ToolRenam
     if !table.is_empty() && !object.contains_key("tool_choice") {
         object.insert("tool_choice".to_owned(), Value::String("auto".to_owned()));
     }
-    table
+    Ok(table)
 }
 
 /// 调用方工具名：Chat 取 `/function/name`，Anthropic 取扁平 `name`。

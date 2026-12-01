@@ -1,11 +1,6 @@
 //! OpenCode Console (`opencode-api`, pay-as-you-go) and OpenCode Go (`opencode-go-api`,
 //! subscription) official API channels.
 //!
-//! Strictly separates the two billing products and routes Chat / Responses / Anthropic Messages /
-//! Embeddings to their native Console endpoints. Every entrance (OpenCode CLI or Codex through
-//! Gateway) is framed with the OpenCode CLI wire identity (`cli_identity`, `cli_transport`) using
-//! the account's own key. Client-restricted free-tier chat models on the metered Console lane are
-//! still rejected before send; no anonymous or free-tier gate markers are ever synthesized.
 
 pub(crate) mod catalog;
 pub(crate) mod chat;
@@ -291,6 +286,9 @@ pub fn validate_request(
     let Some(prod) = product(payload) else {
         return Ok(());
     };
+    if prod == Product::Free {
+        free_tier::rewrite::validate_choice(req.endpoint_kind, &req.raw_body)?;
+    }
     if !matches!(
         req.endpoint_kind,
         EndpointKind::ChatCompletions
@@ -323,6 +321,18 @@ pub fn validate_plan(
     };
     validate(payload, payload.canonical_adapter())?;
     let body = plan.body.as_ref().ok_or_else(invalid)?;
+    if prod == Product::Free
+        && matches!(
+            plan.response_kind,
+            EndpointKind::ChatCompletions | EndpointKind::Messages | EndpointKind::Responses
+        )
+        && body["stream"] != true
+    {
+        return Err(abort_bad_request(
+            "opencode_free_chat_stream_required",
+            "Anonymous OpenCode inference does not support non-streaming responses.",
+        ));
+    }
     let expected_url_ok = match plan.response_kind {
         EndpointKind::ChatCompletions => {
             plan.url.strip_prefix(prod.base_url()) == Some("/chat/completions")
@@ -384,13 +394,12 @@ pub(crate) async fn execute_native(
         EndpointKind::Responses => responses::plan(payload, req, model, false)?,
         _ => return Err(invalid()),
     };
-    let mut pending = client.send_profiled_plan_with_context(
+    let pending = client.send_profiled_plan_with_context(
         payload,
         &plan,
         rquest::header::HeaderMap::new(),
         extra_headers,
     )?;
-    let renames = pending.take_opencode_renames();
     let response = pending
         .send()
         .await
@@ -403,67 +412,12 @@ pub(crate) async fn execute_native(
         )
         .await);
     }
-    let wire = match req.endpoint_kind {
-        EndpointKind::ChatCompletions => free_tier::Wire::Chat,
-        EndpointKind::Messages => free_tier::Wire::Messages,
-        EndpointKind::Responses => free_tier::Wire::Responses,
+    match req.endpoint_kind {
+        EndpointKind::ChatCompletions => chat::read_native(response).await,
+        EndpointKind::Messages => messages::read(response).await,
+        EndpointKind::Responses => responses::read(response).await,
         _ => unreachable!("OpenCode native plan accepts only Chat, Messages, and Responses"),
-    };
-    let body = restore_free_tier(
-        match req.endpoint_kind {
-            EndpointKind::ChatCompletions => chat::read_native(response).await,
-            EndpointKind::Messages => messages::read(response).await,
-            EndpointKind::Responses => responses::read(response).await,
-            _ => unreachable!("OpenCode native plan accepts only Chat, Messages, and Responses"),
-        },
-        wire,
-        renames,
-    );
-    body
-}
-
-/// 已解析 JSON 响应的别名还原；无映射时原样返回。
-pub(crate) fn restore_free_tier_value(
-    mut body: serde_json::Value,
-    wire: free_tier::Wire,
-    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
-) -> serde_json::Value {
-    if let Some((_, table)) = renames {
-        free_tier::aliases::restore_json(wire, &table, &mut body);
     }
-    body
-}
-
-/// 免费层响应里工具名是 `mcp_*` 别名；在交给调用方前还原成原名。
-pub(crate) fn restore_free_tier(
-    body: Result<serde_json::Value, GatewayError>,
-    wire: free_tier::Wire,
-    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
-) -> Result<serde_json::Value, GatewayError> {
-    body.map(|body| restore_free_tier_value(body, wire, renames))
-}
-
-/// 通用 buffered 路径的还原：在规范响应的工具名位置上换回原名。
-pub(crate) fn restore_free_tier_canonical(
-    mut response: crate::protocol::canonical::CanonicalRelayResponse,
-    wire: free_tier::Wire,
-    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
-) -> crate::protocol::canonical::CanonicalRelayResponse {
-    let Some((_, table)) = renames else {
-        return response;
-    };
-    for call in &mut response.tool_calls {
-        if let Some(name) = call.name.take() {
-            call.name = Some(table.resolve(&name).unwrap_or(&name).to_owned());
-        }
-    }
-    let mut value = serde_json::to_value(&response).unwrap_or(serde_json::Value::Null);
-    if free_tier::aliases::restore_json(wire, &table, &mut value) {
-        if let Ok(restored) = serde_json::from_value(value) {
-            response = restored;
-        }
-    }
-    response
 }
 
 pub(crate) async fn read_response(
