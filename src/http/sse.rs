@@ -58,6 +58,7 @@ struct KeepAliveStream<E> {
     inner: TrackedStream<E>,
     interval: Duration,
     next_ping: Pin<Box<Sleep>>,
+    activity: bool,
 }
 
 impl<E> KeepAliveStream<E> {
@@ -66,6 +67,7 @@ impl<E> KeepAliveStream<E> {
             inner,
             interval,
             next_ping: Box::pin(tokio::time::sleep(interval)),
+            activity: false,
         }
     }
 
@@ -82,13 +84,17 @@ impl<E> futures::Stream for KeepAliveStream<E> {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match Pin::new(&mut self.inner).poll_next(cx) {
             Poll::Ready(Some(item)) => {
-                self.reset_ping();
+                self.activity = true;
                 return Poll::Ready(Some(item));
             }
             Poll::Ready(None) => return Poll::Ready(None),
             Poll::Pending => {}
         }
 
+        if self.activity {
+            self.activity = false;
+            self.reset_ping();
+        }
         if self.next_ping.as_mut().poll(cx).is_ready() {
             self.reset_ping();
             return Poll::Ready(Some(Ok(Bytes::from_static(SSE_KEEPALIVE_FRAME))));
@@ -154,5 +160,33 @@ mod tests {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
         assert_eq!(cc, "no-cache");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keepalive_defers_ping_during_active_chunks_and_fires_after_idle_interval() {
+        let (tx, rx) = futures::channel::mpsc::unbounded::<Result<Bytes, rquest::Error>>();
+        let tracked = TrackedStream::new(rx, |_, _| {});
+        let mut stream = KeepAliveStream::new(tracked, Duration::from_secs(5));
+
+        tokio::time::advance(Duration::from_secs(3)).await;
+        tx.unbounded_send(Ok(Bytes::from_static(b"data: active\n\n")))
+            .unwrap();
+        assert_eq!(
+            stream.next().await.unwrap().unwrap(),
+            Bytes::from_static(b"data: active\n\n")
+        );
+
+        // Only 3s after active chunk (<5s): ping must not fire yet.
+        tokio::time::advance(Duration::from_secs(3)).await;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(10), stream.next())
+                .await
+                .is_err()
+        );
+
+        // After remaining 2s of idle time (total 5s since last chunk): ping fires.
+        tokio::time::advance(Duration::from_secs(2)).await;
+        let ping = stream.next().await.unwrap().unwrap();
+        assert_eq!(ping.as_ref(), SSE_KEEPALIVE_FRAME);
     }
 }

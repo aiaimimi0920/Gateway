@@ -33,16 +33,16 @@ impl ModelDeclaration {
 
 /// Reject rather than truncate: a shortened identifier would manufacture evidence.
 /// No body text, control characters, bearer values or conventional secret prefixes.
-pub(crate) fn bounded_model_label(value: &str) -> Option<String> {
-    if value.is_empty()
+pub(crate) fn is_valid_model_label(value: &str) -> bool {
+    !(value.is_empty()
         || value.len() > 256
         || value.starts_with("sk-")
         || value.starts_with("eyJ")
         || !value
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"/._:-+@".contains(&b))
-    {
-        return None;
-    }
-    Some(value.to_string())
+            .all(|b| b.is_ascii_alphanumeric() || b"/._:-+@".contains(&b)))
+}
+
+pub(crate) fn bounded_model_label(value: &str) -> Option<String> {
+    is_valid_model_label(value).then(|| value.to_string())
 }

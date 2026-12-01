@@ -6,15 +6,20 @@ use std::task::{Context, Poll};
 
 use bytes::Bytes;
 use futures::Stream;
-use serde_json::Value;
 
 use super::observation::{BoundaryRule, ObservationLine, ObservationLines};
 use crate::metrics::model_evidence::ModelObservationMeta;
 use crate::metrics::request::GatewayMetrics;
-use crate::protocol::model_declaration::{ModelDeclaration, ModelDeclarationSource};
+use crate::protocol::model_declaration::{
+    is_valid_model_label, ModelDeclaration, ModelDeclarationSource,
+};
+
+mod probe;
+use probe::{EnvelopeProbe, ModelField};
 
 const MAX_FRAME_BYTES: usize = 1024 * 1024;
 const MAX_OBSERVED_BYTES: usize = 8 * 1024 * 1024;
+const MAX_RETAINED_DATA_BYTES: usize = 64 * 1024;
 
 pub(crate) fn tap_model_declaration<S, E>(
     stream: S,
@@ -68,21 +73,18 @@ impl ObservationState {
             ObservationLine::Reset => self.disable("observation_limit"),
             ObservationLine::Text("") => {
                 if self.data.is_empty() || self.data == b"[DONE]" {
-                    self.data.clear();
+                    self.clear_data();
                     return;
                 }
-                if !contains_model_field(&self.data) {
-                    if serde_json::from_slice::<serde::de::IgnoredAny>(&self.data).is_err() {
-                        self.disable("invalid_envelope");
-                    }
-                    self.data.clear();
-                    return;
-                }
-                match serde_json::from_slice::<Value>(&self.data) {
-                    Ok(body) => self.observe(&body),
+                let data = std::mem::take(&mut self.data);
+                match serde_json::from_slice::<EnvelopeProbe<'_>>(&data) {
+                    Ok(body) => self.observe(body),
                     Err(_) => self.disable("invalid_envelope"),
                 }
-                self.data.clear();
+                if self.disabled.is_none() {
+                    self.data = data;
+                    self.clear_data();
+                }
             }
             ObservationLine::Text(line) => {
                 if let Some(data) = line.strip_prefix("data:") {
@@ -96,44 +98,52 @@ impl ObservationState {
         }
     }
 
-    fn observe(&mut self, body: &Value) {
+    fn clear_data(&mut self) {
+        self.data.clear();
+        if self.data.capacity() > MAX_RETAINED_DATA_BYTES {
+            self.data = Vec::new();
+        }
+    }
+
+    fn observe(&mut self, body: EnvelopeProbe<'_>) {
         // Only known response envelopes, never recursive searches through user content.
-        let declaration = if body.get("choices").is_some_and(Value::is_array) {
-            body.get("model")
-                .map(|v| (v, ModelDeclarationSource::Model))
+        let (field, source) = if body.choices_is_array {
+            (body.model, ModelDeclarationSource::Model)
         } else {
-            match body.get("type").and_then(Value::as_str) {
-                Some("message_start") => body
-                    .pointer("/message/model")
-                    .map(|v| (v, ModelDeclarationSource::MessageModel)),
+            match body.event_type.as_deref() {
+                Some("message_start") => (body.message_model, ModelDeclarationSource::MessageModel),
                 Some(
                     "response.created"
                     | "response.in_progress"
                     | "response.completed"
                     | "response.incomplete"
                     | "response.failed",
-                ) => body
-                    .pointer("/response/model")
-                    .map(|v| (v, ModelDeclarationSource::ResponseModel)),
-                _ => None,
+                ) => (body.response_model, ModelDeclarationSource::ResponseModel),
+                _ => return,
             }
         };
-        let Some((value, source)) = declaration else {
-            return;
+        let raw = match field {
+            ModelField::Absent => return,
+            ModelField::Invalid => {
+                self.disable("invalid_declaration");
+                return;
+            }
+            ModelField::Str(raw) => raw,
         };
-        let Some(declaration) = ModelDeclaration::from_value(value, source) else {
+        if !is_valid_model_label(raw.as_ref()) {
             self.disable("invalid_declaration");
             return;
-        };
-        if self
-            .declaration
-            .as_ref()
-            .is_some_and(|old| old.value != declaration.value)
-        {
-            self.disable("conflicting_declarations");
-        } else {
-            self.declaration = Some(declaration);
         }
+        if let Some(existing) = self.declaration.as_ref() {
+            if existing.value != raw.as_ref() {
+                self.disable("conflicting_declarations");
+            }
+            return;
+        }
+        self.declaration = Some(ModelDeclaration {
+            value: raw.into_owned(),
+            source,
+        });
     }
 }
 
@@ -170,10 +180,14 @@ impl<E> Stream for ModelDeclarationStream<E> {
                 this.state.total = this.state.total.saturating_add(chunk.len());
                 if this.state.total > MAX_OBSERVED_BYTES {
                     this.state.disable("observation_limit");
+                    this.lines.release_storage();
                 } else {
                     let state = &mut this.state;
                     this.lines
                         .feed(chunk, BoundaryRule::Empty, |line| state.on_line(line));
+                    if this.state.disabled.is_some() {
+                        this.lines.release_storage();
+                    }
                 }
             }
             Poll::Ready(Some(Err(_))) => this.finish("transport_error"),
@@ -189,11 +203,6 @@ impl<E> Drop for ModelDeclarationStream<E> {
         // A translator may drop its source at a valid terminal; not proof of client cancellation.
         self.finish("source_dropped");
     }
-}
-
-fn contains_model_field(data: &[u8]) -> bool {
-    data.windows(b"\"model\"".len()).any(|w| w == b"\"model\"")
-        || data.windows(2).any(|w| w == b"\\u" || w == b"\\U")
 }
 
 #[cfg(test)]

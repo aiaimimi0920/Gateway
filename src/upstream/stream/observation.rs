@@ -6,18 +6,18 @@ const MAX_RETAINED_LINE_BYTES: usize = 64 * 1024;
 const MIN_GROWTH_BYTES: usize = 1024;
 
 #[derive(Clone, Copy)]
-pub(super) enum BoundaryRule {
+pub(crate) enum BoundaryRule {
     Empty,
     TrimCarriageReturns,
 }
 
-pub(super) enum ObservationLine<'a> {
+pub(crate) enum ObservationLine<'a> {
     Text(&'a str),
     Reset,
 }
 
 #[derive(Debug)]
-pub(super) struct ObservationLines {
+pub(crate) struct ObservationLines {
     line: Vec<u8>,
     frame_bytes: usize,
     frame_lines: usize,
@@ -36,7 +36,7 @@ impl Default for ObservationLines {
 }
 
 impl ObservationLines {
-    pub(super) fn new(max_bytes: usize, max_lines: usize) -> Self {
+    pub(crate) fn new(max_bytes: usize, max_lines: usize) -> Self {
         Self {
             line: Vec::new(),
             frame_bytes: 0,
@@ -50,7 +50,11 @@ impl ObservationLines {
         }
     }
 
-    pub(super) fn feed(
+    pub(crate) fn release_storage(&mut self) {
+        self.line = Vec::new();
+    }
+
+    pub(crate) fn feed(
         &mut self,
         mut chunk: &[u8],
         boundary_rule: BoundaryRule,
@@ -73,6 +77,43 @@ impl ObservationLines {
             self.line_length = self.line_length.saturating_add(content.len()).min(2);
             self.carriage_returns_only =
                 self.carriage_returns_only && content.iter().all(|byte| *byte == b'\r');
+            if !self.discarding && self.line.is_empty() && terminated {
+                if let (Some(bytes), Some(lines)) = (
+                    self.frame_bytes
+                        .checked_add(segment.len())
+                        .filter(|bytes| *bytes <= self.max_bytes),
+                    self.frame_lines
+                        .checked_add(1)
+                        .filter(|lines| *lines <= self.max_lines),
+                ) {
+                    let trimmed = content.strip_suffix(b"\r").unwrap_or(content);
+                    // Observe the initial UTF-8 signature without changing forwarded Bytes.
+                    // Admission still includes all BOM bytes, including fragmented arrivals.
+                    let line_bytes = if self.first_line {
+                        trimmed.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(trimmed)
+                    } else {
+                        trimmed
+                    };
+                    let mut boundary = self.carriage_returns_only
+                        && (matches!(boundary_rule, BoundaryRule::TrimCarriageReturns)
+                            || self.line_length <= 1);
+                    boundary |= line_bytes.is_empty();
+                    if let Ok(text) = std::str::from_utf8(line_bytes) {
+                        observe(ObservationLine::Text(text));
+                    }
+                    self.first_line = false;
+                    self.line_length = 0;
+                    self.carriage_returns_only = true;
+                    if boundary {
+                        self.frame_bytes = 0;
+                        self.frame_lines = 0;
+                    } else {
+                        self.frame_bytes = bytes;
+                        self.frame_lines = lines;
+                    }
+                    continue;
+                }
+            }
             if !self.discarding && !self.admit(content, segment.len(), terminated) {
                 self.line = Vec::new();
                 self.frame_bytes = 0;
@@ -158,6 +199,73 @@ impl ObservationLines {
         self.frame_bytes = bytes;
         self.frame_lines = lines;
         true
+    }
+}
+
+/// Reusable SSE frame accumulator matching [`crate::protocol::sse_parse::parse_sse_line`]
+/// without per-frame heap allocations on steady-state stream taps.
+#[derive(Debug, Default)]
+pub(crate) struct SseFrameBuffer {
+    event: String,
+    has_event: bool,
+    data: String,
+    has_data: bool,
+}
+
+impl SseFrameBuffer {
+    pub(crate) fn feed_line(
+        &mut self,
+        raw_line: &str,
+        mut on_frame: impl FnMut(Option<&str>, &str),
+    ) {
+        let line = raw_line.trim_end_matches('\r');
+        if line.is_empty() {
+            if !self.has_data && !self.has_event {
+                return;
+            }
+            on_frame(self.has_event.then_some(self.event.as_str()), &self.data);
+            self.clear_frame();
+            return;
+        }
+        if line.starts_with(':') {
+            return;
+        }
+        let (field, value) = match line.split_once(':') {
+            Some((field, rest)) => (field, rest.strip_prefix(' ').unwrap_or(rest)),
+            None => (line, ""),
+        };
+        match field {
+            "data" => {
+                if self.has_data {
+                    self.data.push('\n');
+                }
+                self.data.push_str(value);
+                self.has_data = true;
+            }
+            "event" => {
+                self.event.clear();
+                self.event.push_str(value);
+                self.has_event = true;
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        self.clear_frame();
+    }
+
+    fn clear_frame(&mut self) {
+        self.has_event = false;
+        self.event.clear();
+        if self.event.capacity() > MAX_RETAINED_LINE_BYTES {
+            self.event = String::new();
+        }
+        self.has_data = false;
+        self.data.clear();
+        if self.data.capacity() > MAX_RETAINED_LINE_BYTES {
+            self.data = String::new();
+        }
     }
 }
 

@@ -5,7 +5,7 @@ fn capture() -> Capture {
     Capture {
         completed: Arc::new(AtomicBool::new(false)),
         lines: ObservationLines::default(),
-        parser: SseParseState::new(),
+        parser: SseFrameBuffer::default(),
         untrusted: false,
     }
 }

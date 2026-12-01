@@ -62,3 +62,107 @@ async fn preflight_does_not_inspect_beyond_budget_or_reorder_handoff() {
         assert_eq!(replayed, chunks);
     }
 }
+
+#[tokio::test]
+async fn fragmented_bom_before_error_or_output_preserves_replay_and_rejection() {
+    let err_wire = [b"\xef\xbb\xbf".as_slice(), REJECTION].concat();
+    let err_chunks: Vec<_> = err_wire
+        .iter()
+        .map(|b| Bytes::copy_from_slice(&[*b]))
+        .collect();
+    let Err(error) = check(source(err_chunks)).await else {
+        panic!("expected fragmented BOM + error rejection");
+    };
+    assert_eq!(error.message, "Upstream stream failed before output");
+
+    let out_wire = Bytes::from(
+        [
+            b"\xef\xbb\xbf".as_slice(),
+            b"data:{\"type\":\"ping\"}\n\n",
+            b"data:{\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
+        ]
+        .concat(),
+    );
+    let out_chunks: Vec<_> = out_wire
+        .iter()
+        .map(|b| Bytes::copy_from_slice(&[*b]))
+        .collect();
+    let replayed: Vec<_> = check(source(out_chunks.clone()))
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    assert_eq!(replayed, out_chunks);
+}
+
+#[tokio::test]
+async fn crlf_mixed_delimiters_and_empty_chunks_do_not_break_preflight() {
+    let wire = b"data:{\"type\":\"ping\"}\r\n\r\ndata:{\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\r\n\n";
+    let mut chunks = Vec::new();
+    for b in wire {
+        chunks.push(Bytes::new());
+        chunks.push(Bytes::copy_from_slice(&[*b]));
+    }
+    let replayed: Vec<_> = check(source(chunks))
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    assert!(replayed.iter().all(|c| !c.is_empty()));
+    let flat: Vec<u8> = replayed.into_iter().flat_map(|c| c.to_vec()).collect();
+    assert_eq!(flat.as_slice(), wire.as_slice());
+}
+
+#[tokio::test]
+async fn exact_prefix_limit_boundary_distinguishes_eof_from_continuation() {
+    let ping = b"data:{\"type\":\"ping\"}\n\n";
+    let pad = vec![b':'; PREFIX_LIMIT - ping.len() - 2];
+    let exact = Bytes::from([ping.as_slice(), pad.as_slice(), b"\n\n"].concat());
+    assert_eq!(exact.len(), PREFIX_LIMIT);
+    let Err(eof_err) = check(source(vec![exact.clone()])).await else {
+        panic!("expected EOF before output at exact limit");
+    };
+    assert_eq!(eof_err.message, "Upstream stream ended before output");
+
+    let tail = Bytes::from_static(REJECTION);
+    let replayed: Vec<_> = check(source(vec![exact.clone(), tail.clone()]))
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    assert_eq!(replayed, [exact, tail]);
+}
+
+#[tokio::test]
+async fn mid_preflight_cancellation_drops_underlying_stream_immediately() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    struct DropProbe(Arc<AtomicUsize>);
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let probe = DropProbe(Arc::clone(&drops));
+    let pending: ByteStream = Box::pin(futures::stream::unfold(Some(probe), |probe| async move {
+        let _keep = probe;
+        std::future::pending::<Option<(Result<Bytes, StreamError<rquest::Error>>, Option<DropProbe>)>>().await
+    }));
+    {
+        let future = check(pending);
+        tokio::pin!(future);
+        tokio::select! {
+            biased;
+            _ = &mut future => panic!("pending stream should not complete"),
+            _ = tokio::task::yield_now() => {}
+        }
+        assert_eq!(drops.load(Ordering::SeqCst), 0);
+    }
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+}

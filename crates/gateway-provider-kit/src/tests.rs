@@ -165,6 +165,41 @@ fn sse_fragmentation_preserves_exact_wire_limit_and_all_supported_delimiters() {
 }
 
 #[test]
+fn sse_caps_buffer_growth_and_releases_large_storage_after_completion_or_errors() {
+    let mut non_pow2 = BoundedSseDecoder::new(1500);
+    let partial = vec![b'x'; 1100];
+    assert!(non_pow2.push_chunk(&partial).unwrap().is_empty());
+    assert!(non_pow2.buffer_capacity() <= 1500);
+    assert!(non_pow2.finish().unwrap().is_none());
+    assert_eq!(non_pow2.buffer_capacity(), 0);
+
+    let mut large = BoundedSseDecoder::new(256 * 1024);
+    let big_wire = format!("data: {}\n\n", "a".repeat(128 * 1024));
+    let frames = large.push_chunk(big_wire.as_bytes()).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].data.len(), 128 * 1024);
+    assert_eq!(large.buffer_capacity(), 0);
+
+    let mut bad_utf8 = BoundedSseDecoder::new(256 * 1024);
+    let mut invalid = vec![b'a'; 80 * 1024];
+    invalid.push(0xff);
+    invalid.extend_from_slice(b"\n\n");
+    assert!(bad_utf8.push_chunk(&invalid).is_err());
+    assert_eq!(bad_utf8.buffer_capacity(), 0);
+
+    let mut bom_empty = BoundedSseDecoder::new(1024);
+    for byte in b"\xef\xbb\xbf\r\n\r\ndata: next\n\n" {
+        let out = bom_empty.push_chunk(&[*byte]).unwrap();
+        if !out.is_empty() {
+            assert_eq!(out[0].data, "next");
+        }
+    }
+    let mut bom_only_eof = BoundedSseDecoder::new(1024);
+    assert!(bom_only_eof.push_chunk(b"\xef\xbb\xbf").unwrap().is_empty());
+    assert!(bom_only_eof.finish().unwrap().is_none());
+}
+
+#[test]
 fn opencode_descriptors_lock_console_and_go_origins_and_keys() {
     // Console and Go must stay registered; other OpenCode lanes may coexist in the list.
     assert!(OPENCODE_DESCRIPTORS.len() >= 2);

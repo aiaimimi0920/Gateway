@@ -20,7 +20,7 @@ use futures::Stream;
 mod archive;
 mod completion;
 mod model_declaration;
-mod observation;
+pub(crate) mod observation;
 mod responses_terminal;
 pub(crate) use responses_terminal::tap as observe_responses_terminal;
 mod usage;

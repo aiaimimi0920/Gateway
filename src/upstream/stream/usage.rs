@@ -12,6 +12,8 @@ use crate::protocol::canonical::TokenUsage;
 use super::observation::{BoundaryRule, ObservationLine, ObservationLines};
 use super::{NativeResponsesObserver, ObservationScope};
 
+const MAX_RETAINED_BUFFER_BYTES: usize = 64 * 1024;
+
 struct UsageTappedStream<E> {
     inner: Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>,
     capture: SseUsageCapture,
@@ -22,8 +24,10 @@ struct SseUsageCapture {
     scope: ObservationScope,
     latest_usage: Arc<Mutex<Option<TokenUsage>>>,
     lines: ObservationLines,
-    pending_event: Option<String>,
-    pending_data_lines: Vec<String>,
+    pending_event: String,
+    has_event: bool,
+    pending_data: String,
+    has_data: bool,
     prompt_tokens: Option<u64>,
     completion_tokens: Option<u64>,
     reported_total_tokens: Option<u64>,
@@ -117,8 +121,10 @@ impl SseUsageCapture {
             scope: ObservationScope::Generic,
             latest_usage,
             lines: ObservationLines::default(),
-            pending_event: None,
-            pending_data_lines: Vec::new(),
+            pending_event: String::new(),
+            has_event: false,
+            pending_data: String::new(),
+            has_data: false,
             prompt_tokens: None,
             completion_tokens: None,
             reported_total_tokens: None,
@@ -133,10 +139,7 @@ impl SseUsageCapture {
         let mut lines = std::mem::take(&mut self.lines);
         lines.feed(chunk, BoundaryRule::Empty, |line| match line {
             ObservationLine::Text(line) => self.process_line(line),
-            ObservationLine::Reset => {
-                self.pending_event = None;
-                self.pending_data_lines = Vec::new();
-            }
+            ObservationLine::Reset => self.reset_pending(),
         });
         self.lines = lines;
     }
@@ -148,40 +151,58 @@ impl SseUsageCapture {
         }
 
         if let Some(event) = line.strip_prefix("event:") {
-            self.pending_event = Some(event.trim().to_string());
+            self.pending_event.clear();
+            self.pending_event.push_str(event.trim());
+            self.has_event = true;
             return;
         }
 
         if let Some(data) = line.strip_prefix("data:") {
-            self.pending_data_lines.push(data.trim_start().to_string());
+            if self.has_data {
+                self.pending_data.push('\n');
+            }
+            self.pending_data.push_str(data.trim_start());
+            self.has_data = true;
+        }
+    }
+
+    fn reset_pending(&mut self) {
+        self.has_event = false;
+        self.pending_event.clear();
+        if self.pending_event.capacity() > MAX_RETAINED_BUFFER_BYTES {
+            self.pending_event = String::new();
+        }
+        self.has_data = false;
+        self.pending_data.clear();
+        if self.pending_data.capacity() > MAX_RETAINED_BUFFER_BYTES {
+            self.pending_data = String::new();
         }
     }
 
     fn finish_event(&mut self) {
-        if self.pending_event.is_none() && self.pending_data_lines.is_empty() {
+        if !self.has_event && !self.has_data {
             return;
         }
+        self.process_event();
+        self.reset_pending();
+    }
 
-        let event = self.pending_event.take();
-        let data = self.pending_data_lines.join("\n");
-        self.pending_data_lines.clear();
-
+    fn process_event(&mut self) {
+        let data = self.pending_data.as_str();
         if data.is_empty() || data == "[DONE]" {
             return;
         }
+        let event = self.has_event.then_some(self.pending_event.as_str());
 
         // Fast-path skip before allocating a full serde_json::Value DOM on ordinary content deltas.
         match self.scope {
             ObservationScope::NativeResponses(_) => {
-                if !matches!(
-                    event.as_deref(),
-                    Some("response.completed" | "response.incomplete")
-                ) {
+                if !matches!(event, Some("response.completed" | "response.incomplete")) {
                     return;
                 }
             }
             ObservationScope::Messages => {
-                if !matches!(event.as_deref(), Some("message_start" | "message_delta")) {
+                if !matches!(event, Some("message_start" | "message_delta")) {
                     return;
                 }
             }
@@ -192,15 +213,17 @@ impl SseUsageCapture {
             }
         }
 
-        let Ok(value) = serde_json::from_str::<Value>(&data) else {
+        let is_message_start = event == Some("message_start");
+        let is_message_delta = event == Some("message_delta");
+        let is_responses_terminal =
+            matches!(event, Some("response.completed" | "response.incomplete"));
+
+        let Ok(value) = serde_json::from_str::<Value>(data) else {
             return;
         };
 
         if let ObservationScope::NativeResponses(observe) = self.scope {
-            if matches!(
-                event.as_deref(),
-                Some("response.completed" | "response.incomplete")
-            ) {
+            if is_responses_terminal {
                 let (usage, _) = observe(&value["response"]);
                 if let Ok(mut latest) = self.latest_usage.lock() {
                     *latest = usage;
@@ -209,11 +232,12 @@ impl SseUsageCapture {
             return;
         }
         if matches!(self.scope, ObservationScope::Messages) {
-            let start = event.as_deref() == Some("message_start");
-            let raw = match event.as_deref() {
-                Some("message_start") => &value["message"]["usage"],
-                Some("message_delta") => &value["usage"],
-                _ => return,
+            let raw = if is_message_start {
+                &value["message"]["usage"]
+            } else if is_message_delta {
+                &value["usage"]
+            } else {
+                return;
             };
             let mut counters = serde_json::Map::new();
             for key in [
@@ -226,11 +250,11 @@ impl SseUsageCapture {
                     counters.insert(key.into(), n.into());
                 }
             }
-            self.observe_usage(&Value::Object(counters), start);
+            self.observe_usage(&Value::Object(counters), is_message_start);
             return;
         }
 
-        if event.as_deref() == Some("message_start") {
+        if is_message_start {
             if let Some(raw) = value
                 .get("message")
                 .and_then(|message| message.get("usage"))

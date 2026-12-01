@@ -7,9 +7,7 @@ use bytes::Bytes;
 use futures::Stream;
 use serde_json::Value;
 
-use crate::protocol::sse_parse::{parse_sse_line, SseParseState};
-
-use super::observation::{BoundaryRule, ObservationLine, ObservationLines};
+use super::observation::{BoundaryRule, ObservationLine, ObservationLines, SseFrameBuffer};
 use super::{NativeResponsesObserver, ObservationScope};
 
 struct CompletionSemanticsTappedStream<E> {
@@ -22,7 +20,7 @@ struct SseCompletionSemanticsCapture {
     scope: ObservationScope,
     latest_completion_semantics: Arc<Mutex<Option<String>>>,
     lines: ObservationLines,
-    parser: SseParseState,
+    parser: SseFrameBuffer,
 }
 
 pub fn tap_sse_completion_semantics(
@@ -114,24 +112,26 @@ impl SseCompletionSemanticsCapture {
             scope: ObservationScope::Generic,
             latest_completion_semantics,
             lines: ObservationLines::default(),
-            parser: SseParseState::new(),
+            parser: SseFrameBuffer::default(),
         }
     }
 
     fn feed(&mut self, chunk: &Bytes) {
         let mut lines = std::mem::take(&mut self.lines);
+        let mut parser = std::mem::take(&mut self.parser);
         lines.feed(
             chunk,
             BoundaryRule::TrimCarriageReturns,
             |line| match line {
                 ObservationLine::Text(line) => {
-                    if let Some(frame) = parse_sse_line(line, &mut self.parser) {
-                        self.process_frame(frame.event_name.as_deref(), &frame.data);
-                    }
+                    parser.feed_line(line, |event_name, data| {
+                        self.process_frame(event_name, data);
+                    });
                 }
-                ObservationLine::Reset => self.parser = SseParseState::new(),
+                ObservationLine::Reset => parser.reset(),
             },
         );
+        self.parser = parser;
         self.lines = lines;
     }
 
@@ -287,11 +287,11 @@ fn map_completion_reason(value: &str) -> Option<&'static str> {
 }
 
 fn contains_non_null_finish_reason(data: &str) -> bool {
-    const NEEDLE: &[u8] = b"\"finish_reason\"";
-    let mut rest = data.as_bytes();
-    while let Some(pos) = rest.windows(NEEDLE.len()).position(|w| w == NEEDLE) {
+    const NEEDLE: &str = "\"finish_reason\"";
+    let mut rest = data;
+    while let Some(pos) = rest.find(NEEDLE) {
         let after_key = &rest[pos + NEEDLE.len()..];
-        let after_ws = after_key.trim_ascii_start();
+        let after_ws = after_key.as_bytes().trim_ascii_start();
         if let Some(after_colon) = after_ws.strip_prefix(b":") {
             let value = after_colon.trim_ascii_start();
             let is_null = value.strip_prefix(b"null").is_some_and(|tail| {

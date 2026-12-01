@@ -1,5 +1,8 @@
 //! Bounded incremental Server-Sent Events (SSE) frame decoder for streaming provider adapters.
 
+const MAX_RETAINED_BUFFER_BYTES: usize = 64 * 1024;
+const MIN_BUFFER_GROWTH_BYTES: usize = 1024;
+
 /// Parsed SSE event frame with optional `event:` type and joined `data:` payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SseEventFrame {
@@ -31,13 +34,26 @@ impl BoundedSseDecoder {
         while offset < chunk.len() {
             let room = self.max_buffer_bytes.saturating_sub(self.buffer.len());
             let take = (chunk.len() - offset).min(room.max(1));
-            if self.buffer.len().saturating_add(take) > self.max_buffer_bytes {
-                self.buffer.clear();
+            let required = self.buffer.len().saturating_add(take);
+            if required > self.max_buffer_bytes {
+                self.buffer = Vec::new();
                 self.stream_start = false;
                 return Err(format!(
                     "SSE frame exceeded maximum buffer of {} bytes",
                     self.max_buffer_bytes
                 ));
+            }
+            if required > self.buffer.capacity() {
+                let target = self
+                    .buffer
+                    .capacity()
+                    .saturating_mul(2)
+                    .max(MIN_BUFFER_GROWTH_BYTES)
+                    .max(required)
+                    .min(self.max_buffer_bytes);
+                self.buffer
+                    .try_reserve_exact(target.saturating_sub(self.buffer.len()))
+                    .map_err(|err| format!("failed to reserve SSE frame buffer: {err}"))?;
             }
             // Only a delimiter straddling this append can start in old bytes.
             // The longest supported delimiter is CRLF CRLF (four bytes).
@@ -58,13 +74,16 @@ impl BoundedSseDecoder {
                     Ok(Some(frame)) => frames.push(frame),
                     Ok(None) => {}
                     Err(err) => {
-                        self.buffer.clear();
+                        self.buffer = Vec::new();
                         return Err(err);
                     }
                 }
             }
             if consumed > 0 {
                 self.buffer.drain(..consumed);
+                if self.buffer.is_empty() && self.buffer.capacity() > MAX_RETAINED_BUFFER_BYTES {
+                    self.buffer = Vec::new();
+                }
             }
         }
         Ok(frames)
@@ -78,27 +97,29 @@ impl BoundedSseDecoder {
         let raw = std::mem::take(&mut self.buffer);
         parse_raw_frame(&raw, std::mem::take(&mut self.stream_start))
     }
+
+    #[cfg(test)]
+    pub(crate) fn buffer_capacity(&self) -> usize {
+        self.buffer.capacity()
+    }
 }
 
 fn find_frame_boundary(buf: &[u8]) -> Option<(usize, usize)> {
     let mut idx = 0;
-    while idx + 1 < buf.len() {
-        if buf[idx] == b'\n' {
-            if buf[idx + 1] == b'\n' {
-                return Some((idx, 2));
+    while let Some(rel) = buf[idx..].iter().position(|&b| b == b'\n') {
+        let pos = idx + rel;
+        let cr_before = pos > 0 && buf[pos - 1] == b'\r';
+        if pos + 1 < buf.len() {
+            if buf[pos + 1] == b'\n' {
+                let frame_end = pos - usize::from(cr_before);
+                return Some((frame_end, 2 + usize::from(cr_before)));
             }
-            if idx + 2 < buf.len() && buf[idx + 1] == b'\r' && buf[idx + 2] == b'\n' {
-                return Some((idx, 3));
-            }
-        } else if buf[idx] == b'\r' && buf[idx + 1] == b'\n' && idx + 2 < buf.len() {
-            if buf[idx + 2] == b'\n' {
-                return Some((idx, 3));
-            }
-            if idx + 3 < buf.len() && buf[idx + 2] == b'\r' && buf[idx + 3] == b'\n' {
-                return Some((idx, 4));
+            if pos + 2 < buf.len() && buf[pos + 1] == b'\r' && buf[pos + 2] == b'\n' {
+                let frame_end = pos - usize::from(cr_before);
+                return Some((frame_end, 3 + usize::from(cr_before)));
             }
         }
-        idx += 1;
+        idx = pos + 1;
     }
     None
 }
@@ -112,7 +133,7 @@ fn parse_raw_frame(raw: &[u8], stream_start: bool) -> Result<Option<SseEventFram
     };
     let text = std::str::from_utf8(raw).map_err(|_| "invalid UTF-8 in SSE frame".to_string())?;
     let mut event_name: Option<String> = None;
-    let mut data_lines: Vec<&str> = Vec::new();
+    let mut data: Option<String> = None;
     for raw_line in text.split('\n') {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
         if line.is_empty() || line.starts_with(':') {
@@ -124,15 +145,22 @@ fn parse_raw_frame(raw: &[u8], stream_start: bool) -> Result<Option<SseEventFram
         };
         match field {
             "event" => event_name = Some(value.to_string()),
-            "data" => data_lines.push(value),
+            "data" => match &mut data {
+                Some(existing) => {
+                    existing.reserve(1 + value.len());
+                    existing.push('\n');
+                    existing.push_str(value);
+                }
+                None => data = Some(value.to_string()),
+            },
             _ => {}
         }
     }
-    if event_name.is_none() && data_lines.is_empty() {
+    if event_name.is_none() && data.is_none() {
         return Ok(None);
     }
     Ok(Some(SseEventFrame {
         event: event_name,
-        data: data_lines.join("\n"),
+        data: data.unwrap_or_default(),
     }))
 }
