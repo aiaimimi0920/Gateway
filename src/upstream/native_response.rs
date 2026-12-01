@@ -48,10 +48,13 @@ pub(super) async fn success(
         return Ok(response);
     }
     let status = response.status().as_u16();
+    let target = (status == 400).then(|| response.url().to_string());
     let delay = retry_after_from_headers(response.headers(), std::time::SystemTime::now());
     let body = read(response, provider).await?;
-    Err(
-        classify_upstream_error(status, &String::from_utf8_lossy(&body), Some(provider))
-            .with_retry_after_ms(delay),
-    )
+    let error = classify_upstream_error(status, &String::from_utf8_lossy(&body), Some(provider))
+        .with_retry_after_ms(delay);
+    if let Some(url) = target {
+        super::web_search_compat::observe_http(&url, status, &error);
+    }
+    Err(error)
 }

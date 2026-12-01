@@ -209,6 +209,9 @@ impl ProviderAttemptGate {
                     return connect_recovery.remember(error)
                         && self.request_budget.allow_connect_readmission(error);
                 }
+                if crate::upstream::web_search_compat::take_retry(error) {
+                    return self.request_budget.allow_search_readmission();
+                }
                 attempt < replay_retries
                     && should_retry(error, &policy)
                     && if error.kind == crate::error::ErrorKind::ModelCapacity {

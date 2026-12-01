@@ -46,6 +46,7 @@ struct State {
     capacity_readmission_at: u32,
     connect_readmission_at: u32,
     connect_readmissions: u32,
+    search_readmitted: bool,
 }
 
 /// Conservatively disallow replay for create operations or any tool-bearing request.
@@ -107,11 +108,27 @@ impl RequestBudget {
             capacity_readmission_at: 0,
             connect_readmission_at: 0,
             connect_readmissions: 0,
+            search_readmitted: false,
         })))
     }
 
     pub fn attempts(&self) -> u32 {
         self.0.lock().attempts
+    }
+
+    /// One extra, metered send after an explicit rejection before generation; never reset the deadline.
+    pub(crate) fn allow_search_readmission(&self) -> bool {
+        let mut s = self.0.lock();
+        if s.search_readmitted
+            || s.attempts == 0
+            || s.attempts >= MAX_REQUEST_ATTEMPTS
+            || check_lifetime(&mut s).is_err()
+        {
+            return false;
+        }
+        s.search_readmitted = true;
+        s.max_attempts = s.max_attempts.max(s.attempts + 1);
+        true
     }
 
     pub fn remaining_attempts(&self) -> u32 {

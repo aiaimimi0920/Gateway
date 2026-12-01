@@ -10,6 +10,7 @@ pub(crate) async fn classify_response_error(
     body_label: &'static str,
 ) -> GatewayError {
     let status = response.status().as_u16();
+    let target = (status == 400).then(|| response.uri().to_string());
     let delay = retry_after_from_headers(response.headers(), SystemTime::now());
     let body =
         match collect_bounded_upstream_charset_text_with_provider(response, body_label, provider)
@@ -28,7 +29,11 @@ pub(crate) async fn classify_response_error(
             }
             Err(_) => String::from("<unreadable body>"),
         };
-    classify_upstream_error(status, &body, Some(provider)).with_retry_after_ms(delay)
+    let error = classify_upstream_error(status, &body, Some(provider)).with_retry_after_ms(delay);
+    if let Some(url) = target {
+        super::web_search_compat::observe_http(&url, status, &error);
+    }
+    error
 }
 
 #[cfg(test)]

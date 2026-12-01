@@ -26,6 +26,7 @@
 ### HTTP 与 JSON 字节保留规则
 - **零侵入原字节复用**：入站读取有界 `Bytes` 并拒绝重复 JSON 键；当最终 `RequestPlan` JSON 与入站 JSON 语义完全相等时直接发送原始字节，不在外发 JSON 中塞入内部标记。
 - **工具参数与空工具保护**：出站 `input` 仅将 `function_call.arguments` 的非字符串值规范化为 JSON 字符串；空 `tools: []` 不触发 XML 工具注入转换，完整保留 `developer`、`prompt_cache_key`、`client_metadata` 等原生字段。
+- **按上游实测学习可选搜索能力**：OpenAI 兼容 Responses 首次照常发送 `web_search`。只有实际发送了该声明，且目标 HTTP 端点明确返回 `400 unsupported_web_search` 或对应 `tools[N].type` 的反序列化拒绝时，才记住该服务站、API 基址、Responses 路径和实际模型。不硬编码域名或模型。若搜索可选，当前请求重新经过发送准入，在同一凭据上去掉该声明与条件来源字段重发一次，后续请求直接适配；`function`（即使同名）、`namespace`、历史和客户端配置不变。强制搜索或搜索历史不可省略，不重发。普通 400、网络故障和 SSE/WS 帧内错误不作为能力证据。记录仅在本进程保存，最多 1024 项、24 小时到期，到期或重启后重新探测。
 - **白名单请求头与顺序**：保留原始 query（≤8 KiB）及合法的原生 Codex `User-Agent/Originator`、session/thread/turn 状态头、`x-openai-subagent`、`x-openai-internal-codex-residency`、`x-codex-parent-thread-id`、`x-codex-routing-hint`、`x-openai-memgen-request`；不注入浏览器 `sec-ch-ua` / `sec-fetch` 默认头，不泄露本地 `x-request-id` 或入站鉴权头。
 - **连接池代际淘汰**：按普通/恢复等待与普通/Cookie 会话隔离惰性连接池；遇到可信原生发送错误后退休当前代际连接池（不影响在途请求，且 `delivery_unknown` 绝不触发业务自动重放）。
 

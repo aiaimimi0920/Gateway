@@ -6,6 +6,10 @@ pub(super) async fn read(
     req: &CanonicalRelayRequest,
     model: &str,
     provider: &str,
+    opencode_renames: Option<(
+        crate::protocol::opencode::free_tier::Wire,
+        crate::protocol::opencode::free_tier::ToolRenames,
+    )>,
 ) -> Result<CanonicalRelayResponse, GatewayError> {
     if crate::protocol::luma_inference::owns_payload(payload) {
         return crate::protocol::luma_inference::read_response(response).await;
@@ -28,16 +32,33 @@ pub(super) async fn read(
     if crate::protocol::amd_radeon::owns_payload(payload) {
         return crate::protocol::amd_radeon::read_response(response).await;
     }
-    if crate::protocol::opencode::messages::selected(payload, req.endpoint_kind) {
-        let body = crate::protocol::opencode::messages::read(response).await?;
-        return crate::protocol::anthropic::unpack_anthropic_response(&body);
-    }
-    if crate::protocol::opencode::responses::selected(payload, req.endpoint_kind) {
-        let body = crate::protocol::opencode::responses::read(response).await?;
-        return responses::unpack_responses_response(&body);
-    }
     if crate::protocol::opencode::owns_payload(payload) {
-        return crate::protocol::opencode::read_response(response).await;
+        // 免费层把调用方工具改写成线上别名；这里用本请求的映射还原。
+        let renames = opencode_renames;
+        if crate::protocol::opencode::messages::selected(payload, req.endpoint_kind) {
+            let body = crate::protocol::opencode::messages::read(response).await?;
+            let body = crate::protocol::opencode::restore_free_tier_value(
+                body,
+                crate::protocol::opencode::free_tier::Wire::Messages,
+                renames,
+            );
+            return crate::protocol::anthropic::unpack_anthropic_response(&body);
+        }
+        if crate::protocol::opencode::responses::selected(payload, req.endpoint_kind) {
+            let body = crate::protocol::opencode::responses::read(response).await?;
+            let body = crate::protocol::opencode::restore_free_tier_value(
+                body,
+                crate::protocol::opencode::free_tier::Wire::Responses,
+                renames,
+            );
+            return responses::unpack_responses_response(&body);
+        }
+        let response = crate::protocol::opencode::read_response(response).await?;
+        return Ok(crate::protocol::opencode::restore_free_tier_canonical(
+            response,
+            crate::protocol::opencode::free_tier::Wire::Chat,
+            renames,
+        ));
     }
     if crate::protocol::qwen::workspace_api::owns_payload(payload) {
         // The workspace product always speaks Chat, independently of the caller's endpoint.

@@ -519,10 +519,10 @@ impl UpstreamClient {
 
         debug!(url = %plan.url, model, "sending upstream request");
 
-        let response = self
-            .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
-            .send()
-            .await?;
+        let mut pending =
+            self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?;
+        let opencode_renames = pending.take_opencode_renames();
+        let response = pending.send().await?;
 
         if !response.status().is_success() {
             return Err(crate::upstream::response_error::classify_response_error(
@@ -533,6 +533,7 @@ impl UpstreamClient {
             .await);
         }
 
-        super::buffered_response::read(response, payload, req, model, &provider).await
+        super::buffered_response::read(response, payload, req, model, &provider, opencode_renames)
+            .await
     }
 }

@@ -4,22 +4,37 @@ use std::{collections::HashMap, pin::Pin};
 
 type BoxByteStream<E> = Pin<Box<dyn futures::Stream<Item = Result<bytes::Bytes, E>> + Send>>;
 
-/// Resolve the OpenCode CLI identity once, frame the headers, and return a body-aligned plan
-/// when the Responses cache key differs from the CLI rule. Non-OpenCode payloads are untouched.
+/// Framed request plus the request-local tool rename table the response side needs.
+#[derive(Debug, Default)]
+pub(crate) struct Framed {
+    pub(crate) plan: Option<RequestPlan>,
+    /// 仅匿名免费层且调用方带工具时存在；只在内存中随本次传输传递，绝不进请求头。
+    pub(crate) renames: Option<free_tier::Renames>,
+}
+
+/// Resolve the OpenCode CLI identity once, frame the headers, and return the framed plan
+/// plus any free-tier tool rename table. Non-OpenCode payloads are untouched.
 pub fn finalize(
     payload: &ProviderAccountPayload,
     plan: &RequestPlan,
     headers: &mut rquest::header::HeaderMap,
     context: Option<&HashMap<String, String>>,
-) -> Result<Option<RequestPlan>, GatewayError> {
+) -> Result<Framed, GatewayError> {
     if !owns_payload(payload) {
-        return Ok(None);
+        return Ok(Framed::default());
     }
     validate_plan(payload, plan)?;
     let identity = cli_identity::Identity::resolve(plan, context);
     cli_identity::apply(headers, &identity, plan.response_kind, &payload.api_key)?;
     let body = plan.body.as_ref().ok_or_else(invalid)?;
     let aligned = cli_identity::align_body(plan.response_kind, &identity, body);
+    let replan = |body: serde_json::Value| RequestPlan {
+        method: plan.method.clone(),
+        url: plan.url.clone(),
+        query: plan.query.clone(),
+        body: Some(body),
+        response_kind: plan.response_kind,
+    };
 
     // 免费层（anonymous public tier）：上游门禁只放行官方 CLI 形状。这里覆写
     // 鉴权与 project 头，并把 body 改写成官方提示词/工具清单/流式形状，否则
@@ -32,23 +47,23 @@ pub fn finalize(
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        free_tier::apply(plan.response_kind, &mut rewritten, &model);
-        return Ok(Some(RequestPlan {
-            method: plan.method.clone(),
-            url: plan.url.clone(),
-            query: plan.query.clone(),
-            body: Some(rewritten),
-            response_kind: plan.response_kind,
-        }));
+        let rewrite = free_tier::apply(plan.response_kind, &mut rewritten, &model);
+        // 响应侧只按端点选择还原位置；Embeddings 不走免费层改写，映射不参与。
+        let wire = match plan.response_kind {
+            EndpointKind::Messages => free_tier::Wire::Messages,
+            EndpointKind::Responses => free_tier::Wire::Responses,
+            _ => free_tier::Wire::Chat,
+        };
+        return Ok(Framed {
+            plan: Some(replan(rewritten)),
+            renames: rewrite.renames(wire),
+        });
     }
 
-    Ok(aligned.map(|body| RequestPlan {
-        method: plan.method.clone(),
-        url: plan.url.clone(),
-        query: plan.query.clone(),
-        body: Some(body),
-        response_kind: plan.response_kind,
-    }))
+    Ok(Framed {
+        plan: aligned.map(replan),
+        renames: None,
+    })
 }
 
 pub(crate) fn guard_stream<E>(

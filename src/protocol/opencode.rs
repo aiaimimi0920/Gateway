@@ -125,6 +125,7 @@ pub fn product_for_preset(preset: Option<&str>) -> Option<Product> {
     match preset? {
         METERED_PRESET => Some(Product::Metered),
         GO_PRESET => Some(Product::Go),
+        FREE_PRESET => Some(Product::Free),
         _ => None,
     }
 }
@@ -133,6 +134,7 @@ pub fn product_for_auth_mode(mode: Option<&str>) -> Option<Product> {
     match mode? {
         METERED_AUTH_MODE => Some(Product::Metered),
         GO_AUTH_MODE => Some(Product::Go),
+        FREE_AUTH_MODE => Some(Product::Free),
         _ => None,
     }
 }
@@ -382,13 +384,14 @@ pub(crate) async fn execute_native(
         EndpointKind::Responses => responses::plan(payload, req, model, false)?,
         _ => return Err(invalid()),
     };
-    let response = client
-        .send_profiled_plan_with_context(
-            payload,
-            &plan,
-            rquest::header::HeaderMap::new(),
-            extra_headers,
-        )?
+    let mut pending = client.send_profiled_plan_with_context(
+        payload,
+        &plan,
+        rquest::header::HeaderMap::new(),
+        extra_headers,
+    )?;
+    let renames = pending.take_opencode_renames();
+    let response = pending
         .send()
         .await
         .map_err(|_| response_error().with_code("opencode_transport_failed"))?;
@@ -400,12 +403,67 @@ pub(crate) async fn execute_native(
         )
         .await);
     }
-    match req.endpoint_kind {
-        EndpointKind::ChatCompletions => chat::read_native(response).await,
-        EndpointKind::Messages => messages::read(response).await,
-        EndpointKind::Responses => responses::read(response).await,
+    let wire = match req.endpoint_kind {
+        EndpointKind::ChatCompletions => free_tier::Wire::Chat,
+        EndpointKind::Messages => free_tier::Wire::Messages,
+        EndpointKind::Responses => free_tier::Wire::Responses,
         _ => unreachable!("OpenCode native plan accepts only Chat, Messages, and Responses"),
+    };
+    let body = restore_free_tier(
+        match req.endpoint_kind {
+            EndpointKind::ChatCompletions => chat::read_native(response).await,
+            EndpointKind::Messages => messages::read(response).await,
+            EndpointKind::Responses => responses::read(response).await,
+            _ => unreachable!("OpenCode native plan accepts only Chat, Messages, and Responses"),
+        },
+        wire,
+        renames,
+    );
+    body
+}
+
+/// 已解析 JSON 响应的别名还原；无映射时原样返回。
+pub(crate) fn restore_free_tier_value(
+    mut body: serde_json::Value,
+    wire: free_tier::Wire,
+    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
+) -> serde_json::Value {
+    if let Some((_, table)) = renames {
+        free_tier::aliases::restore_json(wire, &table, &mut body);
     }
+    body
+}
+
+/// 免费层响应里工具名是 `mcp_*` 别名；在交给调用方前还原成原名。
+pub(crate) fn restore_free_tier(
+    body: Result<serde_json::Value, GatewayError>,
+    wire: free_tier::Wire,
+    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
+) -> Result<serde_json::Value, GatewayError> {
+    body.map(|body| restore_free_tier_value(body, wire, renames))
+}
+
+/// 通用 buffered 路径的还原：在规范响应的工具名位置上换回原名。
+pub(crate) fn restore_free_tier_canonical(
+    mut response: crate::protocol::canonical::CanonicalRelayResponse,
+    wire: free_tier::Wire,
+    renames: Option<(free_tier::Wire, free_tier::ToolRenames)>,
+) -> crate::protocol::canonical::CanonicalRelayResponse {
+    let Some((_, table)) = renames else {
+        return response;
+    };
+    for call in &mut response.tool_calls {
+        if let Some(name) = call.name.take() {
+            call.name = Some(table.resolve(&name).unwrap_or(&name).to_owned());
+        }
+    }
+    let mut value = serde_json::to_value(&response).unwrap_or(serde_json::Value::Null);
+    if free_tier::aliases::restore_json(wire, &table, &mut value) {
+        if let Ok(restored) = serde_json::from_value(value) {
+            response = restored;
+        }
+    }
+    response
 }
 
 pub(crate) async fn read_response(
