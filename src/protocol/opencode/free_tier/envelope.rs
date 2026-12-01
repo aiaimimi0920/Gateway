@@ -17,40 +17,30 @@ pub(crate) fn official_manifest() -> &'static Map<String, Value> {
         serde_json::from_str::<Map<String, Value>>(OFFICIAL_TOOLS_JSON).unwrap_or_default()
     })
 }
-/// 第一条 system/developer 消息的下标与正文；没有时返回空下标与空正文。
-pub(crate) fn first_system_text(object: &Map<String, Value>) -> (Option<usize>, String) {
-    let Some(Value::Array(messages)) = object.get("messages") else {
-        return (None, String::new());
-    };
-    let index = messages.iter().position(|message| {
-        matches!(
-            message.get("role").and_then(Value::as_str),
-            Some("system") | Some("developer")
-        )
-    });
-    match index {
-        Some(index) => (Some(index), text_of(&messages[index]["content"])),
-        None => (None, String::new()),
-    }
-}
-
-/// 把合并后的系统正文写回原位置；缺省时插到消息数组最前。
-pub(crate) fn write_system_message(
-    object: &mut Map<String, Value>,
-    index: Option<usize>,
-    text: String,
-) {
+/// 在首个高优先级消息中前置正文，保留角色、数组和原有块属性。
+pub(crate) fn prepend_chat_system(object: &mut Map<String, Value>, preamble: &str) {
     let Some(Value::Array(messages)) = object.get_mut("messages") else {
         return;
     };
-    match index {
-        Some(index) => {
-            if let Some(Value::Object(map)) = messages.get_mut(index) {
-                map.insert("role".to_owned(), Value::String("system".to_owned()));
-                map.insert("content".to_owned(), Value::String(text));
-            }
-        }
-        None => messages.insert(0, json!({ "role": "system", "content": text })),
+    if let Some(message) = messages
+        .iter_mut()
+        .find(|m| matches!(m["role"].as_str(), Some("system" | "developer")))
+    {
+        prepend_text(&mut message["content"], preamble);
+    } else {
+        messages.insert(0, json!({"role":"system", "content":preamble}));
+    }
+}
+
+/// 数组前插独立文本块；只读原块以判断重复，不压平原块。
+pub(crate) fn prepend_text(value: &mut Value, preamble: &str) {
+    if text_of(value).trim_start().starts_with(PROMPT_MARKER) {
+        return;
+    }
+    if let Value::Array(blocks) = value {
+        blocks.insert(0, json!({"type":"text", "text":preamble}));
+    } else {
+        *value = Value::String(combine_preamble(preamble, &text_of(value)));
     }
 }
 
@@ -81,14 +71,14 @@ pub(crate) fn text_of(value: &Value) -> String {
     }
 }
 
-/// 渲染官方 13 个内置工具的指定形状（OpenAI `function` 包裹 / Anthropic 扁平定义）。
+/// 渲染官方 13 个工具，严格区分 Chat、Responses 和 Messages 的结构。
 pub(crate) fn official_tools(shape: ToolShape) -> Vec<Value> {
     let manifest = official_manifest();
     OFFICIAL_TOOL_NAMES
         .iter()
         .filter_map(|name| manifest.get(*name).map(|entry| (*name, entry)))
         .map(|(name, entry)| match shape {
-            ToolShape::OpenAi => json!({
+            ToolShape::Chat => json!({
                 "type": "function",
                 "function": {
                     "name": name,
@@ -96,7 +86,13 @@ pub(crate) fn official_tools(shape: ToolShape) -> Vec<Value> {
                     "parameters": entry.get("parameters").cloned().unwrap_or(Value::Null),
                 }
             }),
-            ToolShape::Anthropic => json!({
+            ToolShape::Responses => json!({
+                "type": "function",
+                "name": name,
+                "description": entry.get("description").cloned().unwrap_or(Value::Null),
+                "parameters": entry.get("parameters").cloned().unwrap_or(Value::Null),
+            }),
+            ToolShape::Messages => json!({
                 "name": name,
                 "description": entry.get("description").cloned().unwrap_or(Value::Null),
                 "input_schema": entry.get("parameters").cloned().unwrap_or(Value::Null),
@@ -105,14 +101,16 @@ pub(crate) fn official_tools(shape: ToolShape) -> Vec<Value> {
         .collect()
 }
 
-/// 取出工具定义里调用方写的名字；Responses 内置工具没有 `function` 层时回落扁平 `name`。
+/// 取出已通过端点准入的调用方函数名。
 pub(crate) fn tool_name(shape: ToolShape, tool: &Value) -> Option<String> {
     match shape {
-        ToolShape::OpenAi => tool
+        ToolShape::Chat => tool
             .pointer("/function/name")
             .and_then(Value::as_str)
             .map(str::to_owned),
-        ToolShape::Anthropic => tool.get("name").and_then(Value::as_str).map(str::to_owned),
+        ToolShape::Responses | ToolShape::Messages => {
+            tool.get("name").and_then(Value::as_str).map(str::to_owned)
+        }
     }
 }
 

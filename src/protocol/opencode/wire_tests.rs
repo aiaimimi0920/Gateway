@@ -9,6 +9,7 @@ use axum::{
     response::Response,
     Router,
 };
+use futures::StreamExt;
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use std::{
@@ -25,6 +26,9 @@ mod console_wire_tests;
 
 #[path = "cli_parity_tests.rs"]
 mod cli_parity_tests;
+
+#[path = "free_wire_tests.rs"]
+mod free_wire_tests;
 
 pub(super) const PUBLIC_CHAT_MODEL: &str = "kimi-k3";
 pub(super) const PUBLIC_EMB_MODEL: &str = "text-embedding-3-small";
@@ -156,6 +160,10 @@ impl Fixture {
                 {"pattern": PUBLIC_EMB_MODEL, "provider_ids": route_ids, "priority": 10, "enabled": true}
             ]
         });
+        Self::with_routes(peer, doc, &[PUBLIC_CHAT_MODEL, PUBLIC_EMB_MODEL]).await
+    }
+
+    pub(super) async fn with_routes(peer: &MockPeer, doc: Value, models: &[&str]) -> Self {
         let root = std::env::temp_dir().join(format!("opencode-wire-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let mut config = support::test_config();
@@ -183,7 +191,7 @@ impl Fixture {
             json!({
                 "ownerType": "user", "ownerId": "fixture", "resolvedProjectId": "local",
                 "resolvedTenantId": "local", "keyKind": "normal", "publicKeyPrefix": "sk-gw",
-                "displayName": "OpenCode test", "metadata": {"models": [PUBLIC_CHAT_MODEL, PUBLIC_EMB_MODEL]}
+                "displayName": "OpenCode test", "metadata": {"models": models}
             }),
         )
         .await;
@@ -226,6 +234,21 @@ impl Fixture {
         pairs: &[(&str, &str)],
         body: Value,
     ) -> (StatusCode, String) {
+        let (status, bytes, stream_failed) =
+            self.call_stream_with_headers(endpoint, pairs, body).await;
+        let mut text = String::from_utf8(bytes).unwrap();
+        if stream_failed {
+            text.push_str("\n<stream-protocol-error>");
+        }
+        (status, text)
+    }
+
+    pub(super) async fn call_stream_with_headers(
+        &self,
+        endpoint: &str,
+        pairs: &[(&str, &str)],
+        body: Value,
+    ) -> (StatusCode, Vec<u8>, bool) {
         let mut builder = Request::post(format!("/v1/{endpoint}"))
             .header("authorization", format!("Bearer {}", self.token))
             .header("cookie", "foreign=leak")
@@ -238,8 +261,19 @@ impl Fixture {
             .await
             .unwrap();
         let status = resp.status();
-        let bytes = resp.into_body().collect().await.unwrap().to_bytes();
-        (status, String::from_utf8(bytes.to_vec()).unwrap())
+        let mut stream = resp.into_body().into_data_stream();
+        let mut bytes = Vec::new();
+        let mut stream_failed = false;
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(chunk) => bytes.extend_from_slice(&chunk),
+                Err(_) => {
+                    stream_failed = true;
+                    break;
+                }
+            }
+        }
+        (status, bytes, stream_failed)
     }
 
     pub(super) async fn remaining(&self) -> i64 {

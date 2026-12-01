@@ -58,6 +58,11 @@ impl UpstreamClient {
             return crate::protocol::opencode::responses::plan(payload, req, model, stream);
         }
         crate::protocol::opencode::validate_request(payload, req)?;
+        if crate::protocol::opencode::owns_payload(payload)
+            && req.endpoint_kind == EndpointKind::ChatCompletions
+        {
+            return crate::protocol::opencode::chat::plan(payload, req, model, stream);
+        }
         crate::protocol::luma_inference::validate_request(payload, req)?;
         if crate::protocol::sensenova::native_messages::selected(payload, req.endpoint_kind) {
             return crate::protocol::sensenova::native_messages::plan(payload, req, model, stream);

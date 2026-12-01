@@ -60,7 +60,7 @@ fn chat_tool_calls_restore_only_protocol_positions() {
             "message": { "function_call": { "name": alias_for("lookup_weather"), "arguments": "{}" } }
         }]
     });
-    assert!(restore_json(Wire::Chat, &table, &mut frame));
+    assert!(restore_json(Wire::Chat, &table, &mut frame).unwrap());
     assert_eq!(
         frame["choices"][0]["delta"]["tool_calls"][0]["function"]["name"],
         json!(weather)
@@ -76,27 +76,22 @@ fn chat_tool_calls_restore_only_protocol_positions() {
 }
 
 #[test]
-fn responses_restores_function_and_custom_tool_calls() {
+fn responses_restores_only_declared_function_calls() {
     let table = renamed();
     let github = alias_for("mcp__github__create_issue");
     let mut frame = json!({
         "type": "response.output_item.added",
         "output": [
             { "type": "function_call", "name": github, "call_id": "c1" },
-            { "type": "custom_tool_call", "name": github, "call_id": "c2" },
             { "type": "message", "content": [{ "type": "output_text", "text": github }] }
         ]
     });
-    assert!(restore_json(Wire::Responses, &table, &mut frame));
+    assert!(restore_json(Wire::Responses, &table, &mut frame).unwrap());
     assert_eq!(
         frame["output"][0]["name"],
         json!("mcp__github__create_issue")
     );
-    assert_eq!(
-        frame["output"][1]["name"],
-        json!("mcp__github__create_issue")
-    );
-    assert_eq!(frame["output"][2]["content"][0]["text"], json!(github));
+    assert_eq!(frame["output"][1]["content"][0]["text"], json!(github));
 }
 
 #[test]
@@ -110,7 +105,7 @@ fn messages_restores_tool_use_blocks_only() {
             "content": [{ "type": "tool_use", "id": "toolu_1", "name": alias_for(weather), "input": {} }]
         }
     });
-    assert!(restore_json(Wire::Messages, &table, &mut frame));
+    assert!(restore_json(Wire::Messages, &table, &mut frame).unwrap());
     assert_eq!(
         frame["message"]["content"][0]["name"],
         json!("lookup_weather")
@@ -118,19 +113,32 @@ fn messages_restores_tool_use_blocks_only() {
 }
 
 #[test]
-fn absent_alias_leaves_frame_untouched() {
+fn absent_alias_is_rejected() {
     let table = renamed();
     let original = json!({
         "choices": [{ "delta": { "tool_calls": [{ "function": { "name": "edit" } }] } }]
     });
     let mut frame = original.clone();
-    assert!(!restore_json(Wire::Chat, &table, &mut frame));
+    assert!(restore_json(Wire::Chat, &table, &mut frame).is_err());
     assert_eq!(frame, original);
 }
 
 #[test]
-fn fast_path_detects_tool_frames() {
-    assert!(may_carry_tool_name(br#"data: {"tool_calls":[]}"#));
-    assert!(may_carry_tool_name(br#"{"type":"custom_tool_call"}"#));
-    assert!(!may_carry_tool_name(br#"data: {"content":"hello"}"#));
+fn custom_and_hosted_tools_are_not_authorized_by_a_function_alias() {
+    for kind in ["custom_tool_call", "web_search_call", "mcp_call"] {
+        let mut frame = json!({"item":{"type":kind,"name":alias_for("lookup_weather")}});
+        assert!(restore_json(Wire::Responses, &renamed(), &mut frame).is_err());
+    }
+    let mut frame =
+        json!({"content_block":{"type":"server_tool_use","name":alias_for("lookup_weather")}});
+    assert!(restore_json(Wire::Messages, &renamed(), &mut frame).is_err());
+}
+
+#[test]
+fn tool_arguments_are_not_treated_as_protocol_containers() {
+    let input = json!({"type":"tool_use","name":"not_a_call"});
+    let mut frame = json!({"content_block":{"type":"tool_use", "name":alias_for("lookup_weather"), "input":input}});
+    assert!(restore_json(Wire::Messages, &renamed(), &mut frame).unwrap());
+    assert_eq!(frame["content_block"]["input"], input);
+    assert!(frame.get("message").is_none());
 }

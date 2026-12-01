@@ -10,10 +10,12 @@ pub(crate) mod free_tier;
 pub(crate) mod headers;
 pub(crate) mod messages;
 pub(crate) mod responses;
+pub(crate) mod runtime;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(all(test, feature = "line-opencode-official-api"))]
 mod tests;
+mod tools;
 pub(crate) mod usage;
 #[cfg(all(test, feature = "line-opencode-official-api"))]
 mod wire_tests;
@@ -286,6 +288,7 @@ pub fn validate_request(
     let Some(prod) = product(payload) else {
         return Ok(());
     };
+    tools::validate(req.endpoint_kind, req.raw_body.get("tools"))?;
     if prod == Product::Free {
         free_tier::rewrite::validate_choice(req.endpoint_kind, &req.raw_body)?;
     }
@@ -302,7 +305,6 @@ pub fn validate_request(
             .is_some_and(|v| !v.is_null())
         || req.raw_body.get("store").is_some_and(|v| v == true)
         || req.raw_body.get("background").is_some_and(|v| v == true)
-        || req.tools.iter().any(|tool| tool.tool_type != "function")
     {
         return Err(invalid());
     }

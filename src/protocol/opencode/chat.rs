@@ -7,6 +7,44 @@ use crate::protocol::{
 };
 use serde_json::Value;
 
+/// Preserve unchanged native Chat messages, including developer roles and block metadata.
+/// A canonical policy edit always wins over the original wire copy.
+pub(crate) fn plan(
+    payload: &ProviderAccountPayload,
+    req: &CanonicalRelayRequest,
+    model: &str,
+    stream: bool,
+) -> Result<RequestPlan, GatewayError> {
+    validate_request(payload, req)?;
+    let original = req
+        .raw_body
+        .get("messages")
+        .map(|_| openai::normalize_chat_completions(req.raw_body.clone()))
+        .transpose()?;
+    let mut body = openai::pack_chat_with(req, model, stream, |req| {
+        if original.as_ref().is_some_and(|old| {
+            crate::protocol::native_text_request::equal(&req.messages, &old.messages)
+        }) {
+            return req.raw_body["messages"].as_array().unwrap().clone();
+        }
+        req.messages
+            .iter()
+            .map(openai::pack_openai_message)
+            .collect()
+    });
+    crate::upstream::apply_request_profile_body(payload, req, model, &mut body);
+    let prod = product(payload).ok_or_else(invalid)?;
+    let plan = RequestPlan {
+        method: rquest::Method::POST,
+        url: format!("{}/chat/completions", prod.base_url()),
+        query: vec![],
+        body: Some(body),
+        response_kind: EndpointKind::ChatCompletions,
+    };
+    validate_plan(payload, &plan)?;
+    Ok(plan)
+}
+
 pub(super) async fn read_native(response: rquest::Response) -> Result<Value, GatewayError> {
     let bytes =
         crate::protocol::upstream_body::collect_bounded_upstream_body(response, "OpenCode Chat")
@@ -73,3 +111,7 @@ pub(crate) fn observe(body: &Value) -> (Option<TokenUsage>, &'static str) {
     };
     (tokens, finish)
 }
+
+#[cfg(all(test, feature = "line-opencode-official-api"))]
+#[path = "chat_tests.rs"]
+mod tests;

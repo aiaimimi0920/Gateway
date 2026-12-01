@@ -304,7 +304,9 @@ pub fn normalize_audio_transcriptions(body: Value) -> Result<CanonicalRelayReque
 
 fn parse_role(role: &str) -> Result<MessageRole, GatewayError> {
     match role {
-        "system" => Ok(MessageRole::System),
+        // The wire role stays in raw_body for native planners; canonical policies
+        // treat both higher-priority roles like Responses normalization does.
+        "system" | "developer" => Ok(MessageRole::System),
         "user" => Ok(MessageRole::User),
         "assistant" => Ok(MessageRole::Assistant),
         "tool" | "function" => Ok(MessageRole::Tool),

@@ -43,6 +43,7 @@ pub(crate) fn plan(
 }
 
 fn validate_wire(body: &Value) -> Result<(), GatewayError> {
+    tools::validate(EndpointKind::Responses, body.get("tools"))?;
     if ["store", "background"]
         .iter()
         .any(|key| body.get(key).is_some_and(|v| v != false))
@@ -55,11 +56,6 @@ fn validate_wire(body: &Value) -> Result<(), GatewayError> {
         ]
         .iter()
         .any(|key| !body[key].is_null())
-        || body.get("tools").is_some_and(|tools| {
-            tools
-                .as_array()
-                .is_none_or(|items| items.iter().any(|tool| tool["type"] != "function"))
-        })
         || !tool_choice_supported(&body["tool_choice"])
     {
         return Err(invalid());

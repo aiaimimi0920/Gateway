@@ -47,76 +47,49 @@
 
 - 无秘密路由示例：[opencode.routes.sample.json](examples/opencode.routes.sample.json)
 - 当前证据等级：**已实现未实测**（已完成全路由回环线测与前端目录测试；待填入真实 `oc_sk_` Key 后执行在线验收）。
-- 2026-11-30 收口修复：`validate` 此前对 provider 级 payload 也强制 Key 格式，导致 `explicit_credentials_only` 账号池（Key 只在 credentials 上）整份路由编译失败（5 个线测全红）。现在 provider 级允许空 Key，每次发送仍由 `validate_plan` 校验 `oc_sk_`/`sk-` 格式。`test(opencode)` 23/23 通过。
+- provider 级允许空 Key，以支持 `explicit_credentials_only` 账号池；每次付费发送仍由 `validate_plan` 校验 `oc_sk_`/`sk-` 格式。
 - 定向验证命令：
 
 ```powershell
 cargo test -p gateway-provider-kit --locked --offline
-cargo test --locked --offline --lib --no-default-features --features runtime-defaults opencode
+npm run test:rust:fast --prefix scripts -- "test(opencode)"
 npx --prefix apps/desktop vitest run src/features/console/opencodeCatalog.test.ts
 ```
 
-## Anonymous free tier (`opencode-free-api`)
+## 4. 匿名免费层（`opencode-free-api`）
 
-Preset `opencode-free-api` (profile `opencode_free`, auth mode `opencode_public`) targets
-OpenCode's anonymous public lane instead of a paid key:
+预设 `opencode-free-api`（profile `opencode_free`、auth mode `opencode_public`）只用于匿名公开线路，仍为**已实现未实测**。本地 HTTP 回环验证不代表真实上游资格、可用性或已部署。
 
-- Credentials: empty key or the literal `public`. Any real API key is rejected for this
-  product (`valid_opencode_public_token`), so paid secrets can never leak into the
-  anonymous lane.
-- Request headers are overwritten in `protocol::opencode::headers::finalize`:
-  `authorization: Bearer public` for `chat/completions`, `x-api-key: public` for
-  `messages` (with `authorization` removed), plus a fresh random 40-hex
-  `x-opencode-project`.
-- Request bodies are rewritten into the official CLI shape by
-  `protocol::opencode::free_tier`:
-  - official system prompt (`fingerprint/opencode-prompt-v2.txt`) prefixed to the
-    system/instructions field, together with a `<env>` block (model id,
-    `Today's date: Mon Jan 02 2006` UTC, platform) and the skills block.
-    Gateway does not inspect its working directory or invent a caller workspace or Git status;
-  - the 13 official tools from `fingerprint/opencode-tools-v2.json` injected in the
-    provider-native shape (`function` wrappers for chat, `input_schema` for messages);
-  - every caller `function` tool is renamed to
-    `mcp_<12 hex sha256>` (mirroring opencode2api's `renameAndCompleteTools`;
-    `_2`/`_3` suffixes break collisions; a 257th distinct caller name returns
-    `400 opencode_free_tool_limit` before send),
-    even when the name matches an official one; the 13 official tools are always
-    appended after them (non-`function` tool types are rejected before send by
-    `validate_request` / `responses::validate_wire`);
-  - history that already references a caller tool (`tool_calls[].function.name`,
-    `function_call.name`, Responses `input[]` `function_call`/`custom_tool_call`,
-    Messages `tool_use.name`) is rewritten to the same wire alias;
-  - `stream=true`, `stream_options.include_usage=true`,
-    `max_completion_tokens=32000` (chat) / `max_tokens=32000` (messages);
-  - `tool_choice=auto` only when caller tools were renamed and the field was
-    absent. Named tool choices and tool allowlists are rejected before send
-    (`400 opencode_free_tool_choice_unsupported`), not changed to `auto`
-    or bound to an injected tool with the same name.
-- Wiring: `Product::Free` is recognised by `product_for_preset` / `product_for_auth_mode`
-  (`opencode-free-api` / `opencode_public`), so preset-compiled accounts reach the framing,
-  auth-override and response-restore paths; a covered unit test
-  (`opencode_free_tier_frames_a_real_anonymous_request`) drives a real compiled preset
-  account through `build_request_plan` and `headers::finalize`.
-- Verified locally: `cargo test … opencode` passes locally. Real upstream requests are
-  unverified (eligibility gated), so this lane stays `已实现未实测`.
+- **凭据与模型边界**：只接受空 Key 或字面量 `public`，拒绝真实 API Key；只允许 `*-free`、`big-pickle` 模型，付费模型返回 `opencode_anonymous_paid_model`。此线路仅支持手动路由，不注册控制台模型目录探测；模型准入由 `ensure_model_callable` 负责。Console 按量池继续以 `opencode_free_tier_client_restricted` 拒绝免费聊天模型，Go 订阅的免费回退模型规则不变。
+- **请求头**：`headers::finalize` 为 OpenAI 族使用 `authorization: Bearer public`，Messages 只用 `x-api-key: public`（移除 `authorization`），并生成每请求独立的 40 位十六进制 `x-opencode-project`。
+- **协议执行归属**：`protocol::opencode::runtime` 持有单次免费对话的改写计划和工具授权表，发送后包装响应流；通用 `Pending` 不存储 OpenCode 工具别名状态。发送继续经过共享配额边界，Embeddings 不进入免费对话的流式执行分支。
 
-Catalog handling: `opencode-free-api` only accepts OpenCode's official free
-models (`*‑free`, `big-pickle`); paid models return
-`opencode_anonymous_paid_model`. The Console/Go lanes reject those free models on the
-metered lane with `opencode_free_tier_client_restricted`.
+### 请求改写契约
 
-Response side: the aliases are restored before the client sees them, per
-protocol and position only — streaming SSE `data:` frames for Chat
-(`choices[].message|delta.tool_calls[].function.name`, `function_call.name`),
-Responses (`type` in `function_call`/`custom_tool_call` → `name`) and Messages
-(`type:"tool_use"` → `name`).
-Frames that do not parse, exceed 16 MiB, or carry no alias are forwarded
-byte-for-byte (event lines, comments, CRLF, `[DONE]` included); an EOF-stalled
-frame is flushed verbatim rather than dropped.
+`protocol::opencode::free_tier` 沿用已有免费层 CLI 信封：前置静态系统提示、`<env>`（模型、UTC 日期、平台）与 skills，不探查工作目录或编造调用方项目/Git 状态。Chat 保留原 `developer` / `system` 角色、多条系统消息和结构化 `content` 数组；Messages 的 `system` 数组在头部新增文本块，保留原分块及各块 `cache_control` 等属性。canonical 策略已修改的消息优先于原始 wire 副本。
 
-Anonymous inference is stream-only across Chat, Messages, and Responses. A missing or
-false `stream` is rejected locally with `400 opencode_free_chat_stream_required` before
-an upstream request is sent. It neither returns SSE to a JSON caller nor aggregates SSE
-into JSON. Chat streams from non-`codex` clients still run through the normal
-completion guard, so a stream that ends without a terminal event surfaces as an
-error instead of a fabricated answer.
+三端点工具定义分别生成，禁止复用同一 OpenAI 形状：
+
+| 端点 | 调用方工具与注入工具的结构 |
+| --- | --- |
+| Chat Completions | `{"type":"function","function":{"name":"…","parameters":{…}}}` |
+| Responses | `{"type":"function","name":"…","parameters":{…}}`，无嵌套 `function` |
+| Messages | `{"name":"…","input_schema":{…}}`，工具定义不接受 `type` 字段 |
+
+准入共用 `opencode::tools::validate`。Responses 的 `web_search`、`custom`、嵌套 Chat 函数定义，以及其他非函数工具均在发送前拒绝；Messages 也拒绝额外工具类型及非 Anthropic 函数工具；不存在下游伪支持分支。调用方函数改名为 `mcp_<12 hex sha256>`，碰撞追加 `_2` / `_3`；第 257 个不同函数名返回 `400 opencode_free_tool_limit`。13 个静态工具始终追加在调用方工具后，但不授予调用方额外执行权限。历史中 Chat `tool_calls[].function.name` / `function_call.name`、Responses `input[].function_call.name`、Messages `tool_use.name` 同步使用别名，工具参数内的同形字段不参与改写。
+
+三端点均仅在调用方未给出预算时默认 `32000`：Chat 保留 `max_completion_tokens`；仅有旧 `max_tokens` 时迁移其值并移除旧字段；两者都有时以前者为准。Messages 保留 `max_tokens`，Responses 保留 `max_output_tokens`。Chat 同时设置 `stream_options.include_usage=true`。
+
+有调用方工具且未给出 `tool_choice` 时默认 `auto`（Messages 为 `{"type":"auto"}`）；没有调用方工具时强制 `none`（Messages 为 `{"type":"none"}`）。命名选择器与工具 allowlist 在发送前返回 `400 opencode_free_tool_choice_unsupported`，避免绑定到同名注入工具。
+
+### 响应授权与流式边界
+
+空工具表也启用授权校验。只还原协议规定的位置：Chat `choices[].message|delta.tool_calls[].function.name` / `function_call.name`、Responses `function_call.name`、Messages `tool_use.name`。模型若调用注入的静态工具、其他未声明名称或托管/自定义工具，流以协议错误终止，丢弃后续事件，不发成功终态，不重放请求；不得原样泄漏未知调用或伪造正常 `stop`。
+
+Chat 可接受 ID 前导和跨事件名称片段，但在完整别名获授权前有界暂存事件；参数续帧须归属合法调用，Responses 参数事件须引用已登记的函数条目。授权等待缓冲和单个 SSE 帧各限 16 MiB。无效/重复键 JSON、超限帧和 EOF 残帧均报错终止。工具参数仅作为用户数据保留，不递归扫描其内部字段。
+
+无需修改的合法帧保留原始字节，包括 `event`、注释、CRLF 和 `[DONE]`。重写多行 `data:` 事件时合并为一行 JSON，跳过已吸收的数据行，同时保留其他 SSE 字段。传输字节分片不会提前暴露未校验内容。所有三端点仍经过原有完成性 guard；没有成功终态的流不能被当作完整回复。
+
+### 本地验收范围
+
+免费 Chat、Messages、Responses 都是 **stream-only**。`stream` 缺省或为 `false` 时，Router 在发送前返回 `400 opencode_free_chat_stream_required`；不向 JSON 调用方返回 SSE，也不聚合成 JSON。`free_wire_tests` 使用 `build_router` 与本地 HTTP `MockPeer`，覆盖 `normalize → stage_route → stage_send → stream_preflight → guard_stream`：三种完整合法工具流、全部注入工具 Schema、预算与系统块保真、未知/注入工具的失败终止，以及非流式/不支持工具的零发送拒绝。付费 Console/Go 的既有原生 JSON/SSE 回环继续保留。

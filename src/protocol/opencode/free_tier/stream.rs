@@ -5,32 +5,33 @@ use bytes::Bytes;
 use futures::Stream;
 
 use super::aliases::{self, ToolRenames, Wire};
+use crate::protocol::stream_error::ProtocolStreamError;
+#[path = "tool_guard.rs"]
+mod tool_guard;
+use tool_guard::ToolGuard;
 
 type BoxByteStream<E> = Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
 
-pub(crate) fn restore<E: Send + 'static>(
+pub(crate) fn restore<E: From<ProtocolStreamError> + Send + 'static>(
     inner: BoxByteStream<E>,
     wire: Wire,
     aliases: ToolRenames,
 ) -> BoxByteStream<E> {
-    if aliases.is_empty() {
-        return inner;
-    }
     Box::pin(Scanner {
-        inner,
+        inner: Some(inner),
         wire,
         aliases,
+        tools: ToolGuard::default(),
         chunk: Bytes::new(),
         frame: Vec::new(),
+        held: Vec::new(),
         line: Line::Empty,
-        passthrough: false,
         done: false,
-        error: None,
     })
 }
 
-// Enough state to recognize a blank LF/CRLF line, even in passthrough mode.
+// Recognize a blank LF/CRLF line even when transport chunks split a CRLF.
 #[derive(Clone, Copy)]
 enum Line {
     Empty,
@@ -62,10 +63,12 @@ fn data_range(line: &[u8]) -> Option<std::ops::Range<usize>> {
     Some(content.len() - value.len()..content.len())
 }
 
-fn finish(frame: Vec<u8>, wire: Wire, aliases: &ToolRenames) -> Bytes {
-    if !aliases::may_carry_tool_name(&frame) {
-        return frame.into();
-    }
+fn finish(
+    frame: Vec<u8>,
+    wire: Wire,
+    aliases: &ToolRenames,
+    tools: &mut ToolGuard,
+) -> Result<Bytes, ()> {
     let mut data = Vec::new();
     for line in frame.split_inclusive(|&b| b == b'\n') {
         if let Some(range) = data_range(line) {
@@ -73,46 +76,67 @@ fn finish(frame: Vec<u8>, wire: Wire, aliases: &ToolRenames) -> Bytes {
             data.push(b'\n');
         }
     }
-    let Ok(mut json) = serde_json::from_slice(&data) else {
-        return frame.into();
-    };
-    if !aliases::restore_json(wire, aliases, &mut json) {
-        return frame.into();
+    if data == b"[DONE]\n" && tools.pending() {
+        return Err(());
     }
-    let Ok(encoded) = serde_json::to_vec(&json) else {
-        return frame.into();
-    };
-    // Replace the first nonempty data value, keeping all other fields and line
-    // endings in place. Subsequent empty data values are legal JSON whitespace.
+    if data.iter().all(u8::is_ascii_whitespace) || data == b"[DONE]\n" {
+        return Ok(frame.into());
+    }
+    // Parse every frame: escaped JSON keys and duplicate keys must not bypass authorization.
+    let mut json = crate::protocol::unique_json::parse(&data).map_err(|_| ())?;
+    let changed = tools.validate(wire, aliases, &mut json)?;
+    if !aliases::restore_json(wire, aliases, &mut json)? && !changed {
+        return Ok(frame.into());
+    }
+    let encoded = serde_json::to_vec(&json).map_err(|_| ())?;
+    // One rewritten data line absorbs all original data lines; retain other SSE fields.
     let mut encoded = Some(encoded);
     let mut out = Vec::new();
     for line in frame.split_inclusive(|&b| b == b'\n') {
-        if let Some(range) = data_range(line).filter(|r| !r.is_empty()) {
-            out.extend_from_slice(&line[..range.start]);
+        if let Some(range) = data_range(line) {
             if let Some(bytes) = encoded.take() {
+                out.extend_from_slice(b"data: ");
                 out.extend_from_slice(&bytes);
+                out.extend_from_slice(&line[range.end..]);
             }
-            out.extend_from_slice(&line[range.end..]);
         } else {
             out.extend_from_slice(line);
         }
     }
-    out.into()
+    Ok(out.into())
 }
 
 struct Scanner<E> {
-    inner: BoxByteStream<E>,
+    inner: Option<BoxByteStream<E>>,
     wire: Wire,
     aliases: ToolRenames,
+    tools: ToolGuard,
     chunk: Bytes,
     frame: Vec<u8>,
+    // Hold id-only/name-fragment events until every referenced tool name is authorized.
+    held: Vec<u8>,
     line: Line,
-    passthrough: bool,
     done: bool,
-    error: Option<Box<E>>,
 }
 
-impl<E> Stream for Scanner<E> {
+impl<E> Scanner<E> {
+    fn stop(&mut self) {
+        self.inner = None;
+        self.done = true;
+        self.frame.clear();
+        self.held.clear();
+        self.chunk = Bytes::new();
+    }
+}
+
+fn invalid() -> ProtocolStreamError {
+    ProtocolStreamError::classified(
+        "invalid_opencode_stream: undeclared tool call or invalid anonymous SSE frame",
+        crate::protocol::opencode::response_error(),
+    )
+}
+
+impl<E: From<ProtocolStreamError>> Stream for Scanner<E> {
     type Item = Result<Bytes, E>;
 
     fn poll_next(
@@ -120,47 +144,34 @@ impl<E> Stream for Scanner<E> {
         cx: &mut std::task::Context<'_>,
     ) -> Poll<Option<Self::Item>> {
         let s = &mut *self;
-        loop {
+        for _ in 0..32 {
             if s.chunk.is_empty() {
                 if s.done {
-                    return Poll::Ready(s.error.take().map(|error| Err(*error)));
+                    return Poll::Ready(None);
                 }
-                match futures::ready!(s.inner.as_mut().poll_next(cx)) {
+                match futures::ready!(s.inner.as_mut().unwrap().as_mut().poll_next(cx)) {
                     Some(Ok(chunk)) => s.chunk = chunk,
                     Some(Err(e)) => {
-                        s.done = true;
-                        if !s.frame.is_empty() {
-                            s.error = Some(Box::new(e));
-                            return Poll::Ready(Some(Ok(std::mem::take(&mut s.frame).into())));
-                        }
+                        s.stop();
                         return Poll::Ready(Some(Err(e)));
                     }
                     None => {
-                        s.done = true;
-                        return Poll::Ready(
-                            (!s.frame.is_empty()).then(|| Ok(std::mem::take(&mut s.frame).into())),
-                        );
+                        let partial = !s.frame.is_empty() || !s.held.is_empty();
+                        s.stop();
+                        return Poll::Ready(partial.then(|| Err(invalid().into())));
                     }
                 }
                 if s.chunk.is_empty() {
                     continue;
                 }
             }
-            if !s.passthrough && s.frame.len() == MAX_FRAME_BYTES {
-                s.passthrough = true;
-                return Poll::Ready(Some(Ok(std::mem::take(&mut s.frame).into())));
+            if s.frame.len() == MAX_FRAME_BYTES {
+                s.stop();
+                return Poll::Ready(Some(Err(invalid().into())));
             }
-            let n = if s.passthrough {
-                s.chunk.len()
-            } else {
-                s.chunk.len().min(MAX_FRAME_BYTES - s.frame.len())
-            };
+            let n = s.chunk.len().min(MAX_FRAME_BYTES - s.frame.len());
             let boundary = s.chunk[..n].iter().position(|&b| s.line.boundary(b));
             let part = s.chunk.split_to(boundary.map_or(n, |i| i + 1));
-            if s.passthrough {
-                s.passthrough = boundary.is_none();
-                return Poll::Ready(Some(Ok(part)));
-            }
             let needed = s.frame.len() + part.len();
             if needed > s.frame.capacity() {
                 let capacity = needed.next_power_of_two();
@@ -168,13 +179,38 @@ impl<E> Stream for Scanner<E> {
             }
             s.frame.extend_from_slice(&part);
             if boundary.is_some() {
-                return Poll::Ready(Some(Ok(finish(
+                let result = finish(
                     std::mem::take(&mut s.frame),
                     s.wire,
                     &s.aliases,
-                ))));
+                    &mut s.tools,
+                );
+                return Poll::Ready(Some(match result {
+                    Ok(bytes) => {
+                        if s.held.len().saturating_add(bytes.len()) > MAX_FRAME_BYTES {
+                            s.stop();
+                            return Poll::Ready(Some(Err(invalid().into())));
+                        }
+                        if s.tools.pending() {
+                            s.held.extend_from_slice(&bytes);
+                            continue;
+                        }
+                        if s.held.is_empty() {
+                            Ok(bytes)
+                        } else {
+                            s.held.extend_from_slice(&bytes);
+                            Ok(std::mem::take(&mut s.held).into())
+                        }
+                    }
+                    Err(()) => {
+                        s.stop();
+                        Err(invalid().into())
+                    }
+                }));
             }
         }
+        cx.waker().wake_by_ref();
+        Poll::Pending
     }
 }
 

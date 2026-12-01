@@ -8,7 +8,7 @@
 //! 本模块只做「请求形状对齐」，不改变调用方语义：
 //! * 官方 prompt(`fingerprint/opencode-prompt-v2.txt`) + `<env>` 环境块 + skills（`envelope`）；
 //! * 官方 13 个内置工具，调用方工具改名 `mcp_<12 hex>` 以便回写（`rewrite`/`aliases`）；
-//! * `stream=true` + `stream_options.include_usage=true` + 32000 输出预算（`rewrite`）；
+//! * `stream=true` + `stream_options.include_usage=true` + 缺省 32000 输出预算（`rewrite`）；
 //! * 每请求伪造 40-hex `x-opencode-project`，匿名令牌固定 `Bearer public`（`identity`）。
 
 pub(crate) mod aliases;
@@ -76,9 +76,9 @@ pub(crate) struct Rewrite {
 }
 
 impl Rewrite {
-    /// 调用方工具没有产生任何别名时返回 None，避免为空表挂载还原层。
+    /// 空表也挂载校验层：没有调用方工具时，任何工具调用都不能发布。
     pub(crate) fn renames(self, wire: Wire) -> Option<Renames> {
-        (!self.table.is_empty()).then_some(Renames {
+        Some(Renames {
             wire,
             table: self.table,
         })
