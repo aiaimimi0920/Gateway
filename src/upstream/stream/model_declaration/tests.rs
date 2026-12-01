@@ -1,6 +1,6 @@
 use super::*;
 use futures::{stream, StreamExt};
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn meta() -> ModelObservationMeta {
     ModelObservationMeta::new("fixture", Some("alias"), "sent", true)
@@ -119,4 +119,48 @@ fn dropping_an_unpolled_stream_is_unknown_not_a_synthetic_model_claim() {
     let rows = serde_json::to_value(metrics.model_observations()).unwrap();
     assert_eq!(rows[0]["declaredModel"], json!(null));
     assert_eq!(rows[0]["observationEnd"], "source_dropped");
+}
+
+#[tokio::test]
+async fn streaming_probe_handles_non_string_models_escapes_duplicates_and_releases_large_buffers() {
+    let non_string = observe(
+        vec![Bytes::from_static(
+            b"data: {\"choices\":[],\"model\":null}\n\n",
+        )],
+        true,
+    )
+    .await;
+    assert_eq!(non_string["observationStatus"], "invalid_declaration");
+
+    let non_object = observe(
+        vec![Bytes::from_static(
+            b"data: 123\n\ndata: {\"choices\":[],\"\\u006dodel\":\"declared\"}\n\n",
+        )],
+        true,
+    )
+    .await;
+    assert_eq!(non_object["declaredModel"], "declared");
+    assert_eq!(non_object["observationStatus"], "declared");
+
+    let dup_last_wins = observe(
+        vec![Bytes::from_static(
+            b"data: {\"choices\":[],\"model\":123,\"model\":\"declared\"}\n\n",
+        )],
+        true,
+    )
+    .await;
+    assert_eq!(dup_last_wins["declaredModel"], "declared");
+
+    let mut state = ObservationState::default();
+    let big = format!(
+        "data: {{\"choices\":[],\"model\":\"sent\",\"pad\":\"{}\"}}",
+        "x".repeat(128 * 1024)
+    );
+    state.on_line(ObservationLine::Text(&big));
+    state.on_line(ObservationLine::Text(""));
+    assert!(state.data.capacity() <= MAX_RETAINED_DATA_BYTES);
+    assert_eq!(
+        state.declaration.as_ref().map(|d| d.value.as_str()),
+        Some("sent")
+    );
 }

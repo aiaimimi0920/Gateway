@@ -9,8 +9,7 @@ use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
 
-use super::observation::{BoundaryRule, ObservationLine, ObservationLines};
-use crate::protocol::sse_parse::{parse_sse_line, SseParseState};
+use super::observation::{BoundaryRule, ObservationLine, ObservationLines, SseFrameBuffer};
 
 pub(crate) fn tap<E: Send + 'static>(
     inner: Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>,
@@ -19,7 +18,7 @@ pub(crate) fn tap<E: Send + 'static>(
     let mut capture = Capture {
         completed: Arc::clone(&completed),
         lines: ObservationLines::default(),
-        parser: SseParseState::new(),
+        parser: SseFrameBuffer::default(),
         untrusted: false,
     };
     let stream = inner.map(move |result| {
@@ -35,7 +34,7 @@ pub(crate) fn tap<E: Send + 'static>(
 struct Capture {
     completed: Arc<AtomicBool>,
     lines: ObservationLines,
-    parser: SseParseState,
+    parser: SseFrameBuffer,
     untrusted: bool,
 }
 
@@ -47,22 +46,24 @@ impl Capture {
 
     fn feed(&mut self, bytes: &Bytes) {
         let mut lines = std::mem::take(&mut self.lines);
+        let mut parser = std::mem::take(&mut self.parser);
         lines.feed(
             bytes,
             BoundaryRule::TrimCarriageReturns,
             |line| match line {
                 ObservationLine::Reset => {
                     // Oversize/allocation failures cannot hide a conflicting terminal/error.
-                    self.parser = SseParseState::new();
+                    parser.reset();
                     self.reject();
                 }
                 ObservationLine::Text(line) => {
-                    if let Some(frame) = parse_sse_line(line, &mut self.parser) {
-                        self.observe(frame.event_name.as_deref(), &frame.data);
-                    }
+                    parser.feed_line(line, |event_name, data| {
+                        self.observe(event_name, data);
+                    });
                 }
             },
         );
+        self.parser = parser;
         self.lines = lines;
     }
 

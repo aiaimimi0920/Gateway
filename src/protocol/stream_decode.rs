@@ -15,6 +15,7 @@ pub(crate) enum DecodeStep {
 
 pub(crate) struct BoundedSseDecoder {
     input: Bytes,
+    input_offset: usize,
     line: Vec<u8>,
     event_name: Option<String>,
     data: String,
@@ -36,6 +37,7 @@ impl BoundedSseDecoder {
     pub(crate) fn new(max_frame_bytes: usize) -> Self {
         Self {
             input: Bytes::new(),
+            input_offset: 0,
             line: Vec::new(),
             event_name: None,
             data: String::new(),
@@ -67,7 +69,7 @@ impl BoundedSseDecoder {
 
     /// Strict endpoint encoders must not silently discard a truncated final event.
     pub(crate) fn finish_strict(&self) -> Result<(), ProtocolStreamError> {
-        if !self.input.is_empty()
+        if self.input_offset < self.input.len()
             || !self.line.is_empty()
             || self.has_data
             || self.event_name.is_some()
@@ -84,34 +86,101 @@ impl BoundedSseDecoder {
     }
 
     pub(crate) fn push_chunk(&mut self, chunk: Bytes) {
-        debug_assert!(self.input.is_empty());
+        debug_assert!(self.input_offset >= self.input.len());
         self.input = chunk;
+        self.input_offset = 0;
     }
 
     pub(crate) fn decode_next(&mut self) -> DecodeStep {
-        while !self.input.is_empty() {
-            let segment_len = self
-                .input
-                .iter()
-                .position(|byte| *byte == b'\n')
-                .map(|position| position + 1)
-                .unwrap_or(self.input.len());
-            let segment = self.input.split_to(segment_len);
-            if let Err(error) = self.append_segment(&segment) {
-                self.clear();
-                return DecodeStep::Error(error);
-            }
-            if segment.last() == Some(&b'\n') {
+        let input = std::mem::take(&mut self.input);
+        while self.input_offset < input.len() {
+            let remaining = &input[self.input_offset..];
+            if let Some(nl_pos) = remaining.iter().position(|byte| *byte == b'\n') {
+                let segment_len = nl_pos + 1;
+                if self.line.is_empty() {
+                    let Some(next_len) = self
+                        .pending_frame_bytes
+                        .checked_add(segment_len)
+                        .filter(|length| *length <= self.max_frame_bytes)
+                    else {
+                        self.clear();
+                        return DecodeStep::Error(stream_decode_error(format!(
+                            "translated SSE frame exceeded the {}-byte limit",
+                            self.max_frame_bytes
+                        )));
+                    };
+                    self.pending_frame_bytes = next_len;
+                    let line_slice = remaining[..nl_pos]
+                        .strip_suffix(b"\r")
+                        .unwrap_or(&remaining[..nl_pos]);
+                    // Only the stream-leading BOM is an encoding signature. Keep its raw bytes
+                    // charged to admission, and never strip U+FEFF from later fields or content.
+                    let content = if std::mem::replace(&mut self.first_line, false) {
+                        line_slice
+                            .strip_prefix(&[0xef, 0xbb, 0xbf])
+                            .unwrap_or(line_slice)
+                    } else {
+                        line_slice
+                    };
+                    let frame_boundary = content.is_empty();
+                    let parsed = match std::str::from_utf8(content) {
+                        Ok(line) => self.parse_line(line),
+                        Err(_) if self.strict_utf8 => Err(stream_decode_error(
+                            "translated SSE line is not UTF-8".into(),
+                        )),
+                        Err(_) => Ok(None),
+                    };
+                    if frame_boundary {
+                        self.pending_frame_bytes = 0;
+                    }
+                    self.input_offset += segment_len;
+                    match parsed {
+                        Ok(Some(frame)) => {
+                            if self.input_offset < input.len() {
+                                self.input = input;
+                            } else {
+                                self.input_offset = 0;
+                            }
+                            return DecodeStep::Frame(frame);
+                        }
+                        Ok(None) => continue,
+                        Err(error) => {
+                            self.clear();
+                            return DecodeStep::Error(error);
+                        }
+                    }
+                }
+                let segment = &remaining[..segment_len];
+                if let Err(error) = self.append_segment(segment) {
+                    self.clear();
+                    return DecodeStep::Error(error);
+                }
+                self.input_offset += segment_len;
                 match self.finish_line() {
-                    Ok(Some(frame)) => return DecodeStep::Frame(frame),
+                    Ok(Some(frame)) => {
+                        if self.input_offset < input.len() {
+                            self.input = input;
+                        } else {
+                            self.input_offset = 0;
+                        }
+                        return DecodeStep::Frame(frame);
+                    }
                     Ok(None) => {}
                     Err(error) => {
                         self.clear();
                         return DecodeStep::Error(error);
                     }
                 }
+            } else {
+                if let Err(error) = self.append_segment(remaining) {
+                    self.clear();
+                    return DecodeStep::Error(error);
+                }
+                self.input_offset = 0;
+                return DecodeStep::NeedInput;
             }
         }
+        self.input_offset = 0;
 
         DecodeStep::NeedInput
     }
@@ -120,6 +189,7 @@ impl BoundedSseDecoder {
         // Preserve the translators' historical EOF behavior: a final line
         // without a newline is ignored, while already parsed fields are flushed.
         self.input = Bytes::new();
+        self.input_offset = 0;
         self.line = Vec::new();
         self.pending_frame_bytes = 0;
         self.finish_frame()
@@ -220,28 +290,38 @@ impl BoundedSseDecoder {
 
         match field {
             "data" => {
-                let separator_len = usize::from(self.has_data);
-                let additional_bytes = separator_len.saturating_add(value.len());
-                let required_data_bytes = self
-                    .data
-                    .len()
-                    .checked_add(additional_bytes)
-                    .ok_or_else(|| {
-                        stream_decode_error("translated SSE data length overflow".to_string())
-                    })?;
-                if required_data_bytes > self.data.capacity() {
-                    let target_capacity = bounded_growth_capacity(
-                        self.data.capacity(),
-                        required_data_bytes,
-                        self.max_frame_bytes,
-                    );
-                    self.data
-                        .try_reserve_exact(target_capacity.saturating_sub(self.data.len()))
-                        .map_err(|error| {
+                if !self.has_data && self.data.is_empty() {
+                    if value.len() > self.data.capacity() {
+                        self.data.try_reserve_exact(value.len()).map_err(|error| {
                             stream_decode_error(format!(
                                 "failed to reserve translated SSE data buffer: {error}"
                             ))
                         })?;
+                    }
+                } else {
+                    let separator_len = usize::from(self.has_data);
+                    let additional_bytes = separator_len.saturating_add(value.len());
+                    let required_data_bytes = self
+                        .data
+                        .len()
+                        .checked_add(additional_bytes)
+                        .ok_or_else(|| {
+                            stream_decode_error("translated SSE data length overflow".to_string())
+                        })?;
+                    if required_data_bytes > self.data.capacity() {
+                        let target_capacity = bounded_growth_capacity(
+                            self.data.capacity(),
+                            required_data_bytes,
+                            self.max_frame_bytes,
+                        );
+                        self.data
+                            .try_reserve_exact(target_capacity.saturating_sub(self.data.len()))
+                            .map_err(|error| {
+                                stream_decode_error(format!(
+                                    "failed to reserve translated SSE data buffer: {error}"
+                                ))
+                            })?;
+                    }
                 }
                 if self.has_data {
                     self.data.push('\n');
@@ -285,6 +365,7 @@ impl BoundedSseDecoder {
 
     pub(crate) fn clear(&mut self) {
         self.input = Bytes::new();
+        self.input_offset = 0;
         self.line = Vec::new();
         self.event_name = None;
         self.data = String::new();
