@@ -116,6 +116,55 @@ fn sse_decoder_handles_split_chunks_crlf_comments_and_overflow_bounds() {
 }
 
 #[test]
+fn sse_ignores_only_stream_leading_bom_even_when_fragmented_or_at_eof() {
+    let mut decoder = BoundedSseDecoder::new(1024);
+    for byte in b"\xef\xbb\xbfdata: first\r\n\r" {
+        assert!(decoder.push_chunk(&[*byte]).unwrap().is_empty());
+    }
+    assert_eq!(decoder.push_chunk(b"\n").unwrap()[0].data, "first");
+    assert!(decoder
+        .push_chunk(b"\xef\xbb\xbfdata: ignored\n\n")
+        .unwrap()
+        .is_empty());
+    assert!(decoder
+        .push_chunk(b"data:\xef\xbb\xbfkept")
+        .unwrap()
+        .is_empty());
+    assert_eq!(decoder.finish().unwrap().unwrap().data, "\u{feff}kept");
+    let mut eof = BoundedSseDecoder::new(1024);
+    eof.push_chunk(b"\xef\xbb\xbfdata: ok").unwrap();
+    assert_eq!(eof.finish().unwrap().unwrap().data, "ok");
+    let mut limited = BoundedSseDecoder::new(1024);
+    let wire = format!("\u{feff}data:{}\n\n", "a".repeat(1015));
+    assert_eq!(wire.len(), 1025);
+    assert!(limited.push_chunk(wire.as_bytes()).is_err());
+    assert!(limited
+        .push_chunk(b"\xef\xbb\xbfdata: late\n\n")
+        .unwrap()
+        .is_empty());
+}
+
+#[test]
+fn sse_fragmentation_preserves_exact_wire_limit_and_all_supported_delimiters() {
+    for delimiter in ["\n\n", "\n\r\n", "\r\n\n", "\r\n\r\n"] {
+        let payload = "x".repeat(1024 - "data:".len() - delimiter.len());
+        let wire = format!("data:{payload}{delimiter}data:tail{delimiter}");
+        for size in [1, 2, 3, 7, 511, 1024, 2048] {
+            let mut decoder = BoundedSseDecoder::new(1024);
+            let frames: Vec<_> = wire
+                .as_bytes()
+                .chunks(size)
+                .flat_map(|chunk| decoder.push_chunk(chunk).unwrap())
+                .collect();
+            assert_eq!(frames.len(), 2);
+            assert_eq!(frames[0].data, payload);
+            assert_eq!(frames[1].data, "tail");
+            assert!(decoder.finish().unwrap().is_none());
+        }
+    }
+}
+
+#[test]
 fn opencode_descriptors_lock_console_and_go_origins_and_keys() {
     // Console and Go must stay registered; other OpenCode lanes may coexist in the list.
     assert!(OPENCODE_DESCRIPTORS.len() >= 2);
