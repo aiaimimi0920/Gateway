@@ -24,13 +24,12 @@ pub(super) async fn check(mut stream: ByteStream) -> Result<ByteStream, GatewayE
         if bytes.is_empty() {
             continue;
         }
-        size = usize::saturating_add(size, bytes.len());
-        // Never accumulate an unbounded preamble; hand off without claiming success.
-        if size > PREFIX_LIMIT {
-            prefix.push(bytes);
-            return Ok(replay(prefix, stream));
-        }
-        decoder.push_chunk(bytes.clone());
+        // Inspect exactly the admitted bytes, independent of how HTTP grouped
+        // them. Replay retains the original chunks, including the uninspected tail.
+        let admitted = bytes.len().min(PREFIX_LIMIT - size);
+        let crossed_limit = admitted < bytes.len();
+        size += admitted;
+        decoder.push_chunk(bytes.slice(..admitted));
         prefix.push(bytes);
         loop {
             match decoder.decode_next() {
@@ -44,6 +43,9 @@ pub(super) async fn check(mut stream: ByteStream) -> Result<ByteStream, GatewayE
                     FrameDecision::Reject(error) => return Err(error),
                 },
             }
+        }
+        if crossed_limit {
+            return Ok(replay(prefix, stream));
         }
     }
     if let Some(frame) = decoder.flush_pending_frame() {
@@ -215,3 +217,7 @@ fn classify(message: &str, code: &str) -> GatewayError {
     }
     error
 }
+
+#[cfg(test)]
+#[path = "early_stream_tests.rs"]
+mod tests;
