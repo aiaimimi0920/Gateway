@@ -58,7 +58,10 @@ struct KeepAliveStream<E> {
     inner: TrackedStream<E>,
     interval: Duration,
     next_ping: Pin<Box<Sleep>>,
-    activity: bool,
+    last_activity: Option<Instant>,
+    // At most the three final bytes determine an LF/CRLF blank-line boundary.
+    // Start between events, so an idle upstream can still receive a heartbeat.
+    tail: [u8; 3],
 }
 
 impl<E> KeepAliveStream<E> {
@@ -67,7 +70,8 @@ impl<E> KeepAliveStream<E> {
             inner,
             interval,
             next_ping: Box::pin(tokio::time::sleep(interval)),
-            activity: false,
+            last_activity: None,
+            tail: *b"\n\n\n",
         }
     }
 
@@ -84,16 +88,28 @@ impl<E> futures::Stream for KeepAliveStream<E> {
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         match Pin::new(&mut self.inner).poll_next(cx) {
             Poll::Ready(Some(item)) => {
-                self.activity = true;
+                if let Some(bytes) = item.as_ref().ok().filter(|bytes| !bytes.is_empty()) {
+                    let n = bytes.len().min(self.tail.len());
+                    self.tail.copy_within(n.., 0);
+                    self.tail[3 - n..].copy_from_slice(&bytes[bytes.len() - n..]);
+                    self.last_activity = Some(Instant::now());
+                }
                 return Poll::Ready(Some(item));
             }
             Poll::Ready(None) => return Poll::Ready(None),
             Poll::Pending => {}
         }
 
-        if self.activity {
-            self.activity = false;
-            self.reset_ping();
+        // A transport chunk may stop in a UTF-8 character, field, or unfinished
+        // event. Injecting even a comment there would change the forwarded event.
+        if !self.tail.ends_with(b"\n\n") && self.tail != *b"\n\r\n" {
+            return Poll::Pending;
+        }
+        if let Some(last) = self.last_activity.take() {
+            // Defer timer maintenance during bursts, not the idle deadline:
+            // downstream backpressure may delay this poll by an entire interval.
+            let deadline = last + self.interval;
+            self.next_ping.as_mut().reset(deadline);
         }
         if self.next_ping.as_mut().poll(cx).is_ready() {
             self.reset_ping();
@@ -178,15 +194,34 @@ mod tests {
 
         // Only 3s after active chunk (<5s): ping must not fire yet.
         tokio::time::advance(Duration::from_secs(3)).await;
-        assert!(
-            tokio::time::timeout(Duration::from_millis(10), stream.next())
-                .await
-                .is_err()
-        );
+        assert!(futures::poll!(stream.next()).is_pending());
+        tx.unbounded_send(Ok(Bytes::new())).unwrap();
+        assert!(stream.next().await.unwrap().unwrap().is_empty());
 
         // After remaining 2s of idle time (total 5s since last chunk): ping fires.
         tokio::time::advance(Duration::from_secs(2)).await;
-        let ping = stream.next().await.unwrap().unwrap();
+        let Poll::Ready(Some(Ok(ping))) = futures::poll!(stream.next()) else {
+            panic!("keepalive deadline shifted to the first idle poll");
+        };
+        assert_eq!(ping.as_ref(), SSE_KEEPALIVE_FRAME);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn keepalive_never_splits_a_fragmented_event() {
+        let (tx, rx) = futures::channel::mpsc::unbounded::<Result<Bytes, rquest::Error>>();
+        let mut stream =
+            KeepAliveStream::new(TrackedStream::new(rx, |_, _| {}), SSE_KEEPALIVE_INTERVAL);
+        for part in [b"data: \xc3".as_slice(), b"\xa9\r\n", b"\r", b"\n"] {
+            tx.unbounded_send(Ok(Bytes::from_static(part))).unwrap();
+            assert_eq!(stream.next().await.unwrap().unwrap().as_ref(), part);
+            tokio::time::advance(SSE_KEEPALIVE_INTERVAL).await;
+            if part != b"\n" {
+                assert!(futures::poll!(stream.next()).is_pending());
+            }
+        }
+        let Poll::Ready(Some(Ok(ping))) = futures::poll!(stream.next()) else {
+            panic!("missing keepalive after fragmented CRLF boundary");
+        };
         assert_eq!(ping.as_ref(), SSE_KEEPALIVE_FRAME);
     }
 }

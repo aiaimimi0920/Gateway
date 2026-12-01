@@ -26,7 +26,8 @@ async fn clean_stream_defers_success_until_eof_and_reports_once() {
     let PipelineOutput::Sse(mut stream) = output else {
         panic!("expected SSE")
     };
-    assert_eq!(controller.snapshot().active_count, 0);
+    // The returned body, not the header handoff, owns the provider permit.
+    assert_eq!(controller.snapshot().active_count, 1);
     assert_eq!(controller.snapshot().consecutive_successes, 0);
     let received = timeout(DEADLINE, async {
         let mut received = Vec::new();
@@ -42,6 +43,7 @@ async fn clean_stream_defers_success_until_eof_and_reports_once() {
     assert!(text.contains("local stream reply"));
     assert!(text.contains("[DONE]"));
     assert!(text.contains("\"total_tokens\":10"));
+    assert_eq!(controller.snapshot().active_count, 0);
     assert_eq!(controller.snapshot().consecutive_successes, 1);
     drop(stream);
     assert_eq!(controller.snapshot().consecutive_successes, 1);
@@ -56,7 +58,10 @@ async fn clean_stream_defers_success_until_eof_and_reports_once() {
 
 #[tokio::test]
 async fn dropping_stream_finalizes_without_provider_penalty_or_held_permit() {
-    let upstream = Upstream::start(StatusCode::OK, true, SSE_REPLY).await;
+    let upstream = Upstream::start_held_stream(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"},\"finish_reason\":null}]}\n\n",
+    )
+    .await;
     let fixture = TestState::new();
     let selected = candidate(&upstream, "drop");
     let controller = fixture
@@ -68,10 +73,17 @@ async fn dropping_stream_finalizes_without_provider_penalty_or_held_permit() {
         .await
         .unwrap()
         .unwrap();
-    let PipelineOutput::Sse(stream) = output else {
+    let PipelineOutput::Sse(mut stream) = output else {
         panic!("expected SSE")
     };
-    assert_eq!(controller.snapshot().active_count, 0);
+    assert_eq!(controller.snapshot().active_count, 1);
+    let first = timeout(DEADLINE, stream.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(!first.is_empty());
+    assert_eq!(controller.snapshot().active_count, 1);
     assert_eq!(controller.snapshot().consecutive_successes, 0);
     drop(stream);
     assert_eq!(controller.snapshot().current_limit, 10);
