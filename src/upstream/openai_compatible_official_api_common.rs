@@ -52,10 +52,6 @@ pub fn build_request_plan(
                 .as_deref()
                 .unwrap_or(default_path("/v1/responses"))
         }
-        EndpointKind::Messages if use_chat_bridge_for_messages => payload
-            .chat_completions_path
-            .as_deref()
-            .unwrap_or(default_path("/v1/chat/completions")),
         EndpointKind::Completions if use_chat_bridge_for_completions => payload
             .chat_completions_path
             .as_deref()
@@ -133,14 +129,18 @@ pub fn build_request_plan(
 
     preserve_vibe_chat_wire_fields(payload, req, use_responses_bridge, &mut body);
     crate::upstream::request_profile::apply_body(payload, req, model, &mut body);
+    let url = format!("{}{}", payload.base_url.trim_end_matches('/'), path);
     if (req.endpoint_kind == EndpointKind::Responses && !use_chat_bridge_for_responses)
         || use_responses_bridge
     {
+        if body.get("input").is_some() {
+            crate::upstream::web_search_compat::prepare(&url, &mut body)?;
+        }
         responses::normalize_outbound_input(&mut body)?;
     }
     Ok(RequestPlan {
         method: Method::POST,
-        url: format!("{}{}", payload.base_url.trim_end_matches('/'), path),
+        url,
         query: Vec::new(),
         body: Some(body),
         response_kind: req.endpoint_kind,

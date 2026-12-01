@@ -52,7 +52,7 @@
 
 ```powershell
 cargo test -p gateway-provider-kit --locked --offline
-cargo nextest run --locked --offline --lib --no-default-features --features runtime-defaults -E "test(opencode)"
+cargo test --locked --offline --lib --no-default-features --features runtime-defaults opencode
 npx --prefix apps/desktop vitest run src/features/console/opencodeCatalog.test.ts
 ```
 
@@ -75,17 +75,46 @@ OpenCode's anonymous public lane instead of a paid key:
     `Today's date: Mon Jan 02 2006` UTC, platform) and the skills block;
   - the 13 official tools from `fingerprint/opencode-tools-v2.json` injected in the
     provider-native shape (`function` wrappers for chat, `input_schema` for messages);
-  - caller tools renamed to `clnt_<sha256-prefix>` so they cannot collide with the
-    reserved official names;
+  - every caller tool that carries a client name is renamed to
+    `mcp_<12 hex sha256>` (mirroring opencode2api's `renameAndCompleteTools`;
+    `_2`/`_3` suffixes break collisions, and the table is capped at 256 names),
+    even when the name matches an official one; the 13 official tools are always
+    appended after them. Responses built-in tools (`type` other than
+    `function`/`custom`, e.g. `web_search`) pass through untouched;
+  - history that already references a caller tool (`tool_calls[].function.name`,
+    `function_call.name`, Responses `input[]` `function_call`/`custom_tool_call`,
+    Messages `tool_use.name`) is rewritten to the same wire alias;
+- Wiring: `Product::Free` is recognised by `product_for_preset` / `product_for_auth_mode`
+  (`opencode-free-api` / `opencode_public`), so preset-compiled accounts reach the framing,
+  auth-override and response-restore paths; a covered unit test
+  (`opencode_free_tier_frames_a_real_anonymous_request`) drives a real compiled preset
+  account through `build_request_plan` and `headers::finalize`.
+- Verified locally: `cargo test … opencode` → 45 passed / 0 failed (including the free
+  tier framing test). Real upstream requests are still unverified (network
+  unreachable / eligibility gated), so this lane stays `已实现未实测`.
   - `stream=true`, `stream_options.include_usage=true`,
     `max_completion_tokens=32000` (chat) / `max_tokens=32000` (messages);
-  - `tool_choice=none` when the caller supplied no tools.
+  - `tool_choice=auto` only when caller tools were renamed and the field was
+    absent; an explicit `tool_choice` and `none` are never rewritten
+    (`renameAndCompleteTools` in opencode2api leaves it alone too).
 
 Catalog handling: `opencode-free-api` only lists and accepts OpenCode's official free
 models (`*‑free`, `big-pickle`); paid models return
 `opencode_anonymous_paid_model`. The Console/Go lanes reject those free models with
 `opencode_free_tier_client_restricted`, which is now redirected to this lane.
 
-Known limitation: the upstream lane is stream-only, so the gateway forwards SSE
-as-is even for non-streaming clients. Tool-call names returned by upstream use the
-`clnt_` alias; response-side de-aliasing is not implemented yet.
+Response side: the aliases are restored before the client sees them, per
+protocol and position only — streaming SSE `data:` frames for Chat
+(`choices[].message|delta.tool_calls[].function.name`, `function_call.name`),
+Responses (`type` in `function_call`/`custom_tool_call` → `name`) and Messages
+(`type:"tool_use"` → `name`), plus non-streaming JSON bodies on the same paths.
+Frames that do not parse, exceed 16 MiB, or carry no alias are forwarded
+byte-for-byte (event lines, comments, CRLF, `[DONE]` included); an EOF-stalled
+frame is flushed verbatim rather than dropped.
+
+Known limitation: the upstream lane is stream-only, so the gateway forces
+`stream=true` upstream and forwards that SSE unchanged even when the caller
+asked for a non-streaming reply; there is no aggregation back into one JSON
+body yet. Chat streams from non-`codex` clients still run through the normal
+completion guard, so a stream that ends without a terminal event surfaces as an
+error instead of a fabricated answer.

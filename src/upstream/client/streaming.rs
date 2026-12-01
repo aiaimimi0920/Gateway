@@ -392,12 +392,11 @@ impl UpstreamClient {
             );
         }
 
-        let response = crate::upstream::kiro_oauth_runtime::receive_response(
-            payload,
-            self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
-                .send()
-                .await,
-        )?;
+        let mut pending =
+            self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?;
+        let opencode_renames = pending.take_opencode_renames();
+        let response =
+            crate::upstream::kiro_oauth_runtime::receive_response(payload, pending.send().await)?;
 
         if !response.status().is_success() {
             return Err(crate::upstream::response_error::classify_response_error(
@@ -408,7 +407,16 @@ impl UpstreamClient {
             .await);
         }
 
-        Ok(UpstreamStreamingResponse::Http(response))
+        Ok(match opencode_renames {
+            Some((wire, renames)) => UpstreamStreamingResponse::Bytes(
+                crate::protocol::opencode::free_tier::stream::restore(
+                    Box::pin(response.bytes_stream()),
+                    wire,
+                    renames,
+                ),
+            ),
+            None => UpstreamStreamingResponse::Http(response),
+        })
     }
 
     // ── helpers ───────────────────────────────────────────────────────────

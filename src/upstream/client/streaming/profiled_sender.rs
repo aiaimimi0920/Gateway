@@ -69,9 +69,10 @@ impl UpstreamClient {
             crate::protocol::amd_radeon::test_support::transport_plan(payload, plan);
         #[cfg(test)]
         let plan = amd_radeon_plan.as_ref().unwrap_or(plan);
-        let opencode_aligned =
+        let opencode_framed =
             crate::protocol::opencode::headers::finalize(payload, plan, &mut headers, context)?;
-        let plan = opencode_aligned.as_ref().unwrap_or(plan);
+        let opencode_renames = opencode_framed.renames;
+        let plan = opencode_framed.plan.as_ref().unwrap_or(plan);
         #[cfg(test)]
         let opencode_plan = crate::protocol::opencode::test_support::transport_plan(payload, plan);
         #[cfg(test)]
@@ -212,6 +213,7 @@ impl UpstreamClient {
                 .with_cloudflare(cloudflare)
                 .with_kilo_free(kilo)
                 .with_vercel(vercel)
+                .with_opencode_renames(opencode_renames)
         })
     }
 }

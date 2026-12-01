@@ -17,6 +17,15 @@
       "explicit_credentials_only": true,
       "supported_models": ["kimi-k3", "deepseek-v4.1-flash", "beam-free"],
       "credentials": []
+    },
+    {
+      "id": "opencode-free-api",
+      "label": "OpenCode 匿名免费层",
+      "preset": "opencode-free-api",
+      "base_url": "https://opencode.ai/inference/openai/v1",
+      "explicit_credentials_only": true,
+      "supported_models": ["big-pickle", "grok-code-fast-free"],
+      "credentials": []
     }
   ],
   "model_routes": [
@@ -29,6 +38,18 @@
     {
       "pattern": "gpt-6.1-sol",
       "provider_ids": ["opencode-api"],
+      "priority": 10,
+      "enabled": true
+    },
+    {
+      "pattern": "big-pickle",
+      "provider_ids": ["opencode-free-api"],
+      "priority": 10,
+      "enabled": true
+    },
+    {
+      "pattern": "grok-code-fast-free",
+      "provider_ids": ["opencode-free-api"],
       "priority": 10,
       "enabled": true
     }

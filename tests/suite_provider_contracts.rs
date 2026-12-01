@@ -114,6 +114,8 @@ mod responses_input_call_ids_contract;
 mod responses_native_completion_contract;
 #[path = "consolidated_suites/provider_contracts/responses_reasoning_config_contract.rs"]
 mod responses_reasoning_config_contract;
+#[path = "consolidated_suites/provider_contracts/responses_search_learning.rs"]
+mod responses_search_learning;
 #[path = "consolidated_suites/provider_contracts/responses_stream_completeness_contract.rs"]
 mod responses_stream_completeness_contract;
 #[path = "consolidated_suites/provider_contracts/responses_terminal_error_contract.rs"]

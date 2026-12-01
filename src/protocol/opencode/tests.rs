@@ -195,6 +195,7 @@ fn opencode_headers_and_stateless_guards_behave_honestly() {
     assert!(
         headers::finalize(&account, &chat_plan, &mut hdrs, Some(&ctx_map))
             .unwrap()
+            .plan
             .is_none()
     );
     assert_eq!(hdrs["x-opencode-session"], "ses_caller_fixed_42");
@@ -235,4 +236,63 @@ fn opencode_go_usage_parser_validates_meters_without_fabricating_defaults() {
     ] {
         assert_eq!(usage::parse_usage(&bad).unwrap_err().http_status, Some(503));
     }
+}
+
+#[test]
+fn opencode_free_tier_frames_a_real_anonymous_request() {
+    // 真实预设账号：空 key 的匿名免费层。这里只走本地 framing，不发网络请求。
+    let preset = crate::preset::get_builtin_preset(FREE_PRESET).unwrap();
+    let overrides = serde_json::from_value(
+        json!({ "base_url": crate::protocol::opencode::Product::Free.base_url(), "api_key": "" }),
+    )
+    .unwrap();
+    let account = crate::preset::compile_provider_account(&preset, &overrides);
+    assert_eq!(product(&account), Some(Product::Free));
+
+    let req = openai::normalize_chat_completions(json!({
+        "model": "big-pickle",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tools": [{ "type": "function", "function": { "name": "lookup_weather", "parameters": { "type": "object" } } }]
+    }))
+    .unwrap();
+    let plan = crate::upstream::client::UpstreamClient::build_request_plan(
+        &account,
+        &req,
+        "big-pickle",
+        false,
+    )
+    .unwrap();
+    let mut hdrs = rquest::header::HeaderMap::new();
+    let framed = headers::finalize(&account, &plan, &mut hdrs, None).unwrap();
+
+    // 匿名身份：固定 Bearer public + 每请求 40-hex project。
+    assert_eq!(hdrs["authorization"], "Bearer public");
+    let project = hdrs["x-opencode-project"].to_str().unwrap();
+    assert_eq!(project.len(), 40, "{project}");
+    assert!(project.chars().all(|c| c.is_ascii_hexdigit()), "{project}");
+
+    // 请求体改写为官方 CLI 形状，映射随本次传输带回供响应侧还原。
+    let framed_body = framed.plan.as_ref().expect("free tier rewrites the body");
+    let body = framed_body.body.as_ref().unwrap();
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(
+        body["max_completion_tokens"],
+        json!(free_tier::MAX_COMPLETION_TOKENS)
+    );
+    let alias = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|t| {
+            t["function"]["name"]
+                .as_str()
+                .filter(|n| n.starts_with("mcp_"))
+        })
+        .expect("caller tool is aliased");
+    let renames = framed
+        .renames
+        .as_ref()
+        .expect("rename table follows the request");
+    assert_eq!(renames.wire, free_tier::Wire::Chat);
+    assert_eq!(renames.table.resolve(alias), Some("lookup_weather"));
 }

@@ -96,6 +96,23 @@ pub(super) async fn send_cancellable(
     ctx.lobster_model_resolution = None;
     let cancel = ctx.caller_cancel.clone();
     let budget = ctx.request_budget.clone();
+    let search = (ctx.canonical_req.endpoint_kind == EndpointKind::Responses
+        && attempt.effective_payload.adapter == "openai_compatible"
+        && !attempt.tools_were_injected
+        && !attempt
+            .effective_payload
+            .bridges_openai_responses_to_chat_completions(ctx.canonical_req.endpoint_kind)
+        && !ctx.native_wire.as_ref().is_some_and(|wire| wire.compact))
+    .then(|| {
+        crate::upstream::web_search_compat::Scope::new(
+            &candidate.provider_account_id,
+            &attempt.effective_payload,
+            &attempt.model,
+            &ctx.canonical_req.raw_body,
+        )
+    })
+    .transpose()
+    .map_err(AttemptError::Stop)?;
     let luma_audit = (attempt.effective_payload.canonical_adapter()
         == crate::protocol::luma_agents::ADAPTER)
         .then(|| {
@@ -159,9 +176,14 @@ pub(super) async fn send_cancellable(
         result
     });
     let send = crate::protocol::luma_agents::generation_audit::within(luma_audit, send);
-    cancellable(cancel, budget, state, send)
-        .await
-        .unwrap_or_else(|error| Err(AttemptError::Stop(error)))
+    cancellable(
+        cancel,
+        budget,
+        state,
+        crate::upstream::web_search_compat::Scope::run(search, send),
+    )
+    .await
+    .unwrap_or_else(|error| Err(AttemptError::Stop(error)))
 }
 
 async fn dispatch(

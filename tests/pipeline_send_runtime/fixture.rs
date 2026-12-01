@@ -284,13 +284,17 @@ impl TestState {
 }
 
 pub fn candidate(upstream: &Upstream, label: &str) -> RouteCandidate {
+    candidate_at(&upstream.base_url, label)
+}
+
+pub fn candidate_at(base_url: &str, label: &str) -> RouteCandidate {
     RouteCandidate {
         provider_account_id: format!("cred:send-{label}-{}", uuid::Uuid::new_v4()),
         provider_credential_id: None,
         max_concurrent_requests: None,
         label: label.to_string(),
         payload: serde_json::from_value(json!({
-            "adapter": "openai_compatible", "base_url": upstream.base_url,
+            "adapter": "openai_compatible", "base_url": base_url,
             "api_key": "send-test-token", "execution_mode": "direct_http"
         }))
         .unwrap(),

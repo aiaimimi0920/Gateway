@@ -1,5 +1,6 @@
 //! Owned send operation: preserve legacy error classification while admitting optional CPA IO.
 use crate::error::{classify_network_error, GatewayError};
+use crate::protocol::opencode::free_tier::{self, ToolRenames, Wire};
 use rquest::{RequestBuilder, Response};
 use std::time::Duration;
 
@@ -11,6 +12,7 @@ pub(crate) struct Pending {
     cloudflare: Option<super::cloudflare_neuron_guard::Check>,
     vercel: Option<super::vercel_credit_guard::Check>,
     kilo_free: bool,
+    opencode_renames: Option<(Wire, ToolRenames)>,
 }
 impl Pending {
     pub(crate) fn new(
@@ -33,7 +35,19 @@ impl Pending {
             cloudflare: None,
             vercel: None,
             kilo_free: false,
+            opencode_renames: None,
         })
+    }
+
+    /// Anonymous OpenCode tier only: the response must unwind these wire tool names.
+    pub(crate) fn with_opencode_renames(mut self, renames: Option<free_tier::Renames>) -> Self {
+        self.opencode_renames = renames.map(|r| (r.wire, r.table));
+        self
+    }
+
+    /// Take the rename table before `send` consumes the pending request.
+    pub(crate) fn take_opencode_renames(&mut self) -> Option<(Wire, ToolRenames)> {
+        self.opencode_renames.take()
     }
 
     pub(crate) fn with_kilo_free(mut self, enabled: bool) -> Self {

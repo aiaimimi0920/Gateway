@@ -47,6 +47,7 @@ pub mod cohere_chat_official_api_common;
 pub mod common;
 mod console_browser_interaction;
 mod console_browser_workspace;
+pub(crate) mod web_search_compat;
 pub(crate) use console_browser_interaction::ConsoleBrowserInteraction;
 pub(crate) use console_browser_workspace::ConsoleBrowserWorkspace;
 mod cpa_transport;

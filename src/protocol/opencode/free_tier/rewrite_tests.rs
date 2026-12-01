@@ -1,0 +1,262 @@
+use super::envelope::text_of;
+use super::identity::environment_block;
+use super::*;
+use crate::protocol::opencode::EndpointKind;
+use serde_json::{json, Value};
+
+#[test]
+fn free_model_detection() {
+    assert!(is_free_model("opencode/grok-code-fast-free"));
+    assert!(is_free_model("big-pickle"));
+    assert!(!is_free_model("opencode/claude-sonnet-4-5"));
+}
+
+#[test]
+fn env_block_matches_cli_shape() {
+    // 2024-01-01T00:00:00Z -> Mon Jan 01 2024
+    let block = environment_block("opencode/grok-code-fast-free", "/workspace", 1_704_067_200);
+    assert!(block.contains("The exact model ID is opencode/grok-code-fast-free"));
+    // 残缺数组（重复开头、缺 </env>）必须在这里暴露；只查 contains 会漏掉。
+    assert_eq!(block.matches("<env>").count(), 1, "{block}");
+    assert!(block.contains("  Working directory: /workspace"), "{block}");
+    assert!(block.contains("  Is directory a git repo: yes"), "{block}");
+    assert!(block.contains("Today's date: Mon Jan 01 2024"), "{block}");
+    assert!(block.trim_end().ends_with("</env>"), "{block}");
+}
+
+#[test]
+fn chat_request_is_rewritten_into_cli_shape() {
+    let mut body = json!({
+        "model": "opencode/grok-code-fast-free",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tools": [{ "type": "function", "function": { "name": "lookup_weather", "parameters": { "type": "object" } } }]
+    });
+    let rewrite = apply(
+        EndpointKind::ChatCompletions,
+        &mut body,
+        "opencode/grok-code-fast-free",
+    );
+    assert!(rewrite.applied);
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(body["max_completion_tokens"], json!(MAX_COMPLETION_TOKENS));
+    assert_eq!(body["stream_options"]["include_usage"], json!(true));
+    assert_eq!(body["messages"][0]["role"], json!("system"));
+    let system = body["messages"][0]["content"].as_str().unwrap();
+    assert!(system.starts_with(PROMPT_MARKER));
+    assert!(system.contains("<env>"));
+
+    let tools = body["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), OFFICIAL_TOOL_NAMES.len() + 1);
+    // 调用方工具原位改名保留且排在前面，官方清单恒追加在后。
+    let renamed = tools[0]["function"]["name"].as_str().unwrap();
+    assert!(renamed.starts_with("mcp_"), "{renamed}");
+    assert_eq!(
+        tools.last().unwrap()["function"]["name"],
+        json!(OFFICIAL_TOOL_NAMES[OFFICIAL_TOOL_NAMES.len() - 1])
+    );
+    let renames = rewrite.renames(Wire::Chat).expect("alias table");
+    assert_eq!(renames.table.len(), 1);
+    assert_eq!(renames.table.resolve(renamed), Some("lookup_weather"));
+}
+
+#[test]
+fn messages_request_is_rewritten_into_cli_shape() {
+    let mut body = json!({
+        "model": "opencode/grok-code-fast-free",
+        "system": "be terse",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "max_tokens": 16
+    });
+    let rewrite = apply(
+        EndpointKind::Messages,
+        &mut body,
+        "opencode/grok-code-fast-free",
+    );
+    assert!(rewrite.applied);
+    assert_eq!(body["stream"], json!(true));
+    assert_eq!(body["max_tokens"], json!(16));
+    let system = text_of(&body["system"]);
+    assert!(system.starts_with(PROMPT_MARKER));
+    assert!(system.ends_with("be terse"));
+    // 官方工具始终提交；调用方没有工具时不得退回 `tool_choice=none`。
+    assert!(body.get("tool_choice").is_none(), "{}", body["tool_choice"]);
+    assert_eq!(
+        body["tools"].as_array().unwrap().len(),
+        OFFICIAL_TOOL_NAMES.len()
+    );
+    assert_eq!(
+        body["tools"][0]["name"],
+        json!(OFFICIAL_TOOL_NAMES[0]),
+        "Anthropic 工具用扁平 input_schema"
+    );
+    assert!(body["tools"][0].get("input_schema").is_some());
+}
+
+#[test]
+fn official_prompt_is_not_duplicated() {
+    let mut body = json!({
+        "messages": [
+            { "role": "system", "content": format!("{PROMPT_MARKER} ...") },
+            { "role": "user", "content": "hi" }
+        ]
+    });
+    apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
+    let system = body["messages"][0]["content"].as_str().unwrap();
+    assert_eq!(system.matches(PROMPT_MARKER).count(), 1);
+}
+
+#[test]
+fn project_id_is_40_hex() {
+    let project = fresh_project_id();
+    assert_eq!(project.len(), 40);
+    assert!(project.chars().all(|c| c.is_ascii_hexdigit()));
+}
+
+#[test]
+fn caller_tool_named_like_official_is_still_aliased() {
+    // 免费档拒绝携带其它客户端词汇的工具名；同名工具也必须改名，官方项照常追加。
+    let mut body = json!({
+        "model": "big-pickle",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tools": [{ "type": "function", "function": { "name": "edit", "parameters": { "type": "object" } } }],
+        "tool_choice": { "type": "function", "function": { "name": "edit" } }
+    });
+    let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
+    let tools = body["tools"].as_array().unwrap();
+    assert_eq!(tools.len(), OFFICIAL_TOOL_NAMES.len() + 1);
+    let renamed = tools[0]["function"]["name"].as_str().unwrap();
+    assert!(renamed.starts_with("mcp_"), "{renamed}");
+    assert_eq!(
+        tools.last().unwrap()["function"]["name"],
+        json!(OFFICIAL_TOOL_NAMES[OFFICIAL_TOOL_NAMES.len() - 1])
+    );
+    // 显式 tool_choice 从不被覆盖，也不改写（与 opencode2api 一致）。
+    assert_eq!(body["tool_choice"]["function"]["name"], json!("edit"));
+    let table = rewrite.renames(Wire::Chat).unwrap().table;
+    assert_eq!(table.resolve(renamed), Some("edit"));
+}
+
+#[test]
+fn tool_choice_auto_only_filled_when_absent() {
+    let tools = json!([{ "type": "function", "function": { "name": "lookup_weather" } }]);
+    let mut absent = json!({ "messages": [], "tools": tools });
+    apply(EndpointKind::ChatCompletions, &mut absent, "big-pickle");
+    assert_eq!(absent["tool_choice"], json!("auto"));
+
+    let mut explicit = json!({ "messages": [], "tools": tools, "tool_choice": "required" });
+    apply(EndpointKind::ChatCompletions, &mut explicit, "big-pickle");
+    assert_eq!(explicit["tool_choice"], json!("required"));
+}
+
+#[test]
+fn responses_builtin_tools_are_left_untouched() {
+    let mut body = json!({
+        "model": "big-pickle",
+        "input": "hi",
+        "tools": [
+            { "type": "web_search" },
+            { "type": "function", "name": "lookup_weather", "parameters": { "type": "object" } }
+        ]
+    });
+    let rewrite = apply(EndpointKind::Responses, &mut body, "big-pickle");
+    let tools = body["tools"].as_array().unwrap();
+    assert_eq!(tools[0]["type"], json!("web_search"));
+    assert!(tools[0].get("name").is_none());
+    let renamed = tools[1]["name"].as_str().unwrap();
+    assert!(renamed.starts_with("mcp_"), "{renamed}");
+    let table = rewrite.renames(Wire::Responses).unwrap().table;
+    assert_eq!(table.resolve(renamed), Some("lookup_weather"));
+}
+
+#[test]
+fn history_references_follow_the_wire_names() {
+    let mut body = json!({
+        "model": "big-pickle",
+        "messages": [
+            { "role": "user", "content": "hi" },
+            { "role": "assistant", "content": null, "tool_calls": [
+                { "id": "call_1", "type": "function", "function": { "name": "lookup_weather", "arguments": "{}" } }
+            ]},
+            { "role": "tool", "tool_call_id": "call_1", "content": "sunny" }
+        ],
+        "tools": [{ "type": "function", "function": { "name": "lookup_weather", "parameters": { "type": "object" } } }]
+    });
+    let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
+    // 系统提示会被前置，因此按角色定位助手消息，不假定固定下标。
+    let messages = body["messages"].as_array().unwrap();
+    let assistant = messages
+        .iter()
+        .position(|m| m["role"] == json!("assistant"))
+        .unwrap();
+    let alias = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|t| {
+            t["function"]["name"]
+                .as_str()
+                .filter(|n| n.starts_with("mcp_"))
+        })
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        body["messages"][assistant]["tool_calls"][0]["function"]["name"],
+        json!(alias)
+    );
+    let table = rewrite.renames(Wire::Chat).unwrap().table;
+    assert_eq!(table.resolve(&alias), Some("lookup_weather"));
+}
+
+#[test]
+fn anthropic_history_tool_use_follows_the_wire_names() {
+    let mut body = json!({
+        "model": "big-pickle",
+        "messages": [
+            { "role": "user", "content": "hi" },
+            { "role": "assistant", "content": [
+                { "type": "tool_use", "id": "tu_1", "name": "lookup_weather", "input": {} }
+            ]}
+        ],
+        "tools": [{ "name": "lookup_weather", "input_schema": { "type": "object" } }]
+    });
+    let rewrite = apply(EndpointKind::Messages, &mut body, "big-pickle");
+    let alias = body["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|t| t["name"].as_str().filter(|n| n.starts_with("mcp_")))
+        .unwrap()
+        .to_owned();
+    assert_eq!(body["messages"][1]["content"][0]["name"], json!(alias));
+    let table = rewrite.renames(Wire::Messages).unwrap().table;
+    assert_eq!(table.resolve(&alias), Some("lookup_weather"));
+}
+
+#[test]
+fn responses_history_references_follow_the_wire_names() {
+    let mut body = json!({
+        "model": "big-pickle",
+        "input": [
+            { "type": "message", "role": "user", "content": "hi" },
+            { "type": "function_call", "call_id": "call_1", "name": "lookup_weather", "arguments": "{}" },
+            { "type": "function_call_output", "call_id": "call_1", "output": "sunny" }
+        ],
+        "tools": [{ "type": "function", "name": "lookup_weather", "parameters": { "type": "object" } }]
+    });
+    let rewrite = apply(EndpointKind::Responses, &mut body, "big-pickle");
+    let alias = body["tools"][0]["name"].as_str().unwrap().to_owned();
+    assert!(alias.starts_with("mcp_"), "{alias}");
+    assert_eq!(body["input"][1]["name"], json!(alias));
+    let table = rewrite.renames(Wire::Responses).unwrap().table;
+    assert_eq!(table.resolve(&alias), Some("lookup_weather"));
+}
+
+#[test]
+fn no_caller_tools_means_no_rename_layer() {
+    let mut body = json!({ "messages": [{ "role": "user", "content": "hi" }] });
+    // 无 `tools` 字段时上游仍会看到官方清单；这里只断言调用方别名表为空。
+    let rewrite = apply(EndpointKind::ChatCompletions, &mut body, "big-pickle");
+    assert!(rewrite.applied);
+    assert!(rewrite.table.is_empty());
+    assert!(rewrite.renames(Wire::Chat).is_none());
+}
