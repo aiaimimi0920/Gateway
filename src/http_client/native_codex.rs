@@ -5,7 +5,7 @@ use std::time::Duration;
 mod custom_ca;
 #[path = "native_codex_redirect.rs"]
 mod redirect;
-pub(crate) use redirect::send;
+pub(crate) use redirect::{send, FollowedRedirect};
 #[path = "native_codex_pool.rs"]
 mod pool;
 pub(crate) use pool::NativeCodexConnection;

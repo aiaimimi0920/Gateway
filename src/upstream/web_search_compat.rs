@@ -48,13 +48,19 @@ impl Scope {
         payload: &ProviderAccountPayload,
         model: &str,
         raw: &Value,
-    ) -> Result<Self, GatewayError> {
+        wire: Option<&crate::protocol::codex_wire::NativeRequestWire>,
+    ) -> Result<Option<Self>, GatewayError> {
+        // HTTP rejections say nothing about compact or WebSocket operations.
+        if wire.is_some_and(|wire| wire.compact || wire.websocket.is_some()) {
+            return Ok(None);
+        }
         let mut hash = Sha256::new();
         for part in [
             provider,
             payload.base_url.trim_end_matches('/'),
             payload.responses_path.as_deref().unwrap_or(""),
             model,
+            wire.and_then(|wire| wire.query.as_deref()).unwrap_or(""),
         ] {
             hash.update(part.len().to_le_bytes());
             hash.update(part.as_bytes());
@@ -67,12 +73,12 @@ impl Scope {
         if known {
             tools::validate(raw)?;
         } // before counting an upstream send
-        Ok(Self {
+        Ok(Some(Self {
             key,
             learned: Cell::new(known),
             offer: Default::default(),
             retry: Cell::new(false),
-        })
+        }))
     }
     pub(crate) async fn run<F: std::future::Future>(scope: Option<Self>, send: F) -> F::Output {
         match scope {
@@ -108,6 +114,15 @@ pub(crate) fn prepare(url: &str, body: &mut Value) -> Result<(), GatewayError> {
         .unwrap_or(Ok(()))
 }
 
+/// Native HTTP can append the caller's query after preparing the JSON plan.
+pub(crate) fn bind_native_target(url: &url::Url) {
+    let _ = ACTIVE.try_with(|s| {
+        if let Some((target, _, _)) = s.offer.borrow_mut().as_mut() {
+            url.as_str().clone_into(target);
+        }
+    });
+}
+
 fn rejected(error: &GatewayError, indices: &[usize]) -> bool {
     if error.code.as_deref() == Some("unsupported_web_search")
         || error.message.trim() == "unsupported_web_search"
@@ -137,7 +152,7 @@ pub(crate) fn observe_http(url: &str, status: u16, error: &GatewayError) {
         let Some((target, indices, optional)) = s.offer.take() else {
             return;
         };
-        if target.split('?').next() != url.split('?').next() || !rejected(error, &indices) {
+        if target != url || !rejected(error, &indices) {
             return;
         }
         remember(s.key);
@@ -150,4 +165,58 @@ pub(crate) fn take_retry(error: &GatewayError) -> bool {
     error.http_status == Some(400)
         && error.native_transport.is_none()
         && ACTIVE.try_with(|s| s.retry.replace(false)).unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::codex_wire::NativeRequestWire;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn responses_search_learning_http_cache_never_adapts_websocket_or_other_query() {
+        let payload = serde_json::from_value(
+            json!({"adapter":"openai_compatible","base_url":"https://example.invalid","api_key":"fixture","execution_mode":"direct_http"}),
+        )
+        .unwrap();
+        let mut wire = NativeRequestWire {
+            native_session: None,
+            compact: false,
+            websocket: None,
+            connection: None,
+            body: Default::default(),
+            query: Some("backend=a".into()),
+            client_request_id: false,
+            header_order: vec![],
+        };
+        let raw =
+            json!({"tools":[{"type":"web_search"}],"include":["web_search_call.action.sources"]});
+        let scope = |wire: &NativeRequestWire, body: &Value| {
+            Scope::new("ws-isolation", &payload, "model", body, Some(wire))
+        };
+        let url = "https://example.invalid/responses?backend=a";
+        Scope::run(scope(&wire, &raw).unwrap(), async {
+            prepare(url, &mut raw.clone()).unwrap();
+            observe_http(
+                url,
+                400,
+                &GatewayError::bad_request("unsupported_web_search"),
+            );
+        })
+        .await;
+        let mut forced = raw.clone();
+        forced["tool_choice"] = json!({"type":"web_search"});
+        assert!(scope(&wire, &forced).is_err());
+        wire.query = Some("backend=b".into());
+        assert!(scope(&wire, &forced).unwrap().is_some());
+        wire.query = Some("backend=a".into());
+        wire.websocket = Some(Default::default());
+        for original in [raw, forced] {
+            let ws = scope(&wire, &original).unwrap();
+            assert!(ws.is_none());
+            let mut actual = original.clone();
+            Scope::run(ws, async { prepare(url, &mut actual).unwrap() }).await;
+            assert_eq!(actual, original);
+        }
+    }
 }

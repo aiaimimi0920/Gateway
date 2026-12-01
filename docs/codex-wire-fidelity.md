@@ -24,6 +24,7 @@
 适用路径：入站 `/v1/responses`（HTTP buffered / SSE 及 Responses WebSocket），目标适配器为 `openai_compatible` Direct HTTP，指纹为 `codex_cli`（或对非 Claude 模型生效的 `auto`），参考基线为 Windows 原生 `Codex CLI 0.155.1`。
 
 ### HTTP 与 JSON 字节保留规则
+- 搜索能力缓存仅适用于普通 HTTP Responses，并按请求 query 隔离。已跟随重定向的 `400` 不学习、不因此重发，即使最终 URL 回到原址。缓存命中但调用方要求保留搜索时，只跳过该候选，后续候选仍须满足已有授权；WebSocket 与 compact 不读取或写入此缓存。
 - **零侵入原字节复用**：入站读取有界 `Bytes` 并拒绝重复 JSON 键；当最终 `RequestPlan` JSON 与入站 JSON 语义完全相等时直接发送原始字节，不在外发 JSON 中塞入内部标记。
 - **工具参数与空工具保护**：出站 `input` 仅将 `function_call.arguments` 的非字符串值规范化为 JSON 字符串；空 `tools: []` 不触发 XML 工具注入转换，完整保留 `developer`、`prompt_cache_key`、`client_metadata` 等原生字段。
 - **按上游实测学习可选搜索能力**：OpenAI 兼容 Responses 首次照常发送 `web_search`。只有实际发送了该声明，且目标 HTTP 端点明确返回 `400 unsupported_web_search` 或对应 `tools[N].type` 的反序列化拒绝时，才记住该服务站、API 基址、Responses 路径和实际模型。不硬编码域名或模型。若搜索可选，当前请求重新经过发送准入，在同一凭据上去掉该声明与条件来源字段重发一次，后续请求直接适配；`function`（即使同名）、`namespace`、历史和客户端配置不变。强制搜索或搜索历史不可省略，不重发。普通 400、网络故障和 SSE/WS 帧内错误不作为能力证据。记录仅在本进程保存，最多 1024 项、24 小时到期，到期或重启后重新探测。

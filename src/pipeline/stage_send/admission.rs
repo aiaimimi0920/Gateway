@@ -23,8 +23,9 @@ pub(super) fn record_unsent_next(
         if ctx.route_attempt_count() == before.0 {
             if crate::upstream::vercel_credit_guard::local_denial(error)
                 || crate::upstream::cloudflare_neuron_guard::local_denial(error)
+                || error.code.as_deref() == Some("unsupported_web_search")
             {
-                ctx.quota_fallback_origin
+                ctx.unsent_fallback_origin
                     .get_or_insert_with(|| candidate.provider_account_id.clone());
             }
             // Preserve both the legacy default and any previous actual response.

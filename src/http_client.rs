@@ -14,6 +14,7 @@ pub(crate) use native_codex::client as native_codex_client;
 pub(crate) use native_codex::send as send_native_codex;
 pub(crate) use native_codex::websocket_client as native_codex_websocket_client;
 pub(crate) use native_codex::websocket_tls as native_codex_websocket_tls;
+pub(crate) use native_codex::FollowedRedirect;
 pub(crate) use native_codex::NativeCodexConnection;
 pub(crate) use proxy_policy::native::https_source as native_proxy_https_source;
 pub(crate) use proxy_policy::native::matcher as native_proxy_matcher;

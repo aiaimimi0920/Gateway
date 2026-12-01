@@ -2,6 +2,8 @@
 tokio::task_local! {
     static REDIRECT_OBSERVED: std::cell::Cell<bool>;
 }
+#[derive(Clone, Copy)]
+pub(crate) struct FollowedRedirect;
 
 /// Scope evidence to this send, not the pooled client or a thread shared by tasks.
 pub(crate) async fn send(
@@ -10,13 +12,17 @@ pub(crate) async fn send(
 ) -> Result<reqwest::Response, crate::error::GatewayError> {
     REDIRECT_OBSERVED
         .scope(std::cell::Cell::new(false), async {
-            builder.send().await.map_err(|error| {
+            let mut response = builder.send().await.map_err(|error| {
                 crate::error::classify_native_send_error(
                     error,
                     provider,
                     !REDIRECT_OBSERVED.with(|seen| seen.get()),
                 )
-            })
+            })?;
+            if REDIRECT_OBSERVED.with(|seen| seen.get()) {
+                response.extensions_mut().insert(FollowedRedirect);
+            }
+            Ok(response)
         })
         .await
 }
