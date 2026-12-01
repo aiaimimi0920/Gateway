@@ -101,18 +101,19 @@ pub(super) async fn send_cancellable(
         && !attempt.tools_were_injected
         && !attempt
             .effective_payload
-            .bridges_openai_responses_to_chat_completions(ctx.canonical_req.endpoint_kind)
-        && !ctx.native_wire.as_ref().is_some_and(|wire| wire.compact))
+            .bridges_openai_responses_to_chat_completions(ctx.canonical_req.endpoint_kind))
     .then(|| {
         crate::upstream::web_search_compat::Scope::new(
             &candidate.provider_account_id,
             &attempt.effective_payload,
             &attempt.model,
             &ctx.canonical_req.raw_body,
+            ctx.native_wire.as_deref(),
         )
     })
     .transpose()
-    .map_err(AttemptError::Stop)?;
+    .map_err(AttemptError::Next)?
+    .flatten();
     let luma_audit = (attempt.effective_payload.canonical_adapter()
         == crate::protocol::luma_agents::ADAPTER)
         .then(|| {

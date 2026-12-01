@@ -274,6 +274,7 @@ impl UpstreamClient {
             };
             url.set_query(Some(&merged));
         }
+        crate::upstream::web_search_compat::bind_native_target(&url);
         let codex_tls12 = payload.request_client_profile == Some(RequestClientProfile::CodexCli)
             || url.host_str().is_some_and(|host| {
                 host.eq_ignore_ascii_case("chatgpt.com")

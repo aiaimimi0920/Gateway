@@ -48,7 +48,12 @@ pub(super) async fn success(
         return Ok(response);
     }
     let status = response.status().as_u16();
-    let target = (status == 400).then(|| response.url().to_string());
+    let target = (status == 400
+        && response
+            .extensions()
+            .get::<crate::http_client::FollowedRedirect>()
+            .is_none())
+    .then(|| response.url().to_string());
     let delay = retry_after_from_headers(response.headers(), std::time::SystemTime::now());
     let body = read(response, provider).await?;
     let error = classify_upstream_error(status, &String::from_utf8_lossy(&body), Some(provider))
