@@ -100,7 +100,7 @@ const rules: readonly [string, RegExp][] = [
   ["elevenlabs", families("elevenlabs")],
   ["ideogram", families("ideogram")],
   ["midjourney", families("midjourney")],
-  ["services", /^(?:(?:exa|linkup|tavily|websearchapi|you)-(?:search|fetch|research|balance)|chataibot-free-image-live|producer:(?:image|music-video|standard)|openrouter-random)$/],
+  ["services", /^(?:(?:exa|linkup|perplexity|tavily|websearchapi|you)-(?:search|fetch|research|balance)|chataibot-free-image-live|producer:(?:image|music-video|standard)|openrouter-random)$/],
 ];
 
 // Exact native IDs established by the configured xfyun model_map, not substring guesses.

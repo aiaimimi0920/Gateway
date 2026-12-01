@@ -20,6 +20,10 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
             post(internal_console::read_openrouter_model_catalog),
         )
         .route(
+            "/v1/internal/gateway/console/together-model-catalog",
+            post(internal_console::read_together_model_catalog),
+        )
+        .route(
             "/v1/internal/gateway/console/openai-model-catalog",
             post(internal_console::read_openai_model_catalog),
         )

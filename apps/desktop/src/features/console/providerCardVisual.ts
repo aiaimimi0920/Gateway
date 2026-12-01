@@ -50,6 +50,7 @@ const PRESET_CATEGORIES: Record<string, ProviderCardCategory> = {
   accio: "search",
   linkup: "search",
   tavily: "search",
+  "perplexity-search": "search",
   you: "search",
   exa: "search",
   jina: "search",
@@ -57,6 +58,7 @@ const PRESET_CATEGORIES: Record<string, ProviderCardCategory> = {
   "jina-reader": "search",
   websearchapi: "search",
   openrouter: "aggregator",
+  "together-openai": "aggregator",
   "poe-openai": "aggregator",
 };
 

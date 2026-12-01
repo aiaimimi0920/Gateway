@@ -6,9 +6,10 @@ import { vertexTargetBase } from "./vertexOAuth";
 import { sapBase } from "./sapAiCoreTestFixtures";
 
 it.each(PROVIDER_CATALOG_TEMPLATES)("$id preserves its provider identity and accepts localized labels", (template) => {
-  // Canvas is a distinct existing product identity; adding channels must not rename it.
-  if (["gemini-canvas", "cloudflare-workers-ai", "kilo-free"].includes(template.id)) expect(template.providerId).toBe(template.id);
+  // Existing channel identities must stay stable even without a standard access suffix.
+  if (["gemini-canvas", "cloudflare-workers-ai", "kilo-free", "opencode-free", "mimo-token-plan"].includes(template.id)) expect(template.providerId).toBe(template.id);
   else if (template.id === "lobsterai-session") expect(template.providerId).toBe("lobsterai");
+  else if (template.id === "cursor-remote-oauth") expect(template.providerId).toBe("cursor-remote");
   else expect(template.providerId).toMatch(/-(oauth|api|web)$/);
   expect(template.labelZh.trim()).not.toBe("");
   expect(template.labelEn.trim()).not.toBe("");

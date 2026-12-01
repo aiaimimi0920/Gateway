@@ -92,6 +92,7 @@ pub(super) fn maybe_apply_xml_tool_response_bridge(
         || crate::protocol::nous_portal::business::owns_payload(payload)
         || crate::protocol::amd_radeon::owns_payload(payload)
         || crate::protocol::opencode::owns_payload(payload)
+        || crate::protocol::together::owns_payload(payload)
     {
         return false;
     }
@@ -136,6 +137,7 @@ pub(super) fn use_text_only_tool_bridge(
     !crate::protocol::dim_oauth::business::owns_payload(payload)
         && !crate::protocol::nous_portal::business::owns_payload(payload)
         && !crate::protocol::agnes::owns_payload(payload)
+        && !crate::protocol::together::owns_payload(payload)
         && !crate::protocol::zenmux::owns_payload(payload)
         && !crate::protocol::amd_radeon::owns_payload(payload)
         && !crate::protocol::opencode::owns_payload(payload)
@@ -170,4 +172,32 @@ fn should_force_bridge_tool_injection(
             EndpointKind::ChatCompletions
         ) | (ProtocolFamily::OpenAi, EndpointKind::Responses)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn together_namespaced_models_keep_native_openai_tools() {
+        let preset = crate::preset::together_openai_preset();
+        let overrides = serde_json::from_value(json!({
+            "base_url": crate::protocol::together::BASE,
+            "api_key": "together-synthetic"
+        }))
+        .unwrap();
+        let payload = crate::preset::compile_provider_account(&preset, &overrides);
+        let req = crate::protocol::openai::normalize_chat_completions(json!({
+            "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+            "messages": [{"role": "user", "content": "hello"}],
+            "tools": [{"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}]
+        }))
+        .unwrap();
+        assert!(!use_text_only_tool_bridge(
+            &req,
+            &payload,
+            "meta-llama/Llama-3.3-70B-Instruct-Turbo"
+        ));
+    }
 }

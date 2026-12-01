@@ -15,7 +15,8 @@ export type ModelCompanyRule = {
 
 export const MODEL_COMPANY_RULES: readonly ModelCompanyRule[] = [
   { id: "openai", label: "OpenAI", namespaces: ["openai"], models: [
-    "gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6", "gpt-5.4", "gpt-5",
+    "gpt-6-astra", "gpt-6-sol", "gpt-6-luna",
+    "gpt-5.6", "gpt-5.4", "gpt-5",
     "gpt-oss-120b", "gpt-oss-20b", "o3", "o4-mini", "gpt-4.1", "gpt-4o", "codex-auto-review",
   ] },
   { id: "anthropic", label: "Claude", namespaces: ["anthropic", "claude"], models: [

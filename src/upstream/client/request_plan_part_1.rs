@@ -218,6 +218,9 @@ impl UpstreamClient {
         if let Some(extra) = &payload.extra_body {
             if let Some(Value::Object(map)) = plan.body.as_mut() {
                 for (key, value) in extra {
+                    if crate::protocol::together::is_reserved_extra_key(key) {
+                        continue;
+                    }
                     if payload.canonical_adapter() == "accio_compatible"
                         && accio_upstream::is_reserved_payload_extra_key(key)
                     {

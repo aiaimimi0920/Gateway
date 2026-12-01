@@ -197,6 +197,7 @@ pub fn cloudflare_workers_ai_preset() -> ProviderPreset {
 /// Returns the built-in "together-openai" preset for Together's OpenAI-compatible API.
 pub fn together_openai_preset() -> ProviderPreset {
     ProviderPreset {
+        auth_mode: Some("bearer".to_string()),
         chat_completions_path: Some("/chat/completions".to_string()),
         ..generic_openai_compatible_profile_preset("together-openai")
     }

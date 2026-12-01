@@ -23,7 +23,8 @@ Content-Type: application/json
 {"model":"fetch","url":"https://www.rust-lang.org/learn"}
 ```
 
-原有的 `you-search`、`exa-fetch` 等专用操作仍可显式选择供应商。新增
+原有的 `you-search`、`exa-fetch` 等专用操作仍可显式选择供应商；当前模板还提供
+`perplexity-search`（仅 `POST /search` 搜索，不含 Fetch/Extract，独立于 Sonar 聊天 `perplexity-api`）、
 `you-fetch`、`tavily-fetch`、`websearchapi-fetch`。模型列表里的这些名称是操作路由，
 不能通过 `/v1/chat/completions` 把它们当作聊天模型调用。
 
@@ -90,6 +91,7 @@ WebSearchAPI Search 的 includeContent / includeAnswer 仍作为上游参数透�
 - [Tavily Extract](https://docs.tavily.com/documentation/api-reference/endpoint/extract)
 - [WebSearchAPI Scraper](https://websearchapi.ai/docs/scraper-api)
 
-本地契约测试使用 loopback 模拟上游：`tests/search_fetch_tools_contract.rs`。
-路由、分组、凭据模型限制及无聊天回退测试在
+本地契约测试使用 loopback 模拟上游：
+`tests/consolidated_suites/web_and_media_contracts/search_fetch_tools_contract.rs`，由
+`tests/suite_web_and_media_contracts.rs` 挂载。路由、分组、凭据模型限制及无聊天回退测试在
 `src/routing/config/tests/search_tools.rs`。不需要真实上游 Key 或付费业务请求。

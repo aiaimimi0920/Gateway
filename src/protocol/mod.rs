@@ -111,6 +111,7 @@ pub mod suno;
 #[cfg(not(feature = "line-suno-web-reverse-api"))]
 #[path = "suno_disabled.rs"]
 pub mod suno;
+pub mod together;
 pub mod tool_choice;
 pub mod tool_inject;
 #[cfg(feature = "line-udio-web-reverse-api")]

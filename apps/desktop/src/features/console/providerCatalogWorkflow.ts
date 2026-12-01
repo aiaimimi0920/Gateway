@@ -7,6 +7,7 @@ import { validateStorageConnection, type StorageConnection } from "./providerSto
 import { validateSiteHealthPlans } from "./siteHealthValidation";
 import { specialAdapterForPreset, type SpecialAdapter } from "./providerSpecialAdapters";
 import { applySessionCatalogTestPolicy } from "./providerSessionCatalog";
+import { OPENCODE_FREE_ID } from "./opencodeFreeCatalog";
 export { SPECIAL_ADAPTERS, type SpecialAdapter } from "./providerSpecialAdapters";
 
 export const CALL_ADAPTERS = {
@@ -39,7 +40,7 @@ const HEALTH_ADAPTERS: Record<string, SiteHealthConfig["adapter"]> = {
   "azure-api": "azure-status", "cohere-chat": "cohere-status", "groq-openai": "groq-status",
   "nvidia-openai": "nvidia-status", "together-openai": "together-status", "deepseek-api": "deepseek-status",
   "mistral-api": "mistral-status", "mistral-studio-api": "mistral-status", "mistral-vibe-api": "mistral-status", "xai-api": "xai-status",
-  "perplexity-api": "perplexity-status", "openrouter-openai": "openrouter-status", "poe-openai": "poe-status",
+  "perplexity-api": "perplexity-status", "perplexity-search": "perplexity-status", "openrouter-openai": "openrouter-status", "poe-openai": "poe-status",
   linkup: "linkup-status", tavily: "tavily-status", you: "you-status", exa: "exa-status",
   jina: "jina-status",
 };
@@ -57,7 +58,7 @@ export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): Catal
     testPolicy.automaticEnabled = false; testPolicy.models = [];
   }
   // These directories are not free-call grants; keep automatic tests off and invent no model.
-  if (["lumalabs-inference-api", "sap-aicore-chat", "commandcode-api", "sensenova-token-plan", "minimax-m-plan", "minimax-m-plan-cn", "agnes-api", "river-api", "zenmux-api", "amd-radeon-api", "opencode-api", "opencode-go-api", "cloudflare-workers-ai", "dim-cn-oauth", "dim-global-oauth", "nous-portal-oauth", "lobsterai-session", "quick-oauth"].includes(template.id)) {
+  if (["lumalabs-inference-api", "sap-aicore-chat", "commandcode-api", "sensenova-token-plan", "minimax-m-plan", "minimax-m-plan-cn", "agnes-api", "river-api", "together-api", "zenmux-api", "amd-radeon-api", "opencode-api", "opencode-go-api", "cloudflare-workers-ai", "dim-cn-oauth", "dim-global-oauth", "nous-portal-oauth", "lobsterai-session", "quick-oauth"].includes(template.id)) {
     testPolicy.automaticEnabled = false; testPolicy.models = template.id === "quick-oauth" ? ["smart"] : [];
     if (template.id === "quick-oauth") testPolicy.modelSelection = "selected";
     testPolicy.cases = [{ id: "connection", name: "连通", prompt: "Reply with only OK.", expectedAnswer: null, difficulty: 1, enabled: true }];
@@ -94,10 +95,13 @@ export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): Catal
     testPolicy.cases = [{ id: "connection", name: "连通", prompt: "Reply with only OK.", expectedAnswer: null, difficulty: 1, enabled: true }];
   }
   // Search verifies returned web results, not chat instructions or an invented IQ score.
-  if (["you", "exa", "tavily", "linkup", "websearchapi"].includes(template.id)) testPolicy.cases = [{ id: "search", name: "搜索连通",
+  if (["you", "exa", "tavily", "perplexity-search", "linkup", "websearchapi"].includes(template.id)) testPolicy.cases = [{ id: "search", name: "搜索连通",
     prompt: "Rust programming language official documentation", expectedAnswer: null, difficulty: 1, enabled: true }];
   // Fetch is a different operation; never report it as verified by a search query.
-  if (["you", "exa", "tavily", "linkup", "websearchapi"].includes(template.id)) { testPolicy.modelSelection = "selected"; testPolicy.models = [`${template.id}-search`]; }
+  if (["you", "exa", "tavily", "perplexity-search", "linkup", "websearchapi"].includes(template.id)) {
+    testPolicy.modelSelection = "selected";
+    testPolicy.models = [template.id === "perplexity-search" ? "perplexity-search" : `${template.id}-search`];
+  }
   // One public URL is a valid search query and an explicit Reader target, not a chat question.
   if (template.id === "jina") {
     testPolicy.modelSelection = "selected"; testPolicy.models = ["jina-search", "jina-fetch"];
@@ -107,7 +111,7 @@ export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): Catal
     callAdapter: template.compatibility === "anthropic" ? "anthropic" : template.id === "gemini-api" ? "gemini"
       : template.preset === "cohere-chat" ? "cohere" : "auto",
     specialAdapter: special ?? "none",
-    mappings: {}, testPolicy, poolMin: template.id === "kilo-free" ? 0 : 1, poolMax: 100,
+    mappings: {}, testPolicy, poolMin: ["kilo-free", OPENCODE_FREE_ID].includes(template.id) ? 0 : 1, poolMax: 100,
     driverId: "", autoRefill: false, autoPrune: false, permanentDelete: false,
     // Public health reads are independent of paid account tests; unmatched products stay unsupported.
     health: siteHealthConfigSchema.parse({ enabled: Boolean(catalogHealthAdapter(template)), adapter: catalogHealthAdapter(template) ?? "auto" }),

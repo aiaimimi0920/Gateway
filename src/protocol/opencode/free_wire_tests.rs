@@ -5,14 +5,15 @@ mod fixtures;
 use fixtures::{request, sse};
 
 const MODEL: &str = "big-pickle";
+const PROVIDER: &str = "opencode-free";
 const ENDPOINTS: [&str; 3] = ["chat/completions", "responses", "messages"];
 
 async fn fixture(peer: &MockPeer) -> Fixture {
     Fixture::with_routes(peer, json!({
-        "providers":[{"id":FREE_PRESET,"preset":FREE_PRESET,"base_url":METERED_BASE,
-            "explicit_credentials_only":true,"request_wait":{"mode":"disabled"},"supported_models":[MODEL],
-            "credentials":[{"id":format!("free-acc-{}", uuid::Uuid::new_v4()),"api_key":"public","supported_models":[MODEL]}]}],
-        "model_routes":[{"pattern":MODEL,"provider_ids":[FREE_PRESET],"priority":10,"enabled":true}]
+        "providers":[{"id":PROVIDER,"preset":FREE_PRESET,"base_url":METERED_BASE,
+            "explicit_credentials_only":false,"request_wait":{"mode":"disabled"},"supported_models":[MODEL],
+            "credentials":[]}],
+        "model_routes":[{"pattern":MODEL,"provider_ids":[PROVIDER],"priority":10,"enabled":true}]
     }), &[MODEL]).await
 }
 

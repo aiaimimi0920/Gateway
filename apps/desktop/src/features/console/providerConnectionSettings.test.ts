@@ -46,6 +46,11 @@ describe("provider connection edits", () => {
     const provider = document.providers[0] as Record<string, unknown>; provider.preset = "qwen-official-api";
     expect(providerTargetEditable(provider)).toBe(false);
     expect(() => editProviderConnection(document, "custom", JSON.stringify(provider), { label: "After", baseUrl: target })).toThrow(/专用目标/);
+    for (const preset of ["together-openai", "perplexity-search"]) {
+      provider.preset = preset;
+      expect(providerTargetEditable(provider)).toBe(false);
+      expect(() => editProviderConnection(document, "custom", JSON.stringify(provider), { label: "After", baseUrl: target })).toThrow(/专用目标/);
+    }
     expect(editProviderConnection(document, "custom", JSON.stringify(provider), { label: "After", baseUrl: original }).providers[0]).toMatchObject({ label: "After", base_url: original });
   });
 });

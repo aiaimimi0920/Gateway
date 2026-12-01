@@ -91,6 +91,20 @@ fn payload_inference_distinguishes_wave4_openai_compatible_base_urls() {
     assert_eq!(
         line_for_payload(&make_payload(
             "openai_compatible",
+            "https://api.together.ai/v1"
+        )),
+        Some(RefactoredImplementationLine::TogetherOpenAiAggregatorApi)
+    );
+    assert_eq!(
+        line_for_payload(&make_payload(
+            "openai_compatible",
+            "https://api.together.xyz.evil.invalid/v1"
+        )),
+        None
+    );
+    assert_eq!(
+        line_for_payload(&make_payload(
+            "openai_compatible",
             "https://openrouter.ai/api/v1"
         )),
         Some(RefactoredImplementationLine::OpenRouterOpenAiAggregatorApi)

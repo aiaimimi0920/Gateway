@@ -16,6 +16,7 @@ pub(super) enum SearchProbeKind {
     You,
     Exa,
     Tavily,
+    Perplexity,
     Linkup,
     WebSearchApi,
     JinaSearch,
@@ -28,6 +29,7 @@ impl SearchProbeKind {
             Some("you") => Some(Self::You),
             Some("exa") => Some(Self::Exa),
             Some("tavily") => Some(Self::Tavily),
+            Some("perplexity-search") => Some(Self::Perplexity),
             Some("linkup") => Some(Self::Linkup),
             Some("websearchapi") => Some(Self::WebSearchApi),
             Some("jina") => Some(Self::JinaSearch),
@@ -41,6 +43,7 @@ impl SearchProbeKind {
             Self::You => matches!(model, "you-search" | "you-fetch"),
             Self::Exa => model == "exa-search",
             Self::Tavily => matches!(model, "tavily-search" | "tavily-fetch"),
+            Self::Perplexity => model == "perplexity-search",
             Self::Linkup => model == "linkup-search",
             Self::WebSearchApi => matches!(model, "websearchapi-search" | "websearchapi-fetch"),
             Self::JinaSearch => matches!(model, "jina-search" | "jina-fetch"),
@@ -61,6 +64,7 @@ impl SearchProbeKind {
             Self::You => "You Search POST /v1/search",
             Self::Exa => "Exa Search POST /search",
             Self::Tavily => "Tavily Search POST /search",
+            Self::Perplexity => "Perplexity Search POST /search",
             Self::Linkup => "Linkup Search POST /v1/search",
             Self::WebSearchApi => "WebSearchAPI Search POST /ai-search",
             Self::JinaSearch => "Jina Search POST /search",
@@ -76,6 +80,7 @@ impl SearchProbeKind {
             Self::Tavily => json!({"model":model,"query":query,"max_results":3,
                 "search_depth":"basic","auto_parameters":false,"include_answer":false,
                 "include_raw_content":false,"include_images":false}),
+            Self::Perplexity => json!({"model":model,"query":query,"max_results":3}),
             Self::Linkup => json!({"model":model,"query":query,"maxResults":3,
                 "depth":"standard","outputType":"searchResults","includeImages":false}),
             Self::WebSearchApi => json!({"model":model,"query":query,"maxResults":3,
@@ -90,7 +95,7 @@ impl SearchProbeKind {
     fn results_path(self) -> &'static str {
         match self {
             Self::You => "/results/web",
-            Self::Exa | Self::Tavily | Self::Linkup => "/results",
+            Self::Exa | Self::Tavily | Self::Perplexity | Self::Linkup => "/results",
             Self::WebSearchApi => "/organic",
             Self::JinaSearch | Self::JinaReader => "/data",
         }

@@ -178,6 +178,7 @@ impl UpstreamClient {
             || crate::protocol::nous_portal::business::owns_payload(payload)
             || crate::protocol::agnes::owns_payload(payload)
             || crate::protocol::amd_radeon::owns_payload(payload)
+            || crate::protocol::together::owns_payload(payload)
             || crate::protocol::luma_inference::owns_payload(payload)
             || crate::protocol::sensenova::owns_payload(payload)
             || crate::protocol::minimax::owns_payload(payload)

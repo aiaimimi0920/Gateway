@@ -5,44 +5,57 @@ import { isRecord } from "./routeDocument";
 import { applyModelSelection, modelSelectionSchema } from "./credentialModelSelection";
 import { isQwenProvider, qwenCatalogEndpoint } from "./qwenEndpoint";
 import { cloudflareEndpoint } from "./cloudflareWorkersAi";
+import { isTogetherCatalogSource, together, togetherCatalogCallableModels } from "./togetherCatalog";
 import { zenmux } from "./zenmuxCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
 import { opencodeConsole, opencodeGo } from "./opencodeCatalog";
 
 export const catalogSources = { gemini: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000", anthropic: "https://api.anthropic.com/v1/models?limit=1000", openai: "https://api.openai.com/v1/models", nvidia: "https://integrate.api.nvidia.com/v1/models",
   openrouter: "https://openrouter.ai/api/v1/models", poe: "https://api.poe.com/v1/models", mistral: "https://api.mistral.ai/v1/models",
+  together: together.modelsCatalogUrl!,
   zenmux: zenmux.modelsCatalogUrl!,
   "amd-radeon": amdRadeon.modelsCatalogUrl!,
   opencode: opencodeConsole.modelsCatalogUrl!,
   "opencode-go": opencodeGo.modelsCatalogUrl!,
   groq: "https://api.groq.com/openai/v1/models", river: "https://api.river.ai/v1/models", agnes: "https://apihub.agnes-ai.com/v1/models", sensenova: "https://token.sensenova.cn/v1/models", commandcode: "https://api.commandcode.ai/provider/v1/models", cohere: "https://api.cohere.com/v1/models?endpoint=chat&page_size=1000" } as const;
+const commandCodeEndpointRoutes: ReadonlySet<string> = new Set(["/chat/completions", "/responses", "/messages", "/systemone"]);
+const togetherEndpointRoutes: ReadonlySet<string> = new Set(["/chat/completions", "/completions", "/responses"]);
 export type CatalogProviderKind = keyof typeof catalogSources | "qwen" | "cloudflare-workers-ai";
 export const officialCatalogSchema = z.object({
   sourceUrl: z.string().min(1).max(4096),
   accountBaseUrl: z.string().min(1).max(4096).optional(),
   checkedAt: z.string().datetime({ offset: true }),
   supportedEndpoints: z.record(z.string(), z.array(z.enum([
-    "/chat/completions", "/responses", "/messages", "/systemone",
+    "/chat/completions", "/completions", "/responses", "/embeddings", "/messages", "/systemone",
   ])).min(1).max(4).refine((routes) => new Set(routes).size === routes.length)).optional(),
   models: z.array(z.string().min(1).max(256).refine((id) => id.trim() === id
     && new TextEncoder().encode(id).length <= 256 && !/[\p{Cc}*?]/u.test(id))).min(1).max(2048)
     .refine((models) => new Set(models).size === models.length),
 }).strict().refine((catalog) => {
-  if (catalog.accountBaseUrl === undefined) return Object.values(catalogSources).some((source) => source === catalog.sourceUrl);
+  if (catalog.accountBaseUrl === undefined) return isTogetherCatalogSource(catalog.sourceUrl)
+    || Object.values(catalogSources).some((source) => source === catalog.sourceUrl);
   const endpoint = qwenCatalogEndpoint(catalog.accountBaseUrl) ?? cloudflareEndpoint(catalog.accountBaseUrl);
   return !!endpoint && endpoint.baseUrl === catalog.accountBaseUrl && endpoint.sourceUrl === catalog.sourceUrl;
 }, "模型目录来源或账号绑定无效。").refine((catalog) => {
   const endpoints = catalog.supportedEndpoints;
   if (!endpoints || Object.keys(endpoints).length === 0) return true;
-  return catalog.sourceUrl === catalogSources.commandcode
-    && Object.keys(endpoints).length === catalog.models.length
-    && catalog.models.every((model) => Object.hasOwn(endpoints, model));
+  const commandCode = catalog.sourceUrl === catalogSources.commandcode;
+  const togetherCatalog = isTogetherCatalogSource(catalog.sourceUrl);
+  const allowedRoutes = commandCode ? commandCodeEndpointRoutes : togetherCatalog ? togetherEndpointRoutes : null;
+  const maxRoutes = commandCode ? 4 : togetherCatalog ? 3 : 0;
+  return !!allowedRoutes && Object.keys(endpoints).length === catalog.models.length
+    && catalog.models.every((model) => Object.hasOwn(endpoints, model))
+    && Object.values(endpoints).every((routes) =>
+      (togetherCatalog && catalog.sourceUrl === "https://api.together.xyz/v1/models"
+        && routes.length === 1 && routes[0] === "/embeddings")
+      || routes.length <= maxRoutes && routes.every((route) => allowedRoutes.has(route)));
 }, "模型协议声明与目录不匹配。");
 export const officialCatalogResponseSchema = z.object({ revision: z.string(), catalog: officialCatalogSchema });
 export type OfficialModelCatalog = z.infer<typeof officialCatalogSchema>;
 export type CatalogInput = { credentialId: string } | { providerId: string; apiKey: string; accountBaseUrl?: string };
 export type DiscoverProviderModels = (input: CatalogInput, signal?: AbortSignal) => Promise<OfficialModelCatalog>;
 export function officialCatalogBase(kind: CatalogProviderKind, base: string): boolean {
+  if (kind === "together") return together.isApprovedBaseUrl(base);
   if (kind === "zenmux") return zenmux.isApprovedBaseUrl(base);
   if (kind === "amd-radeon") return amdRadeon.isApprovedBaseUrl(base);
   if (kind === "opencode") return opencodeConsole.isApprovedBaseUrl(base);
@@ -64,6 +77,7 @@ export function officialCatalogBase(kind: CatalogProviderKind, base: string): bo
       : ["https://openrouter.ai", "https://openrouter.ai/api", "https://openrouter.ai/api/v1"]).includes(base.replace(/\/+$/, ""));
 }
 export function catalogProviderKind(provider: Record<string, unknown>): CatalogProviderKind | undefined {
+  if (provider.preset === together.template.preset) return "together";
   if (provider.preset === zenmux.template.preset) return "zenmux";
   if (provider.preset === amdRadeon.template.preset) return "amd-radeon";
   if (provider.preset === opencodeConsole.template.preset) return "opencode";
@@ -92,7 +106,8 @@ export function catalogMatchesProvider(provider: Record<string, unknown>, base: 
     const endpoint = typeof base === "string" ? kind === "qwen" ? qwenCatalogEndpoint(base) : cloudflareEndpoint(base) : null;
     return !!endpoint && endpoint.baseUrl === catalog.accountBaseUrl && endpoint.sourceUrl === catalog.sourceUrl;
   }
-  return !!kind && catalog.accountBaseUrl === undefined && catalog.sourceUrl === catalogSources[kind]
+  return !!kind && catalog.accountBaseUrl === undefined
+    && (kind === "together" ? isTogetherCatalogSource(catalog.sourceUrl) : catalog.sourceUrl === catalogSources[kind])
     && (base === undefined || typeof base === "string" && officialCatalogBase(kind, base));
 }
 const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
@@ -130,7 +145,8 @@ export function applyOfficialCatalog(document: ConsoleRouteDocument, providerId:
   // Official directory refresh supersedes an old generative discovery intent.
   delete credential.discovery_job;
   credential.model_catalog = catalog;
-  credential.supported_models = reconcileModels(credential.supported_models, [...manual, ...catalog.models]);
+  credential.supported_models = reconcileModels(credential.supported_models,
+    [...manual, ...togetherCatalogCallableModels(catalog)]);
   const providerManual = strings(provider.supported_models).filter((model) => !previousManaged.has(model));
   provider.supported_models = reconcileModels(provider.supported_models,
     [...providerManual, ...credentials.flatMap((entry) => strings(entry.supported_models))]);
@@ -142,7 +158,7 @@ export function applyOfficialCatalog(document: ConsoleRouteDocument, providerId:
     entry.provider_ids = ids;
     return ids.length ? [entry] : [];
   });
-  for (const model of catalog.models) {
+  for (const model of togetherCatalogCallableModels(catalog)) {
     const route = next.model_routes.find((entry) => isRecord(entry) && entry.pattern === model);
     if (!route) next.model_routes.push({ pattern: model, provider_ids: [providerId], priority: 10, enabled: true });
     else if (isRecord(route) && Array.isArray(route.provider_ids) && !route.provider_ids.includes(providerId)) route.provider_ids.push(providerId);

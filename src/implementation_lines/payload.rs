@@ -6,6 +6,9 @@ pub fn line_for_payload(payload: &ProviderAccountPayload) -> Option<RefactoredIm
     if crate::protocol::zenmux::owns_payload(payload) {
         return Some(RefactoredImplementationLine::ZenMuxOfficialApi);
     }
+    if crate::protocol::together::owns_payload(payload) {
+        return Some(RefactoredImplementationLine::TogetherOpenAiAggregatorApi);
+    }
     if crate::protocol::commandcode::owns_payload(payload) {
         return Some(RefactoredImplementationLine::CommandCodeProviderApi);
     }
@@ -63,7 +66,10 @@ pub fn line_for_payload(payload: &ProviderAccountPayload) -> Option<RefactoredIm
     match payload.adapter.trim() {
         "search_api_compatible" | "linkup_compatible" => {
             let base_url = payload.base_url.to_ascii_lowercase();
-            if base_url.contains("api.perplexity.ai") {
+            let host = url::Url::parse(&payload.base_url)
+                .ok()
+                .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()));
+            if host.as_deref() == Some("api.perplexity.ai") {
                 Some(RefactoredImplementationLine::PerplexitySearchOfficialVendorApi)
             } else if base_url.contains("api.tavily.com") {
                 Some(RefactoredImplementationLine::TavilySearchOfficialVendorApi)
@@ -117,9 +123,6 @@ pub fn line_for_payload(payload: &ProviderAccountPayload) -> Option<RefactoredIm
                 || base_url.contains("api.nvidia.com")
             {
                 Some(RefactoredImplementationLine::NvidiaOpenAiOfficialVendorApi)
-            } else if base_url.contains("api.together.xyz") || base_url.contains("api.together.ai")
-            {
-                Some(RefactoredImplementationLine::TogetherOpenAiAggregatorApi)
             } else if base_url.contains("openrouter.ai") {
                 Some(RefactoredImplementationLine::OpenRouterOpenAiAggregatorApi)
             } else if base_url.contains("muyuan.do") {

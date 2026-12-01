@@ -1,0 +1,16 @@
+{
+  "providers": [
+    {
+      "id": "together-api",
+      "label": "together-api",
+      "preset": "together-openai",
+      "vendor_key": "together",
+      "vendor_name": "Together AI",
+      "base_url": "https://api.together.ai/v1",
+      "explicit_credentials_only": true,
+      "supported_models": [],
+      "credentials": []
+    }
+  ],
+  "model_routes": []
+}

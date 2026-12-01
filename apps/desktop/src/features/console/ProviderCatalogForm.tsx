@@ -19,6 +19,7 @@ import { CatalogFirstAccountFields } from "./CatalogFirstAccountFields";
 import { setCatalogDeploymentUrl } from "./sapAiCore";
 import { SapAiCoreFields } from "./SapAiCoreFields";
 import type { DiscoverSapDeployments } from "../../api/sapAiCoreDeployments";
+import { OPENCODE_FREE_ID } from "./opencodeFreeCatalog";
 
 export type ProviderCatalogFormProps = {
   t(zh: string, en: string): string;
@@ -39,7 +40,7 @@ export function ProviderCatalogForm({ t, selectedTemplate, draft, setDraft, lock
   const fields = { t, workflow: draft.workflow!, update, locked };
   const allTabs = [["basics", t("基础与账号", "Basics & account")], ["request", t("调用配置", "Call settings")], ["mapping", t("模型映射", "Model mapping")],
   ["tests", t("自动测试", "Automatic tests")], ["pool", t("账号池", "Account pool")], ["health", t("站点健康", "Site health")]] as const;
-  const tabs = allTabs.filter(([id]) => !["lumalabs-mcp", "kilo-free", "cursor-remote-oauth"].includes(selectedTemplate.id) || id === "basics");
+  const tabs = allTabs.filter(([id]) => !["lumalabs-mcp", "kilo-free", OPENCODE_FREE_ID, "cursor-remote-oauth"].includes(selectedTemplate.id) || id === "basics");
   const basics = (
     <div className="nt-provider-catalog__basics">
       <CatalogField name={t("名称", "Name")}><Input value={draft.providerLabel} disabled={locked} onChange={event => setDraft(current => ({ ...current, providerLabel: event.target.value }))} /></CatalogField>
