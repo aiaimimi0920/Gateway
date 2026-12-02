@@ -169,7 +169,7 @@ export function buildAccessKeyInput(
     publicKeyPrefix: draft.publicKeyPrefix.trim(),
     displayName: draft.displayName.trim(),
     expiresAt:
-      draft.expiresAt.trim().length > 0 ? draft.expiresAt.trim() : null,
+      draft.expiresAt.trim().length > 0 ? new Date(draft.expiresAt).toISOString() : null,
     bundleIds: draft.bundleIds,
     metadata: { accountGroupIds: draft.accountGroupIds },
     quota: keyQuotaInput(draft),

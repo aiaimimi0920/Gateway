@@ -84,11 +84,10 @@ export function EntitlementAddCredentialsDialog({
                 pool.providerIds.every((pid) => groupDraft.providerIds.includes(pid)) &&
                 !poolAccountIds.some((id) => groupDraft.excludedCredentialIds.includes(id));
 
-              const selectedAccountIds = isWhole
-                ? poolAccountIds
-                : pool.providerIds.some((pid) => groupDraft.providerIds.includes(pid))
-                  ? poolAccountIds.filter((id) => !groupDraft.excludedCredentialIds.includes(id))
-                  : poolAccountIds.filter((id) => groupDraft.providerCredentialIds.includes(id));
+              const selectedAccountIds = pool.accounts.filter((acc) =>
+                groupDraft.providerCredentialIds.includes(acc.accountId) ||
+                (groupDraft.providerIds.includes(acc.providerId) && !groupDraft.excludedCredentialIds.includes(acc.accountId)),
+              ).map((acc) => acc.accountId);
 
               const expanded = expandedIds.has(pool.poolId) || Boolean(normalizedQuery);
               const visibleAccounts =
@@ -149,8 +148,8 @@ export function EntitlementAddCredentialsDialog({
                                 disabled={locked}
                                 onChange={() =>
                                   onToggleSingleAccount(
-                                    pool.providerIds,
-                                    poolAccountIds,
+                                    [acc.providerId],
+                                    pool.accounts.filter((a) => a.providerId === acc.providerId).map((a) => a.accountId),
                                     acc.accountId,
                                   )
                                 }

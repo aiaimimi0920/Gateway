@@ -165,7 +165,7 @@ export function reduceSingleAccountSelectionToggle(
   const poolSet = new Set(poolAccountIds);
   const wasWhole = providerIds.some((pid) => row.providerIds.includes(pid));
   if (wasWhole) {
-    const activeBefore = poolAccountIds.filter((id) => !row.excludedCredentialIds.includes(id));
+    const activeBefore = poolAccountIds.filter((id) => row.providerCredentialIds.includes(id) || !row.excludedCredentialIds.includes(id));
     const nextSelected = activeBefore.includes(accountId)
       ? activeBefore.filter((id) => id !== accountId)
       : [...activeBefore, accountId];

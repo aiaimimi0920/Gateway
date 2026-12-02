@@ -242,6 +242,23 @@ it("places loaded-record summary and pagination on the same row and fetches unlo
   ).toBeVisible();
 });
 
+it("keeps jumped pages addressable without filling the intervening gap", async () => {
+  const rows = Array.from({length:100}, (_, i) => operationsRequestFixture(`offset-${i}`));
+  const load = vi.fn(async (offset: number, limit: number) => rows.slice(offset, offset + limit));
+  const props = operationsWorkspaceFixture({
+    requests: {data: rows.slice(0,25), loading:false, error:null}, requestsTotalCount:100, onLoadRequestRange:load,
+  });
+  render(<NeuroProvider><OperationsWorkspace {...props} /></NeuroProvider>);
+  const user = userEvent.setup();
+  const input = screen.getByRole("textbox", {name:"Jump to page"});
+  for (const [page, first] of [[4,75],[2,25],[4,75]]) {
+    await user.clear(input);
+    await user.type(input, `${page}{Enter}`);
+    expect(await screen.findByRole("button", {name:`Request details: offset-${first}`})).toBeVisible();
+  }
+  expect(load.mock.calls).toEqual([[75,25],[25,25]]);
+});
+
 it("locks the outer console stage at default desktop resolutions so only the inner request table scrolls", () => {
   const css = readFileSync(
     resolve(process.cwd(), "src/features/console/OperationsWorkspace.css"),

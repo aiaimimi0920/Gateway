@@ -6,6 +6,13 @@ import type { ConsoleRouteDocument } from "../../api/contracts";
 import { buildCredentialSecretPatches } from "./credentialDocument";
 
 describe("pool mapping and removal documents", () => {
+  it("retains fallback-only routes and routes losing their last direct provider", () => {
+    const routes = ["unrelated", "affected"].map((pattern, i) => ({
+      pattern, provider_ids: i ? ["p"] : [], fallback_model: "backup",
+    }));
+    const result = removeProviderDocument({providers: [{id:"p"}], aliases:{}, model_routes: routes}, "p");
+    expect(result.model_routes).toEqual(routes.map(route => ({...route, provider_ids: []})));
+  });
   it("round trips one and multiple targets, deduplicates, and removes cleared maps", () => {
     const provider = { model_map: { obsolete: "old" } } as Record<string, unknown>;
     const entries = [{ model: "a", upstreamModel: "b" }, { model: "a", upstreamModel: "c" }, { model: "single", upstreamModel: "b" }];

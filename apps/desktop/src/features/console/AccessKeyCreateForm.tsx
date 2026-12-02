@@ -40,6 +40,10 @@ type Props = {
 
 type ValidityChoice = "current" | "0" | "7" | "30" | "90" | "custom";
 
+function localDateInput(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 export function AccessKeyCreateForm({
   draft,
   onChange,
@@ -64,6 +68,7 @@ export function AccessKeyCreateForm({
   const patch = (value: Partial<AccessKeyDraft>) =>
     onChange({ ...draft, ...value });
   const valid =
+    (validityChoice !== "custom" || Boolean(draft.expiresAt)) &&
     accessKeyDraftValid(draft) &&
     validKeyGroups(draft.accountGroupIds, groups) &&
     validKeyQuota(draft) &&
@@ -80,16 +85,16 @@ export function AccessKeyCreateForm({
         ).toISOString(),
       });
     } else if (choice === "custom") {
-      const defaultCustom = new Date(Date.now() + 30 * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+      const defaultCustom = localDateInput(new Date(Date.now() + 30 * 86_400_000));
       patch({
         expiresAt: draft.expiresAt || `${defaultCustom}T23:59:59.999`,
       });
     }
   };
 
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const tomorrowDate = new Date();
+  tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+  const tomorrow = localDateInput(tomorrowDate);
   const validityOptions: [ValidityChoice, string][] = [
     ...(editing && validityChoice === "current" && draft.expiresAt
       ? ([["current", t("保持原期", "Current")]] as [ValidityChoice, string][])
@@ -175,7 +180,7 @@ export function AccessKeyCreateForm({
                 type="date"
                 min={tomorrow}
                 aria-label={t("自定义到期日期", "Custom expiry date")}
-                value={draft.expiresAt ? draft.expiresAt.slice(0, 10) : ""}
+                value={draft.expiresAt ? localDateInput(new Date(draft.expiresAt)) : ""}
                 onChange={(event) =>
                   patch({
                     expiresAt: event.target.value

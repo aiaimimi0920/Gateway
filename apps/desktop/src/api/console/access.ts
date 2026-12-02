@@ -20,6 +20,7 @@ type ConsoleAccessApi = Pick<
   | "getAccessCatalog"
   | "createAccessKey"
   | "updateAccessKey"
+  | "patchAccessKey"
   | "copyAccessKey"
   | "rotateAccessKey"
   | "revokeAccessKey"
@@ -65,6 +66,9 @@ export function createConsoleAccessApi(
         consoleAccessKeySchema,
         { method: "POST", managementToken, body: input },
       ),
+    patchAccessKey: (managementToken, accessKeyId, input) =>
+      client.request(`${INTERNAL_ROOT}/access/keys/${encodeURIComponent(accessKeyId)}`, operationSuccessSchema,
+        { method: "PATCH", managementToken, body: input }),
     copyAccessKey: (managementToken, accessKeyId) =>
       client.request(
         `${INTERNAL_ROOT}/access/keys/${encodeURIComponent(accessKeyId)}/secret`,

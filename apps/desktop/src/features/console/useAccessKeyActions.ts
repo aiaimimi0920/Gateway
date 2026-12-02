@@ -20,7 +20,7 @@ import {
   type AccessRevealedSecret,
   type TranslateFn,
 } from "./accessKeysTypes";
-import { validKeyGroups } from "./accessKeyGroups";
+import { validKeyGroups, keyGroupIds } from "./accessKeyGroups";
 import {
   buildBatchEditedKeyInput,
   editedAccessKeyInput,
@@ -280,6 +280,14 @@ export function useAccessKeyActions({
     [active, api, loadCatalog, managementToken],
   );
 
+  const reportBatchFailure = useCallback(async (epoch: number, done: number, ids: string[], cause: unknown) => {
+    if (epoch !== keyEpoch.current) return;
+    await loadCatalog();
+    if (epoch !== keyEpoch.current) return;
+    const message = t(`已完成 ${done}/${ids.length}，失败项`, `Completed ${done}/${ids.length}, failed key`);
+    setCatalog((current) => ({ ...current, error: `${message} ${ids[done]}: ${errorMessage(cause)}` }));
+  }, [loadCatalog, setCatalog, t]);
+
   const batchDeleteKeys = useCallback(
     async (accessKeyIds: string[]) => {
       if (
@@ -294,19 +302,18 @@ export function useAccessKeyActions({
       keyMutation.current = true;
       const epoch = keyEpoch.current;
       setKeyBusyId("__batch__");
+      let done = 0;
       try {
         for (const id of accessKeyIds) {
           if (epoch !== keyEpoch.current) return false;
           await api.deleteAccessKey(managementToken, id);
+          done++;
         }
         if (epoch !== keyEpoch.current) return false;
         await loadCatalog();
         return epoch === keyEpoch.current;
       } catch (cause) {
-        if (epoch === keyEpoch.current) {
-          void loadCatalog();
-          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
-        }
+        await reportBatchFailure(epoch, done, accessKeyIds, cause);
         return false;
       } finally {
         if (epoch === keyEpoch.current) {
@@ -315,7 +322,7 @@ export function useAccessKeyActions({
         }
       }
     },
-    [active, api, loadCatalog, managementToken, setCatalog],
+    [active, api, loadCatalog, managementToken, reportBatchFailure],
   );
 
   const batchLifecycleKeys = useCallback(
@@ -332,6 +339,7 @@ export function useAccessKeyActions({
       keyMutation.current = true;
       const epoch = keyEpoch.current;
       setKeyBusyId("__batch__");
+      let done = 0;
       try {
         for (const id of accessKeyIds) {
           if (epoch !== keyEpoch.current) return false;
@@ -340,15 +348,13 @@ export function useAccessKeyActions({
             id,
             action === "enable",
           );
+          done++;
         }
         if (epoch !== keyEpoch.current) return false;
         await loadCatalog();
         return epoch === keyEpoch.current;
       } catch (cause) {
-        if (epoch === keyEpoch.current) {
-          void loadCatalog();
-          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
-        }
+        await reportBatchFailure(epoch, done, accessKeyIds, cause);
         return false;
       } finally {
         if (epoch === keyEpoch.current) {
@@ -357,7 +363,7 @@ export function useAccessKeyActions({
         }
       }
     },
-    [active, api, loadCatalog, managementToken, setCatalog],
+    [active, api, loadCatalog, managementToken, reportBatchFailure],
   );
 
   const batchUpdateKeys = useCallback(
@@ -366,7 +372,7 @@ export function useAccessKeyActions({
         !active ||
         !managementToken ||
         keyMutation.current ||
-        !api.updateAccessKey ||
+        !api.patchAccessKey ||
         !catalog.data ||
         keys.length === 0 ||
         !validBatchKeyPatch(
@@ -377,26 +383,32 @@ export function useAccessKeyActions({
       ) {
         return false;
       }
+      const tooMany = patch.groupMode === "append" && keys.find((key) =>
+        new Set([...(keyGroupIds(key) ?? []), ...patch.accountGroupIds]).size > 128);
+      if (tooMany) {
+        setCatalog((current) => ({ ...current, error: `${tooMany.id}: ${t("权益组不能超过 128 个", "At most 128 groups allowed")}` }));
+        return false;
+      }
       keyMutation.current = true;
       const epoch = keyEpoch.current;
       setKeyBusyId("__batch__");
+      let done = 0;
       try {
+        const input = buildBatchEditedKeyInput(patch);
         for (const item of keys) {
           if (epoch !== keyEpoch.current) return false;
-          await api.updateAccessKey(
+          await api.patchAccessKey(
             managementToken,
             item.id,
-            buildBatchEditedKeyInput(item, patch, catalog.data),
+            input,
           );
+          done++;
         }
         if (epoch !== keyEpoch.current) return false;
         await loadCatalog();
         return epoch === keyEpoch.current;
       } catch (cause) {
-        if (epoch === keyEpoch.current) {
-          void loadCatalog();
-          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
-        }
+        await reportBatchFailure(epoch, done, keys.map((key) => key.id), cause);
         return false;
       } finally {
         if (epoch === keyEpoch.current) {
@@ -405,7 +417,7 @@ export function useAccessKeyActions({
         }
       }
     },
-    [active, api, catalog.data, loadCatalog, managementToken, setCatalog],
+    [active, api, catalog.data, loadCatalog, managementToken, reportBatchFailure, setCatalog, t],
   );
 
   return {

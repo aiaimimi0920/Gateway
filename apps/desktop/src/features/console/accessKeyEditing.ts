@@ -41,7 +41,7 @@ export function editedAccessKeyInput(
   return {
     ...keyGroupUpdate(key, draft.accountGroupIds, catalog),
     displayName: draft.displayName.trim(),
-    expiresAt: draft.expiresAt || null,
+    expiresAt: draft.expiresAt ? new Date(draft.expiresAt).toISOString() : null,
     ownerType: draft.ownerType.trim(),
     ownerId: draft.ownerId.trim(),
     bundleIds: draft.bundleIds,
@@ -93,50 +93,10 @@ export function validBatchKeyPatch(
 }
 
 /** Applies only the opted-in batch fields while preserving each key's own name, restrictions, and untouched quota. */
-export function buildBatchEditedKeyInput(
-  key: ConsoleAccessKey,
-  patch: AccessKeyBatchPatch,
-  catalog: ConsoleAccessCatalog,
-) {
-  const existingGroups = keyGroupIds(key);
-  const enabledGroupIds = new Set(
-    (catalog.accountGroups ?? [])
-      .filter((group) => group.enabled)
-      .map((group) => group.id),
-  );
-  const mergedGroups =
-    patch.groupMode === "replace"
-      ? patch.accountGroupIds
-      : patch.groupMode === "append"
-        ? [
-            ...new Set([
-              ...(existingGroups ?? []).filter((id) => enabledGroupIds.has(id)),
-              ...patch.accountGroupIds,
-            ]),
-          ]
-        : existingGroups;
-
-  const base =
-    mergedGroups !== null
-      ? keyGroupUpdate(key, mergedGroups, catalog)
-      : {
-          ownerType: key.ownerType,
-          ownerId: key.ownerId,
-          resolvedProjectId: key.resolvedProjectId,
-          resolvedTenantId: key.resolvedTenantId,
-          keyKind: key.keyKind,
-          publicKeyPrefix: key.publicKeyPrefix,
-          displayName: key.displayName,
-          expiresAt: key.expiresAt,
-          metadata: key.metadata ?? undefined,
-          bundleIds: catalog.keyBundleBindings
-            .filter((binding) => binding.accessKeyId === key.id)
-            .map((binding) => binding.bundleId),
-        };
-
+export function buildBatchEditedKeyInput(patch: AccessKeyBatchPatch) {
   const expiresAt =
     patch.expiryMode === "keep"
-      ? key.expiresAt
+      ? undefined
       : patch.expiryMode === "never"
         ? null
         : patch.expiryMode === "custom"
@@ -146,7 +106,7 @@ export function buildBatchEditedKeyInput(
             ).toISOString();
 
   return {
-    ...base,
+    groups: patch.groupMode === "keep" ? undefined : { mode: patch.groupMode, ids: patch.accountGroupIds },
     expiresAt,
     quota:
       patch.quotaMode === "keep"

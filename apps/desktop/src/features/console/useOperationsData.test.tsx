@@ -1,9 +1,10 @@
-import { render, waitFor } from "@testing-library/react";
+import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { ConsoleApi } from "../../api/console";
 import { useOperationsData } from "./useOperationsData";
+import { operationsRequestFixture } from "./OperationsWorkspace.fixtures";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -19,6 +20,17 @@ function OperationsProbe({ api }: { api: ConsoleApi }): ReactNode {
 }
 
 describe("useOperationsData", () => {
+  it("keeps the initial range contiguous after a nonsequential page jump", async () => {
+    const head = [operationsRequestFixture("first")];
+    const far = [operationsRequestFixture("offset-100")];
+    const listRequestAudits = vi.fn().mockResolvedValueOnce({requests: head, totalCount: 101})
+      .mockResolvedValueOnce({requests: far, totalCount: 101});
+    const api = {listRequestAudits} as unknown as ConsoleApi;
+    const {result} = renderHook(() => useOperationsData({api, active:true, managementToken:"fixture"}));
+    await waitFor(() => expect(result.current.panels.requests.data).toEqual(head));
+    await act(async () => expect(await result.current.loadRequestRange(100, 25)).toEqual(far));
+    expect(result.current.panels.requests.data).toEqual(head);
+  });
   it("starts request panels without waiting for the primary operations batch", async () => {
     type PressureResponse = Awaited<ReturnType<NonNullable<ConsoleApi["getRuntimePressure"]>>>;
     const pressure = deferred<PressureResponse>();

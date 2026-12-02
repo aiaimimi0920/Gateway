@@ -4,6 +4,13 @@ import { buildModelFallbackEdges, detectModelFallbackCycle } from "./modelFallba
 import { rewriteModelReferences } from "./modelRouteDraft";
 
 describe("model reference renaming", () => {
+  it("keeps both old and destination entitlement restrictions when renaming", () => {
+    const group = { disabled_models: ["old", "new"], model_rules: {
+      old: { disabled_provider_ids: ["a"] }, new: { disabled_provider_ids: ["b"] },
+    } };
+    rewriteModelReferences({providers: [], aliases: {}, model_routes: [], account_groups: [group]}, "old", "new");
+    expect(group).toEqual({disabled_models: ["new"], model_rules: {new: {disabled_provider_ids: ["a", "b"]}}});
+  });
   it("preserves a prototype-named model as an own mapping without changing object prototypes", () => {
     const provider = {
       id: "configured-provider",

@@ -216,7 +216,7 @@ pub(super) async fn apply(
         let measured = policy
             .measurements
             .iter()
-            .find(|row| row.provider == candidate.provider_account_id && row.model == cand_model);
+            .find(|row| row.provider == candidate.provider_account_id && row.model == model);
         let intelligence = measured
             .filter(|row| row.valid_until_unix.is_none_or(|expiry| expiry > now))
             .and_then(|row| row.intelligence)
@@ -288,7 +288,7 @@ pub(super) async fn apply(
             } else {
                 0u8
             },
-            tier(runtime.score(&candidate.provider_account_id, cand_model)),
+            tier(runtime.score(&candidate.provider_account_id, model)),
             tier(intelligence),
             price,
             candidate.model_fallback_hop,

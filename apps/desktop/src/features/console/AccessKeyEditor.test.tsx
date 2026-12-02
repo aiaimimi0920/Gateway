@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { ConsoleAccessKeyBalance } from "../../api/contracts";
@@ -135,7 +135,8 @@ describe("API Key editing and copying", () => {
       "renamed",
     );
     await user.click(within(dialog).getByRole("checkbox", { name: /高级组/ }));
-    await user.click(within(dialog).getByRole("radio", { name: "7 天" }));
+    await user.click(within(dialog).getByRole("radio", { name: "自定义" }));
+    fireEvent.change(within(dialog).getByLabelText("自定义到期日期"), {target: {value:"2099-12-01"}});
     await user.clear(
       within(dialog).getByRole("spinbutton", { name: "总请求次数" }),
     );
@@ -153,6 +154,7 @@ describe("API Key editing and copying", () => {
       "editable",
       expect.objectContaining({
         displayName: "renamed",
+        expiresAt: new Date("2099-12-01T23:59:59.999").toISOString(),
         quota: { mode: "message_prepaid", limit: 20 },
         metadata: {
           models: ["model-a"],
