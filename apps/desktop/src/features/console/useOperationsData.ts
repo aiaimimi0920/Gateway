@@ -173,6 +173,7 @@ export function useOperationsData({
 
   // A later refresh always wins, so a slow first response cannot overwrite it.
   const generationRef = useRef(0);
+  const pageRequestRef = useRef(0);
   const filters = useMemo(() => toRequestFilters(appliedFilters), [appliedFilters]);
 
   const loadRequestPanels = useCallback(
@@ -246,6 +247,7 @@ export function useOperationsData({
   const loadAll = useCallback(
     async (generation: number, activeFilters: ConsoleRequestFilters) => {
       setRefreshing(true);
+      setRequestPageLoading(false);
       const summary = settle(
         managementToken && typeof api.getOperatorSummary === "function"
           ? () => api.getOperatorSummary!(managementToken).then(response => response.summary)
@@ -399,6 +401,7 @@ export function useOperationsData({
         return null;
       }
       const generation = generationRef.current;
+      const request = ++pageRequestRef.current;
       setRequestPageLoading(true);
       try {
         const response = await api.listRequestAudits(managementToken, {
@@ -412,23 +415,7 @@ export function useOperationsData({
         if (typeof response.totalCount === "number") {
           setRequestsTotalCount(response.totalCount);
         }
-        if (response.requests.length > 0) {
-          setPanels((current) => {
-            const existing = current.requests.data ?? [];
-            const seen = new Set(existing.map((item) => item.id));
-            const appended = response.requests.filter((item) => !seen.has(item.id));
-            if (appended.length === 0) {
-              return current;
-            }
-            return {
-              ...current,
-              requests: {
-                ...current.requests,
-                data: [...existing, ...appended].slice(0, 2000),
-              },
-            };
-          });
-        }
+        // The panel caches this slice by page; the initial result must stay contiguous.
         return response.requests;
       } catch (cause) {
         if (generation === generationRef.current) {
@@ -439,7 +426,7 @@ export function useOperationsData({
         }
         return null;
       } finally {
-        if (generation === generationRef.current) {
+        if (generation === generationRef.current && pageRequestRef.current === request) {
           setRequestPageLoading(false);
         }
       }

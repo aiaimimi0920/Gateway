@@ -45,6 +45,29 @@ export function rewriteModelReferences(
   model: string,
   nextModel: string | null,
 ): void {
+  for (const group of Array.isArray(document.account_groups) ? document.account_groups : []) {
+    if (!isRecord(group)) continue;
+    if (Array.isArray(group.disabled_models)) {
+      group.disabled_models = [...new Set(group.disabled_models.flatMap((id) =>
+        id !== model ? [id] : nextModel ? [nextModel] : [],
+      ))];
+    }
+    const rules = group.model_rules;
+    if (!isRecord(rules) || !Object.hasOwn(rules, model)) continue;
+    const previous = rules[model];
+    delete rules[model];
+    if (!nextModel || !isRecord(previous)) continue;
+    const target = Object.hasOwn(rules, nextModel) ? rules[nextModel] : null;
+    const merged = { ...previous, ...(isRecord(target) ? target : {}) };
+    for (const field of ["disabled_provider_ids", "disabled_credential_ids"]) {
+      if (Array.isArray(previous[field]) && isRecord(target) && Array.isArray(target[field])) {
+        merged[field] = [...new Set([...previous[field], ...target[field]])];
+      }
+    }
+    Object.defineProperty(rules, nextModel, {
+      value: merged, enumerable: true, writable: true, configurable: true,
+    });
+  }
   const rewriteSupportedModels = (owner: Record<string, unknown>) => {
     const list = owner.supported_models;
     if (!Array.isArray(list)) {

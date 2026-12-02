@@ -23,9 +23,10 @@ export function removeProviderDocument(document: ConsoleRouteDocument, providerI
   next.providers = next.providers.filter((entry) => !isRecord(entry) || entry.id !== providerId);
   next.model_routes = next.model_routes.filter((route) => {
     if (!isRecord(route) || !Array.isArray(route.provider_ids)) return true;
+    if (!route.provider_ids.includes(providerId)) return true;
     const remaining = route.provider_ids.filter((id) => id !== providerId);
     route.provider_ids = remaining;
-    return remaining.length > 0;
+    return remaining.length > 0 || (typeof route.fallback_model === "string" && route.fallback_model.trim() !== "");
   });
   if (Array.isArray(next.account_groups)) {
     for (const group of next.account_groups) {

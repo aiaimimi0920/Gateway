@@ -271,6 +271,29 @@ impl LocalRuntime {
         Ok(replacement)
     }
 
+    pub(crate) async fn patch_access_key(
+        &self,
+        id: &str,
+        patch: crate::access_key_patch::AccessKeyPatch,
+    ) -> Result<(), GatewayError> {
+        let mut tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(storage_error)?;
+        let mut key = read(&mut tx, id).await?;
+        patch.apply(&key.status, &key.key_kind, &mut key.metadata)?;
+        if let Some(value) = patch.expires_at {
+            key.expires_at = value;
+        }
+        key.updated_at = now();
+        write(&mut tx, &key).await?;
+        if let Some(quota) = &patch.quota {
+            super::access_balances::set_key_quota(&mut tx, id, quota).await?;
+        }
+        tx.commit().await.map_err(storage_error)
+    }
+
     pub async fn revoke_access_key(
         &self,
         id: &str,

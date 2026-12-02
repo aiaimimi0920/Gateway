@@ -1,4 +1,6 @@
 //! Unified NAccount OAuth2 PKCE session for Gateway Console (`Gateway Desktop` client).
+#[cfg(test)]
+mod callback_tests;
 mod store;
 mod transport;
 
@@ -302,6 +304,15 @@ impl NAccountRuntime {
         state: &crate::state::AppState,
         raw_query: &str,
     ) -> Result<(), GatewayError> {
+        self.finish_callback(state, raw_query, false).await
+    }
+
+    async fn finish_callback(
+        &self,
+        state: &crate::state::AppState,
+        raw_query: &str,
+        from_listener: bool,
+    ) -> Result<(), GatewayError> {
         let issuer = self.issuer();
         let mut inner = self.inner.lock().await;
         Self::ensure_hydrated(
@@ -309,20 +320,23 @@ impl NAccountRuntime {
             &state.config.console,
             state.local_runtime.as_ref(),
         );
-        let Some(mut pending) = inner.current.take() else {
+        let Some(pending) = inner.current.as_ref() else {
             return Err(GatewayError::bad_request("No pending NAccount login")
                 .with_code("naccount_callback_invalid"));
         };
         if !pending.access_token.is_empty() {
-            inner.current = Some(pending);
             return Err(GatewayError::conflict("NAccount is already signed in")
                 .with_code("naccount_callback_invalid"));
         }
-        if let Some(handle) = inner.fallback_listener.take() {
-            handle.abort();
-        }
         let code =
             extract_callback_code(raw_query, &pending.state, pending.started_at, now_secs())?;
+        let mut pending = inner.current.take().expect("pending validated under lock");
+        if let Some(handle) = inner.fallback_listener.take() {
+            // The alternate listener must finish its exchange and HTTP response.
+            if !from_listener {
+                handle.abort();
+            }
+        }
         let token = transport::exchange_token(
             &issuer,
             &[
@@ -352,35 +366,57 @@ async fn serve_fallback_callback(
     runtime: Arc<NAccountRuntime>,
     state: Arc<crate::state::AppState>,
 ) {
-    let Ok((mut stream, peer)) = listener.accept().await else {
-        return;
-    };
-    if !peer.ip().is_loopback() {
-        return;
-    }
-    let mut buf = [0u8; 8192];
-    let Ok(Ok(read)) = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut buf)).await
-    else {
-        return;
-    };
-    let head = String::from_utf8_lossy(&buf[..read]);
-    let target = head
-        .lines()
-        .next()
-        .and_then(|line| line.strip_prefix("GET "))
-        .and_then(|rest| rest.split_whitespace().next())
-        .unwrap_or("");
-    let ok = match target.strip_prefix("/v1/naccount/callback?") {
-        Some(query) => runtime.complete_callback(&state, query).await.is_ok(),
-        None => false,
-    };
-    let (status_line, html) = callback_html(ok);
-    let response = format!(
+    loop {
+        let Ok((mut stream, peer)) = listener.accept().await else {
+            return;
+        };
+        if !peer.ip().is_loopback() {
+            continue;
+        }
+        let mut buf = [0u8; 8192];
+        let Ok(Ok(read)) = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut n = 0;
+            while n < buf.len() && !buf[..n].contains(&b'\n') {
+                let count = stream.read(&mut buf[n..]).await?;
+                if count == 0 {
+                    break;
+                }
+                n += count;
+            }
+            Ok::<_, std::io::Error>(n)
+        })
+        .await
+        else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&buf[..read]);
+        let target = head
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("GET "))
+            .and_then(|rest| rest.split_whitespace().next())
+            .unwrap_or("");
+        let (ok, finished) = match target.strip_prefix("/v1/naccount/callback?") {
+            Some(query) => match runtime.finish_callback(&state, query, true).await {
+                Ok(()) => (true, true),
+                Err(error) => (
+                    false,
+                    error.code.as_deref() != Some("naccount_callback_invalid"),
+                ),
+            },
+            None => (false, false),
+        };
+        let (status_line, html) = callback_html(ok);
+        let response = format!(
         "HTTP/1.1 {status_line}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
         html.len()
     );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.shutdown().await;
+        let _ = stream.write_all(response.as_bytes()).await;
+        let _ = stream.shutdown().await;
+        if finished {
+            return;
+        }
+    }
 }
 
 pub fn callback_html(ok: bool) -> (&'static str, &'static str) {

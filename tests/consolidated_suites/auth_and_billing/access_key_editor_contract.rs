@@ -15,6 +15,30 @@ use tower::ServiceExt;
 
 const ROOT: &str = "/v1/internal/gateway/access/keys";
 
+#[test]
+fn sparse_patch_preserves_dormant_groups_and_enforces_merged_limit() {
+    use neuro_gateway::access_key_patch::AccessKeyPatch;
+    let append: AccessKeyPatch =
+        serde_json::from_value(json!({"groups":{"mode":"append","ids":["new"]}})).unwrap();
+    let mut previous = Some(json!({"models":["restricted"],"accountGroupIds":["dormant"]}));
+    append.apply("disabled", "normal", &mut previous).unwrap();
+    assert_eq!(
+        previous,
+        Some(json!({"models":["restricted"],"accountGroupIds":["dormant","new"]}))
+    );
+    let mut full =
+        Some(json!({"accountGroupIds":(0..128).map(|id| id.to_string()).collect::<Vec<_>>()}));
+    let before = full.clone();
+    assert!(append.apply("active", "normal", &mut full).is_err());
+    assert_eq!(full, before);
+    let keep: AccessKeyPatch = serde_json::from_value(json!({"expiresAt":null})).unwrap();
+    for mut metadata in [None, Some(json!({"accountGroupIds":[]})), previous] {
+        let before = metadata.clone();
+        keep.apply("active", "normal", &mut metadata).unwrap();
+        assert_eq!(metadata, before);
+    }
+}
+
 async fn api(
     state: &Arc<AppState>,
     path: &str,
@@ -144,6 +168,50 @@ async fn managed_copy_and_quota_wire_contract() {
     assert_eq!(status, StatusCode::OK);
     assert!(updated["token"].is_null());
     assert!(updated["externalKey"].is_null());
+    let path = format!("{ROOT}/{id}");
+    for (body, expected) in [
+        (
+            json!({"expiresAt":"2099-12-01T23:59:59.999"}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"expiresAt":"2099-12-01T23:59:59.999Z","groups":{"mode":"replace","ids":[]}}),
+            StatusCode::OK,
+        ),
+        (
+            json!({"groups":{"mode":"append","ids":["missing"]},"expiresAt":null}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"quota":{"mode":"message_prepaid","limit":11}}),
+            StatusCode::OK,
+        ),
+    ] {
+        let req = Request::patch(&path)
+            .header("content-type", "application/json")
+            .header("x-management-token", management)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = build_router(state.clone()).oneshot(req).await.unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    let (_, _, check) = api(
+        &state,
+        "/v1/internal/gateway/access/catalog",
+        management,
+        None,
+        false,
+    )
+    .await;
+    assert_eq!(
+        check["accessKeys"][0]["expiresAt"],
+        "2099-12-01T23:59:59.999Z"
+    );
+    assert_eq!(
+        check["accessKeys"][0]["metadata"]["accountGroupIds"],
+        json!([])
+    );
+    assert_eq!(check["balances"][0]["remainingMessages"], 11);
     api(
         &state,
         &format!("{ROOT}/{id}/revoke"),

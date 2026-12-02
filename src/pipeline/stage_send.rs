@@ -157,6 +157,7 @@ async fn run_candidates(
     }
 
     let mut last_error: Option<GatewayError> = None;
+    let mut hop_budget = model_fallback::HopBudget::default();
     let mut rejected_fallback = false;
     let mut rejected_by_policy = false;
     let mut provider_rate_limit_rejections = ProviderRateLimitRejections::default();
@@ -166,7 +167,7 @@ async fn run_candidates(
     let candidates = ctx.candidates.clone();
 
     for (candidate_index, candidate) in candidates.iter().enumerate() {
-        ctx.request_budget.check()?;
+        ctx.request_budget.check_inflight()?;
         if !ctx.provider_allowed_for_send(&candidate.provider_account_id) {
             rejected_by_policy = true;
             continue;
@@ -176,6 +177,9 @@ async fn run_candidates(
             && !ctx.fallback_provider_authorized(&candidate.provider_account_id)
         {
             rejected_fallback = true;
+            continue;
+        }
+        if !hop_budget.enter(ctx, &candidates, candidate_index)? {
             continue;
         }
         admission::preflight(ctx, candidate)?;
@@ -521,13 +525,17 @@ async fn run_candidates(
             }
             Err(err) => {
                 let sent = ctx.route_attempt_count() > before.0;
-                last_error = Some(model_fallback::advance_or_abort_attempt(
+                let error = model_fallback::advance_or_abort_attempt(
                     ctx,
                     &candidates,
                     candidate_index,
                     sent,
                     err,
-                )?);
+                )?;
+                if sent {
+                    hop_budget.record(candidate.model_fallback_hop, &error);
+                }
+                last_error = Some(error);
             }
         }
     }

@@ -12,7 +12,39 @@ use bytes::Bytes;
 use futures::{stream, Stream, StreamExt};
 use serde_json::Value;
 
-pub(super) fn next_fallback_hop_after(
+#[derive(Default)]
+pub(super) struct HopBudget(Option<(u8, GatewayError)>);
+
+impl HopBudget {
+    pub(super) fn record(&mut self, hop: u8, error: &GatewayError) {
+        self.0 = Some((hop, error.clone()));
+    }
+
+    pub(super) fn enter(
+        &self,
+        ctx: &PipelineContext,
+        candidates: &[crate::routing::candidate::RouteCandidate],
+        index: usize,
+    ) -> Result<bool, GatewayError> {
+        if let Some((origin, error)) = &self.0 {
+            let hop = candidates[index].model_fallback_hop;
+            if hop > *origin {
+                ctx.request_budget
+                    .allow_model_fallback_hop(&ctx.canonical_req, hop, error);
+            } else if ctx.request_budget.remaining_attempts() == 0
+                && next_fallback_hop_after(candidates, index).is_some()
+            {
+                // An exhausted check latches a terminal stop: skip without consuming
+                // the later model's slot before any candidate in that hop is eligible.
+                return Ok(false);
+            }
+        }
+        ctx.request_budget.check()?;
+        Ok(true)
+    }
+}
+
+fn next_fallback_hop_after(
     candidates: &[crate::routing::candidate::RouteCandidate],
     candidate_index: usize,
 ) -> Option<u8> {
@@ -35,24 +67,6 @@ pub(super) fn should_try_next_or_fallback_hop(
         && (error.kind == crate::error::ErrorKind::ModelNotFound || error.http_status == Some(404))
 }
 
-pub(super) fn grant_budget_if_advancing_hop(
-    ctx: &PipelineContext,
-    candidates: &[crate::routing::candidate::RouteCandidate],
-    candidate_index: usize,
-    sent: bool,
-    error: &GatewayError,
-) {
-    if sent {
-        ctx.request_budget.allow_rejected_candidate_fallback(error);
-        if let Some(next_hop) = next_fallback_hop_after(candidates, candidate_index) {
-            if should_try_next_or_fallback_hop(error, true) {
-                ctx.request_budget
-                    .allow_model_fallback_hop(&ctx.canonical_req, next_hop, error);
-            }
-        }
-    }
-}
-
 pub(super) fn advance_or_abort_attempt(
     ctx: &PipelineContext,
     candidates: &[crate::routing::candidate::RouteCandidate],
@@ -60,20 +74,20 @@ pub(super) fn advance_or_abort_attempt(
     sent: bool,
     err: AttemptError,
 ) -> Result<GatewayError, GatewayError> {
-    match err {
-        AttemptError::Next(error) => {
-            grant_budget_if_advancing_hop(ctx, candidates, candidate_index, sent, &error);
-            Ok(error)
-        }
+    let error = match err {
+        AttemptError::Next(error) => error,
         AttemptError::Stop(error)
             if next_fallback_hop_after(candidates, candidate_index).is_some()
                 && should_try_next_or_fallback_hop(&error, true) =>
         {
-            grant_budget_if_advancing_hop(ctx, candidates, candidate_index, sent, &error);
-            Ok(error)
+            error
         }
-        AttemptError::Stop(error) => Err(error),
+        AttemptError::Stop(error) => return Err(error),
+    };
+    if sent {
+        ctx.request_budget.allow_rejected_candidate_fallback(&error);
     }
+    Ok(error)
 }
 
 pub(super) fn resolve_exhausted_candidates_error(

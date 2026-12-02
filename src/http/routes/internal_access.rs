@@ -27,8 +27,8 @@ pub use bundles::{
 
 pub use access_keys::{
     adjust_access_key_balance, copy_access_key, create_access_key, delete_access_key,
-    get_access_key_balance, replace_aggregate_memberships, revoke_access_key, rotate_access_key,
-    set_access_key_enabled, update_access_key, AccessKeyBody, AccessKeyPath,
+    get_access_key_balance, patch_access_key, replace_aggregate_memberships, revoke_access_key,
+    rotate_access_key, set_access_key_enabled, update_access_key, AccessKeyBody, AccessKeyPath,
     AggregateMembershipBody, BalanceAdjustBody, ReplaceAggregateMembershipsBody,
     RevokeAccessKeyBody,
 };

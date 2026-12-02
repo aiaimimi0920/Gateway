@@ -302,19 +302,20 @@ describe("API Key manager", () => {
     await user.click(
       within(editDialog).getByRole("checkbox", { name: /高级组/ }),
     );
+    vi.mocked(api.patchAccessKey!).mockResolvedValueOnce({ success: true })
+      .mockRejectedValueOnce(new Error("fixture write failed"));
     await user.click(
       within(editDialog).getByRole("button", { name: "保存批量修改 (2)" }),
     );
     await waitFor(() =>
-      expect(api.updateAccessKey).toHaveBeenCalledTimes(2),
+      expect(api.patchAccessKey).toHaveBeenCalledTimes(2),
     );
-    expect(api.updateAccessKey).toHaveBeenCalledWith(
+    expect(api.patchAccessKey).toHaveBeenCalledWith(
       "management-fixture",
       "live-1",
-      expect.objectContaining({
-        metadata: { models: ["m1"], accountGroupIds: ["group-b"] },
-      }),
+      { groups: { mode: "replace", ids: ["group-b"] } },
     );
+    expect(await within(editDialog).findByText(/已完成 1\/2，失败项 .*fixture write failed/)).toBeVisible();
   });
 
   it("blocks duplicate submissions and discards a late secret after leaving the workspace", async () => {

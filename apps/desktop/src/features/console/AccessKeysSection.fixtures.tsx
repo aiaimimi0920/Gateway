@@ -75,6 +75,7 @@ export function fixture(
       );
       return updated;
     }),
+    patchAccessKey: vi.fn(async () => ({ success: true })),
     copyAccessKey: vi.fn(async () => ({ token: "sk-gw-fixture-secret" })),
     rotateAccessKey: vi.fn(async () => ({
       ...key("replacement"),

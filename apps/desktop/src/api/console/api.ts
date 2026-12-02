@@ -305,6 +305,11 @@ export type ConsoleApi = {
     accessKeyId: string,
     reason?: string,
   ): Promise<OperationSuccess>;
+  patchAccessKey?(
+    managementToken: string,
+    accessKeyId: string,
+    input: { groups?: { mode: "replace" | "append"; ids: string[] }; expiresAt?: string | null; quota?: ConsoleAccessKeyInput["quota"] },
+  ): Promise<OperationSuccess>;
   setAccessKeyEnabled?(
     managementToken: string,
     accessKeyId: string,

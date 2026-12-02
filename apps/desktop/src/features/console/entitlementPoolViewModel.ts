@@ -208,7 +208,7 @@ export function buildAllEntitlementPoolDetails(
     for (const cp of credentialPools) {
       if (cp.providerIds.some((pid) => row.providerIds.includes(pid))) {
         for (const acc of cp.accounts) {
-          if (!excluded.has(acc.accountId)) assignedCustomAccountIds.add(acc.accountId);
+          if (row.providerIds.includes(acc.providerId) && !excluded.has(acc.accountId)) assignedCustomAccountIds.add(acc.accountId);
         }
       }
     }
@@ -235,7 +235,7 @@ function buildSingleEntitlementPoolDetails(
   const bindings: EntitlementResolvedBinding[] = [];
 
   for (const pool of credentialPools) {
-    const isWholeConfigured = pool.providerIds.some((pid) => wholeProviderSet.has(pid));
+    const isWholeConfigured = pool.providerIds.length > 0 && pool.providerIds.every((pid) => wholeProviderSet.has(pid));
     let memberAccounts: EntitlementCredentialPoolAccount[] = [];
     let mode: "whole" | "accounts" = isWholeConfigured ? "whole" : "accounts";
 
@@ -243,7 +243,7 @@ function buildSingleEntitlementPoolDetails(
       memberAccounts = pool.accounts.filter(
         (acc) =>
           !excludedSet.has(acc.accountId) &&
-          (isWholeConfigured || !assignedCustomAccountIds.has(acc.accountId)),
+          (wholeProviderSet.has(acc.providerId) || !assignedCustomAccountIds.has(acc.accountId)),
       );
       if (memberAccounts.length === 0 && !isWholeConfigured) continue;
       if (
@@ -253,18 +253,16 @@ function buildSingleEntitlementPoolDetails(
       ) {
         mode = "whole";
       }
-    } else if (isWholeConfigured) {
-      memberAccounts = pool.accounts.filter((acc) => !excludedSet.has(acc.accountId));
-      if (pool.accounts.length > 0 && memberAccounts.length === 0) continue;
     } else {
-      memberAccounts = pool.accounts.filter((acc) => explicitCredSet.has(acc.accountId));
-      if (memberAccounts.length === 0) continue;
+      memberAccounts = pool.accounts.filter((acc) => explicitCredSet.has(acc.accountId) ||
+        (wholeProviderSet.has(acc.providerId) && !excludedSet.has(acc.accountId)));
+      if (!memberAccounts.length && (!isWholeConfigured || pool.accounts.length > 0)) continue;
     }
 
     const enabledInPool = !pool.providerIds.every((pid) => disabledProviderSet.has(pid));
     const rows: EntitlementResolvedAccountRow[] = memberAccounts.map((acc) => {
       const accEnabledInPool = !disabledCredSet.has(acc.accountId);
-      const effectiveActive = enabledInPool && acc.globalEnabled && accEnabledInPool;
+      const effectiveActive = !disabledProviderSet.has(acc.providerId) && acc.globalEnabled && accEnabledInPool;
       return {
         ...acc,
         enabledInPool: accEnabledInPool,

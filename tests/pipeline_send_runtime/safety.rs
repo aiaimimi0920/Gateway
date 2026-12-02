@@ -108,9 +108,19 @@ async fn account_ids_are_case_sensitive_and_all_denied_returns_explicit_error() 
 
 #[tokio::test]
 async fn tool_or_media_request_never_retries_or_creates_on_a_second_account() {
-    for kind in ["tools", "tool_choice", "tool_history", "media"] {
+    for kind in [
+        "tools",
+        "tool_choice",
+        "tool_history",
+        "media",
+        "unknown_404",
+    ] {
         let failed = Upstream::start(
-            StatusCode::SERVICE_UNAVAILABLE,
+            if kind == "unknown_404" {
+                StatusCode::NOT_FOUND
+            } else {
+                StatusCode::SERVICE_UNAVAILABLE
+            },
             false,
             r#"{"error":{"message":"side-effect fixture unavailable"}}"#,
         )
@@ -126,7 +136,7 @@ async fn tool_or_media_request_never_retries_or_creates_on_a_second_account() {
         );
         authorize_candidates(&mut ctx);
         match kind {
-            "tools" => ctx.canonical_req.tools.push(CanonicalTool {
+            "tools" | "unknown_404" => ctx.canonical_req.tools.push(CanonicalTool {
                 tool_type: "function".to_string(),
                 name: Some("fixture_tool".to_string()),
                 description: None,
@@ -141,11 +151,24 @@ async fn tool_or_media_request_never_retries_or_creates_on_a_second_account() {
             }
             _ => unreachable!(),
         }
+        if matches!(kind, "tools" | "unknown_404" | "tool_history") {
+            ctx.candidates[1].model_fallback_hop = 1;
+            ctx.request_budget =
+                neuro_gateway::pipeline::request_budget::RequestBudget::for_request(
+                    &ctx.canonical_req,
+                );
+        }
         let error = timeout(DEADLINE, stage_send::run(&mut ctx, &fixture.state))
             .await
             .unwrap()
             .err()
-            .unwrap();
+            .unwrap_or_else(|| {
+                panic!(
+                    "{kind}: unexpected success with {} primary / {} fallback sends",
+                    failed.requests().len(),
+                    untouched.requests().len()
+                )
+            });
         assert_eq!(
             error.request_budget_stop_reason(),
             Some("attempt_limit"),
@@ -257,6 +280,8 @@ async fn custom_fallback_model_advances_after_primary_exhaustion_and_returns_req
         .resolve_candidates_with_authorization_for_account_group(Some("gpt-6.1-sol"), None)
         .unwrap();
     let mut ctx = context(false, resolution.candidates);
+    // A grant for model hop 1 cannot be spent by another primary-model candidate.
+    ctx.candidates.insert(1, ctx.candidates[0].clone());
     ctx.canonical_req.requested_model = Some("gpt-6.1-sol".to_string());
     // Include a tool so `!replay_safe` (`max_attempts = 1` initially) also verifies hop budget grant.
     ctx.canonical_req.tools = vec![CanonicalTool {

@@ -121,6 +121,29 @@ pub async fn update_access_key(
     Ok(Json(key))
 }
 
+pub async fn patch_access_key(
+    State(state): State<Arc<AppState>>,
+    OptionalBearerToken(token): OptionalBearerToken,
+    headers: HeaderMap,
+    Path(path): Path<AccessKeyPath>,
+    Json(body): Json<crate::access_key_patch::AccessKeyPatch>,
+) -> Result<Json<serde_json::Value>, GatewayError> {
+    assert_management_access(state.as_ref(), token.as_deref(), &headers)?;
+    body.validate(&state.route_config.snapshot())?;
+    if let Some(local) = &state.local_runtime {
+        local.patch_access_key(&path.access_key_id, body).await?;
+    } else {
+        db::access::patch_access_key(
+            required_pg_pool(&state)?,
+            &state.redis_pool,
+            &path.access_key_id,
+            body,
+        )
+        .await?;
+    }
+    Ok(Json(serde_json::json!({"success": true})))
+}
+
 pub async fn copy_access_key(
     State(state): State<Arc<AppState>>,
     connect_info: Option<ConnectInfo<std::net::SocketAddr>>,

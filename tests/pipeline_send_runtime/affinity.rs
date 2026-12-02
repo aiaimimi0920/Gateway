@@ -62,6 +62,29 @@ async fn first_route(fixture: &TestState, session: &str) -> String {
 }
 
 #[tokio::test]
+async fn mapped_upstream_reads_reliability_under_the_callers_model() {
+    let fixture = TestState::new();
+    fixture.state.route_config.replace_document(serde_json::from_value(json!({
+        "providers": (["a","b"].map(|id| json!({"id":id,"preset":"openai","base_url":"http://127.0.0.1:1","api_key":"fixture","supported_models":["actual"]}))),
+        "model_routes":[{"pattern":"actual","provider_ids":["a","b"]}],
+        "aliases":{"caller-alias":"actual"}
+    })).unwrap()).unwrap();
+    let initial = first_route(&fixture, "unrelated-session").await;
+    let ctx = context(false, Vec::new());
+    let gate = neuro_gateway::pipeline::stage_rate_limit::provider_attempt_gate(
+        &ctx,
+        &fixture.state,
+        &initial,
+    )
+    .unwrap();
+    for _ in 0..4 {
+        gate.observe_error(&neuro_gateway::error::GatewayError::server_error("fixture"));
+    }
+    assert_ne!(first_route(&fixture, "another-session").await, initial);
+    fixture.finish().await;
+}
+
+#[tokio::test]
 async fn terminal_upstream_error_releases_session_sticky() {
     let failed = Upstream::start(
         StatusCode::UNAUTHORIZED,

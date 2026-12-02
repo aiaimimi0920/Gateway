@@ -3,7 +3,7 @@ import {
   REQUEST_PAGE_SIZE,
   requestOrigin,
 } from "./OperationsRequestTable";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button, Input, SegmentedControl } from "@neuro/ui";
 import type { ConsoleRequestAudit } from "../../api/contracts";
 import { OperationsPaginationBar } from "./OperationsPaginationBar";
@@ -61,11 +61,22 @@ export function OperationsRequestPanels(props: Props) {
   const [remotePages, setRemotePages] = useState<
     Record<number, ConsoleRequestAudit[]>
   >({});
-  const inFlightPagesRef = useRef<Set<number>>(new Set());
+
+  // Counts, trends and local filters can use every loaded row. Server offsets
+  // can only index the contiguous head or an explicitly addressed remote page.
+  const loadedRows = useMemo(() => {
+    const head = requests.data ?? [];
+    if (!Object.keys(remotePages).length) return head;
+    const byId = new Map(head.map((row) => [row.id, row]));
+    for (const rows of Object.values(remotePages)) {
+      for (const row of rows) if (!byId.has(row.id)) byId.set(row.id, row);
+    }
+    return [...byId.values()];
+  }, [requests.data, remotePages]);
 
   const visible = useMemo(() => {
     const query = requestId.trim().toLowerCase();
-    return (requests.data ?? []).filter((row) => {
+    return loadedRows.filter((row) => {
       const time = Date.parse(row.createdAt);
       const start =
         period === "today"
@@ -105,7 +116,7 @@ export function OperationsRequestPanels(props: Props) {
           ].some((value) => value?.toLowerCase().includes(query)))
       );
     });
-  }, [requests.data, period, from, to, status, model, provider, requestId]);
+  }, [loadedRows, period, from, to, status, model, provider, requestId]);
 
   const hasLocalFilter =
     period !== "all" ||
@@ -138,14 +149,12 @@ export function OperationsRequestPanels(props: Props) {
     props.listView?.sort,
   ]);
 
-  // Clear cached non-contiguous slices when a full refresh replaces the head row.
-  const headRowId = requests.data?.[0]?.id ?? null;
+  // Even with the same first ID, a refresh can change filters, rows or offsets.
   useEffect(() => {
     setRemotePages({});
-    inFlightPagesRef.current.clear();
-  }, [headRowId]);
+  }, [requests.data]);
 
-  const loadedCount = requests.data?.length ?? 0;
+  const loadedCount = loadedRows.length;
   const totalDenominator = isServerPageable
     ? Math.max(props.requestsTotalCount ?? 0, loadedCount)
     : loadedCount;
@@ -159,7 +168,8 @@ export function OperationsRequestPanels(props: Props) {
     0,
     Math.min(REQUEST_PAGE_SIZE, effectiveTotal - sliceStart),
   );
-  const localSlice = visible.slice(sliceStart, sliceStart + REQUEST_PAGE_SIZE);
+  const localSlice = (isServerPageable ? requests.data ?? [] : visible)
+    .slice(sliceStart, sliceStart + REQUEST_PAGE_SIZE);
   const needsRemoteFetch =
     isServerPageable &&
     expectedSliceLen > 0 &&
@@ -169,32 +179,27 @@ export function OperationsRequestPanels(props: Props) {
   useEffect(() => {
     if (
       !needsRemoteFetch ||
-      !onLoadRequestRange ||
-      inFlightPagesRef.current.has(currentPage)
+      !onLoadRequestRange
     ) {
       return;
     }
-    inFlightPagesRef.current.add(currentPage);
     let cancelled = false;
     void onLoadRequestRange(sliceStart, REQUEST_PAGE_SIZE)
       .then((rows) => {
         if (cancelled || !rows) return;
         setRemotePages((prev) => {
           const next = { ...prev, [currentPage]: rows };
-          const keys = Object.keys(next).map(Number);
-          if (keys.length > MAX_CACHED_REMOTE_PAGES) {
-            delete next[keys[0]];
+          const previousKeys = Object.keys(prev);
+          if (previousKeys.length >= MAX_CACHED_REMOTE_PAGES && !prev[currentPage]) {
+            delete next[Number(previousKeys[0])];
           }
           return next;
         });
-      })
-      .finally(() => {
-        inFlightPagesRef.current.delete(currentPage);
       });
     return () => {
       cancelled = true;
     };
-  }, [currentPage, needsRemoteFetch, onLoadRequestRange, sliceStart]);
+  }, [currentPage, needsRemoteFetch, onLoadRequestRange, sliceStart, requests.data]);
 
   const pageRows =
     !isServerPageable || localSlice.length >= expectedSliceLen
@@ -304,7 +309,7 @@ export function OperationsRequestPanels(props: Props) {
         }
         currentPage={currentPage}
         pageCount={pageCount}
-        loading={Boolean(props.requestPageLoading) || needsRemoteFetch}
+        loading={Boolean(props.requestPageLoading)}
         showPager={effectiveTotal > 0}
         onPageChange={setPage}
         t={t}

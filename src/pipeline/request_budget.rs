@@ -48,6 +48,8 @@ struct State {
     connect_readmissions: u32,
     search_readmitted: bool,
     highest_fallback_hop_granted: u8,
+    // Wire bridges may rewrite tool history; admission must remember the caller's request.
+    unsafe_to_replay: bool,
 }
 
 /// Conservatively disallow replay for create operations or any tool-bearing request.
@@ -83,6 +85,7 @@ impl RequestBudget {
             REQUEST_TIMEOUT,
         );
         budget.0.lock().policy_configured = false;
+        budget.0.lock().unsafe_to_replay = !replay_safe(req);
         budget.0.lock().rejected_conversation_fallback = matches!(
             req.endpoint_kind,
             EndpointKind::Responses | EndpointKind::ChatCompletions
@@ -111,6 +114,7 @@ impl RequestBudget {
             connect_readmissions: 0,
             search_readmitted: false,
             highest_fallback_hop_granted: 0,
+            unsafe_to_replay: false,
         })))
     }
 
@@ -154,6 +158,7 @@ impl RequestBudget {
         }
         let mut state = self.0.lock();
         if !replay_safe(req) {
+            state.unsafe_to_replay = true;
             state.max_attempts = state.max_attempts.min(1);
             state.capacity_retry_available = false;
         }
@@ -242,6 +247,12 @@ impl RequestBudget {
             return;
         }
         let mut state = self.0.lock();
+        if (state.unsafe_to_replay || !replay_safe(req))
+            && !(error.http_status == Some(404) && error.code.as_deref() == Some("model_not_found"))
+            && !crate::error::is_explicit_admission_rejection(error)
+        {
+            return;
+        }
         if state.stop.is_none()
             && !state.handed_off
             && state.attempts > 0

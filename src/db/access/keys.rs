@@ -147,6 +147,11 @@ pub async fn save_access_key_with_quota(
     if let Some(quota) = quota {
         quota.validate()?;
     }
+    let expires_at = input
+        .expires_at
+        .as_deref()
+        .map(crate::access_key_patch::parse_expiry)
+        .transpose()?;
     let boundary = AccessBoundary::new(&input.resolved_tenant_id, &input.resolved_project_id)?;
     let mut tx = pool.begin().await.map_err(map_db_error)?;
     ensure_project_tenant_boundary(&mut tx, &boundary).await?;
@@ -156,7 +161,6 @@ pub async fn save_access_key_with_quota(
     let key_kind = normalize_key_kind(&input.key_kind);
     let owner_type = normalize_owner_type(&input.owner_type);
     let public_key_prefix = normalize_public_key_prefix(&owner_type, &input.public_key_prefix);
-    let expires_at = parse_optional_timestamp(input.expires_at.as_deref());
     let access_key_id = if let Some(id) = access_key_id {
         sqlx::query(
             r#"

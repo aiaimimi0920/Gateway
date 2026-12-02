@@ -221,7 +221,7 @@ export function EntitlementResourcesTable({
                             aria-label={t(`删除 ${acc.displayName}`, `Delete ${acc.displayName}`)}
                             disabled={locked}
                             onClick={() =>
-                              onRemoveAccount(b.pool.providerIds, poolAccountIds, acc.accountId)
+                              onRemoveAccount([acc.providerId], b.pool.accounts.filter((a) => a.providerId === acc.providerId).map((a) => a.accountId), acc.accountId)
                             }
                           >
                             <Trash2 size={13} aria-hidden="true" />

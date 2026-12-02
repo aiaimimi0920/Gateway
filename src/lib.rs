@@ -12,6 +12,7 @@ pub mod access_balance;
 mod account_concurrency;
 pub use gateway_core::access_control;
 pub mod access_key_groups;
+pub mod access_key_patch;
 pub mod access_store;
 pub mod auth;
 pub use gateway_core::balance;
