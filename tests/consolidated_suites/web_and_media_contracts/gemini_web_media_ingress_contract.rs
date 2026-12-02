@@ -50,6 +50,7 @@ fn candidate() -> RouteCandidate {
         adapter: "gemini_web_compatible".into(),
         model_alias: None,
         upstream_model: Some("fixture".into()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 0,
         weight: 1,

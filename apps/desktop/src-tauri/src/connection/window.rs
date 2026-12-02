@@ -38,18 +38,67 @@ pub fn wait_for_console(url: &Url, local: bool) -> Result<(), String> {
     }
 }
 
-pub fn show_settings(app: &AppHandle) {
+pub fn show_recovery(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
     }
 }
 
+fn console_settings_category(category: &str) -> Option<&'static str> {
+    match category {
+        "backend" | "network" => Some("network"),
+        "desktop" | "appearance" => Some("appearance"),
+        "about" => Some("about"),
+        _ => None,
+    }
+}
+
+fn open_console_settings(app: &AppHandle, category: Option<&str>) -> bool {
+    if !app
+        .state::<ConnectionState>()
+        .console_ready
+        .load(Ordering::Acquire)
+    {
+        return false;
+    }
+    let (Some(window), Some(webview)) = (
+        app.get_window("gateway-console"),
+        app.get_webview("gateway-console"),
+    ) else {
+        return false;
+    };
+    if window.show().is_err() {
+        return false;
+    }
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    if let Some(settings) = app.get_webview_window("main") {
+        let _ = settings.hide();
+    }
+    let detail = category
+        .and_then(console_settings_category)
+        .map_or_else(|| "null".to_string(), |name| format!("{name:?}"));
+    let _ = webview.eval(format!(
+        "window.dispatchEvent(new CustomEvent('gateway:open-settings',{{detail:{detail}}}))"
+    ));
+    true
+}
+
+pub fn show_settings(app: &AppHandle) {
+    if !open_console_settings(app, None) {
+        show_recovery(app);
+    }
+}
+
 pub fn show_category(app: &AppHandle, category: &str) {
+    if open_console_settings(app, Some(category)) {
+        return;
+    }
     // The caller uses a fixed allowlist; no server input is evaluated or passed to IPC.
     use tauri::Emitter;
     let _ = app.emit_to("main", "gateway-settings-category", category);
-    show_settings(app);
+    show_recovery(app);
 }
 
 fn is_current_console(current: &Url, requested: &Url) -> bool {
@@ -132,7 +181,7 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                     })
                     .unwrap_or(false);
                 if !allowed {
-                    show_settings(app);
+                    show_recovery(app);
                     return;
                 }
                 app.state::<ConnectionState>()
@@ -145,7 +194,10 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                             let _ = settings.hide();
                         }
                     } else {
-                        show_settings(app);
+                        app.state::<ConnectionState>()
+                            .console_ready
+                            .store(false, Ordering::Release);
+                        show_recovery(app);
                     }
                 }
             })
@@ -171,7 +223,7 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                     .unwrap_or(false)
             })
             .on_menu_event(|window, event| match event.id().as_ref() {
-                "gateway-connection" => show_settings(window.app_handle()),
+                "gateway-connection" => show_category(window.app_handle(), "backend"),
                 "gateway-quit" => window.app_handle().exit(0),
                 _ => {}
             })
@@ -199,6 +251,14 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn maps_native_categories_to_console_settings_tabs() {
+        assert_eq!(console_settings_category("backend"), Some("network"));
+        assert_eq!(console_settings_category("desktop"), Some("appearance"));
+        assert_eq!(console_settings_category("about"), Some("about"));
+        assert_eq!(console_settings_category("diagnostics"), None);
     }
 }
 

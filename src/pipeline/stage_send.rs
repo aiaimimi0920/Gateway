@@ -79,6 +79,7 @@ mod cursor_remote_dispatch;
 mod endpoint_policy;
 mod feedback;
 mod freebuff_catalog;
+mod model_fallback;
 mod model_health;
 mod model_observation;
 mod native_json_observation;
@@ -518,36 +519,26 @@ async fn run_candidates(
                 }
                 return Ok(output);
             }
-            Err(AttemptError::Next(error)) => {
-                if ctx.route_attempt_count() > before.0 {
-                    ctx.request_budget.allow_rejected_candidate_fallback(&error);
-                }
-                last_error = Some(error);
-                continue;
-            }
-            Err(AttemptError::Stop(error)) => {
-                return Err(error);
+            Err(err) => {
+                let sent = ctx.route_attempt_count() > before.0;
+                last_error = Some(model_fallback::advance_or_abort_attempt(
+                    ctx,
+                    &candidates,
+                    candidate_index,
+                    sent,
+                    err,
+                )?);
             }
         }
     }
 
-    // All candidates exhausted.
-    if rejected_fallback {
-        return Err(GatewayError::service_unavailable(
-            "cross-provider fallback requires an explicit provider-account allowlist",
-        )
-        .with_code("provider_fallback_not_authorized"));
-    }
-    if rejected_by_policy && ctx.route_attempt_count() == 0 {
-        let mut error =
-            GatewayError::bad_request("no provider candidate is authorized by route policy")
-                .with_code("provider_not_authorized");
-        error.http_status = Some(403);
-        return Err(error);
-    }
-    Err(provider_rate_limit_rejections
-        .resolve_terminal_error(last_error)
-        .unwrap_or_else(|| GatewayError::server_error("all provider candidates exhausted")))
+    Err(model_fallback::resolve_exhausted_candidates_error(
+        ctx,
+        rejected_fallback,
+        rejected_by_policy,
+        provider_rate_limit_rejections,
+        last_error,
+    ))
 }
 
 #[cfg(test)]

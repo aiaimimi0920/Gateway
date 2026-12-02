@@ -182,6 +182,7 @@ pub fn credential_to_candidate(cred: &CredentialEntry, model: &str) -> Option<Ro
         adapter,
         model_alias: Some(model.to_string()),
         upstream_model: Some(model.to_string()),
+        model_fallback_hop: 0,
         resolved_execution_mode,
         priority: match cred.kind {
             CredentialKind::UserOwned => 100,

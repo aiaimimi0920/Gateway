@@ -6,10 +6,11 @@ import { useUiLocale } from "../../i18n/UiLocaleProvider";
 export type BootstrapPageProps = {
   busy: boolean;
   error?: string | null;
+  embedded?: boolean;
   onSubmit(token: string): Promise<void>;
 };
 
-export function BootstrapPage({ busy, error, onSubmit }: BootstrapPageProps) {
+export function BootstrapPage({ busy, error, embedded = false, onSubmit }: BootstrapPageProps) {
   const [token, setToken] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -29,11 +30,14 @@ export function BootstrapPage({ busy, error, onSubmit }: BootstrapPageProps) {
     }
   };
 
+  const Root = embedded ? "div" : "main";
   return (
-    <main className="auth-page" aria-labelledby="bootstrap-title">
-      <div className="auth-page__toolbar">
-        <LanguageToggleButton />
-      </div>
+    <Root className={`auth-page${embedded ? " auth-page--embedded" : ""}`} aria-labelledby="bootstrap-title">
+      {!embedded ? (
+        <div className="auth-page__toolbar">
+          <LanguageToggleButton />
+        </div>
+      ) : null}
       <Panel className="auth-panel"><form className="auth-form" onSubmit={(event) => void submit(event)}>
         <h1 id="bootstrap-title">{t("初始化管理员", "Set up administrator")}</h1>
         <Field label={t("管理密钥", "Management token")}><Input
@@ -57,6 +61,6 @@ export function BootstrapPage({ busy, error, onSubmit }: BootstrapPageProps) {
         {(localError || error) && <Notice tone="danger">{localError ?? error}</Notice>}
         <Button variant="primary" type="submit" loading={busy}>{t("创建管理员", "Create administrator")}</Button>
       </form></Panel>
-    </main>
+    </Root>
   );
 }

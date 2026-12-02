@@ -259,8 +259,8 @@ pub use remediation::{
 pub use request_audits::{
     create_request_audit, finalize_request_audit, get_prompt_cache_metrics,
     get_prompt_cache_trend_report, get_provider_routing_anomaly_report, get_request_audit,
-    list_analysis_samples, list_request_audits, summarize_analysis, summarize_prompt_cache,
-    summarize_provider_routing_analysis, summarize_request_audits,
+    list_analysis_samples, list_request_audits, list_request_audits_page, summarize_analysis,
+    summarize_prompt_cache, summarize_provider_routing_analysis, summarize_request_audits,
     update_request_audit_artifact_keys, CreateRequestAuditInput, FinalizeRequestAuditInput,
     GatewayAnalysisSampleView, GatewayAnalysisSummaryView, GatewayPromptCacheMetricsView,
     GatewayPromptCacheSummaryView, GatewayPromptCacheTrendPointView,

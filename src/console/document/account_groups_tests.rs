@@ -198,6 +198,7 @@ fn account_groups_accept_explicit_and_provider_default_account_members() {
             provider_ids: vec!["managed-provider".to_string()],
             priority: 100,
             enabled: true,
+            fallback_model: None,
         }],
         aliases: HashMap::new(),
         account_groups: vec![crate::routing::config::AccountGroupYaml {
@@ -211,6 +212,7 @@ fn account_groups_accept_explicit_and_provider_default_account_members() {
                 "acc-prod-1".to_string(),
                 "fallback-provider::default".to_string(),
             ],
+            ..Default::default()
         }],
     };
 
@@ -350,6 +352,7 @@ fn account_groups_reject_unknown_account_members() {
             enabled: Some(true),
             notes: None,
             provider_credential_ids: vec!["missing-account".to_string()],
+            ..Default::default()
         }],
     };
 

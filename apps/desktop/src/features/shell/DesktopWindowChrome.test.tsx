@@ -15,13 +15,14 @@ describe("desktop window chrome", () => {
     expect(fireEvent.keyDown(document, { key: "g", ctrlKey: true, shiftKey: true })).toBe(true);
   });
 
-  it("keeps connection and window actions available before authentication", async () => {
+  it("keeps window controls available without a duplicate connection button in titlebar", async () => {
     const send = vi.fn();
     window.__GATEWAY_WINDOW_CHROME__ = { send };
     render(<DesktopWindowChrome />);
     expect(send).toHaveBeenCalledWith("ready");
+    expect(screen.queryByRole("button", { name: /连接设置/ })).toBeNull();
     for (const [label, action] of [
-      ["连接设置", "connection"], ["最小化", "minimize"],
+      ["最小化", "minimize"],
       ["最大化或还原", "toggle-maximize"], ["关闭", "close"],
     ]) {
       await userEvent.click(screen.getByRole("button", { name: label }));

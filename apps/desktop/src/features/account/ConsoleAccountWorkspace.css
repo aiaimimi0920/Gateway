@@ -1,0 +1,159 @@
+/* Loom-aligned NAccount workspace card and left-rail avatar badge. */
+.nt-rail__account-divider {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--nt-border);
+}
+
+.nt-rail-account-avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.nt-rail-account-avatar {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--nt-signal) 22%, var(--nt-color-control));
+  border: 1px solid color-mix(in srgb, var(--nt-signal) 45%, var(--nt-border));
+  color: var(--nt-text);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
+.nt-rail-account-avatar__img,
+.nt-account-card__avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.nt-rail-account-online-dot,
+.nt-account-card__online-dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nt-success);
+  border: 1.5px solid var(--nt-rail);
+}
+
+.nt-account-workspace {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(100%, 920px);
+  min-width: 0;
+}
+
+.nt-account-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 16px;
+  border: 1px solid var(--nt-border);
+  border-radius: 7px;
+  background: var(--nt-color-panel);
+}
+
+.nt-account-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  flex-wrap: wrap;
+}
+
+.nt-account-card__person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+
+.nt-account-card__avatar-wrap {
+  position: relative;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+}
+
+.nt-account-card__avatar {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--nt-signal) 20%, var(--nt-color-control));
+  border: 1px solid color-mix(in srgb, var(--nt-signal) 45%, var(--nt-border));
+  color: var(--nt-text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.nt-account-card__avatar--placeholder {
+  width: 28px;
+  height: 28px;
+  background: var(--nt-color-control);
+  border-color: var(--nt-border);
+  color: var(--nt-text-muted);
+}
+
+.nt-account-card__online-dot {
+  width: 8px;
+  height: 8px;
+  border-color: var(--nt-color-panel);
+}
+
+.nt-account-card__inline {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.nt-account-card__inline strong {
+  font-size: 0.84375rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.nt-account-card__email {
+  font-size: 0.75rem;
+  color: var(--nt-text-muted);
+}
+
+.nt-account-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.nt-account-card__actions .n-button.n-compact {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.nt-account-card__actions .n-button.n-button--quiet {
+  color: var(--nt-signal);
+}

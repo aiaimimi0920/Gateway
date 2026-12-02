@@ -59,8 +59,13 @@ pub(crate) fn quote(
         .completion_micros_per_1k_tokens
         .ok_or_else(missing_price)?;
     let credential = account_id(candidate);
-    let (group_id, group_multiplier_ppm) =
-        group_multiplier(snapshot, &credential, allowed_groups, requested_group)?;
+    let (group_id, group_multiplier_ppm) = group_multiplier(
+        snapshot,
+        &credential,
+        model,
+        allowed_groups,
+        requested_group,
+    )?;
     let account_multiplier_ppm = payload
         .get("accountBillingMultipliers")
         .and_then(|rates| rates.get(&credential))
@@ -85,6 +90,7 @@ pub(crate) fn quote(
 fn group_multiplier(
     snapshot: &RouteConfigSnapshot,
     credential: &str,
+    model: &str,
     allowed: Option<&[String]>,
     requested: Option<&str>,
 ) -> Result<(Option<String>, u64), GatewayError> {
@@ -93,13 +99,9 @@ fn group_multiplier(
     }
     let mut choices = Vec::new();
     for group in snapshot.effective_account_groups() {
-        if group.enabled.unwrap_or(true)
-            && allowed.is_none_or(|ids| ids.iter().any(|id| id == &group.id))
+        if allowed.is_none_or(|ids| ids.iter().any(|id| id == &group.id))
             && requested.is_none_or(|id| id == group.id)
-            && group
-                .provider_credential_ids
-                .iter()
-                .any(|id| id.trim() == credential)
+            && snapshot.group_allows_credential_for_model(group, credential, Some(model))
         {
             choices.push((
                 multiplier_ppm(&group.billing_multiplier.unwrap_or(1.0).to_string())?,

@@ -226,3 +226,64 @@ async fn standalone_explicit_route_authority_preserves_cross_proxy_fallback() {
     success.finish().await;
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn custom_fallback_model_advances_after_primary_exhaustion_and_returns_requested_model() {
+    use neuro_gateway::routing::config::RouteConfigYaml;
+    let failed = Upstream::start(
+        StatusCode::NOT_FOUND,
+        false,
+        r#"{"error":{"message":"model gpt-6.1-sol not found","code":"model_not_found"}}"#,
+    )
+    .await;
+    let fallback_reply = r#"{"id":"chatcmpl-fb","object":"chat.completion","created":1,"model":"gpt-5.4","choices":[{"index":0,"message":{"role":"assistant","content":"ok from fallback"},"finish_reason":"stop"}]}"#;
+    let success = Upstream::start(StatusCode::OK, false, fallback_reply).await;
+    let fixture = TestState::new();
+    let doc: RouteConfigYaml = serde_json::from_value(json!({
+        "providers":[
+            {"id":"sol-upstream","base_url":failed.base_url,"api_key":"send-test-token","supported_models":["gpt-6.1-sol"]},
+            {"id":"p54-upstream","base_url":success.base_url,"api_key":"send-test-token","supported_models":["gpt-5.4"]}
+        ],
+        "model_routes":[
+            {"pattern":"gpt-6.1-sol","provider_ids":["sol-upstream"],"priority":20,"fallback_model":"gpt-5.4"}
+        ]
+    }))
+    .unwrap();
+    fixture.state.route_config.replace_document(doc).unwrap();
+    let resolution = fixture
+        .state
+        .route_config
+        .snapshot()
+        .resolve_candidates_with_authorization_for_account_group(Some("gpt-6.1-sol"), None)
+        .unwrap();
+    let mut ctx = context(false, resolution.candidates);
+    ctx.canonical_req.requested_model = Some("gpt-6.1-sol".to_string());
+    // Include a tool so `!replay_safe` (`max_attempts = 1` initially) also verifies hop budget grant.
+    ctx.canonical_req.tools = vec![CanonicalTool {
+        tool_type: "function".to_string(),
+        name: Some("read_file".to_string()),
+        description: Some("Read file".to_string()),
+        input_schema: Some(json!({"type":"object","properties":{}})),
+        raw: Default::default(),
+    }];
+    ctx.request_budget =
+        neuro_gateway::pipeline::request_budget::RequestBudget::for_request(&ctx.canonical_req);
+    ctx.explicit_fallback_provider_ids = resolution.explicit_provider_ids.unwrap();
+
+    let PipelineOutput::Json(body) = timeout(DEADLINE, stage_send::run(&mut ctx, &fixture.state))
+        .await
+        .unwrap()
+        .unwrap()
+    else {
+        panic!("expected fallback JSON response")
+    };
+    assert_eq!(failed.requests().len(), 1);
+    assert_eq!(success.requests().len(), 1);
+    assert_eq!(success.requests()[0].body["model"], "gpt-5.4");
+    assert_eq!(ctx.resolved_model.as_deref(), Some("gpt-5.4"));
+    assert_eq!(body["model"], "gpt-6.1-sol");
+
+    failed.finish().await;
+    success.finish().await;
+    fixture.finish().await;
+}

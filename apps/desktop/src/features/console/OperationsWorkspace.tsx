@@ -47,6 +47,9 @@ export function OperationsWorkspace({
   requestFilters,
   onRequestFiltersChange,
   onApplyRequestFilters,
+  requestsTotalCount,
+  requestPageLoading,
+  onLoadRequestRange,
   incidentBusyId,
   onAcknowledgeIncident,
   onResolveIncident,
@@ -85,6 +88,10 @@ export function OperationsWorkspace({
             requestFilters={requestFilters}
             onRequestFiltersChange={onRequestFiltersChange}
             onApplyRequestFilters={onApplyRequestFilters}
+            requestsTotalCount={requestsTotalCount}
+            requestPageLoading={requestPageLoading}
+            onLoadRequestRange={onLoadRequestRange}
+            listView={listView}
             patchFilters={patchFilters}
           />
       </div>

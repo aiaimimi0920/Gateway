@@ -110,6 +110,7 @@ fn make_candidate(adapter: &str) -> RouteCandidate {
         adapter: adapter.to_string(),
         model_alias: Some("gpt-4o".to_string()),
         upstream_model: Some("gpt-4o".to_string()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 100,
         weight: 1,
@@ -122,4 +123,10 @@ fn make_candidate(adapter: &str) -> RouteCandidate {
         routing_breaker_open: Some(false),
         routing_degradation_reasons: Vec::new(),
     }
+}
+
+pub(super) fn make_test_candidate_for_fallback(hop: u8) -> RouteCandidate {
+    let mut cand = make_candidate("openai_compatible");
+    cand.model_fallback_hop = hop;
+    cand
 }

@@ -143,6 +143,12 @@ export type UseOperationsDataResult = {
   requestFilters: OperationsRequestFilterDraft;
   setRequestFilters: (next: OperationsRequestFilterDraft) => void;
   applyRequestFilters: () => void;
+  requestsTotalCount: number | null;
+  requestPageLoading: boolean;
+  loadRequestRange: (
+    offset: number,
+    limit: number,
+  ) => Promise<ConsoleRequestAudit[] | null>;
   incidentBusyId: string | null;
   acknowledgeIncident: (incidentId: string) => void;
   resolveIncident: (incidentId: string) => void;
@@ -161,6 +167,8 @@ export function useOperationsData({
   const [appliedFilters, setAppliedFilters] = useState<OperationsRequestFilterDraft>({
     ...OPERATIONS_DEFAULT_REQUEST_FILTERS,
   });
+  const [requestsTotalCount, setRequestsTotalCount] = useState<number | null>(null);
+  const [requestPageLoading, setRequestPageLoading] = useState(false);
   const [incidentBusyId, setIncidentBusyId] = useState<string | null>(null);
 
   // A later refresh always wins, so a slow first response cannot overwrite it.
@@ -170,12 +178,19 @@ export function useOperationsData({
   const loadRequestPanels = useCallback(
     async (generation: number, activeFilters: ConsoleRequestFilters,
       summary: Promise<OperationsPanelState<ConsoleOperatorSummary>>) => {
+      let fetchedTotalCount: number | null = null;
       const [requests, requestSummary, usageSummary, promptCache, hotspots] = await Promise.all([
         settle(
           managementToken && typeof api.listRequestAudits === "function"
             ? () =>
                 api.listRequestAudits!(managementToken, activeFilters).then(
-                  (response) => response.requests,
+                  (response) => {
+                    fetchedTotalCount =
+                      typeof response.totalCount === "number"
+                        ? response.totalCount
+                        : response.requests.length;
+                    return response.requests;
+                  },
                 )
             : null,
         ),
@@ -215,6 +230,7 @@ export function useOperationsData({
       if (generation !== generationRef.current) {
         return;
       }
+      setRequestsTotalCount(requests.data ? fetchedTotalCount : null);
       setPanels((current) => ({
         ...current,
         requests,
@@ -377,6 +393,60 @@ export function useOperationsData({
     setAppliedFilters({ ...requestFilters });
   }, [requestFilters]);
 
+  const loadRequestRange = useCallback(
+    async (offset: number, limit: number): Promise<ConsoleRequestAudit[] | null> => {
+      if (!managementToken || typeof api.listRequestAudits !== "function") {
+        return null;
+      }
+      const generation = generationRef.current;
+      setRequestPageLoading(true);
+      try {
+        const response = await api.listRequestAudits(managementToken, {
+          ...filters,
+          offset,
+          limit,
+        });
+        if (generation !== generationRef.current) {
+          return null;
+        }
+        if (typeof response.totalCount === "number") {
+          setRequestsTotalCount(response.totalCount);
+        }
+        if (response.requests.length > 0) {
+          setPanels((current) => {
+            const existing = current.requests.data ?? [];
+            const seen = new Set(existing.map((item) => item.id));
+            const appended = response.requests.filter((item) => !seen.has(item.id));
+            if (appended.length === 0) {
+              return current;
+            }
+            return {
+              ...current,
+              requests: {
+                ...current.requests,
+                data: [...existing, ...appended].slice(0, 2000),
+              },
+            };
+          });
+        }
+        return response.requests;
+      } catch (cause) {
+        if (generation === generationRef.current) {
+          setPanels((current) => ({
+            ...current,
+            requests: { ...current.requests, error: errorMessage(cause) },
+          }));
+        }
+        return null;
+      } finally {
+        if (generation === generationRef.current) {
+          setRequestPageLoading(false);
+        }
+      }
+    },
+    [api, filters, managementToken],
+  );
+
   const mutateIncident = useCallback(
     async (incidentId: string, kind: "acknowledge" | "resolve") => {
       const run =
@@ -432,6 +502,9 @@ export function useOperationsData({
     requestFilters,
     setRequestFilters,
     applyRequestFilters,
+    requestsTotalCount,
+    requestPageLoading,
+    loadRequestRange,
     incidentBusyId,
     acknowledgeIncident,
     resolveIncident,

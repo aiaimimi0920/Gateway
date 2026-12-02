@@ -1,53 +1,497 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, EmptyState, Notice, Switch } from "@neuro/ui";
-import { DEFAULT_POOL_CARD_VIEW, visibleEntitlementCards } from "./poolCardView";
-import { CredentialGroupEditDialog } from "./CredentialGroupEditDialog";
-import { buildCredentialGroupCardSnapshot } from "./credentialGroupCardSnapshot";
+import { Button, ConfirmDialog, EmptyState, Input, Switch } from "@neuro/ui";
+import { Plus, Search, Trash2, X } from "lucide-react";
+import { parseAccountGroupBillingMultiplier } from "./accountGroupDraft";
 import type { CredentialGroupsWorkspaceProps } from "./credentialGroupsWorkspaceTypes";
-import { GroupDirectoryContent } from "./GroupDirectoryContent";
-import "./PoolDirectory.css";
+import {
+  buildAllEntitlementPoolDetails,
+  buildEntitlementCredentialPools,
+  fallbackPoolsFromLegacyProps,
+} from "./entitlementPoolViewModel";
+import { EntitlementPoolTabsBar } from "./EntitlementPoolTabsBar";
+import { EntitlementResourcesTable } from "./EntitlementResourcesTable";
+import { EntitlementModelsTable } from "./EntitlementModelsTable";
+import { EntitlementAddCredentialsDialog } from "./EntitlementAddCredentialsDialog";
+import { EntitlementModelRuleDialog } from "./EntitlementModelRuleDialog";
+import "./EntitlementPoolWorkspace.css";
 
 export type { CredentialGroupsWorkspaceProps, EntitlementAccountCardBridge } from "./credentialGroupsWorkspaceTypes";
 
-/** Master/detail selection stays keyed by group ID across autosave row-ID refreshes. */
 export function CredentialGroupsWorkspace(props: CredentialGroupsWorkspaceProps) {
-  const { t, notice, error, editorLocked, groups, poolView = DEFAULT_POOL_CARD_VIEW, selectedGroupRowId, selectedGroup, selectedGroupMembers, accountCards, onSelectGroup, onAddGroup, onToggleEnabled, onRemoveGroup } = props;
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const frame = useRef<HTMLDivElement>(null);
-  const editButton = useRef<HTMLButtonElement>(null);
-  const snapshots = useMemo(() => groups.map(group => buildCredentialGroupCardSnapshot(group, t, [])), [groups, t]);
-  const visible = useMemo(() => visibleEntitlementCards(snapshots, poolView), [snapshots, poolView]);
-  const active = (editing ? groups.find(group => group.rowId === selectedGroupRowId) : undefined) ?? visible.find(item => item.group.groupId === activeId)?.group ?? visible[0]?.group;
-  useEffect(() => { if (editing && active) setActiveId(active.groupId); }, [editing, active?.groupId]);
+  const {
+    t,
+    notice,
+    error,
+    editorLocked,
+    selectedGroupRowId,
+    onSelectGroup,
+    onAddGroup,
+    onCreatePoolInline,
+    onUpdateField,
+    onToggleEnabled,
+    onRemoveGroup,
+  } = props;
+
+  const [view, setView] = useState<"resources" | "models">("resources");
+  const [query, setQuery] = useState("");
+  const [expandedPoolIds, setExpandedPoolIds] = useState<Set<string>>(() => new Set());
+  const [addOpen, setAddOpen] = useState(false);
+  const [advancedModel, setAdvancedModel] = useState<string | null>(null);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+
+  // Inline tab rename / transient creation state
+  const [renamingRowId, setRenamingRowId] = useState<string | null>(null);
+  const [creatingNew, setCreatingNew] = useState(false);
+  const [renameDraft, setRenameDraft] = useState("");
+
+  // Inline multiplier edit + Enter confirmation state
+  const [editingMult, setEditingMult] = useState(false);
+  const [multInput, setMultInput] = useState("");
+  const [multError, setMultError] = useState(false);
+  const [pendingMultValue, setPendingMultValue] = useState<string | null>(null);
+  const multInputRef = useRef<HTMLInputElement>(null);
+  const skipMultBlurRef = useRef(false);
+
+  const fallback = useMemo(
+    () =>
+      props.draftRows
+        ? null
+        : fallbackPoolsFromLegacyProps(
+            props.groups,
+            props.selectedGroup,
+            props.selectedGroupMembers,
+            props.memberCandidates,
+          ),
+    [
+      props.draftRows,
+      props.groups,
+      props.memberCandidates,
+      props.selectedGroup,
+      props.selectedGroupMembers,
+    ],
+  );
+  const draftRows = props.draftRows ?? fallback!.rows;
+  const credentialPools = useMemo(
+    () =>
+      props.draftRows
+        ? buildEntitlementCredentialPools(props.pilotSections, props.accountCatalog)
+        : fallback!.credentialPools,
+    [props.draftRows, props.pilotSections, props.accountCatalog, fallback],
+  );
+
+  const poolDetailsList = useMemo(
+    () => buildAllEntitlementPoolDetails(draftRows, credentialPools),
+    [draftRows, credentialPools],
+  );
+
+  const activePool =
+    poolDetailsList.find((p) => p.rowId === selectedGroupRowId) ?? poolDetailsList[0] ?? null;
+  const activeDraft =
+    (activePool ? draftRows.find((r) => r.id === activePool.rowId) : null) ?? null;
+
   useEffect(() => {
-    if (active && selectedGroupRowId !== active.rowId) onSelectGroup(active.rowId);
-  }, [active?.rowId, selectedGroupRowId, onSelectGroup]);
-  // Keep the editor bound to its group even when an outer search hides it.
-  useEffect(() => { if (!active) setEditing(false); }, [active]);
-  const ready = !!active && selectedGroupRowId === active.rowId;
-  return <div className="nt-pool-directory" ref={frame} tabIndex={-1}>
-    {notice}{error && <Notice tone="danger">{error}</Notice>}
-    {!groups.length ? <EmptyState title={t("暂无分组", "No groups yet")}><Button disabled={editorLocked} onClick={onAddGroup}>{t("创建第一个分组", "Create first group")}</Button></EmptyState> : !active ? <EmptyState title={t("没有匹配的权益池，请调整或清除搜索。", "No matching entitlement pools. Change or clear the search.")} /> :
-      <section className="nt-group-directory" aria-label={t("凭证分组管理", "Credential group administration")}>
-        <nav className="nt-group-directory-nav" aria-label={t("权益分组", "Entitlement groups")}>
-          {visible.map(({ group }) => <button type="button" key={group.groupId} aria-current={group.groupId === active.groupId ? "true" : undefined} onClick={() => { setActiveId(group.groupId); setEditing(false); onSelectGroup(group.rowId); }}>
-            <strong>{group.name || group.groupId}</strong><small>{t(`${group.memberCount} 个账号`, `${group.memberCount} accounts`)}</small>
-          </button>)}
-        </nav>
-        <div className="nt-group-directory-body">
-          <header className="nt-directory-toolbar"><div><h2>{active.name || active.groupId}</h2><p className="n-muted">{t(`${active.providerScopes.length} 个供应商 · ${active.memberCount} 个账号`, `${active.providerScopes.length} providers · ${active.memberCount} accounts`)} · {t("计费倍率", "Billing multiplier")} {active.billingMultiplier || "—"}×</p></div>
-            <div className="nt-directory-actions"><Switch aria-label={t(`${active.name || active.groupId} 启用状态`, `${active.name || active.groupId} enabled`)} checked={active.enabled} disabled={editorLocked} onChange={event => onToggleEnabled(active.rowId, event.target.checked)} />
-              <Button ref={editButton} compact variant="quiet" disabled={editorLocked || !ready} onClick={() => setEditing(true)}>{t("编辑分组", "Edit group")}</Button>
-              <Button compact variant="quiet" disabled={editorLocked} onClick={() => onRemoveGroup(active.rowId)}>{t("删除分组", "Delete group")}</Button>
+    if (activePool && selectedGroupRowId !== activePool.rowId) {
+      onSelectGroup(activePool.rowId);
+    }
+  }, [activePool, selectedGroupRowId, onSelectGroup]);
+
+  useEffect(() => {
+    if (editingMult && multInputRef.current) {
+      multInputRef.current.focus();
+      multInputRef.current.select();
+    }
+  }, [editingMult]);
+
+  const handleCreateNew = () => {
+    if (onCreatePoolInline) {
+      setRenamingRowId(null);
+      setRenameDraft(t("新权益池", "New pool"));
+      setCreatingNew(true);
+      return;
+    }
+    onAddGroup();
+  };
+
+  const commitRename = (rowId: string) => {
+    if (rowId === "__new__") {
+      setCreatingNew(false);
+      const createdName = renameDraft.trim() || t("新权益池", "New pool");
+      setView("resources");
+      onCreatePoolInline?.(createdName);
+      return;
+    }
+    const trimmed = renameDraft.trim();
+    if (trimmed) {
+      onUpdateField(rowId, "name", trimmed);
+    }
+    setRenamingRowId(null);
+  };
+
+  const cancelRename = (rowId: string) => {
+    if (rowId === "__new__") {
+      setCreatingNew(false);
+      return;
+    }
+    setRenamingRowId(null);
+  };
+
+  const toggleExpandPool = (poolId: string) => {
+    setExpandedPoolIds((current) => {
+      const next = new Set(current);
+      if (next.has(poolId)) next.delete(poolId);
+      else next.add(poolId);
+      return next;
+    });
+  };
+
+  return (
+    <div className="nt-ep-workspace">
+      {notice}
+
+      {!activePool || !activeDraft ? (
+        <EmptyState title={t("暂无权益池", "No entitlement pools")}>
+          <Button disabled={editorLocked} onClick={handleCreateNew}>
+            {t("+ 新建", "+ New")}
+          </Button>
+        </EmptyState>
+      ) : (
+        <>
+          <EntitlementPoolTabsBar
+            t={t}
+            pools={poolDetailsList}
+            activeRowId={activePool.rowId}
+            renamingRowId={renamingRowId}
+            creatingNew={creatingNew}
+            renameDraft={renameDraft}
+            locked={editorLocked}
+            onSelect={(rowId) => {
+              setEditingMult(false);
+              onSelectGroup(rowId);
+            }}
+            onStartRename={(rowId, currentName) => {
+              setCreatingNew(false);
+              onSelectGroup(rowId);
+              setRenameDraft(currentName);
+              setRenamingRowId(rowId);
+            }}
+            onRenameDraftChange={setRenameDraft}
+            onCommitRename={commitRename}
+            onCancelRename={cancelRename}
+            onCreateNew={handleCreateNew}
+          />
+
+          <div className="nt-ep-toolbar">
+            <div className="nt-ep-toolbar__left">
+              <div
+                className="nt-ep-view-switch"
+                role="group"
+                aria-label={t("视图切换", "View switch")}
+              >
+                <button
+                  type="button"
+                  aria-pressed={view === "resources"}
+                  onClick={() => setView("resources")}
+                >
+                  <span>{t("凭据", "Credentials")}</span>{" "}
+                  <span className="nt-ep-view-switch__count">
+                    {t(
+                      `${activePool.totalPools}池${activePool.totalAccounts}号`,
+                      `${activePool.totalPools}P·${activePool.totalAccounts}A`,
+                    )}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={view === "models"}
+                  onClick={() => setView("models")}
+                >
+                  <span>{t("模型", "Models")}</span>{" "}
+                  <span className="nt-ep-view-switch__count">{activePool.activeModelCount}</span>
+                </button>
+              </div>
+
+              <div className="nt-ep-search">
+                <Search size={14} aria-hidden="true" />
+                <Input
+                  compact
+                  type="search"
+                  aria-label={
+                    view === "resources"
+                      ? t("搜索凭据", "Search credentials")
+                      : t("搜索模型", "Search models")
+                  }
+                  placeholder={
+                    view === "resources"
+                      ? t("搜索凭据…", "Search credentials…")
+                      : t("搜索模型…", "Search models…")
+                  }
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+                {query ? (
+                  <button
+                    type="button"
+                    className="nt-ep-search__clear"
+                    aria-label={t("清除搜索", "Clear search")}
+                    onClick={() => setQuery("")}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
             </div>
-          </header>
-          <GroupDirectoryContent key={active.groupId} group={active} members={selectedGroupMembers} ready={ready} bridge={accountCards} locked={editorLocked} t={t} />
-        </div>
-      </section>}
-    {editing && active && ready && selectedGroup && <CredentialGroupEditDialog t={t} notice={notice} error={error} group={selectedGroup} editorLocked={editorLocked}
-      selectedGroupIdInvalid={props.selectedGroupIdInvalid} selectedGroupBillingInvalid={props.selectedGroupBillingInvalid} memberCandidates={props.memberCandidates} memberQuery={props.memberQuery} memberMode={props.memberMode}
-      onUpdateField={props.onUpdateField} onToggleEnabled={onToggleEnabled} onRemoveGroup={onRemoveGroup} onMemberQueryChange={props.onMemberQueryChange} onMemberModeChange={props.onMemberModeChange} onToggleMember={props.onToggleMember}
-      resolveReturnFocus={() => editButton.current ?? frame.current} onClose={() => setEditing(false)} />}
-  </div>;
+
+            <div className="nt-ep-toolbar__right">
+              <div className="nt-ep-mult">
+                <span>{t("倍率", "Rate")}</span>
+                {editingMult ? (
+                  <>
+                    <input
+                      ref={multInputRef}
+                      type="text"
+                      inputMode="decimal"
+                      className="nt-ep-mult__input"
+                      aria-label={t("计费倍率", "Billing multiplier")}
+                      aria-invalid={multError}
+                      aria-describedby={multError ? "nt-ep-mult-error" : undefined}
+                      value={multInput}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        setMultInput(next);
+                        if (multError && parseAccountGroupBillingMultiplier(next) !== null) {
+                          setMultError(false);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          skipMultBlurRef.current = true;
+                          setMultError(false);
+                          setEditingMult(false);
+                          return;
+                        }
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const parsed = parseAccountGroupBillingMultiplier(multInput);
+                          if (parsed === null) {
+                            setMultError(true);
+                            return;
+                          }
+                          skipMultBlurRef.current = true;
+                          setMultError(false);
+                          setEditingMult(false);
+                          if (
+                            parsed ===
+                            parseAccountGroupBillingMultiplier(activePool.billingMultiplier)
+                          ) {
+                            return;
+                          }
+                          setPendingMultValue(String(parsed));
+                        }
+                      }}
+                      onBlur={() => {
+                        if (skipMultBlurRef.current) {
+                          skipMultBlurRef.current = false;
+                          return;
+                        }
+                        if (multError) return;
+                        setEditingMult(false);
+                      }}
+                    />
+                    {multError ? (
+                      <span id="nt-ep-mult-error" role="alert" className="nt-ep-mult__error">
+                        {t(
+                          "计费倍率必须是大于等于 0 的数字。",
+                          "Billing multiplier must be a number greater than or equal to 0.",
+                        )}
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="nt-ep-mult__trigger"
+                    disabled={editorLocked}
+                    title={t("点击修改倍率（回车确认）", "Click to edit multiplier (Enter to confirm)")}
+                    aria-label={t(
+                      `计费倍率 ${activePool.billingMultiplier}×`,
+                      `Billing multiplier ${activePool.billingMultiplier}x`,
+                    )}
+                    onClick={() => {
+                      skipMultBlurRef.current = false;
+                      setMultError(false);
+                      setMultInput(activePool.billingMultiplier);
+                      setEditingMult(true);
+                    }}
+                  >
+                    {activePool.billingMultiplier}×
+                  </button>
+                )}
+              </div>
+
+              <span className="nt-ep-sep" aria-hidden="true" />
+
+              <Switch
+                aria-label={t(`${activePool.name} 启用状态`, `${activePool.name} enabled`)}
+                checked={activePool.enabled}
+                disabled={editorLocked}
+                onChange={(e) => onToggleEnabled(activePool.rowId, e.target.checked)}
+              />
+
+              <Button
+                compact
+                variant="primary"
+                disabled={editorLocked}
+                onClick={() => setAddOpen(true)}
+              >
+                <Plus size={14} aria-hidden="true" />
+                <span>{t("添加", "Add")}</span>
+              </Button>
+
+              {!activePool.isDefault ? (
+                <button
+                  type="button"
+                  className="nt-ep-icon-btn nt-ep-icon-btn--danger"
+                  title={t("删除此权益池", "Delete entitlement pool")}
+                  aria-label={t(`删除 ${activePool.name}`, `Delete ${activePool.name}`)}
+                  disabled={editorLocked}
+                  onClick={() => setDeleteConfirmOpen(true)}
+                >
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className="nt-ep-surface"
+            data-pool-disabled={!activePool.enabled ? "true" : undefined}
+          >
+            {view === "resources" ? (
+              <EntitlementResourcesTable
+                t={t}
+                bindings={activePool.bindings}
+                query={query}
+                expandedPoolIds={expandedPoolIds}
+                locked={editorLocked}
+                onToggleExpand={toggleExpandPool}
+                onOpenAdd={() => setAddOpen(true)}
+                onJumpToModels={(poolLabel) => {
+                  setView("models");
+                  setQuery(poolLabel);
+                }}
+                onTogglePoolEnabled={(pids, enabled) =>
+                  props.onTogglePoolEnabledInGroup?.(activePool.rowId, pids, enabled)
+                }
+                onRemovePool={(pids, accIds) =>
+                  props.onRemovePoolFromGroup?.(activePool.rowId, pids, accIds)
+                }
+                onToggleAccountEnabled={(accId, enabled) =>
+                  props.onToggleAccountEnabledInGroup?.(activePool.rowId, accId, enabled)
+                }
+                onRemoveAccount={(pids, poolAccIds, accId) => {
+                  if (props.onRemoveAccountFromGroup) {
+                    props.onRemoveAccountFromGroup(activePool.rowId, pids, poolAccIds, accId);
+                  } else {
+                    props.onToggleMember(activePool.rowId, accId);
+                  }
+                }}
+              />
+            ) : (
+              <EntitlementModelsTable
+                t={t}
+                models={activePool.models}
+                query={query}
+                locked={editorLocked}
+                onToggleModelEnabled={(model, enabled) =>
+                  props.onToggleModelEnabledInGroup?.(activePool.rowId, model, enabled)
+                }
+                onOpenAdvanced={(model) => setAdvancedModel(model)}
+              />
+            )}
+          </div>
+
+          <EntitlementAddCredentialsDialog
+            open={addOpen}
+            t={t}
+            locked={editorLocked}
+            groupDraft={activeDraft}
+            credentialPools={credentialPools}
+            totalPools={activePool.totalPools}
+            totalAccounts={activePool.totalAccounts}
+            onClose={() => setAddOpen(false)}
+            onToggleWholePool={(pids, accIds) => {
+              props.onToggleWholePool?.(activePool.rowId, pids, accIds);
+              for (const cp of credentialPools) {
+                if (cp.providerIds.some((id) => pids.includes(id))) {
+                  setExpandedPoolIds((prev) => new Set(prev).add(cp.poolId));
+                }
+              }
+            }}
+            onToggleSingleAccount={(pids, poolAccIds, accId) => {
+              if (props.onToggleSingleAccount) {
+                props.onToggleSingleAccount(activePool.rowId, pids, poolAccIds, accId);
+              } else {
+                props.onToggleMember(activePool.rowId, accId);
+              }
+            }}
+          />
+
+          <EntitlementModelRuleDialog
+            model={advancedModel}
+            t={t}
+            locked={editorLocked}
+            groupDraft={activeDraft}
+            bindings={activePool.bindings}
+            onClose={() => setAdvancedModel(null)}
+            onUpdateRule={(model, patch) =>
+              props.onUpdateModelRuleInGroup?.(activePool.rowId, model, patch)
+            }
+          />
+
+          <ConfirmDialog
+            open={pendingMultValue !== null}
+            onOpenChange={(open) => {
+              if (!open) setPendingMultValue(null);
+            }}
+            title={t("确认修改倍率？", "Confirm multiplier change?")}
+            description={
+              pendingMultValue !== null
+                ? t(
+                    `确认将「${activePool.name}」的倍率从 ${activePool.billingMultiplier}× 修改为 ${pendingMultValue}×？`,
+                    `Change "${activePool.name}" multiplier from ${activePool.billingMultiplier}x to ${pendingMultValue}x?`,
+                  )
+                : ""
+            }
+            confirmLabel={t("确认", "Confirm")}
+            cancelLabel={t("取消", "Cancel")}
+            confirmDisabled={editorLocked}
+            onConfirm={() => {
+              if (pendingMultValue !== null) {
+                onUpdateField(activePool.rowId, "billingMultiplier", pendingMultValue);
+              }
+              setPendingMultValue(null);
+            }}
+          />
+
+          <ConfirmDialog
+            open={deleteConfirmOpen}
+            onOpenChange={setDeleteConfirmOpen}
+            title={t(`删除「${activePool.name}」？`, `Delete "${activePool.name}"?`)}
+            description={t(
+              "仅移除当前池配置，不影响底层凭据。",
+              "Only removes this pool configuration; underlying credentials are kept.",
+            )}
+            confirmLabel={t("删除", "Delete")}
+            cancelLabel={t("取消", "Cancel")}
+            confirmDisabled={editorLocked}
+            onConfirm={() => {
+              setDeleteConfirmOpen(false);
+              onRemoveGroup(activePool.rowId);
+            }}
+          />
+        </>
+      )}
+    </div>
+  );
 }

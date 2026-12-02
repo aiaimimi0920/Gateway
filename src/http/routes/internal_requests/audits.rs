@@ -36,6 +36,7 @@ pub struct RequestAuditQuery {
     pub created_from: Option<String>,
     pub created_to: Option<String>,
     pub limit: Option<usize>,
+    pub offset: Option<usize>,
     /// Opt-in global retained totals, independent of the recent summary filters.
     pub include_model_totals: Option<bool>,
     pub profile_key: Option<String>,
@@ -65,14 +66,28 @@ pub async fn list_request_audits(
     Query(query): Query<RequestAuditQuery>,
 ) -> Result<Json<Value>, GatewayError> {
     assert_management_access(state.as_ref(), token.as_deref(), &headers)?;
+    let offset = query.offset.unwrap_or(0).min(1_000_000);
     let filters = into_filters(query);
-    let requests = if let Some(local) = &state.local_runtime {
-        local.list_audits(&filters).await?
+    let (requests, total_count) = if let Some(local) = &state.local_runtime {
+        local.list_audits_page(&filters, offset).await?
     } else {
-        db::list_request_audits(required_pg_pool(state.as_ref())?, &filters).await?
+        db::list_request_audits_page(required_pg_pool(state.as_ref())?, &filters, offset).await?
     };
+    let settled_costs = load_settled_cash_costs(state.as_ref(), &requests).await;
+    let enriched: Vec<Value> = requests
+        .into_iter()
+        .map(|row| {
+            let cost_micros = lookup_row_cost(&row, &settled_costs);
+            let mut value = serde_json::to_value(row).unwrap_or(Value::Null);
+            if let (Some(micros), Value::Object(map)) = (cost_micros, &mut value) {
+                map.insert("costMicros".to_string(), Value::from(micros));
+            }
+            value
+        })
+        .collect();
     Ok(Json(serde_json::json!({
-        "requests": requests,
+        "requests": enriched,
+        "totalCount": total_count,
     })))
 }
 
@@ -290,4 +305,95 @@ async fn build_request_artifacts_view(request_audit: &db::GatewayRequestAuditVie
 async fn read_optional_artifact(object_key: &str) -> Option<Value> {
     let storage = gateway_object_storage().ok()?;
     storage.read_json(object_key).await.ok()
+}
+
+fn candidate_cash_ids(row: &db::GatewayRequestAuditView) -> Vec<&str> {
+    let mut ids = Vec::with_capacity(3);
+    if let Some(stripped) = row.id.strip_prefix("gw-audit-") {
+        if !stripped.is_empty() {
+            ids.push(stripped);
+        }
+    }
+    ids.push(row.id.as_str());
+    if let Some(stripped) = row.response_id.strip_prefix("gw-audit-") {
+        if !stripped.is_empty() && !ids.contains(&stripped) {
+            ids.push(stripped);
+        }
+    }
+    ids
+}
+
+fn lookup_row_cost(
+    row: &db::GatewayRequestAuditView,
+    costs: &std::collections::HashMap<String, i64>,
+) -> Option<i64> {
+    candidate_cash_ids(row)
+        .into_iter()
+        .find_map(|id| costs.get(id).copied())
+}
+
+fn parse_settled_cost(payload: &str) -> Option<i64> {
+    let receipt: Value = serde_json::from_str(payload).ok()?;
+    (receipt.get("status")?.as_str()? == "settled")
+        .then(|| receipt.get("amountMicros")?.as_i64())
+        .flatten()
+}
+
+async fn load_settled_cash_costs(
+    state: &AppState,
+    rows: &[db::GatewayRequestAuditView],
+) -> std::collections::HashMap<String, i64> {
+    let mut keys: Vec<String> = rows
+        .iter()
+        .flat_map(candidate_cash_ids)
+        .map(str::to_owned)
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    if keys.is_empty() {
+        return std::collections::HashMap::new();
+    }
+    if let Some(local) = &state.local_runtime {
+        let mut builder = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT id, payload FROM gateway_cash_requests WHERE id IN (",
+        );
+        let mut separated = builder.separated(", ");
+        for key in &keys {
+            separated.push_bind(key);
+        }
+        separated.push_unseparated(")");
+        let Ok(records) = builder
+            .build_query_as::<(String, String)>()
+            .fetch_all(&local.pool)
+            .await
+        else {
+            return std::collections::HashMap::new();
+        };
+        return records
+            .into_iter()
+            .filter_map(|(id, payload)| Some((id, parse_settled_cost(&payload)?)))
+            .collect();
+    }
+    let Some(pool) = state.pg_pool.as_ref() else {
+        return std::collections::HashMap::new();
+    };
+    let mut builder = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT id, payload FROM gateway_cash_requests WHERE id IN (",
+    );
+    let mut separated = builder.separated(", ");
+    for key in &keys {
+        separated.push_bind(key);
+    }
+    separated.push_unseparated(")");
+    let Ok(records) = builder
+        .build_query_as::<(String, String)>()
+        .fetch_all(pool)
+        .await
+    else {
+        return std::collections::HashMap::new();
+    };
+    records
+        .into_iter()
+        .filter_map(|(id, payload)| Some((id, parse_settled_cost(&payload)?)))
+        .collect()
 }

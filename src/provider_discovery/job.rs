@@ -161,7 +161,7 @@ pub(crate) fn merge(
                     && !remaining.contains(&route.pattern)
                 {
                     route.provider_ids.retain(|id| id != provider_id);
-                    return !route.provider_ids.is_empty();
+                    return !route.provider_ids.is_empty() || route.fallback_model.is_some();
                 }
                 true
             });
@@ -186,6 +186,7 @@ pub(crate) fn merge(
                 provider_ids: vec![provider.id.clone()],
                 priority: 10,
                 enabled: true,
+                fallback_model: None,
             });
         }
     }

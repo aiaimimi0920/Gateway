@@ -7,6 +7,12 @@
   position: relative;
 }
 
+.auth-page--embedded {
+  min-height: 100%;
+  width: 100%;
+  padding: 24px;
+}
+
 .auth-page__toolbar {
   position: absolute;
   top: 20px;

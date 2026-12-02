@@ -184,6 +184,12 @@ pub(super) async fn send(
             let (byte_stream, attempt) = normalized?;
             let (byte_stream, stream_usage_handle) =
                 stream_translation::translate(ctx, candidate, &attempt, byte_stream);
+            let byte_stream = model_fallback::project_stream_reply_model(
+                candidate,
+                ctx.canonical_req.endpoint_kind,
+                &attempt.reply_model,
+                byte_stream,
+            );
             let PreparedAttempt {
                 route_policy_config,
                 model,

@@ -65,6 +65,11 @@ export function routeAccountGroupsFromDocument(
           ? entry.notes.trim()
           : null,
       providerCredentialIds: readStringArray(entry.provider_credential_ids),
+      providerIds: readStringArray(entry.provider_ids),
+      excludedCredentialIds: readStringArray(entry.excluded_credential_ids),
+      disabledProviderIds: readStringArray(entry.disabled_provider_ids),
+      disabledCredentialIds: readStringArray(entry.disabled_credential_ids),
+      disabledModels: readStringArray(entry.disabled_models),
     }));
 }
 

@@ -9,8 +9,7 @@ import { AccountsLedgerWorkspace } from "./AccountsLedgerWorkspace";
 import { pilotSection, workspaceProps } from "./AccountsLedgerWorkspace.fixtures";
 
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-  await user.click(screen.getByRole("button", { name: "服务商设置" }));
+  await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   return screen.getByRole("dialog", { name: "服务商设置" });
 }
 
@@ -85,7 +84,7 @@ it("mounts client and site controls inside settings and removes them on close", 
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("combobox", { name: "客户端" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "站点健康" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "服务商设置" }));
+  await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   expect(screen.getByRole("combobox", { name: "客户端" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "站点健康" })).toBeVisible();
 });

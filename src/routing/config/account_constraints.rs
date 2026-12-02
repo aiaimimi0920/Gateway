@@ -1,16 +1,189 @@
-//! Validated account-group membership and candidate identity.
+//! Validated account-group membership, pool/account disables, and model-scoped constraints.
 
 use super::*;
+use std::borrow::Cow;
 
-fn account_group_allowed_accounts(
+#[derive(Debug, Clone, Default)]
+pub(super) struct CompiledModelRuleScope {
+    disabled_provider_ids: HashSet<String>,
+    disabled_credential_ids: HashSet<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct CompiledAccountGroupScope {
+    active_accounts: HashSet<String>,
+    account_providers: Arc<HashMap<String, String>>,
+    disabled_models: HashSet<String>,
+    model_rules: HashMap<String, CompiledModelRuleScope>,
+}
+
+impl CompiledAccountGroupScope {
+    fn from_group(
+        group: &AccountGroupYaml,
+        account_providers: Arc<HashMap<String, String>>,
+    ) -> Self {
+        let disabled_providers: HashSet<&str> = group
+            .disabled_provider_ids
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .collect();
+        let disabled_credentials: HashSet<&str> = group
+            .disabled_credential_ids
+            .iter()
+            .map(String::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .collect();
+
+        let active_accounts = group
+            .provider_credential_ids
+            .iter()
+            .map(|value| value.trim())
+            .filter(|id| !id.is_empty())
+            .filter(|id| !disabled_credentials.contains(*id))
+            .filter(|id| {
+                resolve_account_provider_id(id, &account_providers)
+                    .is_none_or(|pid| !disabled_providers.contains(pid))
+            })
+            .map(str::to_owned)
+            .collect::<HashSet<_>>();
+
+        let disabled_models = group
+            .disabled_models
+            .iter()
+            .map(|m| m.trim().to_owned())
+            .filter(|m| !m.is_empty())
+            .collect::<HashSet<_>>();
+
+        let mut model_rules = HashMap::new();
+        for (model_name, rule) in &group.model_rules {
+            let trimmed_model = model_name.trim();
+            if trimmed_model.is_empty() {
+                continue;
+            }
+            let disabled_pids: HashSet<String> = rule
+                .disabled_provider_ids
+                .iter()
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty())
+                .collect();
+            let disabled_cids: HashSet<String> = rule
+                .disabled_credential_ids
+                .iter()
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty())
+                .collect();
+            if !disabled_pids.is_empty() || !disabled_cids.is_empty() {
+                model_rules.insert(
+                    trimmed_model.to_owned(),
+                    CompiledModelRuleScope {
+                        disabled_provider_ids: disabled_pids,
+                        disabled_credential_ids: disabled_cids,
+                    },
+                );
+            }
+        }
+
+        Self {
+            active_accounts,
+            account_providers,
+            disabled_models,
+            model_rules,
+        }
+    }
+
+    fn has_model_restrictions_for(&self, model_keys: &[&str]) -> bool {
+        model_keys
+            .iter()
+            .any(|key| self.disabled_models.contains(*key) || self.model_rules.contains_key(*key))
+    }
+
+    fn allows_account_for_models(&self, account_id: &str, model_keys: &[&str]) -> bool {
+        if !self.active_accounts.contains(account_id) {
+            return false;
+        }
+        if model_keys.is_empty() {
+            return true;
+        }
+        if model_keys
+            .iter()
+            .any(|key| self.disabled_models.contains(*key))
+        {
+            return false;
+        }
+        let provider_id = resolve_account_provider_id(account_id, &self.account_providers);
+        for key in model_keys {
+            if let Some(rule) = self.model_rules.get(*key) {
+                if rule.disabled_credential_ids.contains(account_id) {
+                    return false;
+                }
+                if provider_id.is_some_and(|pid| rule.disabled_provider_ids.contains(pid)) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+fn resolve_account_provider_id<'a>(
+    account_id: &'a str,
+    account_providers: &'a HashMap<String, String>,
+) -> Option<&'a str> {
+    account_providers
+        .get(account_id)
+        .map(String::as_str)
+        .or_else(|| account_id.strip_suffix("::default"))
+}
+
+fn build_account_provider_lookup(compiled: &RouteConfigInner) -> Arc<HashMap<String, String>> {
+    let mut lookup = HashMap::new();
+    for provider in &compiled.providers {
+        if provider.uses_provider_default_account() {
+            lookup.insert(
+                provider_default_account_id(&provider.id),
+                provider.id.clone(),
+            );
+        } else {
+            for credential in &provider.credential_pool {
+                lookup.insert(credential.id.trim().to_owned(), provider.id.clone());
+            }
+        }
+    }
+    Arc::new(lookup)
+}
+
+fn model_keys_for<'a>(
+    guard: &'a RouteConfigInner,
+    model: Option<&'a str>,
+    alias_slot: &'a mut Option<String>,
+) -> Vec<&'a str> {
+    let Some(raw) = model.map(str::trim).filter(|m| !m.is_empty()) else {
+        return Vec::new();
+    };
+    *alias_slot = resolve_alias_inner(guard, raw);
+    match alias_slot.as_deref() {
+        Some(resolved) if resolved != raw => vec![raw, resolved],
+        _ => vec![raw],
+    }
+}
+
+pub(super) fn build_account_group_constraint(
     groups: &[AccountGroupYaml],
+    compiled: &RouteConfigInner,
     account_group_id: Option<&str>,
-) -> Result<Option<HashSet<String>>, RouteAccountGroupSelectionError> {
+) -> Result<RouteAccountGroupConstraint, RouteAccountGroupSelectionError> {
     let Some(requested_group_id) = account_group_id
         .map(str::trim)
         .filter(|value| !value.is_empty())
     else {
-        return Ok(None);
+        return Ok(RouteAccountGroupConstraint {
+            requested_group_id: None,
+            allowed_account_ids: None,
+            clauses: Vec::new(),
+        });
     };
 
     let Some(group) = groups
@@ -28,28 +201,13 @@ fn account_group_allowed_accounts(
         ));
     }
 
-    let allowed_accounts = group
-        .provider_credential_ids
-        .iter()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .collect::<HashSet<_>>();
-
-    Ok(Some(allowed_accounts))
-}
-
-pub(super) fn build_account_group_constraint(
-    groups: &[AccountGroupYaml],
-    account_group_id: Option<&str>,
-) -> Result<RouteAccountGroupConstraint, RouteAccountGroupSelectionError> {
-    let requested_group_id = account_group_id
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string);
-    let allowed_account_ids = account_group_allowed_accounts(groups, account_group_id)?;
+    let lookup = build_account_provider_lookup(compiled);
+    let scope = CompiledAccountGroupScope::from_group(group, lookup);
+    let allowed_account_ids = Some(scope.active_accounts.clone());
     Ok(RouteAccountGroupConstraint {
-        requested_group_id,
+        requested_group_id: Some(requested_group_id.to_string()),
         allowed_account_ids,
+        clauses: vec![vec![scope]],
     })
 }
 
@@ -77,10 +235,79 @@ impl RouteAccountGroupConstraint {
                 None => self.allowed_account_ids = Some(allowed.clone()),
             }
         }
+        if !other.clauses.is_empty() {
+            self.clauses.extend(other.clauses.iter().cloned());
+        }
     }
 
     pub fn requested_group_id(&self) -> Option<&str> {
         self.requested_group_id.as_deref()
+    }
+
+    pub(crate) fn is_model_disabled(&self, guard: &RouteConfigInner, model: Option<&str>) -> bool {
+        if model.is_none() || self.clauses.is_empty() {
+            return false;
+        }
+        let mut alias_slot = None;
+        let keys = model_keys_for(guard, model, &mut alias_slot);
+        if keys.is_empty() {
+            return false;
+        }
+        self.clauses.iter().any(|clause| {
+            !clause.is_empty()
+                && clause
+                    .iter()
+                    .all(|scope| keys.iter().any(|key| scope.disabled_models.contains(*key)))
+        })
+    }
+
+    pub(crate) fn allowed_accounts_for_model<'a>(
+        &'a self,
+        guard: &RouteConfigInner,
+        model: Option<&str>,
+    ) -> Option<Cow<'a, HashSet<String>>> {
+        let base = self.allowed_account_ids.as_ref()?;
+        if model.is_none() || self.clauses.is_empty() {
+            return Some(Cow::Borrowed(base));
+        }
+        let mut alias_slot = None;
+        let keys = model_keys_for(guard, model, &mut alias_slot);
+        if keys.is_empty()
+            || !self
+                .clauses
+                .iter()
+                .flatten()
+                .any(|scope| scope.has_model_restrictions_for(&keys))
+        {
+            return Some(Cow::Borrowed(base));
+        }
+        let filtered = base
+            .iter()
+            .filter(|account_id| {
+                self.clauses.iter().all(|clause| {
+                    clause
+                        .iter()
+                        .any(|scope| scope.allows_account_for_models(account_id, &keys))
+                })
+            })
+            .cloned()
+            .collect::<HashSet<_>>();
+        Some(Cow::Owned(filtered))
+    }
+
+    pub(crate) fn scoped_to_model(
+        &self,
+        snapshot: &RouteConfigSnapshot,
+        model: Option<&str>,
+    ) -> Self {
+        let Some(narrowed) = self.allowed_accounts_for_model(snapshot.compiled(), model) else {
+            return self.clone();
+        };
+        Self {
+            requested_group_id: self.requested_group_id.clone(),
+            allowed_account_ids: Some(narrowed.into_owned()),
+            clauses: Vec::new(),
+        }
     }
 
     pub fn allows_candidate(&self, candidate: &RouteCandidate) -> bool {
@@ -104,20 +331,37 @@ impl RouteAccountGroupConstraint {
 impl RouteConfigSnapshot {
     pub fn access_key_group_constraint(&self, group_ids: &[String]) -> RouteAccountGroupConstraint {
         let selected: HashSet<&str> = group_ids.iter().map(String::as_str).collect();
-        let allowed_account_ids = self
+        let lookup = build_account_provider_lookup(self.compiled());
+        let scopes: Vec<CompiledAccountGroupScope> = self
             .effective_account_groups()
             .iter()
             .filter(|group| group.enabled.unwrap_or(true) && selected.contains(group.id.as_str()))
-            .flat_map(|group| {
-                group
-                    .provider_credential_ids
-                    .iter()
-                    .map(|id| id.trim().to_owned())
-            })
+            .map(|group| CompiledAccountGroupScope::from_group(group, Arc::clone(&lookup)))
+            .collect();
+        let allowed_account_ids = scopes
+            .iter()
+            .flat_map(|scope| scope.active_accounts.iter().cloned())
             .collect();
         RouteAccountGroupConstraint {
             requested_group_id: None,
             allowed_account_ids: Some(allowed_account_ids),
+            clauses: vec![scopes],
         }
+    }
+
+    pub(crate) fn group_allows_credential_for_model(
+        &self,
+        group: &AccountGroupYaml,
+        credential_id: &str,
+        model: Option<&str>,
+    ) -> bool {
+        if !group.enabled.unwrap_or(true) {
+            return false;
+        }
+        let lookup = build_account_provider_lookup(self.compiled());
+        let scope = CompiledAccountGroupScope::from_group(group, lookup);
+        let mut alias_slot = None;
+        let keys = model_keys_for(self.compiled(), model, &mut alias_slot);
+        scope.allows_account_for_models(credential_id.trim(), &keys)
     }
 }

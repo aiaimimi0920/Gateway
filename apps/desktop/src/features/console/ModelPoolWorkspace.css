@@ -1,0 +1,320 @@
+/* Model pool V4 workspace: single-row toolbar + calm 2-level tree table + inline fallback row. */
+.nt-stage--console:has(> .nt-mp-workspace),
+.nt-stage--console:has(> .nt-model-workspace-frame) {
+  padding-top: 6px;
+}
+
+.nt-mp-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.nt-mp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.nt-mp-toolbar__left,
+.nt-mp-toolbar__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.nt-mp-select,
+.nt-mp-dialog-select {
+  height: 28px;
+  padding: 0 24px 0 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 7px;
+  background-color: var(--n-panel);
+  color: var(--n-text);
+  font: inherit;
+  font-size: 12px;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23788292' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 7px center;
+}
+
+.nt-mp-dialog-select {
+  width: 100%;
+  height: 32px;
+  font-family: var(--nt-font-mono);
+}
+
+.nt-mp-select:focus,
+.nt-mp-dialog-select:focus {
+  border-color: var(--n-signal-line);
+}
+
+.nt-mp-select:disabled,
+.nt-mp-dialog-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nt-mp-select--inline {
+  height: 24px;
+  max-width: 260px;
+  padding: 0 22px 0 8px;
+  border-radius: 5px;
+  background-color: var(--n-bg);
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
+}
+
+.nt-mp-select--inline[data-empty="true"] {
+  color: var(--n-muted);
+  font-family: inherit;
+}
+
+.nt-mp-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 220px;
+  max-width: 100%;
+}
+
+.nt-mp-search > svg {
+  position: absolute;
+  left: 9px;
+  color: var(--n-muted);
+  pointer-events: none;
+}
+
+.neuro-root .nt-mp-search .n-input {
+  width: 100%;
+  padding-inline: 28px 24px;
+}
+
+.nt-mp-parent-row {
+  height: 42px;
+}
+
+.nt-mp-child-row {
+  height: 35px;
+  background: color-mix(in srgb, var(--n-surface) 38%, transparent);
+  user-select: none;
+}
+
+.nt-mp-child-row--fallback {
+  background: color-mix(in srgb, var(--n-surface) 52%, transparent);
+}
+
+.nt-mp-child-row.is-drag-over > td {
+  box-shadow: inset 0 2px 0 var(--n-signal);
+}
+
+.nt-mp-parent-row:hover,
+.nt-mp-child-row:hover {
+  background: color-mix(in srgb, var(--n-surface) 64%, transparent);
+}
+
+.nt-mp-model-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.nt-mp-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: calc(100% - 26px);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-text);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  text-align: left;
+}
+
+.nt-mp-expand-btn:hover {
+  color: var(--n-signal);
+}
+
+.nt-mp-chevron {
+  color: var(--n-muted);
+  flex-shrink: 0;
+}
+
+.nt-mp-model-name {
+  font-family: var(--nt-font-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-mp-rename-input {
+  width: 220px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--n-signal-line);
+  border-radius: 4px;
+  background: var(--n-bg);
+  color: var(--n-text);
+  font-family: var(--nt-font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.nt-mp-copy-btn {
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nt-mp-parent-row:hover .nt-mp-copy-btn,
+.nt-mp-copy-btn:focus-visible {
+  opacity: 1;
+}
+
+.nt-mp-copy-btn:hover {
+  color: var(--n-text);
+  background: var(--n-surface);
+}
+
+.nt-mp-chain-cell {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nt-mp-chain-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--n-muted);
+  cursor: pointer;
+}
+
+.nt-mp-chain-primary {
+  color: var(--n-text);
+}
+
+.nt-mp-chain-sep {
+  opacity: 0.45;
+}
+
+.nt-mp-chain-off {
+  opacity: 0.48;
+}
+
+.nt-mp-fallback-tail {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  color: var(--n-signal);
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
+  opacity: 0.92;
+  flex-shrink: 0;
+}
+
+.nt-mp-fallback-tail[data-off="true"] {
+  color: var(--n-muted);
+  opacity: 0.55;
+}
+
+.nt-mp-quiet-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nt-mp-quiet-btn:hover:not(:disabled) {
+  color: var(--n-text);
+  background: var(--n-surface);
+  border-color: var(--n-line);
+}
+
+.nt-mp-quiet-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.nt-mp-grip-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-muted);
+  cursor: grab;
+  flex-shrink: 0;
+}
+
+.nt-mp-grip-btn:hover:not(:disabled) {
+  color: var(--n-text);
+}
+
+.nt-mp-grip-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.nt-mp-idx {
+  color: var(--n-muted);
+  font-family: var(--nt-font-mono);
+  width: 14px;
+  flex-shrink: 0;
+}
+
+.nt-mp-fb-icon {
+  color: var(--n-signal);
+  font-family: var(--nt-font-mono);
+  width: 14px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.nt-mp-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--n-line);
+  color: var(--n-muted);
+}

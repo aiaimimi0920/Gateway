@@ -47,6 +47,7 @@ struct State {
     connect_readmission_at: u32,
     connect_readmissions: u32,
     search_readmitted: bool,
+    highest_fallback_hop_granted: u8,
 }
 
 /// Conservatively disallow replay for create operations or any tool-bearing request.
@@ -109,6 +110,7 @@ impl RequestBudget {
             connect_readmission_at: 0,
             connect_readmissions: 0,
             search_readmitted: false,
+            highest_fallback_hop_granted: 0,
         })))
     }
 
@@ -214,6 +216,39 @@ impl RequestBudget {
                     .max_attempts
                     .max(state.attempts.saturating_add(1).min(MAX_REQUEST_ATTEMPTS));
             }
+        }
+    }
+
+    /// Grants one pre-handoff attempt slot when advancing into a higher
+    /// `ModelRoute.fallback_model` hop (`1..=4`) on conversation/embedding endpoints.
+    pub(crate) fn allow_model_fallback_hop(
+        &self,
+        req: &CanonicalRelayRequest,
+        next_hop: u8,
+        error: &GatewayError,
+    ) {
+        if next_hop == 0
+            || next_hop > 4
+            || error.request_budget_stop_reason().is_some()
+            || !matches!(
+                req.endpoint_kind,
+                EndpointKind::ChatCompletions
+                    | EndpointKind::Responses
+                    | EndpointKind::Messages
+                    | EndpointKind::Completions
+                    | EndpointKind::Embeddings
+            )
+        {
+            return;
+        }
+        let mut state = self.0.lock();
+        if state.stop.is_none()
+            && !state.handed_off
+            && state.attempts > 0
+            && next_hop > state.highest_fallback_hop_granted
+        {
+            state.highest_fallback_hop_granted = next_hop;
+            state.max_attempts = state.max_attempts.max(state.attempts.saturating_add(1));
         }
     }
 

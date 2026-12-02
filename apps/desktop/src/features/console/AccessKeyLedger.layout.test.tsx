@@ -1,30 +1,57 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
+import { BrowserConsoleApp } from "./BrowserConsoleApp";
+import { createConsoleApi } from "./BrowserConsoleApp.api-fixture";
 import { fixture, Harness, key } from "./AccessKeysSection.fixtures";
-import { renderWithProviders } from "./BrowserConsoleApp.render-fixture";
+import {
+  openWorkspace,
+  renderWithProviders,
+  waitForConsoleReady,
+} from "./BrowserConsoleApp.render-fixture";
 import { formatRecentKeyUse } from "./accessWorkspaceFormatting";
 
-it("groups metadata into six columns and moves secondary actions into a menu", async () => {
+it("renders single-line rows with progressive hover disclosure, selection column, and top-right pagination", async () => {
   const user = userEvent.setup();
-  const { api, catalog } = fixture([key("codex", { ownerId: "hidden-owner", lastUsedAt: "2026-10-24T00:14:49" })]);
+  const { api, catalog } = fixture([
+    key("codex", {
+      ownerId: "hidden-owner",
+      lastUsedAt: "2026-10-24T00:14:49",
+    }),
+  ]);
   catalog.cashQuotaSupported = true;
   renderWithProviders(<Harness api={api} />);
   const name = await screen.findByText("codex");
   const row = within(name.closest("tr")!);
-  expect(screen.getAllByRole("columnheader").map((node) => node.textContent)).toEqual([
-    "密钥", "权益组", "剩余额度", "使用情况", "状态", "操作",
-  ]);
+  expect(
+    screen.getAllByRole("columnheader").map((node) => node.textContent?.trim()),
+  ).toEqual(["", "密钥", "权益组", "剩余额度", "最近使用", "状态", "操作"]);
+
+  expect(screen.getByText("总密钥数：1")).toBeVisible();
+  expect(
+    screen.getByRole("navigation", { name: "密钥分页" }),
+  ).toBeVisible();
+
   const cells = row.getAllByRole("cell");
-  expect(cells[0]).toHaveTextContent("codex");
+  expect(cells[1]).toHaveTextContent("codex");
   expect(screen.queryByText("hidden-owner")).not.toBeInTheDocument();
-  expect(within(cells[0]).getByRole("button", { name: "复制 Key" })).toBeVisible();
-  expect(cells[3]).toHaveTextContent("10/24 00:14");
-  expect(cells[3]).toHaveTextContent("有效期：永久");
-  expect(within(cells[5]).getByRole("button", { name: "编辑" })).toBeVisible();
+  expect(within(cells[1]).getByRole("button", { name: "复制 Key" })).toBeVisible();
+  expect(cells[4]).toHaveTextContent("10/24 00:14");
+  expect(cells[4]).not.toHaveTextContent("有效期：");
+
+  await user.hover(name);
+  const keyTip = await screen.findByRole("tooltip");
+  expect(keyTip).toHaveTextContent("sk-gw••••••");
+  await user.keyboard("{Escape}");
+
+  expect(within(cells[6]).getByRole("button", { name: "编辑" })).toBeVisible();
   expect(row.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
   await user.click(row.getByRole("button", { name: "更多操作" }));
-  for (const name of ["轮转", "账单", "停用", "删除"]) expect(screen.getByRole("menuitem", { name })).toBeVisible();
+  for (const label of ["轮转", "账单", "停用", "删除"]) {
+    expect(screen.getByRole("menuitem", { name: label })).toBeVisible();
+  }
   await user.keyboard("{Escape}");
   expect(row.getByRole("button", { name: "更多操作" })).toHaveFocus();
 });
@@ -45,4 +72,36 @@ it("hides local attribution inputs while retaining local creation defaults", asy
 it("formats activity in local month/day hour:minute and handles invalid dates", () => {
   expect(formatRecentKeyUse("2026-01-02T03:04:59")).toBe("01/02 03:04");
   expect(formatRecentKeyUse("invalid")).toBe("—");
+});
+
+it("renders the Access Keys toolbar below the fixed window titlebar without API address button or nested scrollbars", async () => {
+  window.localStorage.clear();
+  const api = createConsoleApi();
+  const user = userEvent.setup();
+  renderWithProviders(<BrowserConsoleApp consoleApi={api} />);
+  await waitForConsoleReady();
+  await openWorkspace(user, /密钥/i);
+
+  const search = await screen.findByRole("searchbox", { name: "搜索密钥" });
+  const statusGroup = screen.getByRole("radiogroup", { name: "密钥状态" });
+  const sortSelect = screen.getByRole("combobox", { name: "密钥排序" });
+  const createButton = screen.getByRole("button", { name: "新建密钥" });
+  expect(screen.queryByRole("button", { name: "接入地址" })).not.toBeInTheDocument();
+
+  for (const control of [search, statusGroup, sortSelect, createButton]) {
+    expect(control.closest(".nt-titlebar")).toBeNull();
+    expect(control.closest(".nt-key-pool-header")).not.toBeNull();
+  }
+  for (const control of [search, sortSelect, createButton]) {
+    expect(control).toHaveClass("n-compact");
+  }
+
+  const keyStyles = readFileSync(
+    resolve(process.cwd(), "src/styles/access-keys.css"),
+    "utf8",
+  );
+  expect(keyStyles).toMatch(/\.nt-key-ledger-scroll\s*\{[^}]*overflow: hidden;/);
+  expect(keyStyles).toMatch(
+    /\.nt-stage--console:has\(> \.nt-access-workspace\):not\(:has\(\.nt-access-advanced\[open\]\)\)\s*\{[^}]*overflow: hidden;/,
+  );
 });

@@ -1,12 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi, preserveCommittedRouteDocument } from "./BrowserConsoleApp.api-fixture";
 import {
@@ -60,13 +54,13 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    expect(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^codex/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^codex/i })).toBeInTheDocument();
     expect(screen.queryByText("Free")).not.toBeInTheDocument();
     expect(screen.queryByText("Plus")).not.toBeInTheDocument();
     expect(screen.queryByRole("table", { name: /账号台账表/i })).not.toBeInTheDocument();
   });
 
-  it("expands the codex account library and shows routing metadata on account cards", async () => {
+  it("expands the codex account library and shows routing metadata on child rows", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
     const initialResponse = await consoleApi.getRouteConfig("management-secret");
@@ -114,14 +108,12 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^codex/i }));
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
 
-    await user.click(screen.getByRole("button", { name: "Codex Free 1" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
-    const freeCard = document.querySelector('[data-account-card="codex-free-1"]');
-    expect(freeCard).not.toBeNull();
-    expect(within(freeCard as HTMLElement).getByRole("combobox", { name: /调整 Codex Free 1 分组池/i })).toHaveAttribute("data-group-id", "vip-users");
-    expect(within(freeCard as HTMLElement).getByRole("switch", { name: /调度 codex-free-1|Dispatch codex-free-1/i })).toBeChecked();
+    const row = document.querySelector('[data-account-row="codex-free-1"]') as HTMLElement;
+    expect(row).not.toBeNull();
+    expect(within(row).getByText("VIP 用户")).toBeVisible();
+    expect(within(row).getByRole("switch", { name: /调度 Codex Free 1/i })).toBeChecked();
   });
 
   it("toggles codex dispatch to pause an explicit credential in the draft", async () => {
@@ -161,7 +153,7 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^codex/i }));
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
 
     const dispatchSwitch = screen.getByRole("switch", { name: "调度 Codex Free 1" });
     expect(dispatchSwitch).toBeChecked();
@@ -213,11 +205,9 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: "Codex Free 1" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
-    const accountLibrary = document.querySelector('[data-account-card="codex-free-1"]') as HTMLElement;
-    const moreButton = within(accountLibrary).getByRole("button", { name: /测试账号 Codex Free 1/i });
-    expect(within(accountLibrary).queryByRole("button", { name: /更多操作/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
+    const childRow = document.querySelector('[data-account-row="codex-free-1"]') as HTMLElement;
+    const moreButton = within(childRow).getByRole("button", { name: /测试账号 Codex Free 1/i });
     await user.click(moreButton);
 
     const probeDialog = screen.getByRole("dialog", { name: /测试 · codex|Test · codex/i });
@@ -237,7 +227,7 @@ describe("BrowserConsoleApp", () => {
       ),
     );
     expect(consoleApi.probeCredential).not.toHaveBeenCalled();
-    expect(within(probeDialog).queryByText("GET https://managed.example/v1/models")).not.toBeInTheDocument();
+    expect(await within(probeDialog).findByText("GET https://managed.example/v1/models")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(moreButton).toHaveFocus());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -291,12 +281,7 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^codex/i }));
-    const moreButton = screen.getByRole("button", {
-      name: /^测试$|^Test$/i,
-    });
-
-    await user.click(moreButton);
+    await user.click(screen.getByRole("button", { name: /测试 · codex/i }));
 
     const providerProbeDialog = screen.getByRole("dialog", { name: /^codex$/i });
     expect(within(providerProbeDialog).queryByRole("tab", { name: /自动测试|手动测试/ })).not.toBeInTheDocument();
@@ -304,34 +289,45 @@ describe("BrowserConsoleApp", () => {
     await user.type(within(providerProbeDialog).getByRole("textbox", { name: "计划名称" }), "全池连接测试");
     await user.click(within(providerProbeDialog).getByRole("checkbox", { name: "启用自动测试" }));
     const interval = within(providerProbeDialog).getByRole("spinbutton", { name: /执行间隔/ });
-    await user.clear(interval); await user.type(interval, "15");
+    await user.clear(interval);
+    await user.type(interval, "15");
     expect(within(providerProbeDialog).queryByRole("button", { name: "运行测试" })).not.toBeInTheDocument();
     await user.click(within(providerProbeDialog).getByRole("button", { name: "保存计划" }));
-    const draft = await waitForCommittedRouteDraft(consoleApi) as { providers: Array<{
-      test_plans: import("../../api/contracts").CredentialTestPlan[]; credentials: Array<Record<string, unknown>>;
-    }> };
+    const draft = (await waitForCommittedRouteDraft(consoleApi)) as {
+      providers: Array<{
+        test_plans: import("../../api/contracts").CredentialTestPlan[];
+        credentials: Array<Record<string, unknown>>;
+      }>;
+    };
     const saved = draft.providers[0].test_plans[0];
-    expect(saved).toMatchObject({ name: "全池连接测试", scopes: [{ kind: "pool" }],
-      policy: { automaticEnabled: true, intervalMinutes: 15, modelSelection: "all" } });
+    expect(saved).toMatchObject({
+      name: "全池连接测试",
+      scopes: [{ kind: "pool" }],
+      policy: { automaticEnabled: true, intervalMinutes: 15, modelSelection: "all" },
+    });
     expect(draft.providers[0]).not.toHaveProperty("test_policy");
     await useCodexProbeResult(consoleApi);
     const run = within(providerProbeDialog).getByRole("button", { name: "手动测试" });
     await waitFor(() => expect(run).toBeEnabled());
     await user.click(run);
-    await waitFor(() => expect(consoleApi.probeProvider).toHaveBeenCalledWith(
-      "management-secret", "grant-1", "codex",
-      { planId: saved.id, credentialIds: ["codex-free-1", "codex-plus-1"] },
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    ));
+    await waitFor(() =>
+      expect(consoleApi.probeProvider).toHaveBeenCalledWith(
+        "management-secret",
+        "grant-1",
+        "codex",
+        { planId: saved.id, credentialIds: ["codex-free-1", "codex-plus-1"] },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
+    );
     expect(within(providerProbeDialog).getByRole("button", { name: "展开测试结果 · 全池连接测试" })).toBeInTheDocument();
     expect(draft.providers[0]?.credentials).toEqual([
-      expect.objectContaining({
-        id: "codex-free-1",
-      }),
-      expect.objectContaining({
-        id: "codex-plus-1",
-      }),
+      expect.objectContaining({ id: "codex-free-1" }),
+      expect.objectContaining({ id: "codex-plus-1" }),
     ]);
-    expect(draft.providers[0]?.credentials.every((account) => account.test_policy === undefined && account.scheduled_probe_enabled === undefined)).toBe(true);
+    expect(
+      draft.providers[0]?.credentials.every(
+        (account) => account.test_policy === undefined && account.scheduled_probe_enabled === undefined,
+      ),
+    ).toBe(true);
   });
 });

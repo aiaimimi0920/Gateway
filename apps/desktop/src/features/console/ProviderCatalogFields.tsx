@@ -8,6 +8,34 @@ export type CatalogFieldsProps = {
   update(patch: Partial<CatalogWorkflow>): void;
   locked: boolean;
 };
-export function CatalogField({ name, children, wide = false }: { name: string; children: ComponentProps<typeof Field>["children"]; wide?: boolean }) {
-  return <div className={wide ? "nt-catalog-field--wide" : undefined}><Field label={name}>{children}</Field></div>;
+
+export function CatalogField({
+  name,
+  children,
+  wide = false,
+  sub = false,
+  branch,
+  mono = false,
+}: {
+  name: string;
+  children: ComponentProps<typeof Field>["children"];
+  wide?: boolean;
+  sub?: boolean;
+  branch?: "├─" | "└─";
+  mono?: boolean;
+}) {
+  const classes = [
+    "nt-catalog-sheet-row",
+    wide ? "nt-catalog-field--wide" : "",
+    sub ? "nt-catalog-sheet-row--sub" : "",
+    mono ? "nt-dlg-ctrl--mono" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <div className={classes} data-branch={branch}>
+      <Field label={name}>{children}</Field>
+    </div>
+  );
 }

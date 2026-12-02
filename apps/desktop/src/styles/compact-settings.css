@@ -1,81 +1,208 @@
-/* Owns settings page composition and native slots. Standard controls own their skin. */
+/* Loom-aligned settings page composition, unified endpoint capsules, and native slots. */
 :root { font-family: var(--nt-ui-font, "Bahnschrift", "Segoe UI", "Microsoft YaHei", sans-serif); font-weight: var(--nt-ui-weight, 400); }
 code, pre { font-family: var(--nt-font-mono); font-weight: var(--nt-code-weight, 400); }
-.nt-settings-workspace { min-height: 0; height: auto; user-select: none; -webkit-user-select: none; }
-/* Static settings copy is not selectable; editable fields and copyable values remain usable. */
-.nt-settings-workspace :is(input, textarea, [contenteditable="true"], .nt-settings-address) { user-select: text; -webkit-user-select: text; }
-.nt-settings-workspace .nt-settings-workspace__content {
+.nt-settings-workspace {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: min(100%, 920px);
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.nt-settings-workspace :is(input, textarea, [contenteditable="true"], .nt-settings-address) {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.nt-settings-workspace .nt-settings-workspace__content,
+.nt-settings-workspace .nt-settings-workspace__content.n-tab-content {
   display: flex;
   flex-direction: column;
+  flex: 0 0 auto;
   min-height: 0;
+  height: auto;
+  margin: 0;
   padding: 0;
   border: 1px solid var(--nt-border);
-  border-radius: 6px;
+  border-radius: 7px;
   background: var(--nt-color-panel);
   overflow: hidden;
 }
+.nt-settings-workspace .nt-settings-workspace__content[hidden] {
+  display: none !important;
+}
 .nt-settings-workspace .nt-settings-fields { display: contents; }
 .nt-settings-workspace .nt-setting-row {
+  box-sizing: border-box;
   display: grid;
-  grid-template-columns: minmax(130px, 1fr) minmax(0, auto);
+  grid-template-columns: minmax(120px, 1fr) minmax(0, auto);
   align-items: center;
   flex: 0 0 auto;
-  gap: 12px;
+  gap: 14px;
   min-width: 0;
-  min-height: 51px;
-  padding: 12px 12px 12px 14px;
-  font-size: .8125rem;
+  min-height: 44px;
+  padding: 7px 16px;
+  font-size: 0.8125rem;
   line-height: 1.4;
   border-bottom: 1px solid var(--nt-border);
 }
+.nt-settings-workspace .nt-settings-workspace__content > .nt-setting-row:last-child,
+.nt-embedded-settings .nt-embedded-settings__content > .nt-setting-row:last-child {
+  border-bottom: 0;
+}
+.nt-settings-workspace .nt-setting-row:hover {
+  background: color-mix(in srgb, var(--nt-hover) 55%, transparent);
+}
 .nt-setting-identity { min-width: 0; }
-.nt-setting-identity small { display: block; margin-top: 5px; font-size: .6875rem; font-weight: 400; line-height: 1.5; color: var(--nt-text-muted); overflow-wrap: anywhere; }
-.nt-settings-workspace .nt-setting-label, .nt-settings-workspace .nt-setting-row > label { font-weight: 400; white-space: normal; }
-/* Compact settings density is app-scoped; other NeuroDesign consumers keep their defaults. */
+.nt-setting-identity small { display: block; margin-top: 4px; font-size: 0.6875rem; font-weight: 400; line-height: 1.45; color: var(--nt-text-muted); overflow-wrap: anywhere; }
+.nt-settings-workspace .nt-setting-label,
+.nt-settings-workspace .nt-setting-row > label { font-weight: 400; white-space: normal; color: var(--nt-text); }
 .nt-settings-workspace .n-segmented { gap: 0; padding: 2px; border: 0; }
-.nt-settings-workspace :is([data-setting-id="provider-name"], [data-setting-id="awake"]) .n-segmented { grid-auto-columns: max-content; }
-.nt-settings-workspace .n-segment span { min-height: 22px; padding: 0 10px; font-size: .75rem; font-weight: 400; line-height: 1.4; }
-.nt-settings-workspace .n-button { min-height: 24px; padding: 0 9px; font-size: .75rem; font-weight: 400; line-height: 1.4; }
-.nt-settings-workspace .n-input { min-height: 26px; padding: 2px 8px; font-size: .75rem; line-height: 1.4; }
+.nt-settings-workspace .n-segment span { min-height: 22px; padding: 0 10px; font-size: 0.75rem; font-weight: 400; line-height: 1.4; }
+.nt-settings-workspace .n-button,
+.nt-settings-workspace .n-button.n-compact { min-height: 28px; height: 28px; padding: 0 10px; font-size: 0.75rem; font-weight: 450; line-height: 1.4; }
+.nt-settings-workspace .n-button.n-button--primary { font-weight: 600; }
+.nt-settings-workspace .n-input,
+.nt-settings-workspace .n-input.n-compact { min-height: 28px; height: 28px; padding: 2px 9px; font-size: 0.75rem; line-height: 1.4; }
+.nt-settings-workspace select.nt-setting-select { width: 192px; min-width: 192px; }
 .nt-settings-workspace .n-select-trigger svg { width: 12px; height: 12px; }
 .nt-setting-control { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.nt-setting-control > .n-input { width: auto; max-width: 100%; }
-.nt-settings-font { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(72px, auto); align-items: center; gap: 5px 6px; width: 310px; max-width: 100%; min-width: 0; }
-.nt-settings-font > .n-input { width: auto; max-width: 100%; }
-.nt-settings-font > span { grid-column: 1 / -1; min-width: 0; padding: 2px 9px; text-align: left; font-size: .8125rem; line-height: 1.5; }
-.nt-settings-font__code { font-family: var(--nt-font-mono); font-weight: var(--nt-code-weight); }
-.nt-settings-font__ui { font-family: var(--nt-ui-font); font-weight: var(--nt-ui-weight); }
+.nt-setting-control > .n-input:not(.nt-setting-select) { width: auto; max-width: 100%; }
+.nt-setting-inline-hint { color: var(--nt-text-muted); font-size: 0.75rem; white-space: nowrap; }
+.nt-settings-code-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: min(360px, 56vw);
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--nt-border);
+  border-radius: 6px;
+  background: var(--nt-color-control);
+  color: var(--nt-text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-about-inline-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.nt-settings-version-badge {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--nt-color-control);
+  color: var(--nt-text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.nt-about-links {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 14px;
+  font-size: 0.75rem;
+  color: var(--nt-text-muted);
+}
+.nt-about-links a { color: var(--nt-text-muted); text-decoration: none; transition: color 120ms ease; }
+.nt-about-links a:hover { color: var(--nt-text); }
+/* Seamless single-piece joined endpoint capsule (protocol / prefix + host + :port). */
+.nt-ep-capsule {
+  display: inline-flex;
+  align-items: stretch;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--nt-border);
+  background: var(--nt-color-control);
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.nt-ep-capsule--compact { width: 192px; }
+.nt-ep-capsule--wide { width: min(300px, 100%); }
+.nt-ep-capsule:focus-within {
+  border-color: color-mix(in srgb, var(--nt-signal) 65%, var(--nt-border));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nt-signal) 14%, transparent);
+}
+.nt-ep-prefix {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-right: 1px solid var(--nt-border);
+  background: color-mix(in srgb, var(--nt-color-surface) 65%, var(--nt-color-control));
+  color: var(--nt-text-muted);
+  font-size: 0.75rem;
+  white-space: nowrap;
+  user-select: none;
+}
+.nt-ep-proto {
+  height: 100%;
+  padding: 0 6px 0 9px;
+  border: 0;
+  border-right: 1px solid var(--nt-border);
+  background: color-mix(in srgb, var(--nt-color-surface) 65%, var(--nt-color-control));
+  color: var(--nt-text-muted);
+  font-family: var(--nt-font-mono);
+  font-size: 0.75rem;
+  outline: none;
+  cursor: pointer;
+}
+.nt-ep-proto:hover:not(:disabled),
+.nt-ep-proto:focus { color: var(--nt-text); background: var(--nt-hover); }
+.nt-ep-proto option { background: var(--nt-color-panel); color: var(--nt-text); }
+.nt-ep-host {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 0;
+  height: 100%;
+  padding: 0 9px;
+  border: 0;
+  background: transparent;
+  color: var(--nt-text);
+  font-family: var(--nt-font-mono);
+  font-size: 0.75rem;
+  outline: none;
+}
+.nt-ep-host::placeholder,
+.nt-ep-port::placeholder { color: var(--nt-text-muted); opacity: 0.65; }
+.nt-ep-port-wrap {
+  display: inline-flex;
+  align-items: center;
+  border-left: 1px solid var(--nt-border);
+  padding-left: 7px;
+  background: color-mix(in srgb, var(--nt-color-surface) 35%, transparent);
+}
+.nt-ep-colon { color: var(--nt-text-muted); font-size: 0.75rem; user-select: none; }
+.nt-ep-port {
+  width: 54px;
+  height: 100%;
+  padding: 0 7px 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--nt-text);
+  font-family: var(--nt-font-mono);
+  font-size: 0.75rem;
+  outline: none;
+}
+.nt-ep-actions { display: inline-flex; align-items: center; gap: 6px; }
+.nt-backup-dialog-stack { display: flex; flex-direction: column; gap: 12px; }
+.nt-backup-dialog-footer { display: flex; justify-content: flex-end; padding-top: 4px; }
 .nt-settings-unavailable { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
-.nt-settings-group { flex: 0 0 auto; margin: 0; padding: 10px 18px; border-bottom: 1px solid var(--nt-border); background: var(--nt-color-surface); color: var(--nt-text-muted); font-size: .6875rem; font-weight: 550; }
 .nt-settings-address { max-width: 100%; overflow-wrap: anywhere; }
 .nt-settings-workspace [data-setting-id]:focus { outline: none; }
 .nt-settings-workspace [data-setting-id]:focus-visible { outline: 2px solid var(--nt-signal); outline-offset: -2px; }
 .nt-settings-tabs { align-items: center; overflow: auto hidden; }
 .nt-settings-workspace .nt-settings-feedback-slot { flex: 0 0 auto; }
-.nt-settings-workspace .nt-desktop-settings-slot { min-height: 180px; flex: 0 0 180px; border-bottom: 1px solid var(--nt-border); }
-.nt-settings-workspace .nt-desktop-settings-slot--backend { min-height: 320px; flex-basis: 320px; }
-.nt-settings-workspace .nt-management-keys { display: flex; flex-direction: column; gap: 8px; height: 240px; padding: 12px 18px; border-bottom: 1px solid var(--nt-border); overflow: hidden; }
-.nt-settings-workspace .nt-management-keys__toolbar { flex: 0 0 28px; }
-.nt-settings-workspace .nt-management-keys__heading { font-size: .8125rem; font-weight: 550; }
-.nt-settings-workspace .nt-management-keys__list { flex: 1; min-height: 0; scrollbar-gutter: stable; }
-.nt-settings-workspace .nt-management-keys__row { gap: 8px; font-size: .8125rem; }
-.nt-settings-workspace .nt-management-keys > p { margin: 0; font-size: .75rem; }
-.nt-settings-search { position: relative; width: 180px; max-width: 100%; }
+.nt-settings-workspace .nt-desktop-settings-slot { border-bottom: 1px solid var(--nt-border); }
+.nt-settings-workspace .nt-desktop-settings-slot:last-child { border-bottom: 0; }
+.nt-settings-search { position: relative; width: 184px; max-width: 100%; }
 .nt-settings-search > .n-icon { position: absolute; left: 9px; pointer-events: none; color: var(--n-muted); }
-.nt-titlebar .nt-settings-search .n-input { min-height: 26px; padding: 2px 28px; font-size: .75rem; border-radius: 999px; }
-.nt-titlebar .nt-settings-search > .n-icon-button { position: absolute; right: 3px; }
+.nt-titlebar .nt-settings-search .n-input { min-height: 28px; height: 28px; padding: 2px 26px 2px 28px; font-size: 0.75rem; border-radius: 6px; }
+.nt-titlebar .nt-settings-search > .n-icon-button { position: absolute; right: 3px; width: 20px; min-width: 20px; height: 20px; min-height: 20px; padding: 2px; }
 .nt-titlebar .nt-settings-search svg { width: 12px; height: 12px; }
-@container settings (max-width: 460px) {
-  .nt-settings-workspace .nt-setting-row { grid-template-columns: minmax(0, 1fr); gap: 10px; padding-inline: 12px; }
+@container settings (max-width: 520px) {
+  .nt-settings-workspace .nt-setting-row { grid-template-columns: minmax(0, 1fr); gap: 8px; padding-inline: 12px; }
   .nt-setting-control { justify-content: flex-end; }
-  .nt-settings-workspace .nt-management-keys { height: 280px; padding-inline: 12px; }
 }
-.nt-embedded-settings.nt-settings-workspace { min-height: 0; height: 100dvh; }
-.nt-embedded-settings .nt-setting-row { min-height: 51px; }
-.nt-settings-workspace .nt-backend-editor { flex-wrap: wrap; gap: 8px; }
-.nt-settings-workspace .nt-backend-editor .n-input { flex: 1 1 180px; width: 100%; }
-.nt-settings-workspace .nt-backend-actions { gap: 6px; margin-left: auto; }
-.nt-backend-local-address { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.nt-settings-workspace .nt-backend-local-address .n-input { width: 72px; flex: 0 0 72px; }
-.nt-settings-workspace .nt-gateway-log-directory { min-width: 0; flex-wrap: wrap; }
-.nt-settings-workspace .nt-gateway-log-directory .n-input { flex: 1; width: 100%; }
+.nt-embedded-settings.nt-settings-workspace { width: 100%; min-height: 100%; height: auto; }

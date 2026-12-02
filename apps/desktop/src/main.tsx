@@ -1,6 +1,6 @@
 import React, { Suspense } from "react";
 import { createRoot } from "react-dom/client";
-import { AuthBoundary } from "./features/auth/AuthBoundary";
+import { ConsoleShellBoundary } from "./features/auth/ConsoleShellBoundary";
 import { HostProvider } from "./platform/HostProvider";
 import { createBrowserHost } from "./platform/browserHost";
 import type { GatewayUiTarget } from "./platform/types";
@@ -52,9 +52,14 @@ createRoot(rootElement).render(
           ) : target === "web" ? (
             <HostProvider adapter={createBrowserHost()}>
               <ManagementSessionProvider>
-                <AuthBoundary>
-                  <BrowserConsoleApp />
-                </AuthBoundary>
+                <ConsoleShellBoundary
+                  renderAuthenticated={({ initialWorkspace, initialRailCollapsed }) => (
+                    <BrowserConsoleApp
+                      initialWorkspace={initialWorkspace}
+                      initialRailCollapsed={initialRailCollapsed}
+                    />
+                  )}
+                />
               </ManagementSessionProvider>
             </HostProvider>
           ) : (

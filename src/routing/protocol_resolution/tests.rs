@@ -106,6 +106,7 @@ fn make_candidate(protocol_family: &str) -> RouteCandidate {
         adapter: "openai_compatible".to_string(),
         model_alias: Some("gpt-4o".to_string()),
         upstream_model: Some("gpt-4o".to_string()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 10,
         weight: 1,

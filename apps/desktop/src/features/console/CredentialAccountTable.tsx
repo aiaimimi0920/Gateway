@@ -14,7 +14,7 @@ export function CredentialAccountTable({ accounts, props, onSelect }: {
   const activePage = Math.min(page, pages - 1);
   return <div className="nt-credential-account-table">
     <div className="nt-credential-directory__toolbar"><div>{[["all", t("全部", "All")], ["enabled", t("已启用", "Enabled")], ["disabled", t("已停用", "Disabled")]].map(([value, label]) => <Button key={value} compact variant="quiet" aria-pressed={filter === value} onClick={() => { setFilter(value); setPage(0); }}>{label}</Button>)}</div>
-      <Input type="search" aria-label={t("搜索账号", "Search accounts")} placeholder={t("搜索账号", "Search accounts")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
+      <Input compact type="search" aria-label={t("搜索账号", "Search accounts")} placeholder={t("搜索账号", "Search accounts")} value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
     </div>
     <div className="nt-credential-directory__table-scroll"><table><thead><tr>{[t("账号 / 服务商", "Account / Provider"), t("并发", "Concurrency"), t("请求数", "Requests"), t("验证", "Verification"), t("调度", "Dispatch")].map(label => <th key={label}>{label}</th>)}</tr></thead>
       <tbody>{rows.slice(activePage * 20, (activePage + 1) * 20).map(a => <tr key={`${a.providerId}:${a.accountId}`}>

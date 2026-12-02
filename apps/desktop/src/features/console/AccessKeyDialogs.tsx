@@ -27,7 +27,7 @@ export function AccessKeyDialog(props: KeyDialogProps) {
   const { t, open, onClose, revealedSecret, creatingKey, catalog, apiBaseUrl } =
     props;
   const secret = revealedSecret?.kind === "access-key" ? revealedSecret : null;
-  const secretInput = useRef<HTMLTextAreaElement>(null);
+  const secretInput = useRef<HTMLInputElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (secret) secretInput.current?.focus();

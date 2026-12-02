@@ -22,9 +22,7 @@ it("confirms and automatically saves whole-pool removal with secret/reference pr
   });
   await waitForConsoleReady();
   await openWorkspace(user, /凭据池/i);
-  await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^Delete Pool/ }));
-  await user.click(screen.getByLabelText("更多操作"));
-  const remove = screen.getByRole("button", { name: "删除服务商" });
+  const remove = screen.getByRole("button", { name: "删除服务商 Delete Pool" });
   await user.click(remove);
   expect(api.commitRouteConfig).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "取消" }));

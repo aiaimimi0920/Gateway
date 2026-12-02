@@ -107,6 +107,28 @@ export function rewriteModelReferences(
       delete document.aliases[alias];
     }
   }
+  document.model_routes = document.model_routes.flatMap((route) => {
+    if (
+      !isRecord(route) ||
+      typeof route.fallback_model !== "string" ||
+      route.fallback_model.trim() !== model
+    ) {
+      return [route];
+    }
+    const updated: Record<string, unknown> = { ...route };
+    const ownPattern = typeof updated.pattern === "string" ? updated.pattern.trim() : "";
+    if (nextModel && nextModel !== ownPattern) {
+      updated.fallback_model = nextModel;
+      return [updated];
+    }
+    delete updated.fallback_model;
+    const providerIds = Array.isArray(updated.provider_ids)
+      ? updated.provider_ids.filter(
+          (entry): entry is string => typeof entry === "string" && entry.trim().length > 0,
+        )
+      : [];
+    return providerIds.length === 0 ? [] : [updated];
+  });
 }
 
 /**

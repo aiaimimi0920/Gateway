@@ -42,6 +42,7 @@ pub mod local_runtime;
 mod luma_reconciliation;
 pub(crate) mod luma_web_session;
 pub mod metrics;
+pub mod naccount;
 pub mod object_storage;
 pub mod pipeline;
 pub mod preset;

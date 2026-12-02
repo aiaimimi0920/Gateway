@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 import type { ProviderPoolView } from "./providerPoolView";
+import type { AccountsLedgerPilotSection } from "./accountsLedgerTypes";
+import type { AccountGroupDraftRow } from "./accountGroupDraft";
+import type { RouteAccountCatalog } from "./accountCatalogTypes";
 
 import type {
   AccountGroupDraftLike,
@@ -28,6 +31,9 @@ export type CredentialGroupsWorkspaceProps = {
   error?: string | null;
   editorLocked: boolean;
   groups: CredentialGroupDirectoryItem[];
+  draftRows?: AccountGroupDraftRow[];
+  pilotSections?: readonly AccountsLedgerPilotSection[];
+  accountCatalog?: RouteAccountCatalog;
   poolView?: ProviderPoolView;
   selectedGroupRowId: string | null;
   selectedGroup: AccountGroupDraftLike | null;
@@ -40,6 +46,7 @@ export type CredentialGroupsWorkspaceProps = {
   accountCards?: EntitlementAccountCardBridge;
   onSelectGroup: (rowId: string) => void;
   onAddGroup: () => void;
+  onCreatePoolInline?: (name?: string) => string | null;
   onUpdateField: (
     rowId: string,
     field: "groupId" | "name" | "description" | "billingMultiplier" | "notes",
@@ -50,4 +57,46 @@ export type CredentialGroupsWorkspaceProps = {
   onMemberQueryChange: (value: string) => void;
   onMemberModeChange: (value: "all" | "members" | "ungrouped") => void;
   onToggleMember: (rowId: string, accountId: string) => void;
+  onToggleWholePool?: (
+    rowId: string,
+    providerIds: readonly string[],
+    accountIds: readonly string[],
+  ) => void;
+  onToggleSingleAccount?: (
+    rowId: string,
+    providerIds: readonly string[],
+    poolAccountIds: readonly string[],
+    accountId: string,
+  ) => void;
+  onTogglePoolEnabledInGroup?: (
+    rowId: string,
+    providerIds: readonly string[],
+    enabled: boolean,
+  ) => void;
+  onRemovePoolFromGroup?: (
+    rowId: string,
+    providerIds: readonly string[],
+    accountIds: readonly string[],
+  ) => void;
+  onToggleAccountEnabledInGroup?: (
+    rowId: string,
+    accountId: string,
+    enabled: boolean,
+  ) => void;
+  onRemoveAccountFromGroup?: (
+    rowId: string,
+    providerIds: readonly string[],
+    poolAccountIds: readonly string[],
+    accountId: string,
+  ) => void;
+  onToggleModelEnabledInGroup?: (
+    rowId: string,
+    model: string,
+    enabled: boolean,
+  ) => void;
+  onUpdateModelRuleInGroup?: (
+    rowId: string,
+    model: string,
+    patch: { toggleProviderIds?: readonly string[]; toggleAccountId?: string; reset?: boolean },
+  ) => void;
 };

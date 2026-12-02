@@ -1,3 +1,8 @@
+export type AccountGroupModelRule = {
+  disabledProviderIds: string[];
+  disabledCredentialIds: string[];
+};
+
 export type RouteAccountGroup = {
   id: string;
   name: string;
@@ -6,6 +11,12 @@ export type RouteAccountGroup = {
   enabled: boolean;
   notes: string | null;
   providerCredentialIds: string[];
+  providerIds?: string[];
+  excludedCredentialIds?: string[];
+  disabledProviderIds?: string[];
+  disabledCredentialIds?: string[];
+  disabledModels?: string[];
+  modelRules?: Record<string, AccountGroupModelRule>;
 };
 
 export type RouteManagedAccount = {

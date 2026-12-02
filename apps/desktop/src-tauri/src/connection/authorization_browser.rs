@@ -41,6 +41,10 @@ fn allowed(url: &Url) -> bool {
                 | (Some("accounts.google.com"), "/o/oauth2/v2/auth")
                 | (Some("dimagent.cn" | "dimagent.com"), "/oauth/authorize")
                 | (Some("agents.lumalabs.ai"), "/mcp/oauth/authorize")
+                | (
+                    Some("naccount-auth.aiaimimi.com"),
+                    "/oauth2/v1/authorize" | "/login" | "/account",
+                )
                 | (Some("freebuff.com"), _)
                 | (Some("portal.nousresearch.com"), _)
         )

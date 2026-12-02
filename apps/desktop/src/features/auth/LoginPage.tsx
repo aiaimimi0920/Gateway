@@ -6,10 +6,11 @@ import { useUiLocale } from "../../i18n/UiLocaleProvider";
 export type LoginPageProps = {
   busy: boolean;
   error?: string | null;
+  embedded?: boolean;
   onSubmit(token: string): Promise<void>;
 };
 
-export function LoginPage({ busy, error, onSubmit }: LoginPageProps) {
+export function LoginPage({ busy, error, embedded = false, onSubmit }: LoginPageProps) {
   const [token, setToken] = useState("");
   const { t } = useUiLocale();
 
@@ -22,11 +23,14 @@ export function LoginPage({ busy, error, onSubmit }: LoginPageProps) {
     }
   };
 
+  const Root = embedded ? "div" : "main";
   return (
-    <main className="auth-page" aria-labelledby="login-title">
-      <div className="auth-page__toolbar">
-        <LanguageToggleButton />
-      </div>
+    <Root className={`auth-page${embedded ? " auth-page--embedded" : ""}`} aria-labelledby="login-title">
+      {!embedded ? (
+        <div className="auth-page__toolbar">
+          <LanguageToggleButton />
+        </div>
+      ) : null}
       <Panel className="auth-panel"><form className="auth-form" onSubmit={(event) => void submit(event)}>
         <h1 id="login-title">{t("登录", "Sign in")}</h1>
         <Field label={t("管理密钥", "Management token")}><Input
@@ -42,6 +46,6 @@ export function LoginPage({ busy, error, onSubmit }: LoginPageProps) {
         {error && <Notice tone="danger">{error}</Notice>}
         <Button variant="primary" type="submit" loading={busy}>{t("登录", "Sign in")}</Button>
       </form></Panel>
-    </main>
+    </Root>
   );
 }

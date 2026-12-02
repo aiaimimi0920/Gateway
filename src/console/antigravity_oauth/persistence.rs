@@ -129,6 +129,7 @@ fn update(
                 provider_ids: vec![provider.to_owned()],
                 priority: 10,
                 enabled: true,
+                fallback_model: None,
             });
         }
     }

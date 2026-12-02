@@ -10,7 +10,7 @@ import {
 } from "./AccountsLedgerWorkspace.fixtures";
 
 describe("AccountsLedgerWorkspace account library", () => {
-  it("opens account-scoped statistics and returns to the selected provider list", async () => {
+  it("expands child accounts inline and opens per-account model traffic / settings dialog", async () => {
     const user = userEvent.setup();
     renderWorkspace(
       workspaceProps({
@@ -36,20 +36,17 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    const provider = within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ });
-    await user.click(provider);
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3);
+    const providerBtn = screen.getByRole("button", { name: /^Managed OpenAI/ });
+    await user.click(providerBtn);
+    expect(within(screen.getByRole("table", { name: "凭据池列表" })).getAllByRole("row")).toHaveLength(4);
+    expect(document.querySelector('[data-account-row="acct-1"]')).toHaveTextContent("75%");
+    expect(document.querySelector('[data-account-row="acct-2"]')).toHaveTextContent("限流等待恢复");
+
     await user.click(screen.getByRole("button", { name: "Account 1" }));
-    const statistics = screen.getByRole("region", { name: "Account 1 统计" });
-    expect(statistics).toHaveTextContent("2/4");
-    expect(statistics).toHaveTextContent("75%");
-    expect(statistics).toHaveTextContent("≈$1.25");
-    expect(statistics).toHaveTextContent("$2.50");
-    expect(screen.queryByRole("region", { name: "Managed OpenAI 统计" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "← 返回账号列表" }));
-    expect(provider).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("heading", { name: "Managed OpenAI" })).toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3);
+    const dialog = screen.getByRole("dialog", { name: "Account 1" });
+    expect(within(dialog).getByRole("tab", { name: "模型调用", selected: true })).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "关闭" }));
+    expect(providerBtn).toHaveAttribute("aria-expanded", "true");
   });
 
   it("separates source-path account libraries from independently assigned routing pools", async () => {
@@ -80,36 +77,30 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    // Source libraries no longer partition the directory; routing membership remains account-scoped.
-    expect(within(screen.getByRole("table")).getByText("free@example.com")).toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getByText("plus@example.com")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
+    expect(within(screen.getByRole("table", { name: "凭据池列表" })).getByText("free@example.com")).toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "凭据池列表" })).getByText("plus@example.com")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "plus@example.com" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
+    await user.click(screen.getByRole("tab", { name: "账号配置" }));
     expect(screen.getByRole("combobox", { name: "调整 plus@example.com 分组池" })).toHaveTextContent("青铜级别服务");
     expect(screen.queryByRole("combobox", { name: "调整 free@example.com 分组池" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "← 返回账号列表" }));
-    await user.click(screen.getByRole("button", { name: "free@example.com" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
-    expect(screen.getByRole("combobox", { name: "调整 free@example.com 分组池" })).toHaveTextContent("青铜级别服务");
   });
 
-  it("pages the account directory without dropping accounts and resets the page on search", async () => {
+  it("shows all accounts under expanded provider and filters via search", async () => {
     const user = userEvent.setup();
-    const accounts = Array.from({ length: 21 }, (_, index) => pilotAccount({
-      accountId: `acct-${index + 1}`, displayName: `account-${index + 1}@example.com`, libraryName: "free",
-    }));
+    const accounts = Array.from({ length: 21 }, (_, index) =>
+      pilotAccount({
+        accountId: `acct-${index + 1}`,
+        displayName: `account-${index + 1}@example.com`,
+        libraryName: "free",
+      }),
+    );
     renderWorkspace(workspaceProps({ pilotSections: [pilotSection({ directAccounts: accounts })] }));
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(21);
-    expect(screen.getByRole("button", { name: "account-20@example.com" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "account-21@example.com" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(screen.getByRole("button", { name: "account-21@example.com" })).toBeInTheDocument();
-    await user.type(screen.getByRole("searchbox", { name: "搜索账号" }), "account-1@");
+    await user.type(screen.getByRole("searchbox", { name: "搜索凭据" }), "account-1@");
     expect(screen.getByRole("button", { name: "account-1@example.com" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "上一页" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "下一页" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "account-21@example.com" })).not.toBeInTheDocument();
   });
 
   it("shows account quota, provider aggregate quota, and hides the strip when quota is missing", async () => {
@@ -157,49 +148,19 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-    const providerQuota = screen.getByRole("region", { name: "Managed OpenAI 统计" }).querySelector('[data-quota-scope="provider"]');
+    const parentRow = document.querySelector('[data-provider-row="managed-provider"]') as HTMLElement;
+    const providerQuota = parentRow.querySelector('[data-quota-scope="provider"]');
     expect(providerQuota).toHaveTextContent("75%");
     expect(providerQuota).toHaveTextContent("≈$3.50");
 
-    await user.click(screen.getByRole("button", { name: "quota@example.com" }));
-    const quotaCard = screen.getByRole("region", { name: "quota@example.com 统计" });
-    expect(quotaCard?.querySelector('[data-quota-scope="account"]')).toHaveTextContent("75%");
-    expect(quotaCard?.querySelector('[data-quota-scope="account"]')).toHaveTextContent("≈$3.50");
-    expect(quotaCard?.querySelectorAll("[data-quota-window]")).toHaveLength(1);
-    expect(quotaCard?.querySelector('[aria-label="容量"]')).toBeNull();
-    expect(quotaCard?.querySelector(".nt-provider-account-card__provider-icon")).toBeNull();
-    expect(quotaCard?.querySelector("code")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "← 返回账号列表" }));
-    await user.click(screen.getByRole("button", { name: "empty@example.com" }));
-    expect(screen.getByRole("region", { name: "empty@example.com 统计" }).querySelector('[data-quota-scope="account"]')).toBeNull();
-  });
+    await user.click(within(parentRow).getByRole("button", { name: /^Managed OpenAI/ }));
+    const quotaRow = document.querySelector('[data-account-row="quota-1"]') as HTMLElement;
+    expect(quotaRow.querySelector('[data-quota-scope="account"]')).toHaveTextContent("75%");
+    expect(quotaRow.querySelector('[data-quota-scope="account"]')).toHaveTextContent("≈$3.50");
+    expect(quotaRow.querySelectorAll("[data-quota-window]")).toHaveLength(1);
 
-  it("shows one provider account library at a time", async () => {
-    const user = userEvent.setup();
-    renderWorkspace(
-      workspaceProps({
-        pilotSections: [
-          pilotSection(),
-          pilotSection({
-            providerId: "poe",
-            providerIds: ["poe"],
-            providerLabel: "Poe",
-            providerPreset: "poe-openai",
-            directAccounts: [pilotAccount({ providerId: "poe", accountId: "poe-1", displayName: "Poe account" })],
-          }),
-        ],
-      }),
-    );
-
-    const directory = within(screen.getByRole("navigation", { name: "服务商目录" }));
-    await user.click(directory.getByRole("button", { name: /Managed OpenAI/ }));
-    expect(screen.getByRole("button", { name: "Account 1" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Poe account" })).not.toBeInTheDocument();
-    await user.click(directory.getByRole("button", { name: /Poe/ }));
-    expect(screen.getByRole("heading", { name: "Poe" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Account 1" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Poe account" })).toBeInTheDocument();
+    const emptyRow = document.querySelector('[data-account-row="quota-none"]') as HTMLElement;
+    expect(emptyRow.querySelector('[data-quota-scope="account"]')).toBeNull();
   });
 
   it("renders a categorized account only once when category data overlaps", async () => {
@@ -236,28 +197,23 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(screen.getAllByRole("button", { name: "Account 1" })).toHaveLength(1);
   });
 
-  it("routes account card actions through the existing account callbacks", async () => {
+  it("routes inline account row and detail actions through the existing account callbacks", async () => {
     const user = userEvent.setup();
     const onToggleDispatch = vi.fn();
     const onEdit = vi.fn();
     const onRemove = vi.fn();
-    const onOpenStats = vi.fn();
     const onOpenProbe = vi.fn();
-    const onOpenModelMapping = vi.fn();
     const onSetAccountGroup = vi.fn();
     renderWorkspace(
       workspaceProps({
         onToggleDispatch,
         onEdit,
         onRemove,
-        onOpenStats,
         onOpenProbe,
-        onOpenModelMapping,
         onSetAccountGroup,
         groupOptions: [
           { value: "all", label: "全部分组" },
@@ -266,24 +222,27 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    await user.click(screen.getByRole("button", { name: "Account 1" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
-    const library = document.querySelector(".nt-credential-account-settings") as HTMLElement;
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
+    const childRow = document.querySelector('[data-account-row="acct-1"]') as HTMLElement;
 
+    await user.click(within(childRow).getByRole("button", { name: "编辑账号 Account 1" }));
+    expect(onEdit).toHaveBeenCalledWith("managed-provider", "acct-1");
+
+    await user.click(within(childRow).getByRole("button", { name: "测试账号 Account 1" }));
+    expect(onOpenProbe).toHaveBeenCalledWith("managed-provider", expect.objectContaining({ accountId: "acct-1" }));
+
+    await user.click(within(childRow).getByRole("switch", { name: "调度 Account 1" }));
+    expect(onToggleDispatch).toHaveBeenCalledWith("managed-provider", "acct-1", false);
+
+    await user.click(within(childRow).getByRole("button", { name: "Account 1" }));
+    await user.click(screen.getByRole("tab", { name: "账号配置" }));
+    const library = document.querySelector(".nt-credential-account-settings") as HTMLElement;
     await user.click(within(library).getByRole("combobox", { name: "调整 Account 1 分组池" }));
     await user.click(screen.getByRole("option", { name: "青铜级别服务" }));
     expect(onSetAccountGroup).toHaveBeenCalledWith("acct-1", "bronze");
+    await user.click(screen.getByRole("button", { name: "关闭" }));
 
-    await user.click(within(library).getByRole("button", { name: "测试账号 Account 1" }));
-    expect(onOpenProbe).toHaveBeenCalledWith("managed-provider", expect.objectContaining({ accountId: "acct-1" }));
-    await user.click(within(library).getByRole("button", { name: "模型映射 Account 1" }));
-    expect(onOpenModelMapping).toHaveBeenCalledWith(expect.objectContaining({ providerId: "managed-provider" }));
-
-    await user.click(within(library).getByRole("switch", { name: "调度 acct-1" }));
-    expect(onToggleDispatch).toHaveBeenCalledWith("managed-provider", "acct-1", false);
-    await user.click(within(library).getByRole("button", { name: "编辑账号 Account 1" }));
-    expect(onEdit).toHaveBeenCalledWith("managed-provider", "acct-1");
-    await user.click(within(library).getByRole("button", { name: "删除账号 Account 1" }));
+    await user.click(within(childRow).getByRole("button", { name: "删除账号 Account 1" }));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
     expect(onRemove).toHaveBeenCalledWith("managed-provider", "acct-1", "Account 1");
   });
@@ -298,26 +257,9 @@ describe("AccountsLedgerWorkspace account library", () => {
       }),
     );
 
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(screen.getByText("尚未添加账号")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "添加账号" }));
     expect(onAddExplicit).toHaveBeenCalledWith("managed-provider");
   });
-
-  it("removes the legacy bottom account detail panel while keeping the account library", async () => {
-    const user = userEvent.setup();
-    renderWorkspace(workspaceProps());
-
-    expect(
-      screen.queryByRole("article", { name: /Managed OpenAI 账号明细/ }),
-    ).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-
-    expect(screen.getByRole("table")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Account 1" })).toBeInTheDocument();
-    expect(
-      screen.queryByRole("article", { name: /Managed OpenAI 账号明细/ }),
-    ).not.toBeInTheDocument();
-  });
-
 });

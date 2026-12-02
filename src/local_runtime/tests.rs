@@ -400,3 +400,28 @@ async fn local_model_health_persists_failure_and_success() {
     db.close().await;
     crate::local_runtime::test_support::remove_test_root(&root).await;
 }
+
+#[tokio::test]
+async fn local_audit_pagination_returns_total_count_and_disjoint_slices() {
+    let (root, db) = setup().await;
+    for index in 0..30 {
+        db.create_audit(create_input(&format!("page-req-{index:02}"), false))
+            .await
+            .unwrap();
+    }
+    let filters = RequestAuditFilters {
+        limit: Some(25),
+        ..RequestAuditFilters::default()
+    };
+    let (page_one, total_one) = db.list_audits_page(&filters, 0).await.unwrap();
+    let (page_two, total_two) = db.list_audits_page(&filters, 25).await.unwrap();
+    assert_eq!(total_one, 30);
+    assert_eq!(total_two, 30);
+    assert_eq!(page_one.len(), 25);
+    assert_eq!(page_two.len(), 5);
+    for row in &page_two {
+        assert!(!page_one.iter().any(|existing| existing.id == row.id));
+    }
+    db.close().await;
+    crate::local_runtime::test_support::remove_test_root(&root).await;
+}

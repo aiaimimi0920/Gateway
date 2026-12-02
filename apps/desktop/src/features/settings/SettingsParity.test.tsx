@@ -4,12 +4,14 @@ import { afterEach, expect, it } from "vitest";
 import { renderWithProviders } from "../console/BrowserConsoleApp.render-fixture";
 import { ConsoleSettingsWorkspace } from "./ConsoleSettingsWorkspace";
 
-afterEach(() => { delete window.__GATEWAY_WINDOW_CHROME__; });
+afterEach(() => {
+  delete window.__GATEWAY_WINDOW_CHROME__;
+});
 
 it("shows only shared categories in browsers and navigates only visible tabs", async () => {
   renderWithProviders(<ConsoleSettingsWorkspace />);
   const tabs = within(screen.getByRole("tablist"));
-  expect(tabs.getAllByRole("tab").map(tab => tab.textContent)).toEqual(["常规", "网络与共享", "可观测性", "同步与备份", "关于"]);
+  expect(tabs.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["常规", "网络", "日志", "备份", "关于"]);
   const user = userEvent.setup();
   tabs.getByRole("tab", { name: "常规" }).focus();
   await user.keyboard("{End}");

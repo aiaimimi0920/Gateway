@@ -1,37 +1,75 @@
-import { Button, Input, Textarea } from "@neuro/ui";
-import type { RefObject } from "react";
+import { Button, Input } from "@neuro/ui";
 import { CheckCircle2 } from "lucide-react";
+import type { RefObject } from "react";
 import { CopyButton } from "./AccessWorkspacePrimitives";
 import type { AccessRevealedSecret, TranslateFn } from "./accessKeysTypes";
 
 /** Result stays in the dialog; plaintext is never copied into the list or persistent UI state. */
-export function AccessKeySecretResult({ secret, apiBaseUrl, inputRef, onClose, t }: {
+export function AccessKeySecretResult({
+  secret,
+  apiBaseUrl,
+  inputRef,
+  onClose,
+  t,
+}: {
   secret: AccessRevealedSecret;
   apiBaseUrl: string;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  inputRef: RefObject<HTMLInputElement | null>;
   onClose(): void;
   t: TranslateFn;
 }) {
-  return <>
-    <div className="nt-key-dialog__body nt-key-secret-result">
-      <div className="nt-key-result-status"><CheckCircle2 size={18} aria-hidden="true" /><strong>{secret.label}</strong></div>
-      <p className="nt-key-form__hint">{t("将以下两项填入客户端。请勿公开或分享完整密钥。", "Use these two values in your client. Keep the full key private.")}</p>
-      <section className="nt-key-result-field">
-        <div className="nt-key-result-field__head"><span>API Key</span>
-          <CopyButton t={t} value={secret.secret} label={t("复制 API Key", "Copy API Key")} variant="outline" />
+  return (
+    <>
+      <div className="nt-key-dialog__body nt-key-secret-result">
+        <div className="nt-key-result-status">
+          <CheckCircle2 size={17} aria-hidden="true" />
+          <strong>{secret.label}</strong>
         </div>
-        <Textarea ref={inputRef} className="nt-key-secret-value" aria-label="API Key"
-          readOnly value={secret.secret} rows={3} spellCheck={false} />
-      </section>
-      <section className="nt-key-result-field">
-        <div className="nt-key-result-field__head"><span>API Base URL</span>
-          <CopyButton t={t} value={apiBaseUrl} label={t("复制 API 地址", "Copy API URL")} variant="outline" />
+        <p className="nt-key-form__hint">
+          {t(
+            "完整密钥仅在此时展示一次，请立即复制保存。",
+            "The full key is shown only once. Copy and save it now.",
+          )}
+        </p>
+        <section className="nt-key-result-field">
+          <span className="nt-key-field-label">API Key</span>
+          <div className="nt-key-result-copy-row">
+            <Input
+              ref={inputRef}
+              className="nt-key-secret-value"
+              aria-label="API Key"
+              readOnly
+              value={secret.secret}
+              spellCheck={false}
+            />
+            <CopyButton
+              t={t}
+              value={secret.secret}
+              label={t("复制 API Key", "Copy API Key")}
+              variant="secondary"
+            />
+          </div>
+        </section>
+        <section className="nt-key-result-field">
+          <span className="nt-key-field-label">API Base URL</span>
+          <div className="nt-key-result-copy-row">
+            <Input aria-label="API Base URL" readOnly value={apiBaseUrl} />
+            <CopyButton
+              t={t}
+              value={apiBaseUrl}
+              label={t("复制 API 地址", "Copy API URL")}
+              variant="outline"
+            />
+          </div>
+        </section>
+      </div>
+      <footer className="nt-key-dialog__footer">
+        <div className="n-dialog-actions">
+          <Button variant="primary" onClick={onClose}>
+            {t("完成", "Done")}
+          </Button>
         </div>
-        <Input aria-label="API Base URL" readOnly value={apiBaseUrl} />
-      </section>
-    </div>
-    <footer className="nt-key-dialog__footer"><div className="n-dialog-actions">
-      <Button variant="primary" onClick={onClose}>{t("完成", "Done")}</Button>
-    </div></footer>
-  </>;
+      </footer>
+    </>
+  );
 }

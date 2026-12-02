@@ -24,6 +24,15 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
     ));
     super::model_catalogs::mount(router)
         .route(
+            "/v1/internal/gateway/console/naccount/:action",
+            post(internal_console::naccount::post_action)
+                .layer(axum::extract::DefaultBodyLimit::max(4 * 1024)),
+        )
+        .route(
+            "/v1/naccount/callback",
+            get(internal_console::naccount::get_callback),
+        )
+        .route(
             "/v1/internal/gateway/console/dim-model-catalog",
             post(internal_console::read_dim_model_catalog)
                 .layer(axum::extract::DefaultBodyLimit::max(16 * 1024))

@@ -10,3 +10,103 @@
   height: 28px;
   object-fit: contain;
 }
+
+.nt-provider-card__icon--size-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--n-line);
+  background: var(--n-surface);
+  color: var(--n-text);
+  font-family: var(--nt-font-ui);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.nt-provider-card__icon--size-xs {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  border-radius: 4px;
+  border: 1px solid var(--n-line);
+  background: var(--n-surface);
+  color: var(--n-text);
+  font-family: var(--nt-font-ui);
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.nt-provider-card__icon--size-sm .nt-provider-brand-icon,
+.nt-provider-card__icon--size-sm > svg {
+  width: 13px;
+  height: 13px;
+}
+
+.nt-provider-card__icon--size-xs .nt-provider-brand-icon,
+.nt-provider-card__icon--size-xs > svg {
+  width: 11px;
+  height: 11px;
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--trademark,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--trademark {
+  background: #eef2f6;
+  color: #0f172a;
+  border-color: transparent;
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--anthropic,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--anthropic {
+  background: #dfd0b8;
+  color: #18130e;
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--google,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--google {
+  background: #ffffff;
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--antigravity,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--antigravity {
+  background: rgba(184, 230, 46, 0.13);
+  color: var(--n-signal);
+  border-color: var(--n-signal-line);
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--aws,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--aws {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--cloudflare,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--cloudflare {
+  background: rgba(249, 115, 22, 0.14);
+  color: #fb923c;
+  border-color: rgba(249, 115, 22, 0.3);
+}
+
+.nt-provider-card__icon[data-monogram]::before {
+  content: attr(data-monogram);
+}
+
+.nt-provider-card__icon--size-sm.nt-provider-card__icon--sap,
+.nt-provider-card__icon--size-xs.nt-provider-card__icon--sap {
+  background: rgba(14, 165, 233, 0.15);
+  color: #38bdf8;
+  border-color: rgba(14, 165, 233, 0.32);
+}

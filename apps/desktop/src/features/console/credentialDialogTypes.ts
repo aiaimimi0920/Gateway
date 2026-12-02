@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { AccountDiscovery, DiscoverAccount, DiscoverAccountModels } from "./accountDiscovery";
+import type { CardModelTraffic } from "./cardModelTraffic";
 import type { DiscoverChatgptModels } from "./chatgptModelCatalog";
 import type { DiscoverProviderModels, OfficialModelCatalog, CatalogProviderKind } from "./officialModelCatalog";
 import type { BedrockMaterial } from "./bedrockMaterial";
@@ -52,6 +53,13 @@ export type CredentialDialogProviderOption = {
 };
 
 export type CredentialDialogProps = {
+  initialPanel?: "traffic" | "config";
+  accountTraffic?: {
+    models: readonly string[];
+    traffic?: CardModelTraffic;
+    displayName?: string;
+  } | null;
+  renderBillingRow?: (providerId: string, credentialId: string, disabled: boolean) => ReactNode;
   lumaInferenceProvider?: (providerId: string) => Record<string, unknown> | undefined;
   modelPolicy?: (providerId: string) => import("./providerModelId").ModelIdPolicy | undefined;
   sapProvider?: (providerId: string) => Record<string, unknown> | undefined;

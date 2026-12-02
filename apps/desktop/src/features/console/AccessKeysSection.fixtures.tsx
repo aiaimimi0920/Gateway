@@ -129,6 +129,9 @@ export function Harness({
       onKeyLifecycle={access.keyLifecycle}
       onUpdateKey={access.updateKey}
       onCopyKey={access.copyKey}
+      onBatchDeleteKeys={access.batchDeleteKeys}
+      onBatchLifecycleKeys={access.batchLifecycleKeys}
+      onBatchUpdateKeys={access.batchUpdateKeys}
       revealedSecret={access.revealedSecret}
       onDismissSecret={access.dismissSecret}
     />
@@ -139,8 +142,16 @@ export async function openCreate(user: ReturnType<typeof userEvent.setup>) {
   const trigger = screen.getByRole("button", { name: "新建密钥" });
   await waitFor(() => expect(trigger).toBeEnabled());
   await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: /^权益组，/ }));
-  await user.click(screen.getByRole("checkbox", { name: /基础组/ }));
-  await user.click(screen.getByRole("button", { name: /^权益组，/ }));
-  return screen.getByRole("dialog", { name: "新建密钥" });
+  const dialog = screen.getByRole("dialog", { name: "新建密钥" });
+  const inlineCheckbox = screen.queryByRole("checkbox", { name: /基础组/ });
+  if (inlineCheckbox) {
+    if (!(inlineCheckbox as HTMLInputElement).checked) {
+      await user.click(inlineCheckbox);
+    }
+  } else {
+    await user.click(screen.getByRole("button", { name: /^权益组，/ }));
+    await user.click(screen.getByRole("checkbox", { name: /基础组/ }));
+    await user.click(screen.getByRole("button", { name: /^权益组，/ }));
+  }
+  return dialog;
 }

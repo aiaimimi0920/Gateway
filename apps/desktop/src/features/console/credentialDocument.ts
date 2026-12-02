@@ -12,6 +12,7 @@ import { type VertexExpressMaterialBinding } from "./vertexExpress";
 import type { LumaAgentsMaterialBinding } from "./lumaAgents";
 import type { LumaInferenceBinding } from "./lumaInferenceCredential";
 import { validateCredentialKeyStaging } from "./credentialKeyStaging";
+import { rewriteAccountGroupMember } from "./entitlementPoolMutations";
 
 export type AddExplicitCredentialInput = {
   providerId: string;
@@ -118,41 +119,6 @@ function patchAtPath(patch: ConsoleSecretPatch | undefined, path: string): Conso
     return { path, operation: "clear" };
   }
   return { path, operation: "replace", value: patch.value };
-}
-
-function rewriteAccountGroupMember(
-  document: ConsoleRouteDocument,
-  previousId: string,
-  nextId?: string,
-): void {
-  const groups = document.account_groups;
-  if (!Array.isArray(groups)) {
-    return;
-  }
-
-  for (const group of groups) {
-    if (!isRecord(group) || !Array.isArray(group.provider_credential_ids)) {
-      continue;
-    }
-    const seen = new Set<string>();
-    group.provider_credential_ids = group.provider_credential_ids.flatMap((entry) => {
-      if (typeof entry !== "string") {
-        return [entry];
-      }
-      if (entry === previousId && nextId === undefined) {
-        return [];
-      }
-      const memberId = entry === previousId ? nextId : entry;
-      if (memberId === undefined) {
-        return [];
-      }
-      if (seen.has(memberId)) {
-        return [];
-      }
-      seen.add(memberId);
-      return [memberId];
-    });
-  }
 }
 
 export function addExplicitCredential(

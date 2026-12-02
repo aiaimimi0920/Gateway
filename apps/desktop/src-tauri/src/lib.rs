@@ -112,6 +112,7 @@ pub fn run() {
                     desktop_settings::save_gateway_desktop_preferences,
                     updates::gateway_about_action,
                     connection::panel::set_gateway_settings_busy,
+                    connection::panel::set_gateway_settings_height,
                     connection::panel::gateway_settings_ready,
                 ];
                 return handler(invoke);

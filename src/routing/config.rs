@@ -58,6 +58,7 @@ pub(crate) mod lobsterai;
 pub(crate) mod luma_agents;
 pub(crate) mod luma_mcp;
 mod model_catalog;
+pub(crate) mod model_fallback;
 mod model_identity_validation;
 mod model_mapping;
 mod model_selection;
@@ -107,9 +108,9 @@ pub(crate) use refresh_publication::same_authorization;
 pub(crate) use refresh_state::{effective_refresh_lifetime_secs, token_expiry_supported};
 pub use refresh_state::{future_rfc3339_after_secs, system_time_to_rfc3339_millis};
 pub use schema::{
-    AccountGroupYaml, ModelInfo, ModelRoute, ProviderConfigYaml, ProviderCredentialYaml,
-    RouteAccountGroupInventory, RouteAccountGroupSelectionError, RouteAccountGroupView,
-    RouteAccountProviderView, RouteAccountView, RouteConfigYaml,
+    AccountGroupModelRuleYaml, AccountGroupYaml, ModelInfo, ModelRoute, ProviderConfigYaml,
+    ProviderCredentialYaml, RouteAccountGroupInventory, RouteAccountGroupSelectionError,
+    RouteAccountGroupView, RouteAccountProviderView, RouteAccountView, RouteConfigYaml,
 };
 pub use storage_connection::CredentialStorageConnection;
 pub use store::RouteConfigReplaceError;
@@ -119,12 +120,11 @@ use account_constraints::build_account_group_constraint;
 #[cfg(test)]
 use account_constraints::candidate_account_group_member_id;
 use account_inventory::build_route_account_group_inventory;
-use aliases::{glob_match, normalized_alias_entries, resolve_alias_inner};
+pub(crate) use aliases::glob_match;
+use aliases::{normalized_alias_entries, resolve_alias_inner};
 #[cfg(test)]
 use candidates::select_credential;
-use candidates::{
-    apply_token_override, resolve_candidates_inner, resolve_candidates_inner_with_account_filter,
-};
+use candidates::{apply_token_override, resolve_candidates_inner};
 #[cfg(test)]
 use document_compilation::compile_yaml;
 use document_compilation::compile_yaml_with_fingerprints;
@@ -234,6 +234,7 @@ pub(crate) fn safe_refresh_deadline(seconds: u64) -> std::time::Instant {
 pub struct RouteAccountGroupConstraint {
     requested_group_id: Option<String>,
     allowed_account_ids: Option<HashSet<String>>,
+    clauses: Vec<Vec<account_constraints::CompiledAccountGroupScope>>,
 }
 
 pub(crate) struct RouteConfigInner {

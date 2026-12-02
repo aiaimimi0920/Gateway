@@ -34,6 +34,7 @@ fn candidate(adapter: &str) -> RouteCandidate {
         adapter: adapter.into(),
         model_alias: None,
         upstream_model: Some("gemini-2.5-flash-image".into()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::BrowserBacked,
         priority: 0,
         weight: 1,

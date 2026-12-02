@@ -16,35 +16,36 @@ impl RouteConfigSnapshot {
         constraint: &RouteAccountGroupConstraint,
     ) -> bool {
         let guard = self.compiled();
-        let alias = requested.and_then(|model| resolve_alias_inner(guard, model));
-        let model = alias.as_deref().or(requested);
-        let allowed = constraint.allowed_account_ids.as_ref();
-        guard.providers.iter().any(|p| {
-            let translated = model.and_then(|m| p.model_map.get(m).map(String::as_str));
-            if p.uses_provider_default_account() {
-                return allowed.is_none_or(|ids| ids.contains(&provider_default_account_id(&p.id)))
-                    && crate::protocol::vercel_free::account_allows(
-                        &p.payload,
-                        translated.or(model),
-                    )
-                    && model.is_none_or(|m| {
-                        p.supported_models.is_empty()
-                            || model_mapping::provider_supports_model(p, m)
-                    });
+        let Some(first) = requested.map(str::trim).filter(|m| !m.is_empty()) else {
+            return single_hop_authorized(guard, None, constraint);
+        };
+        let mut current = first;
+        let mut visited = HashSet::<String>::new();
+        for hop in 0..=model_fallback::MAX_MODEL_FALLBACK_HOPS {
+            let alias = resolve_alias_inner(guard, current);
+            let resolved = alias.as_deref().unwrap_or(current);
+            if visited.contains(current) || visited.contains(resolved) {
+                break;
             }
-            p.credential_pool.iter().any(|c| {
-                allowed.is_none_or(|ids| ids.contains(&c.id))
-                    && p.credential_pool_auth_policy.allows(c)
-                    && (candidates::credential_supports_model(c, model, translated)
-                        || model
-                            .and_then(|m| p.model_map_targets.get(m))
-                            .is_some_and(|targets| {
-                                targets.iter().any(|target| {
-                                    candidates::credential_supports_model(c, model, Some(target))
-                                })
-                            }))
-            })
-        })
+            visited.insert(current.to_owned());
+            visited.insert(resolved.to_owned());
+            if constraint.is_model_disabled(guard, Some(current))
+                || model_fallback::is_model_disabled_by_route(guard, resolved)
+            {
+                return false;
+            }
+            if single_hop_authorized(guard, Some(current), constraint) {
+                return true;
+            }
+            if hop == model_fallback::MAX_MODEL_FALLBACK_HOPS {
+                break;
+            }
+            let Some(next) = model_fallback::next_fallback_model(guard, resolved) else {
+                break;
+            };
+            current = next;
+        }
+        false
     }
 
     pub(crate) fn has_admitted_candidate(
@@ -55,28 +56,86 @@ impl RouteConfigSnapshot {
         admit: &dyn Fn(&str, &str, &str) -> bool,
     ) -> bool {
         let guard = self.compiled();
-        let alias = resolve_alias_inner(guard, requested);
-        let model = alias.as_deref().unwrap_or(requested);
-        let accounts = constraint.and_then(|c| c.allowed_account_ids.as_ref());
-        let available: HashSet<&str> = guard
-            .providers
-            .iter()
-            .filter(|p| {
-                providers.is_none_or(|ids| ids.contains(&p.id))
-                    && provider_available(p, model, accounts, Some(admit))
-            })
-            .map(|p| p.id.as_str())
-            .collect();
-        model_catalog::model_has_available_candidate(guard, requested, &available)
-            || (accounts.is_some()
-                && guard.model_routes.iter().any(|r| {
-                    r.enabled && glob_match(&r.pattern, model) && !r.provider_ids.is_empty()
+        let mut current = requested.trim();
+        let mut visited = HashSet::<String>::new();
+        for hop in 0..=model_fallback::MAX_MODEL_FALLBACK_HOPS {
+            let alias = resolve_alias_inner(guard, current);
+            let model = alias.as_deref().unwrap_or(current);
+            if visited.contains(current) || visited.contains(model) {
+                return false;
+            }
+            visited.insert(current.to_owned());
+            visited.insert(model.to_owned());
+            if constraint.is_some_and(|c| c.is_model_disabled(guard, Some(current)))
+                || model_fallback::is_model_disabled_by_route(guard, model)
+            {
+                return false;
+            }
+            let accounts_cow =
+                constraint.and_then(|c| c.allowed_accounts_for_model(guard, Some(current)));
+            let accounts = accounts_cow.as_deref();
+            let available: HashSet<&str> = guard
+                .providers
+                .iter()
+                .filter(|p| {
+                    providers.is_none_or(|ids| ids.contains(&p.id))
+                        && provider_available(p, model, accounts, Some(admit))
                 })
-                && guard.providers.iter().any(|p| {
-                    available.contains(p.id.as_str())
-                        && model_mapping::provider_supports_model(p, model)
-                }))
+                .map(|p| p.id.as_str())
+                .collect();
+            let single_ok = model_catalog::single_hop_has_available_candidate_for_admission(
+                guard,
+                current,
+                model,
+                &available,
+                accounts.is_some(),
+            );
+            if single_ok {
+                return true;
+            }
+            if hop == model_fallback::MAX_MODEL_FALLBACK_HOPS {
+                break;
+            }
+            let Some(next) = model_fallback::next_fallback_model(guard, model) else {
+                break;
+            };
+            current = next;
+        }
+        false
     }
+}
+
+fn single_hop_authorized(
+    guard: &RouteConfigInner,
+    requested: Option<&str>,
+    constraint: &RouteAccountGroupConstraint,
+) -> bool {
+    let alias = requested.and_then(|model| resolve_alias_inner(guard, model));
+    let model = alias.as_deref().or(requested);
+    let allowed_cow = constraint.allowed_accounts_for_model(guard, requested);
+    let allowed = allowed_cow.as_deref();
+    guard.providers.iter().any(|p| {
+        let translated = model.and_then(|m| p.model_map.get(m).map(String::as_str));
+        if p.uses_provider_default_account() {
+            return allowed.is_none_or(|ids| ids.contains(&provider_default_account_id(&p.id)))
+                && crate::protocol::vercel_free::account_allows(&p.payload, translated.or(model))
+                && model.is_none_or(|m| {
+                    p.supported_models.is_empty() || model_mapping::provider_supports_model(p, m)
+                });
+        }
+        p.credential_pool.iter().any(|c| {
+            allowed.is_none_or(|ids| ids.contains(&c.id))
+                && p.credential_pool_auth_policy.allows(c)
+                && (candidates::credential_supports_model(c, model, translated)
+                    || model
+                        .and_then(|m| p.model_map_targets.get(m))
+                        .is_some_and(|targets| {
+                            targets.iter().any(|target| {
+                                candidates::credential_supports_model(c, model, Some(target))
+                            })
+                        }))
+        })
+    })
 }
 
 pub(super) fn provider_available(

@@ -1,114 +1,163 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { accountCardBridge, emptyWorkspaceProps, populatedWorkspaceProps, renderWorkspace } from "./CredentialGroupsWorkspace.fixtures";
+import { emptyWorkspaceProps, populatedWorkspaceProps, renderWorkspace } from "./CredentialGroupsWorkspace.fixtures";
+import { createAccountGroupDraftRow } from "./accountGroupDraft";
+import type { RouteAccountCatalog } from "./accountCatalogTypes";
 
-// Cover the current directory, not the retired card faces; mutation contracts live alongside this suite.
-describe("CredentialGroupsWorkspace directory", () => {
-  it("offers creation when the workspace is empty", async () => {
-    const user = userEvent.setup(), onAddGroup = vi.fn();
+function richCatalog(): RouteAccountCatalog {
+  return {
+    groups: [],
+    ungroupedCount: 0,
+    providerBuckets: [],
+    accounts: [
+      {
+        id: "acct-1",
+        displayName: "Account One",
+        vendorKey: "openai",
+        vendorName: "OpenAI",
+        providerId: "managed-openai",
+        providerLabel: "Managed OpenAI",
+        providerPreset: "openai",
+        baseUrl: null,
+        hostLabel: null,
+        mode: "credential",
+        enabled: true,
+        supportedModels: ["gpt-5", "gpt-5-mini"],
+        groupIds: ["premium"],
+        groupNames: ["Premium"],
+      },
+      {
+        id: "acct-2",
+        displayName: "Account Two",
+        vendorKey: "anthropic",
+        vendorName: "Anthropic",
+        providerId: "alt-anthropic",
+        providerLabel: "Alt Anthropic",
+        providerPreset: "anthropic",
+        baseUrl: null,
+        hostLabel: null,
+        mode: "credential",
+        enabled: true,
+        supportedModels: ["gpt-5", "claude-4.5"],
+        groupIds: ["premium"],
+        groupNames: ["Premium"],
+      },
+    ],
+  };
+}
+
+describe("CredentialGroupsWorkspace V10 directory", () => {
+  it("offers inline creation when the workspace is empty", async () => {
+    const user = userEvent.setup();
+    const onAddGroup = vi.fn();
     renderWorkspace(emptyWorkspaceProps({ onAddGroup }));
-    expect(screen.getByText("No groups yet")).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Create first group" }));
+    expect(screen.getByText("No entitlement pools")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "+ New" }));
     expect(onAddGroup).toHaveBeenCalledOnce();
   });
+
   it("disables empty-state creation while locked", () => {
     renderWorkspace(emptyWorkspaceProps({ editorLocked: true }));
-    expect(screen.getByRole("button", { name: "Create first group" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "+ New" })).toBeDisabled();
   });
-  it("shows group identity, billing and members without repeating shell actions", () => {
+
+  it("renders horizontal pool tabs, concise counts, bare switch and no warning banner when disabled", async () => {
+    const user = userEvent.setup();
     renderWorkspace(populatedWorkspaceProps({ notice: <div role="status">Draft notice</div> }));
-    const nav = within(screen.getByRole("navigation", { name: "Entitlement groups" }));
-    expect(nav.getByRole("button", { name: /Premium/ })).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("heading", { name: "Premium" })).toBeVisible();
-    expect(screen.getByText(/Billing multiplier 1.5×/)).toBeVisible();
-    const members = within(screen.getByRole("table", { name: "Group accounts" }));
-    expect(members.getByText("Account One")).toBeVisible();
-    expect(members.queryByText("Account Two")).not.toBeInTheDocument();
+    const tabs = within(screen.getByRole("tablist", { name: "Entitlement pools" }));
+    expect(tabs.getByRole("tab", { name: /Premium/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: "Billing multiplier 1.5x" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Premium enabled" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Credentials 1P·1A" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("status")).toHaveTextContent("Draft notice");
-    expect(screen.queryByRole("button", { name: "Add group" })).not.toBeInTheDocument();
+
+    const table = within(screen.getByRole("table", { name: "Credentials" }));
+    expect(table.getByText("Managed OpenAI")).toBeVisible();
+    await user.click(table.getByRole("button", { name: "Managed OpenAI" }));
+    expect(table.getByText("Account One")).toBeVisible();
+    expect(table.queryByText("Account Two")).not.toBeInTheDocument();
   });
-  it("opens the editor and restores focus on Escape and Close", async () => {
+
+  it("hides the delete-pool icon button for the default pool and omits warning banners when off", () => {
+    const defaultDraft = {
+      ...createAccountGroupDraftRow({
+        groupId: "default",
+        name: "default",
+        billingMultiplier: "1",
+        enabled: false,
+      }),
+      id: "row-default",
+    };
+    renderWorkspace(
+      populatedWorkspaceProps({
+        draftRows: [defaultDraft],
+        selectedGroupRowId: "row-default",
+        accountCatalog: richCatalog(),
+      }),
+    );
+    expect(screen.queryByRole("button", { name: /Delete default/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/整体停用|disabled/i)).not.toBeInTheDocument();
+  });
+
+  it("locks mutating controls while allowing read-only navigation and inspection", async () => {
     const user = userEvent.setup();
-    renderWorkspace(populatedWorkspaceProps());
-    const edit = screen.getByRole("button", { name: "Edit group" });
-    await user.click(edit);
-    const dialog = screen.getByRole("dialog", { name: "Edit entitlement group" });
-    expect(within(dialog).getByLabelText("Group ID")).toHaveValue("premium");
-    expect(within(dialog).getByLabelText("Group name")).toHaveFocus();
-    expect(within(dialog).getByRole("region", { name: "Member management" })).toBeVisible();
-    expect(document.body).toHaveAttribute("data-scroll-locked");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(edit).toHaveFocus());
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(edit);
-    await user.click(screen.getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(edit).toHaveFocus());
-  });
-  it("allows reading locked groups without mutations", async () => {
-    const user = userEvent.setup(), props = populatedWorkspaceProps({ editorLocked: true });
+    const props = populatedWorkspaceProps({ editorLocked: true });
     renderWorkspace(props);
-    for (const name of ["Edit group", "Delete group"]) {
-      const action = screen.getByRole("button", { name });
-      expect(action).toBeDisabled();
-      await user.click(action);
-    }
+
+    expect(screen.getByRole("button", { name: "New" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Billing multiplier 1.5x" })).toBeDisabled();
     expect(screen.getByRole("switch", { name: "Premium enabled" })).toBeDisabled();
-    expect(props.onRemoveGroup).not.toHaveBeenCalled();
-    expect(props.onUpdateField).not.toHaveBeenCalled();
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete Premium" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /^Models/ }));
+    expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
+    expect(screen.getByRole("switch", { name: "gpt-5 enabled" })).toBeDisabled();
   });
-  it("manages resolved accounts with stable identities", async () => {
-    const user = userEvent.setup(), bridge = accountCardBridge();
-    renderWorkspace(populatedWorkspaceProps({ accountCards: bridge }));
-    await user.click(screen.getByRole("button", { name: "Manage account" }));
-    const dialog = screen.getByRole("dialog", { name: "Account management" });
-    expect(dialog.querySelector(".nt-provider-account-card")).not.toBeNull();
-    await user.click(within(dialog).getByRole("button", { name: "Edit account Account One" }));
-    expect(bridge.handlers.onEdit).toHaveBeenCalledWith("managed-openai", "acct-1");
-  });
-  it("retains unresolved members without offering management for missing accounts", () => {
-    renderWorkspace(populatedWorkspaceProps({ accountCards: accountCardBridge({ accountsById: new Map() }) }));
-    expect(within(screen.getByRole("table", { name: "Group accounts" })).getByText("Account One")).toBeVisible();
-    expect(screen.queryByRole("button", { name: "Manage account" })).not.toBeInTheDocument();
-  });
-  it("filters members by account or provider without losing the unfiltered list", async () => {
+
+  it("filters credentials and models via the unified search input and clears cleanly", async () => {
     const user = userEvent.setup();
-    renderWorkspace(populatedWorkspaceProps());
-    const search = screen.getByRole("textbox", { name: "Search group content" });
+    const draft = {
+      ...createAccountGroupDraftRow({
+        groupId: "premium",
+        name: "Premium",
+        billingMultiplier: "1.5",
+        enabled: true,
+        providerIds: ["managed-openai", "alt-anthropic"],
+      }),
+      id: "row-premium",
+    };
+    renderWorkspace(
+      populatedWorkspaceProps({
+        draftRows: [draft],
+        selectedGroupRowId: "row-premium",
+        accountCatalog: richCatalog(),
+      }),
+    );
+
+    const search = screen.getByRole("searchbox", { name: "Search credentials" });
     await user.type(search, "missing");
-    expect(screen.getByText("No matching content")).toBeVisible();
-    expect(screen.queryByText("Account One")).not.toBeInTheDocument();
-    await user.clear(search);
-    await user.type(search, "managed openai");
-    expect(within(screen.getByRole("table", { name: "Group accounts" })).getByText("Account One")).toBeVisible();
-  });
-  it("shows one model row with all associated providers and exact account count", async () => {
-    const user = userEvent.setup();
-    renderWorkspace(populatedWorkspaceProps());
-    await user.click(screen.getByRole("radio", { name: "Models" }));
-    const table = within(screen.getByRole("table", { name: "Group models" }));
-    const row = table.getByRole("row", { name: /gpt-5/ });
-    expect(within(row).getByRole("cell", { name: "2" })).toBeVisible();
-    expect(row).toHaveTextContent("Managed OpenAI");
-    expect(row).toHaveTextContent("Alt Anthropic");
-    expect(table.getAllByText("gpt-5")).toHaveLength(1);
-    await user.type(screen.getByRole("textbox", { name: "Search group content" }), "claude");
+    expect(screen.getByText("No matches")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    expect(screen.getByText("Managed OpenAI")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /^Models/ }));
+    const table = within(screen.getByRole("table", { name: "Available models" }));
+    const gptRow = table.getByRole("row", { name: /gpt-5 / });
+    expect(gptRow).toHaveTextContent("Managed OpenAI");
+    expect(gptRow).toHaveTextContent("Alt Anthropic");
+    await user.type(screen.getByRole("searchbox", { name: "Search models" }), "claude");
     expect(table.getByText("claude-4.5")).toBeVisible();
     expect(table.queryByText("gpt-5")).not.toBeInTheDocument();
   });
-  it("paginates members and resets the page after filtering", async () => {
-    const user = userEvent.setup(), base = populatedWorkspaceProps();
-    const members = Array.from({ length: 21 }, (_, index) => ({ ...base.selectedGroupMembers[0], accountId: "id-" + index, displayName: "Member " + index }));
-    renderWorkspace(populatedWorkspaceProps({ selectedGroupMembers: members }));
-    const pager = within(screen.getByRole("navigation", { name: "Group content pages" }));
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(21);
-    await user.click(pager.getByRole("button", { name: "Next page" }));
-    expect(screen.getByText("Member 20")).toBeVisible();
-    expect(screen.queryByText("Member 0")).not.toBeInTheDocument();
-    await user.type(screen.getByRole("textbox", { name: "Search group content" }), "Member 0");
-    expect(screen.getByText("Member 0")).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Group content pages" })).not.toBeInTheDocument();
-    expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+
+  it("keeps the top tabs bar overflow-visible so WebView2 never renders a vertical scrollbar beside + New", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/features/console/EntitlementPoolWorkspace.css"), "utf8");
+    expect(css).toMatch(/\.nt-ep-tabs-bar\s*\{[^}]*overflow:\s*visible;/);
+    expect(css).toMatch(/\.nt-ep-tabs-list\s*\{[^}]*overflow-y:\s*hidden;[^}]*scrollbar-width:\s*none;/);
+    expect(css).not.toMatch(/\.nt-ep-tab\[aria-selected="true"\]\s*\{[^}]*margin-bottom:\s*-1px;/);
   });
 });

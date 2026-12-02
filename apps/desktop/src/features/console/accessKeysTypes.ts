@@ -44,6 +44,20 @@ export type AccessKeyDraft = {
   quotaLimit: string;
 };
 
+export type AccessKeyBatchPatch = {
+  groupMode: "keep" | "replace" | "append";
+  accountGroupIds: string[];
+  expiryMode: "keep" | "never" | "7" | "30" | "90" | "custom";
+  customExpiresAt: string;
+  quotaMode:
+    | "keep"
+    | "unlimited"
+    | "message_prepaid"
+    | "token_prepaid"
+    | "cash_prepaid";
+  quotaLimit: string;
+};
+
 export type AccessBundleDraft = {
   projectId: string;
   slug: string;
@@ -216,6 +230,15 @@ export type AccessKeysWorkspaceProps = {
   onUpdateKey: (
     key: ConsoleAccessKey,
     draft: AccessKeyDraft,
+  ) => Promise<boolean>;
+  onBatchDeleteKeys?: (accessKeyIds: string[]) => Promise<boolean>;
+  onBatchLifecycleKeys?: (
+    accessKeyIds: string[],
+    action: "enable" | "disable",
+  ) => Promise<boolean>;
+  onBatchUpdateKeys?: (
+    keys: ConsoleAccessKey[],
+    patch: AccessKeyBatchPatch,
   ) => Promise<boolean>;
   bundleDraft: AccessBundleDraft;
   onBundleDraftChange: (next: AccessBundleDraft) => void;

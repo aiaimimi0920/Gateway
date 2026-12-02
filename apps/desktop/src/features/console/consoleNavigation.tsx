@@ -1,4 +1,5 @@
 import { Crown, KeyRound, Settings, Ticket, Wrench } from "lucide-react";
+import { AccountRailAvatar } from "../account/ConsoleAccountWorkspace";
 import type { ShellNavItem } from "../shell/AppShell";
 
 function EntitlementIcon() {
@@ -37,7 +38,8 @@ export type ConsoleWorkspaceId =
   | "models"
   | "operations"
   | "access"
-  | "settings";
+  | "settings"
+  | "account";
 
 /**
  * These workspaces read straight from Postgres/Redis instead of the route
@@ -47,11 +49,20 @@ export const ROUTE_CONFIG_INDEPENDENT_WORKSPACES: readonly ConsoleWorkspaceId[] 
   "operations",
   "access",
   "settings",
+  "account",
 ];
+
+export type ConsoleAccountNavSummary = {
+  signedIn: boolean;
+  displayName: string;
+  avatarUrl: string;
+  avatarInitial: string;
+};
 
 export function buildConsoleNavigation(
   activeWorkspace: ConsoleWorkspaceId,
   t: (zh: string, en: string) => string,
+  account?: ConsoleAccountNavSummary,
 ) {
   const workspaceItems: ShellNavItem<ConsoleWorkspaceId>[] = [
     {
@@ -61,7 +72,7 @@ export function buildConsoleNavigation(
     },
     {
       id: "groups",
-      label: t("权益组", "Entitlement groups"),
+      label: t("权益池", "Entitlement pools"),
       icon: <EntitlementIcon />,
     },
     {
@@ -87,8 +98,24 @@ export function buildConsoleNavigation(
       icon: <Settings size={17} aria-hidden="true" />,
     },
   ];
-  // The board header repeats the active rail label, nothing more.
+  const accountTitle = t("账户", "Account");
+  const signedIn = Boolean(account?.signedIn && account.displayName);
+  const accountItem: ShellNavItem<ConsoleWorkspaceId> = {
+    id: "account",
+    label: signedIn ? account!.displayName : t("未登录", "Signed out"),
+    ariaLabel: signedIn ? `${accountTitle}: ${account!.displayName}` : accountTitle,
+    icon: (
+      <AccountRailAvatar
+        signedIn={signedIn}
+        avatarUrl={account?.avatarUrl ?? ""}
+        avatarInitial={account?.avatarInitial ?? ""}
+      />
+    ),
+  };
   const activeWorkspaceLabel =
-    [...workspaceItems, ...utilityItems].find((item) => item.id === activeWorkspace)?.label ?? "";
-  return { workspaceItems, utilityItems, activeWorkspaceLabel };
+    activeWorkspace === "account"
+      ? accountTitle
+      : ([...workspaceItems, ...utilityItems].find((item) => item.id === activeWorkspace)?.label ??
+          "");
+  return { workspaceItems, utilityItems, accountItem, activeWorkspaceLabel };
 }

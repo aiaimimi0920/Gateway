@@ -11,18 +11,28 @@ type AppToastEntry = {
 
 type AppToastListener = (entry: AppToastEntry) => void;
 
+type AppToastDismissListener = (id: number) => void;
+
 const listeners = new Set<AppToastListener>();
+const dismissListeners = new Set<AppToastDismissListener>();
 let nextToastId = 1;
 
-export function pushAppToast(level: AppToastLevel, message: string): void {
+export function pushAppToast(level: AppToastLevel, message: string): number | null {
   const normalizedMessage = message.trim();
   if (!normalizedMessage) {
-    return;
+    return null;
   }
   const entry = { id: nextToastId, level, message: normalizedMessage };
   nextToastId += 1;
   for (const listener of listeners) {
     listener(entry);
+  }
+  return entry.id;
+}
+
+export function dismissAppToast(id: number): void {
+  for (const listener of dismissListeners) {
+    listener(id);
   }
 }
 
@@ -33,9 +43,14 @@ export function AppToastViewport() {
     const listener: AppToastListener = (entry) => {
       setEntries((current) => [...current, entry]);
     };
+    const onDismiss: AppToastDismissListener = (id) => {
+      setEntries((current) => current.filter((entry) => entry.id !== id));
+    };
     listeners.add(listener);
+    dismissListeners.add(onDismiss);
     return () => {
       listeners.delete(listener);
+      dismissListeners.delete(onDismiss);
     };
   }, []);
 

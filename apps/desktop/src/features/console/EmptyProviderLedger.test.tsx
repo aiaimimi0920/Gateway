@@ -32,8 +32,8 @@ it("shows the newly created empty provider and lets its account library add the 
   })} /></NeuroProvider>);
   expect(screen.queryByRole("heading", { name: "暂无账号" })).not.toBeInTheDocument();
   const user = userEvent.setup();
-  await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^nvidia/ }));
-  expect(screen.getByRole("switch", { name: "服务商调度" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /^nvidia/ }));
+  expect(screen.getByRole("switch", { name: /nvidia 服务商调度/ })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "添加账号" }));
   expect(onAddExplicit).toHaveBeenCalledExactlyOnceWith("nvidia");
 });

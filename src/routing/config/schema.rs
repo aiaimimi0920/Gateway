@@ -1,6 +1,7 @@
 //! Stable route-document and account-inventory serialization contracts.
 
 use super::*;
+use std::collections::BTreeMap;
 
 fn model_route_enabled_default() -> bool {
     true
@@ -34,6 +35,10 @@ pub struct ModelRoute {
         skip_serializing_if = "is_true"
     )]
     pub enabled: bool,
+    /// Optional target model tried when all direct provider candidates for this
+    /// route fail or have zero available accounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_model: Option<String>,
 }
 
 /// Model entry returned by `GET /v1/models`.
@@ -61,7 +66,15 @@ pub struct RouteConfigYaml {
     pub account_groups: Vec<AccountGroupYaml>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountGroupModelRuleYaml {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_provider_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_credential_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct AccountGroupYaml {
     pub id: String,
     pub name: String,
@@ -75,6 +88,24 @@ pub struct AccountGroupYaml {
     pub notes: Option<String>,
     #[serde(default)]
     pub provider_credential_ids: Vec<String>,
+    /// Whole-provider credential pools attached to this entitlement pool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub provider_ids: Vec<String>,
+    /// Accounts excluded from a whole-provider binding within this entitlement pool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_credential_ids: Vec<String>,
+    /// Credential pools disabled specifically within this entitlement pool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_provider_ids: Vec<String>,
+    /// Individual accounts disabled specifically within this entitlement pool.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_credential_ids: Vec<String>,
+    /// Models disallowed within this entitlement pool even when member accounts support them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_models: Vec<String>,
+    /// Per-model pool/account exclusions within this entitlement pool.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub model_rules: BTreeMap<String, AccountGroupModelRuleYaml>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

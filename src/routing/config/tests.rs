@@ -8,6 +8,7 @@ use crate::protocol::search_api::{
 use crate::routing::candidate::SEARCH_API_COMPATIBLE_ADAPTER;
 use serde_json::json;
 
+mod account_group_policies;
 mod account_groups;
 mod api_presets;
 mod browser_presets;
@@ -19,6 +20,7 @@ mod empty_pools;
 mod flowmusic;
 #[cfg(feature = "family-openai-compatible-official-api")]
 mod mimo;
+mod model_fallback;
 mod model_selection;
 mod probes;
 #[cfg(feature = "runtime-defaults")]

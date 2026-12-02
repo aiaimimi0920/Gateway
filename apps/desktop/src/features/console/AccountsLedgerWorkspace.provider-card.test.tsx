@@ -11,12 +11,11 @@ import {
 } from "./AccountsLedgerWorkspace.fixtures";
 
 async function chooseProvider(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
+  await user.click(screen.getByRole("button", { name: /Managed OpenAI/ }));
 }
 
 async function openSettings(user: ReturnType<typeof userEvent.setup>) {
-  await chooseProvider(user);
-  await user.click(screen.getByRole("button", { name: "服务商设置" }));
+  await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   return screen.getByRole("dialog", { name: "服务商设置" });
 }
 
@@ -24,8 +23,7 @@ describe("AccountsLedgerWorkspace heading", () => {
   it("leaves the page title and its actions to the shell header", () => {
     renderWorkspace(workspaceProps());
 
-    // The shell board header owns "凭据池" plus the 添加服务商 / 添加账号 actions now,
-    // so the workspace itself must not repeat them in a third command bar.
+    // Standalone workspace without shell callbacks does not fabricate top-level catalog buttons.
     expect(screen.queryByRole("heading", { name: "凭据池" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "添加服务商" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "添加账号" })).not.toBeInTheDocument();
@@ -35,15 +33,11 @@ describe("AccountsLedgerWorkspace heading", () => {
 });
 
 describe("AccountsLedgerWorkspace provider cards", () => {
-  it("selects a provider before exposing its lifecycle controls", async () => {
+  it("exposes provider settings in a modal and returns focus on Escape", async () => {
     const user = userEvent.setup();
     renderWorkspace(workspaceProps());
-    expect(screen.queryByRole("button", { name: "服务商设置" })).not.toBeInTheDocument();
-    await chooseProvider(user);
-    expect(screen.getByRole("heading", { name: "Managed OpenAI" })).toBeVisible();
-    expect(screen.getByRole("region", { name: "Managed OpenAI 统计" })).toHaveTextContent("1 / 30");
     expect(screen.queryByRole("switch", { name: /自动补号/ })).not.toBeInTheDocument();
-    const opener = screen.getByRole("button", { name: "服务商设置" });
+    const opener = screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ });
     await user.click(opener);
     expect(screen.getByRole("dialog", { name: "服务商设置" })).toBeVisible();
     expect(screen.getByRole("switch", { name: /Managed OpenAI 自动补号/ })).toBeVisible();
@@ -213,12 +207,10 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     const onRemoveProvider = vi.fn();
     const onRemove = vi.fn();
     renderWorkspace(workspaceProps({ onToggleDispatch, onRemoveProvider, onRemove }));
-    await chooseProvider(user);
-    await user.click(screen.getByRole("switch", { name: "服务商调度" }));
+    await user.click(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ }));
     expect(onToggleDispatch).toHaveBeenCalledWith("managed-provider", "acct-1", false);
-    expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
-    await user.click(screen.getByLabelText("更多操作"));
-    const remove = screen.getByRole("button", { name: "删除服务商" });
+    expect(screen.queryByRole("button", { name: /^编辑$/ })).not.toBeInTheDocument();
+    const remove = screen.getByRole("button", { name: "删除服务商 Managed OpenAI" });
     await user.click(remove);
     expect(screen.getByRole("alertdialog", { name: "确认删除凭据池" })).toBeInTheDocument();
     expect(onRemoveProvider).not.toHaveBeenCalled();
@@ -239,14 +231,11 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     const onOpenProviderSchedule = vi.fn();
     const onOpenModelMapping = vi.fn();
     renderWorkspace(workspaceProps({ pilotSections: [section], onOpenProviderSchedule, onOpenModelMapping }));
-    await chooseProvider(user);
-    expect(screen.getByRole("switch", { name: "服务商调度" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "测试" }));
+    expect(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: /测试 · Managed OpenAI/ }));
     expect(onOpenProviderSchedule).toHaveBeenCalledWith(section);
-    await user.click(screen.getByRole("button", { name: "模型映射" }));
+    await user.click(screen.getByRole("button", { name: /模型映射 · Managed OpenAI/ }));
     expect(onOpenModelMapping).toHaveBeenCalledWith(section);
-    await user.click(screen.getByLabelText("更多操作"));
-    expect(screen.getByRole("button", { name: "删除服务商" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: /Managed OpenAI 更多操作/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除服务商 Managed OpenAI" })).toBeEnabled();
   });
 });

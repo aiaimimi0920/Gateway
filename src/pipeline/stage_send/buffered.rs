@@ -266,6 +266,13 @@ pub(super) async fn send(
                     // Observe the real model first; only the public projection uses the caller alias.
                     json_resp["model"] =
                         pack::caller_visible_reply_model(&canonical_req, &model).into();
+                } else {
+                    model_fallback::project_json_reply_model(
+                        candidate,
+                        &canonical_req,
+                        &model,
+                        &mut json_resp,
+                    );
                 }
                 return Ok(PipelineOutput::Json(json_resp));
             }

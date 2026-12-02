@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConsoleRouteDocument } from "../../api/contracts";
+import { buildModelFallbackEdges, detectModelFallbackCycle } from "./modelFallbackChain";
 import { rewriteModelReferences } from "./modelRouteDraft";
 
 describe("model reference renaming", () => {
@@ -26,5 +27,41 @@ describe("model reference renaming", () => {
     expect(JSON.parse(JSON.stringify(provider.model_map))).toEqual({
       other: "other-upstream", ["__proto__"]: "upstream-model",
     });
+  });
+
+  it("rewrites or cleans up fallback_model references and detects direct, multi-hop, and alias cycles", () => {
+    const document: ConsoleRouteDocument = {
+      providers: [{ id: "p1" }],
+      model_routes: [
+        { pattern: "gpt-6.1-sol", provider_ids: ["p1"], fallback_model: "gpt-5.4" },
+        { pattern: "virtual-sol", provider_ids: [], fallback_model: "gpt-5.4" },
+      ],
+      aliases: {},
+    };
+    rewriteModelReferences(document, "gpt-5.4", "gpt-5.5");
+    expect(document.model_routes[0]).toMatchObject({ fallback_model: "gpt-5.5" });
+    expect(document.model_routes[1]).toMatchObject({ fallback_model: "gpt-5.5" });
+
+    rewriteModelReferences(document, "gpt-5.5", null);
+    expect(document.model_routes).toHaveLength(1);
+    expect(document.model_routes[0]).toEqual({ pattern: "gpt-6.1-sol", provider_ids: ["p1"] });
+
+    const edges = buildModelFallbackEdges(
+      [
+        { model: "gpt-6.1-sol", fallbackModel: "gpt-5.4" },
+        { model: "gpt-5.4", fallbackModel: "sol-alias" },
+      ],
+      { "sol-alias": "gpt-5.3-codex" },
+    );
+    expect(detectModelFallbackCycle(edges, "gpt-6.1-sol", "gpt-6.1-sol")).toEqual([
+      "gpt-6.1-sol",
+      "gpt-6.1-sol",
+    ]);
+    expect(
+      detectModelFallbackCycle(edges, "gpt-5.3-codex", "gpt-6.1-sol", {
+        "sol-alias": "gpt-5.3-codex",
+      }),
+    ).toEqual(["gpt-5.3-codex", "gpt-6.1-sol", "gpt-5.4", "sol-alias"]);
+    expect(detectModelFallbackCycle(edges, "gpt-5.3-codex", "o4-mini")).toBeNull();
   });
 });

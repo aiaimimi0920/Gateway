@@ -166,6 +166,7 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
                         adapter,
                         model_alias: Some(requested_model.to_string()),
                         upstream_model: row.upstream_model.clone(),
+                        model_fallback_hop: 0,
                         resolved_execution_mode: match provider_row.execution_mode.as_str() {
                             "browser_backed" => ProviderExecutionMode::BrowserBacked,
                             _ => ProviderExecutionMode::DirectHttp,
@@ -250,6 +251,7 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
                     adapter,
                     model_alias: Some(requested_model.to_string()),
                     upstream_model,
+                    model_fallback_hop: 0,
                     resolved_execution_mode: match provider_row.execution_mode.as_str() {
                         "browser_backed" => ProviderExecutionMode::BrowserBacked,
                         _ => ProviderExecutionMode::DirectHttp,

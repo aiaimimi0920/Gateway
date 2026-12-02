@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { NeuroProvider } from "@neuro/ui";
@@ -28,14 +28,28 @@ it("shows the summary preview and request filters without inventing missing metr
   expect(screen.getByRole("textbox", { name: "Request ID" })).toBeVisible();
   expect(props.onApplyRequestFilters).not.toHaveBeenCalled();
 });
-it("uses audited provider identity, shows missing accounts honestly, and preserves error detail", async () => {
+it("uses audited provider identity inline, reveals account and failure details on hover, and preserves drawer detail", async () => {
   const row = { ...operationsRequestFixture(), providerAccountId: "provider-a",
     routeTrace: { selectedCandidate: { providerLabel: "Recorded provider" }, realCredentialRef: "account-b", errorCode: "upstream_failed", attemptedProviderIds: ["provider-a", "provider-b"] },
     errorSummary: "Synthetic upstream timeout" };
   const user = userEvent.setup();
   render(<NeuroProvider><OperationsRequestTable rows={[row]} t={(_, en) => en} /></NeuroProvider>);
-  expect(screen.getByText("Recorded provider")).toBeVisible();
-  expect(screen.getByText("Account: account-b")).toBeVisible();
+  const providerCell = screen.getByText("Recorded provider");
+  expect(providerCell).toBeVisible();
+  expect(screen.queryByText("account-b")).not.toBeInTheDocument();
+  await user.hover(providerCell);
+  const providerTip = await screen.findByRole("tooltip");
+  expect(providerTip).toHaveTextContent("account-b");
+  expect(providerTip).toHaveTextContent("provider-a → provider-b");
+  await user.keyboard("{Escape}");
+  const failureCell = screen.getByText("× 429 Synthetic upstream timeout");
+  expect(failureCell).toBeVisible();
+  await user.hover(failureCell);
+  await waitFor(() => expect(screen.getByRole("tooltip")).toHaveTextContent("Failed (HTTP 429)"));
+  const failureTip = screen.getByRole("tooltip");
+  expect(failureTip).toHaveTextContent("upstream_failed");
+  expect(failureTip).toHaveTextContent("Synthetic upstream timeout");
+  await user.keyboard("{Escape}");
   await user.click(screen.getByRole("button", { name: `Request details: ${row.id}` }));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(screen.queryByText("AGENT")).not.toBeInTheDocument();

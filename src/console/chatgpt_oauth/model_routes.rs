@@ -18,6 +18,7 @@ pub(super) fn register(document: &mut RouteConfigYaml, provider: &str, models: &
                 provider_ids: vec![provider.to_owned()],
                 priority: 10,
                 enabled: true,
+                fallback_model: None,
             });
         }
     }

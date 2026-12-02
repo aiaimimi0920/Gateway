@@ -129,11 +129,15 @@ export function providerCard(name: RegExp) {
   return card as HTMLElement;
 }
 
-/** Open the current directory settings dialog without bypassing provider selection. */
+/** Open the current directory settings dialog from the provider tree row. */
 export async function openProviderSettings(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-  const directory = within(screen.getByRole("navigation", { name: "服务商目录" }));
-  await user.click(directory.getByRole("button", { name }));
-  await user.click(screen.getByRole("button", { name: "服务商设置" }));
+  const expandBtn = screen
+    .getAllByRole("button", { name })
+    .find((el) => el.classList.contains("nt-cp-expand-btn"));
+  expect(expandBtn).toBeDefined();
+  const row = expandBtn!.closest("tr");
+  expect(row).not.toBeNull();
+  await user.click(within(row as HTMLElement).getByRole("button", { name: /服务商设置/ }));
   return screen.getByRole("dialog", { name: "服务商设置" });
 }
 

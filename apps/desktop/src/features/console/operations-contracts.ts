@@ -83,6 +83,12 @@ export type OperationsWorkspaceProps = {
   requestFilters: OperationsRequestFilterDraft;
   onRequestFiltersChange: (next: OperationsRequestFilterDraft) => void;
   onApplyRequestFilters: () => void;
+  requestsTotalCount?: number | null;
+  requestPageLoading?: boolean;
+  onLoadRequestRange?: (
+    offset: number,
+    limit: number,
+  ) => Promise<ConsoleRequestAudit[] | null>;
   incidentBusyId: string | null;
   onAcknowledgeIncident: (incidentId: string) => void;
   onResolveIncident: (incidentId: string) => void;

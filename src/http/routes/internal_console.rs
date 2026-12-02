@@ -88,6 +88,7 @@ mod credential_secret;
 pub(crate) mod diagnostics;
 mod discovery;
 pub(crate) mod lan_sharing;
+pub(crate) mod naccount;
 pub(crate) mod proxy_settings;
 pub use credential_secret::reveal_credential_key;
 mod probes;

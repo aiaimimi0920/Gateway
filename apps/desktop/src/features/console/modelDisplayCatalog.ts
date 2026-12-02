@@ -135,6 +135,12 @@ export function cardModelDisplayName(model: string): string {
   return separator > 0 && separator < model.length - 1 ? model.slice(separator + 1) : model;
 }
 
+/** Classify a model ID into its display vendor/family bucket (`other` when unknown). */
+export function classifyModelCompany(model: string): { id: string; label: string } {
+  const rule = modelDisplayRule(model.trim());
+  return rule ? { id: rule.company.id, label: rule.company.label } : { id: "other", label: "other" };
+}
+
 /** Group only configured capabilities; display classification never adds models. */
 export function groupCardModels(models: readonly string[]): CardModelGroup[] {
   const groups = new Map<string, CardModelGroup>();

@@ -1,12 +1,16 @@
 import { Badge, Disclosure, EmptyState, Notice, Panel as Surface, type Tone } from "@neuro/ui";
 import { useEffect, useState, type ReactNode } from "react";
-import type { ConsoleSummaryBucket } from "../../api/contracts";
+import type { ConsoleRequestAudit, ConsoleSummaryBucket } from "../../api/contracts";
 import type {
   OperationsPanelState,
   TranslateFn,
 } from "./operations-contracts";
 
 export const PLACEHOLDER = "—";
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
 
 export function formatCount(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) {
@@ -20,6 +24,53 @@ export function formatUsd(value: number | null | undefined): string {
     return PLACEHOLDER;
   }
   return `$${value.toFixed(4)}`;
+}
+
+export function formatCostMicros(
+  costMicros: number | null | undefined,
+): string {
+  if (
+    costMicros === null ||
+    costMicros === undefined ||
+    !Number.isFinite(costMicros) ||
+    costMicros < 0
+  ) {
+    return PLACEHOLDER;
+  }
+  return `$${(costMicros / 1_000_000).toFixed(4)}`;
+}
+
+export function computeSpeedTps(
+  completionTokens: number | null | undefined,
+  durationMs: number | null | undefined,
+): number | null {
+  if (
+    typeof completionTokens !== "number" ||
+    typeof durationMs !== "number" ||
+    !Number.isFinite(completionTokens) ||
+    !Number.isFinite(durationMs) ||
+    completionTokens <= 0 ||
+    durationMs <= 0
+  ) {
+    return null;
+  }
+  return completionTokens / (durationMs / 1000);
+}
+
+export function formatSpeedTps(
+  completionTokens: number | null | undefined,
+  durationMs: number | null | undefined,
+): string {
+  const speed = computeSpeedTps(completionTokens, durationMs);
+  return speed === null ? PLACEHOLDER : speed.toFixed(1);
+}
+
+export function isRequestModelMismatch(
+  row: Pick<ConsoleRequestAudit, "requestedModel" | "resolvedModel">,
+): boolean {
+  const requested = row.requestedModel?.trim();
+  const resolved = row.resolvedModel?.trim();
+  return Boolean(requested && resolved && requested !== resolved);
 }
 
 /** Backend rates are already fractions of one, not percentages. */
@@ -43,6 +94,30 @@ export function formatTimestamp(value: string | null | undefined): string {
   }
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime()) ? value : parsed.toLocaleString();
+}
+
+/** Compact inline `HH:mm:ss` timestamp; full date is shown on hover. */
+export function formatTimeShort(value: string | null | undefined): string {
+  if (!value) {
+    return PLACEHOLDER;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  return `${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}:${pad2(parsed.getSeconds())}`;
+}
+
+/** Full `YYYY-MM-DD HH:mm:ss` timestamp for hover popovers and detail drawers. */
+export function formatTimestampFull(value: string | null | undefined): string {
+  if (!value) {
+    return PLACEHOLDER;
+  }
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  return `${parsed.getFullYear()}-${pad2(parsed.getMonth() + 1)}-${pad2(parsed.getDate())} ${pad2(parsed.getHours())}:${pad2(parsed.getMinutes())}:${pad2(parsed.getSeconds())}`;
 }
 
 export function formatText(value: string | null | undefined): string {

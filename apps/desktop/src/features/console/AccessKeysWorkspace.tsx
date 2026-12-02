@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Disclosure } from "@neuro/ui";
 
 import {
+  type AccessKeyBatchPatch,
   type AccessSectionId,
   type AccessKeysWorkspaceProps,
 } from "./accessKeysTypes";
@@ -28,6 +29,7 @@ export {
 export type {
   AccessAffinityDraft,
   AccessBundleDraft,
+  AccessKeyBatchPatch,
   AccessKeyDraft,
   AccessPanelState,
   AccessRevealedSecret,
@@ -57,6 +59,9 @@ export function AccessKeysWorkspace({
   onKeyLifecycle,
   onUpdateKey,
   onCopyKey,
+  onBatchDeleteKeys,
+  onBatchLifecycleKeys,
+  onBatchUpdateKeys,
   bundleDraft,
   onBundleDraftChange,
   onCreateBundle,
@@ -129,6 +134,9 @@ export function AccessKeysWorkspace({
         onRotateKey={onRotateKey}
         onUpdateKey={onUpdateKey}
         onCopyKey={onCopyKey}
+        onBatchDeleteKeys={onBatchDeleteKeys}
+        onBatchLifecycleKeys={onBatchLifecycleKeys}
+        onBatchUpdateKeys={onBatchUpdateKeys}
         t={t}
       />
       {catalog.data?.storageMode !== "local" ? (

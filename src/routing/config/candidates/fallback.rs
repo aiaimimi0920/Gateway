@@ -9,6 +9,7 @@ pub(super) fn provider_candidates(
     allowed: Option<&HashSet<String>>,
     admission: Admission<'_>,
     preferred: Option<&str>,
+    rotate_first: bool,
 ) -> Vec<RouteCandidate> {
     let mut result = Vec::new();
     let mut selected = HashSet::new();
@@ -41,7 +42,7 @@ pub(super) fn provider_candidates(
             priority,
             allowed,
             Some(&admit),
-            result.is_empty(),
+            result.is_empty() && rotate_first,
         ) else {
             break;
         };

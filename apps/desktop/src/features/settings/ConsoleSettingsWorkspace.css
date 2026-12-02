@@ -1,11 +1,8 @@
-.nt-settings-workspace { min-width: 0; width: 100%; container: settings / inline-size; }
+.nt-settings-workspace { flex: 0 0 auto; align-self: flex-start; min-width: 0; width: 100%; container: settings / inline-size; }
 .nt-settings-navigation-root { display: contents; }
-.nt-settings-workspace__content { min-width: 0; padding: 0 10px 24px; }
+.nt-settings-workspace__content { flex: 0 0 auto; min-width: 0; padding: 0; }
 /* Security starts with its own compact toolbar; do not stack another top inset. */
 .nt-settings-workspace__content.nt-settings-workspace__content--security { padding-top: 0; }
 .nt-settings-tabs { min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
 .nt-settings-tabs svg { flex-shrink: 0; }
 .nt-settings-native-shell .nt-stage { padding-top: 0; }
-@media (max-width: 700px) {
-  .nt-settings-workspace__content { padding: 0 0 24px; }
-}

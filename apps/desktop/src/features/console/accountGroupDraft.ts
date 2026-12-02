@@ -1,6 +1,7 @@
 import type { ConsoleRouteDocument } from "../../api/contracts";
+import type { AccountGroupModelRule } from "./accountCatalogTypes";
 import { isRecord } from "./routeDocument";
-import { routeAccountGroupsFromDocument } from "./routeAccountCatalog";
+import { readStringArray, routeAccountGroupsFromDocument } from "./routeAccountCatalog";
 
 export type AccountGroupDraftRow = {
   id: string;
@@ -11,11 +12,43 @@ export type AccountGroupDraftRow = {
   enabled: boolean;
   notes: string;
   providerCredentialIds: string[];
+  providerIds: string[];
+  excludedCredentialIds: string[];
+  disabledProviderIds: string[];
+  disabledCredentialIds: string[];
+  disabledModels: string[];
+  modelRules: Record<string, AccountGroupModelRule>;
 };
 
-export type AccountGroupCreateValue = Omit<AccountGroupDraftRow, "id" | "providerCredentialIds"> & {
+export type AccountGroupCreateValue = Omit<
+  AccountGroupDraftRow,
+  | "id"
+  | "providerCredentialIds"
+  | "providerIds"
+  | "excludedCredentialIds"
+  | "disabledProviderIds"
+  | "disabledCredentialIds"
+  | "disabledModels"
+  | "modelRules"
+> & {
   providerCredentialIds?: string[];
+  providerIds?: string[];
 };
+
+export function readAccountGroupModelRules(value: unknown): Record<string, AccountGroupModelRule> {
+  if (!isRecord(value)) return {};
+  const rules: Record<string, AccountGroupModelRule> = {};
+  for (const [rawModel, rawRule] of Object.entries(value)) {
+    const model = rawModel.trim();
+    if (!model || !isRecord(rawRule)) continue;
+    const disabledProviderIds = readStringArray(rawRule.disabled_provider_ids);
+    const disabledCredentialIds = readStringArray(rawRule.disabled_credential_ids);
+    if (disabledProviderIds.length > 0 || disabledCredentialIds.length > 0) {
+      rules[model] = { disabledProviderIds, disabledCredentialIds };
+    }
+  }
+  return rules;
+}
 
 export function accountGroupCreateValidation(
   value: AccountGroupCreateValue,
@@ -41,12 +74,28 @@ export function createAccountGroupDraftRow(
     enabled: overrides.enabled ?? true,
     notes: overrides.notes ?? "",
     providerCredentialIds: overrides.providerCredentialIds ?? [],
+    providerIds: overrides.providerIds ?? [],
+    excludedCredentialIds: overrides.excludedCredentialIds ?? [],
+    disabledProviderIds: overrides.disabledProviderIds ?? [],
+    disabledCredentialIds: overrides.disabledCredentialIds ?? [],
+    disabledModels: overrides.disabledModels ?? [],
+    modelRules: overrides.modelRules ?? {},
   };
 }
 
 export function accountGroupDraftRowsFromDocument(
   document: ConsoleRouteDocument,
 ): AccountGroupDraftRow[] {
+  const rawGroups = Array.isArray((document as Record<string, unknown>).account_groups)
+    ? ((document as Record<string, unknown>).account_groups as unknown[])
+    : [];
+  const rawExplicitCredsById = new Map<string, string[]>();
+  for (const entry of rawGroups) {
+    if (isRecord(entry) && typeof entry.id === "string" && entry.id.trim()) {
+      rawExplicitCredsById.set(entry.id.trim(), readStringArray(entry.provider_credential_ids));
+    }
+  }
+
   return routeAccountGroupsFromDocument(document).map((group) =>
     createAccountGroupDraftRow({
       groupId: group.id,
@@ -55,7 +104,18 @@ export function accountGroupDraftRowsFromDocument(
       billingMultiplier: String(group.billingMultiplier),
       enabled: group.enabled,
       notes: group.notes ?? "",
-      providerCredentialIds: group.providerCredentialIds,
+      // Preserve raw explicit credentials on custom groups so whole-pool `providerIds`
+      // never flatten into static credential arrays on subsequent saves.
+      providerCredentialIds:
+        group.id !== "default" && rawExplicitCredsById.has(group.id)
+          ? rawExplicitCredsById.get(group.id)!
+          : group.providerCredentialIds,
+      providerIds: group.providerIds ?? [],
+      excludedCredentialIds: group.excludedCredentialIds ?? [],
+      disabledProviderIds: group.disabledProviderIds ?? [],
+      disabledCredentialIds: group.disabledCredentialIds ?? [],
+      disabledModels: group.disabledModels ?? [],
+      modelRules: group.modelRules ?? {},
     }),
   );
 }
@@ -72,17 +132,29 @@ export function parseAccountGroupBillingMultiplier(value: string): number | null
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
-export function accountGroupDraftHasInput(row: AccountGroupDraftRow): boolean {
+export type AccountGroupDraftInputLike = Pick<
+  AccountGroupDraftRow,
+  "groupId" | "name" | "description" | "notes" | "providerCredentialIds"
+> &
+  Partial<AccountGroupDraftRow>;
+
+export function accountGroupDraftHasInput(row: AccountGroupDraftInputLike): boolean {
   return (
     row.groupId.trim().length > 0 ||
     row.name.trim().length > 0 ||
     row.description.trim().length > 0 ||
     row.notes.trim().length > 0 ||
-    row.providerCredentialIds.length > 0
+    row.providerCredentialIds.length > 0 ||
+    (row.providerIds?.length ?? 0) > 0 ||
+    (row.excludedCredentialIds?.length ?? 0) > 0 ||
+    (row.disabledProviderIds?.length ?? 0) > 0 ||
+    (row.disabledCredentialIds?.length ?? 0) > 0 ||
+    (row.disabledModels?.length ?? 0) > 0 ||
+    Object.keys(row.modelRules ?? {}).length > 0
   );
 }
 
-export function accountGroupDraftNeedsId(row: AccountGroupDraftRow): boolean {
+export function accountGroupDraftNeedsId(row: AccountGroupDraftInputLike): boolean {
   return accountGroupDraftHasInput(row) && row.groupId.trim().length === 0;
 }
 
@@ -101,7 +173,8 @@ export function documentHasIncompleteAccountGroup(document: ConsoleRouteDocument
       (typeof entry.name === "string" && entry.name.trim().length > 0) ||
       (typeof entry.description === "string" && entry.description.trim().length > 0) ||
       (typeof entry.notes === "string" && entry.notes.trim().length > 0) ||
-      (Array.isArray(entry.provider_credential_ids) && entry.provider_credential_ids.length > 0);
+      (Array.isArray(entry.provider_credential_ids) && entry.provider_credential_ids.length > 0) ||
+      (Array.isArray(entry.provider_ids) && entry.provider_ids.length > 0);
     return hasInput && groupId.length === 0;
   });
 }

@@ -44,20 +44,23 @@ export function ProviderConnectionSettings({ providerId, document, locked, pendi
       setDraft(null); setValidation(null); setSubmitted(true);
     }
   };
-  return <form className="nt-provider-connection" aria-label={t("服务商信息", "Provider details")} onSubmit={save} noValidate>
-    <div className="nt-provider-connection__fields">
+  return <form className="nt-provider-connection nt-dlg-sheet" aria-label={t("服务商信息", "Provider details")} onSubmit={save} noValidate>
+    <div className="nt-catalog-sheet-row">
       <Field label={t("服务商名称", "Provider name")}><Input compact value={value.label} disabled={locked} maxLength={256}
         onChange={event => change("label", event.target.value)} /></Field>
-      {provider.preset !== "cloudflare-workers-ai" && <Field label={t("目标网址", "Target URL")}><Input compact type="url" value={value.baseUrl} readOnly={!editableTarget} disabled={locked}
-        placeholder="https://api.example.com/v1" onChange={event => change("baseUrl", event.target.value)} /></Field>}
     </div>
-    <div className="nt-provider-connection__actions">
-      <span role="status">{submitted ? error ? t("保存失败", "Save failed") : pending ? t("正在保存…", "Saving…") : t("已保存", "Saved")
-        : !editableTarget ? t("此接入的目标由专用配置管理", "This integration manages its target separately") : ""}</span>
-      {(changed || stale) && <Button compact type="button" disabled={locked} onClick={reset}>{t("取消修改", "Cancel changes")}</Button>}
-      {submitted && error && pending ? <Button compact type="button" disabled={locked} onClick={onRetry}>{t("重试保存", "Retry save")}</Button> : null}
-      <Button compact type="submit" variant="primary" disabled={locked || !changed || stale}>{t("保存", "Save")}</Button>
+    {provider.preset !== "cloudflare-workers-ai" && <div className="nt-catalog-sheet-row">
+      <Field label={t("目标网址", "Target URL")}><Input compact type="url" value={value.baseUrl} readOnly={!editableTarget} disabled={locked}
+        placeholder="https://api.example.com/v1" onChange={event => change("baseUrl", event.target.value)} /></Field>
+    </div>}
+    <div className="nt-dlg-row nt-provider-connection__actions">
+      <span role="status" className="n-muted">{submitted ? error ? t("保存失败", "Save failed") : pending ? t("正在保存…", "Saving…") : t("已保存", "Saved") : ""}</span>
+      <div className="nt-dlg-ctrl">
+        {(changed || stale) && <Button compact type="button" disabled={locked} onClick={reset}>{t("取消修改", "Cancel changes")}</Button>}
+        {submitted && error && pending ? <Button compact type="button" disabled={locked} onClick={onRetry}>{t("重试保存", "Retry save")}</Button> : null}
+        <Button compact type="submit" variant="primary" disabled={locked || !changed || stale}>{t("保存", "Save")}</Button>
+      </div>
     </div>
-    {validation || stale || (submitted && error) ? <Notice tone="danger">{validation ?? (stale ? t("配置已变化，请取消修改后重试。", "Configuration changed. Cancel these edits and retry.") : error)}</Notice> : null}
+    {validation || stale || (submitted && error) ? <div style={{ padding: "8px 12px" }}><Notice tone="danger">{validation ?? (stale ? t("配置已变化，请取消修改后重试。", "Configuration changed. Cancel these edits and retry.") : error)}</Notice></div> : null}
   </form>;
 }

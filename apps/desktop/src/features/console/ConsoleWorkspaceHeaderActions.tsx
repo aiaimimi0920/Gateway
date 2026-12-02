@@ -63,7 +63,7 @@ export function ConsoleWorkspaceHeaderActions({
       </>
     ) : activeWorkspace === "groups" ? (
       <>
-        <Button variant="primary"
+        <Button variant="primary" compact
           disabled={editorLocked}
           onClick={() => addAccountGroupRow()}
         >
@@ -72,13 +72,13 @@ export function ConsoleWorkspaceHeaderActions({
       </>
     ) : activeWorkspace === "models" ? (
       <>
-        <Button variant="primary"
+        {draftAutosaveStatus}
+        <Button variant="primary" compact
           disabled={editorLocked || modelPoolDialogProviderOptions.length === 0}
           onClick={openAddModelDialog}
         >
           {t("添加模型", "Add model")}
         </Button>
-        {draftAutosaveStatus}
       </>
     ) : null;
 

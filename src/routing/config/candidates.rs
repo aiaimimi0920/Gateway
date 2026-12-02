@@ -27,7 +27,16 @@ pub(super) fn resolve_candidates_inner_with_account_filter(
     model: Option<&str>,
     allowed_account_ids: Option<&HashSet<String>>,
 ) -> Vec<RouteCandidate> {
-    resolve_candidates_with_authorization(guard, model, allowed_account_ids).candidates
+    model_fallback::resolve_candidates_with_model_fallback(
+        guard,
+        model,
+        None,
+        allowed_account_ids,
+        None,
+        false,
+        None,
+    )
+    .candidates
 }
 
 pub(super) fn resolve_candidates_with_authorization(
@@ -35,7 +44,15 @@ pub(super) fn resolve_candidates_with_authorization(
     model: Option<&str>,
     allowed_account_ids: Option<&HashSet<String>>,
 ) -> CandidateResolution {
-    resolve_candidates_filtered(guard, model, allowed_account_ids, None, false, None)
+    model_fallback::resolve_candidates_with_model_fallback(
+        guard,
+        model,
+        None,
+        allowed_account_ids,
+        None,
+        false,
+        None,
+    )
 }
 
 pub(super) type Admission<'a> = Option<&'a dyn Fn(&str, &str, &str) -> bool>;
@@ -47,6 +64,26 @@ pub(super) fn resolve_candidates_filtered(
     admission: Admission<'_>,
     authorized_group_fallback: bool,
     preferred: Option<&(String, String)>,
+) -> CandidateResolution {
+    resolve_candidates_filtered_with_rotation(
+        guard,
+        model,
+        allowed_account_ids,
+        admission,
+        authorized_group_fallback,
+        preferred,
+        true,
+    )
+}
+
+pub(super) fn resolve_candidates_filtered_with_rotation(
+    guard: &RouteConfigInner,
+    model: Option<&str>,
+    allowed_account_ids: Option<&HashSet<String>>,
+    admission: Admission<'_>,
+    authorized_group_fallback: bool,
+    preferred: Option<&(String, String)>,
+    rotate_first: bool,
 ) -> CandidateResolution {
     let mut explicit_provider_ids: Option<Vec<String>> = None;
 
@@ -231,6 +268,7 @@ pub(super) fn resolve_candidates_filtered(
                         preferred
                             .filter(|(id, _)| id == &provider.id)
                             .map(|(_, credential)| credential.as_str()),
+                        rotate_first,
                     )
                 })
         })
