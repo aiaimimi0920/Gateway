@@ -83,7 +83,7 @@ pub fn load_gateway_desktop_preferences(app: AppHandle) -> Result<Snapshot, Stri
 pub fn save_gateway_desktop_preferences(
     app: AppHandle,
     settings: Preferences,
-    autostart: bool,
+    autostart: Option<bool>,
 ) -> Result<Snapshot, String> {
     validate(&settings)?;
     let state = app.state::<SettingsState>();
@@ -92,6 +92,7 @@ pub fn save_gateway_desktop_preferences(
         return Err("Gateway tray is unavailable; close behavior was not changed".into());
     }
     let previous = crate::autostart::enabled()?;
+    let autostart = autostart.unwrap_or(previous);
     let path = crate::paths::gateway_app_dir()?.join("desktop-settings.json");
     let startup_changed = previous != autostart;
     if startup_changed {

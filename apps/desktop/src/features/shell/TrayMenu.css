@@ -1,0 +1,16 @@
+.gateway-tray-menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  padding: 5px;
+  height: 100vh;
+  overflow: auto;
+  border: 1px solid var(--n-line);
+  background: var(--n-panel);
+  color: var(--n-text);
+}
+.gateway-tray-menu button { flex: 0 0 32px; justify-content: flex-start; gap: 9px; width: 100%; }
+.gateway-tray-menu button:focus-visible { outline: 1px solid var(--n-signal); outline-offset: -2px; }
+.gateway-tray-menu button svg { width: 15px; height: 15px; }
+.gateway-tray-menu .tray-end { margin-inline-start: auto; }
+.gateway-tray-menu small { font-size: 11px; }

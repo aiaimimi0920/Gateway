@@ -39,10 +39,13 @@ if (!rootElement) {
 
 const target = typeof __GATEWAY_UI_TARGET__ === "undefined" ? "web" : __GATEWAY_UI_TARGET__;
 const embeddedSettings = target === "tauri" ? window.__GATEWAY_EMBEDDED_SETTINGS__ : undefined;
+const tray = target === "tauri" && window.__GATEWAY_TRAY__ === true;
+const TrayMenu = React.lazy(() => import("./features/shell/TrayMenu"));
 initializeDisplayPreferences();
 
 createRoot(rootElement).render(
   <React.StrictMode>
+    {tray ? <Suspense fallback={null}><TrayMenu /></Suspense> : <>
     <UiThemeProvider initialMode={embeddedSettings?.theme}>
       <UiLocaleProvider initialLocale={embeddedSettings?.locale}>
         {!embeddedSettings && <DesktopWindowChrome />}
@@ -69,5 +72,6 @@ createRoot(rootElement).render(
         <AppToastViewport />
       </UiLocaleProvider>
     </UiThemeProvider>
+    </>}
   </React.StrictMode>,
 );

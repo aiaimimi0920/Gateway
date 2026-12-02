@@ -1,5 +1,4 @@
 use tauri::{
-    menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager,
 };
@@ -15,42 +14,33 @@ pub fn restore(app: &AppHandle) {
     }
 }
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
-    let show = MenuItem::with_id(
-        app,
-        "gateway-show",
-        "打开 Gateway / Open",
-        true,
-        None::<&str>,
-    )?;
-    let settings = MenuItem::with_id(
-        app,
-        "gateway-settings",
-        "设置 / Settings",
-        true,
-        None::<&str>,
-    )?;
-    let quit = MenuItem::with_id(app, "gateway-exit", "退出 / Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show, &settings, &quit])?;
     let mut tray = TrayIconBuilder::with_id("gateway-tray")
         .tooltip("Neuro Gateway")
-        .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id.as_ref() {
-            "gateway-show" => restore(app),
-            "gateway-settings" => crate::connection::window::show_settings(app),
-            "gateway-exit" => app.exit(0),
-            _ => {}
-        })
         .on_tray_icon_event(|tray, event| {
-            if matches!(
-                event,
-                TrayIconEvent::Click {
-                    button: MouseButton::Left,
-                    button_state: MouseButtonState::Up,
-                    ..
+            if let TrayIconEvent::Click {
+                button,
+                button_state: MouseButtonState::Up,
+                position,
+                ..
+            } = event
+            {
+                match button {
+                    MouseButton::Left => restore(tray.app_handle()),
+                    MouseButton::Right => {
+                        let app = tray.app_handle().clone();
+                        // WebView2 window creation must not block its own event handler.
+                        tauri::async_runtime::spawn_blocking(move || {
+                            static OPENING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+                            if let Ok(_guard) = OPENING.try_lock() {
+                                if let Err(error) = crate::tray_popup::show(&app, position) {
+                                    eprintln!("Gateway tray popup unavailable: {error}");
+                                }
+                            }
+                        });
+                    }
+                    _ => {}
                 }
-            ) {
-                restore(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {

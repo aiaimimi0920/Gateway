@@ -17,7 +17,12 @@ export function useDesktopPreferences() {
     mounted.current = true;
     void invoke<DesktopPreferences>("load_gateway_desktop_preferences").then(result => { if (active) setValue(result); })
       .catch(() => { if (active) setFailed(true); });
-    return () => { active = false; mounted.current = false; };
+    const onAutostart = (event: Event) => {
+      const autostart = (event as CustomEvent).detail;
+      if (typeof autostart === "boolean") setValue(current => current && { ...current, autostart });
+    };
+    window.addEventListener("gateway:autostart", onAutostart);
+    return () => { active = false; mounted.current = false; window.removeEventListener("gateway:autostart", onAutostart); };
   }, []);
   const update = async (patch: Partial<DesktopPreferences>) => {
     if (!value || inFlight.current) return;
@@ -25,7 +30,7 @@ export function useDesktopPreferences() {
     inFlight.current = true; setPending(true); setFailed(false);
     try {
       const saved = await invoke<DesktopPreferences>("save_gateway_desktop_preferences", {
-        settings: { closeBehavior: next.closeBehavior, sleepMode: next.sleepMode, retentionDays: next.retentionDays, logLimitMb: next.logLimitMb }, autostart: next.autostart,
+        settings: { closeBehavior: next.closeBehavior, sleepMode: next.sleepMode, retentionDays: next.retentionDays, logLimitMb: next.logLimitMb }, autostart: patch.autostart,
       });
       if (mounted.current) setValue(saved);
     } catch { if (mounted.current) setFailed(true); }

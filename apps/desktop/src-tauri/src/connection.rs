@@ -128,6 +128,13 @@ pub(crate) fn acknowledge_external_update() -> Result<(), String> {
 }
 
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if window.label() == crate::tray_popup::LABEL {
+        if matches!(event, tauri::WindowEvent::Focused(false)) {
+            let _ = window.hide();
+        }
+        // Closing the transient menu must never run the application's exit policy.
+        return;
+    }
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         if crate::desktop_settings::minimize_to_tray(window.app_handle()) {
             api.prevent_close();
