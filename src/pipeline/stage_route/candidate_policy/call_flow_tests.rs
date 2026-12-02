@@ -26,6 +26,7 @@ fn candidate(id: &str, adapter: &str, flow: Option<Value>) -> RouteCandidate {
         .into()],
         model_alias: Some("fixture".into()),
         upstream_model: Some("fixture".into()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 1,
         weight: 1,

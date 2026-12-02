@@ -1,5 +1,7 @@
 //! Document identity, cross-reference and alias diagnostics retain their stable order.
 
+mod account_groups;
+mod model_routes;
 mod test_policies;
 mod urls;
 
@@ -295,101 +297,20 @@ pub(super) fn collect_document_diagnostics(document: &RouteConfigYaml) -> RouteC
         .iter()
         .map(|provider| provider.id.as_str())
         .collect();
-    for (route_index, route) in document.model_routes.iter().enumerate() {
-        let route_path = format!("/model_routes/{route_index}");
-        if route.pattern.trim().is_empty() {
-            diagnostics.push_error(
-                "route_pattern_empty",
-                format!("{route_path}/pattern"),
-                "route pattern must not be empty",
-            );
-        }
-        if route.provider_ids.is_empty() {
-            diagnostics.push_error(
-                "route_provider_ids_empty",
-                format!("{route_path}/provider_ids"),
-                "route must reference at least one provider",
-            );
-        }
-        for (provider_index, provider_id) in route.provider_ids.iter().enumerate() {
-            if !known_providers.contains(provider_id.as_str()) {
-                diagnostics.push_error(
-                    "route_provider_unknown",
-                    format!("{route_path}/provider_ids/{provider_index}"),
-                    format!("route references unknown provider '{provider_id}'"),
-                );
-            }
-        }
-    }
+    model_routes::validate_model_routes(
+        &document.model_routes,
+        &document.aliases,
+        &known_providers,
+        &mut diagnostics,
+    );
 
-    let mut account_group_ids = HashMap::<&str, usize>::new();
-    for (group_index, group) in document.account_groups.iter().enumerate() {
-        let group_path = format!("/account_groups/{group_index}");
-        let group_id = group.id.trim();
-        if group_id.is_empty() {
-            diagnostics.push_error(
-                "account_group_id_empty",
-                format!("{group_path}/id"),
-                "account group ID must not be empty",
-            );
-        } else if let Some(first_index) = account_group_ids.insert(group_id, group_index) {
-            diagnostics.push_error(
-                "account_group_id_duplicate",
-                format!("{group_path}/id"),
-                format!(
-                    "account group ID '{group_id}' duplicates /account_groups/{first_index}/id"
-                ),
-            );
-        }
-
-        if group.name.trim().is_empty() {
-            diagnostics.push_error(
-                "account_group_name_empty",
-                format!("{group_path}/name"),
-                "account group name must not be empty",
-            );
-        }
-
-        if let Some(multiplier) = group.billing_multiplier {
-            if !multiplier.is_finite() || multiplier < 0.0 {
-                diagnostics.push_error(
-                    "account_group_billing_multiplier_invalid",
-                    format!("{group_path}/billing_multiplier"),
-                    "account group billing multiplier must be a finite number greater than or equal to 0",
-                );
-            }
-        }
-
-        let mut member_ids = HashSet::<&str>::new();
-        for (member_index, member_id) in group.provider_credential_ids.iter().enumerate() {
-            let member_path = format!("{group_path}/provider_credential_ids/{member_index}");
-            let trimmed_member_id = member_id.trim();
-            if trimmed_member_id.is_empty() {
-                diagnostics.push_error(
-                    "account_group_member_empty",
-                    member_path,
-                    "account group member ID must not be empty",
-                );
-                continue;
-            }
-            if !member_ids.insert(trimmed_member_id) {
-                diagnostics.push_error(
-                    "account_group_member_duplicate",
-                    member_path.clone(),
-                    format!(
-                        "account group member '{trimmed_member_id}' is duplicated within the same group"
-                    ),
-                );
-            }
-            if !account_ids.contains_key(trimmed_member_id) {
-                diagnostics.push_error(
-                    "account_group_member_unknown",
-                    member_path,
-                    format!("account group references unknown account '{trimmed_member_id}'"),
-                );
-            }
-        }
-    }
+    let known_account_set: HashSet<&str> = account_ids.keys().map(String::as_str).collect();
+    account_groups::validate_account_groups(
+        &document.account_groups,
+        &known_providers,
+        &known_account_set,
+        &mut diagnostics,
+    );
 
     collect_alias_diagnostics(&document.aliases, &mut diagnostics);
     for (_normalized, _first_key, second_key, targets) in

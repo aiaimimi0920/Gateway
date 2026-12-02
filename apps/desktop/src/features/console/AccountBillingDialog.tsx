@@ -133,8 +133,7 @@ export function AccountBillingDialog({
           void save();
         }}
       >
-        <Field label={t("账户倍率", "Account multiplier")}
-          description={t("留空恢复默认 1；只影响新请求。", "Leave blank for default 1; applies to new requests only.")}>
+        <Field label={t("账户倍率", "Account multiplier")}>
           <Input
             value={value}
             disabled={disabled}

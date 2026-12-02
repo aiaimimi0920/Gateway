@@ -31,7 +31,7 @@ pub use prompt_cache::{
 pub use provider_routing::{
     get_provider_routing_anomaly_report, summarize_provider_routing_analysis,
 };
-pub use queries::{get_request_audit, list_request_audits};
+pub use queries::{get_request_audit, list_request_audits, list_request_audits_page};
 pub use summary::{summarize_request_audit_rows, summarize_request_audits};
 
 use filters::{non_empty, parse_request_audit_created_range, push_request_audit_filters};

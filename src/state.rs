@@ -58,6 +58,7 @@ pub struct GatewayLifecycleState {
     pub(crate) quick_oauth: Arc<crate::console::quick_oauth::Registry>,
     pub(crate) freebuff_login: Arc<crate::console::freebuff_login::Registry>,
     pub(crate) freebuff_purchases: Arc<crate::console::freebuff_purchase::Registry>,
+    pub(crate) naccount: Arc<crate::naccount::NAccountRuntime>,
     draining: AtomicBool,
     active_requests: AtomicUsize,
     drain_started_at: RwLock<Option<String>>,
@@ -74,6 +75,7 @@ impl GatewayLifecycleState {
             self.cursor_remote.close();
             self.accio_db_refresh_stop.request(reason);
             self.freebuff_purchases.close();
+            self.naccount.close();
             *self.drain_started_at.write() = Some(
                 OffsetDateTime::now_utc()
                     .format(&time::format_description::well_known::Rfc3339)

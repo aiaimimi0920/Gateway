@@ -69,6 +69,10 @@ export function AccountsLedgerWorkspace(props: AccountsLedgerWorkspaceProps) {
     onRefreshDiscovery,
   } = props;
   const poolView = props.poolView ?? { query: "", sort: "default" as const };
+  const allProviderEntries = useMemo(
+    () => providerPoolEntries(pilotSections, { query: "", sort: poolView.sort }),
+    [pilotSections, poolView.sort],
+  );
   const providerEntries = useMemo(
     () => providerPoolEntries(pilotSections, poolView),
     [pilotSections, poolView.query, poolView.sort, poolView.accessKinds],
@@ -201,8 +205,13 @@ export function AccountsLedgerWorkspace(props: AccountsLedgerWorkspaceProps) {
   return (
     <div className="nt-stack">
       {notice}
-      <CredentialDirectory entries={providerEntries} props={props}
-        renderAccount={renderProviderAccountCard} onRemove={setPendingProviderRemoval}
+      <CredentialDirectory
+        entries={providerEntries}
+        allEntries={allProviderEntries}
+        props={props}
+        renderAccount={renderProviderAccountCard}
+        onRemove={setPendingProviderRemoval}
+        onRequestAccountRemoval={requestCredentialRemoval}
         renderSettings={({ section, snapshot }) => <>{props.renderProviderDetails?.(section)}{renderProviderLifecycleBack({
           section, active: true, discardEdits: props.discardLifecycleDrafts,
           availableCount: snapshot.availablePoolCount,

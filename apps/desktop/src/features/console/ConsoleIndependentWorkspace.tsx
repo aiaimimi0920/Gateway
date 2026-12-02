@@ -1,3 +1,5 @@
+import { ConsoleAccountWorkspace } from "../account/ConsoleAccountWorkspace";
+import type { useNAccountSession } from "../account/useNAccountSession";
 import { ConsoleSettingsWorkspace } from "../settings/ConsoleSettingsWorkspace";
 import { OperationsWorkspace } from "./OperationsWorkspace";
 import { AccessKeysWorkspace } from "./AccessKeysWorkspace";
@@ -6,10 +8,11 @@ import type { useAccessData } from "./useAccessData";
 import type { OperationsListView } from "./operationsListView";
 
 type ConsoleIndependentWorkspaceProps = {
-  activeWorkspace: "operations" | "access" | "settings";
+  activeWorkspace: "operations" | "access" | "settings" | "account";
   operations: ReturnType<typeof useOperationsData>;
   operationsView?: OperationsListView;
   access: ReturnType<typeof useAccessData>;
+  accountSession: ReturnType<typeof useNAccountSession>;
   editorLocked: boolean;
   t: (zh: string, en: string) => string;
 };
@@ -19,6 +22,7 @@ export function ConsoleIndependentWorkspace({
   operations,
   operationsView,
   access,
+  accountSession,
   editorLocked,
   t,
 }: ConsoleIndependentWorkspaceProps) {
@@ -50,6 +54,9 @@ export function ConsoleIndependentWorkspace({
         requestFilters={operations.requestFilters}
         onRequestFiltersChange={operations.setRequestFilters}
         onApplyRequestFilters={operations.applyRequestFilters}
+        requestsTotalCount={operations.requestsTotalCount}
+        requestPageLoading={operations.requestPageLoading}
+        onLoadRequestRange={operations.loadRequestRange}
         incidentBusyId={operations.incidentBusyId}
         onAcknowledgeIncident={operations.acknowledgeIncident}
         onResolveIncident={operations.resolveIncident}
@@ -75,6 +82,9 @@ export function ConsoleIndependentWorkspace({
         onKeyLifecycle={access.keyLifecycle}
         onUpdateKey={access.updateKey}
         onCopyKey={access.copyKey}
+        onBatchDeleteKeys={access.batchDeleteKeys}
+        onBatchLifecycleKeys={access.batchLifecycleKeys}
+        onBatchUpdateKeys={access.batchUpdateKeys}
         bundleDraft={access.bundleDraft}
         onBundleDraftChange={access.setBundleDraft}
         onCreateBundle={access.createBundle}
@@ -104,6 +114,9 @@ export function ConsoleIndependentWorkspace({
         credentialNotice={access.credentialNotice}
       />
     );
+  }
+  if (activeWorkspace === "account") {
+    return <ConsoleAccountWorkspace session={accountSession} />;
   }
   return <ConsoleSettingsWorkspace />;
 }

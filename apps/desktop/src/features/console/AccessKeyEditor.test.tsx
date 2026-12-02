@@ -90,9 +90,8 @@ describe("API Key editing and copying", () => {
       within(dialog).getByRole("textbox", { name: "名称" }),
       "limited",
     );
-    await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "额度限制" }),
-      "token_prepaid",
+    await user.click(
+      within(dialog).getByRole("radio", { name: "Token 总量" }),
     );
     const create = within(dialog).getByRole("button", { name: "创建 API Key" });
     expect(create).toBeDisabled();
@@ -135,12 +134,8 @@ describe("API Key editing and copying", () => {
       within(dialog).getByRole("textbox", { name: "名称" }),
       "renamed",
     );
-    await user.click(within(dialog).getByRole("button", { name: /^权益组，/ }));
-    await user.click(screen.getByRole("checkbox", { name: /高级组/ }));
-    await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "有效期" }),
-      "7",
-    );
+    await user.click(within(dialog).getByRole("checkbox", { name: /高级组/ }));
+    await user.click(within(dialog).getByRole("radio", { name: "7 天" }));
     await user.clear(
       within(dialog).getByRole("spinbutton", { name: "总请求次数" }),
     );

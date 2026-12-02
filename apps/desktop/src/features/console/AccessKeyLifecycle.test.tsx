@@ -18,8 +18,7 @@ describe("Key lifecycle", () => {
     await user.click(screen.getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "停用" }));
     await user.click(screen.getByRole("button", { name: "确认停用" }));
-    await user.click(await screen.findByRole("button", { name: "更多操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "启用" }));
+    await user.click(await screen.findByRole("button", { name: "启用" }));
     await user.click(screen.getByRole("button", { name: "确认启用" }));
     await waitFor(() =>
       expect(api.setAccessKeyEnabled).toHaveBeenLastCalledWith(
@@ -73,17 +72,16 @@ describe("Key lifecycle", () => {
     expect(screen.getByText("failed-key", { selector: "td strong" })).toBeInTheDocument();
   });
 
-  it("cannot revive revoked keys and locks destructive actions in read-only mode", async () => {
+  it("hides dead copy/edit controls on revoked keys and locks destructive actions in read-only mode", async () => {
     const { api } = fixture([key("revoked", { status: "revoked" })]);
-    const user = userEvent.setup();
     const view = renderWithProviders(<Harness api={api} />);
     await screen.findByText("revoked");
-    await user.click(screen.getByRole("button", { name: "更多操作" }));
-    expect(screen.getByRole("menuitem", { name: "停用" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("menuitem", { name: "删除" })).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "复制 Key" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
     view.unmount();
     renderWithProviders(<Harness api={api} locked />);
     await screen.findByText("revoked");
-    expect(screen.getByRole("button", { name: "更多操作" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "删除" })).toBeDisabled();
   });
 });

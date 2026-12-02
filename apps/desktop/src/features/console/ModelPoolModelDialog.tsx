@@ -1,8 +1,13 @@
 import { Button, Checkbox, Dialog, Field, IconButton, Input, MultiSelect, Notice, type DialogProps } from "@neuro/ui";
 import { ArrowDown, ArrowUp } from "lucide-react";
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import {
+  buildFallbackModelOptions,
+  normalizeFallbackModel,
+  type FallbackGraphNodeLike,
+} from "./modelFallbackChain";
 
 export type ModelPoolModelDialogMode = "add" | "edit";
 
@@ -15,6 +20,8 @@ export type ModelPoolModelDialogValue = {
   model: string;
   /** Providers in dispatch order — index 0 is tried first. */
   providerIds: string[];
+  /** Optional custom fallback model invoked when all direct channels fail. */
+  fallbackModel?: string | null;
 };
 
 export type ModelPoolModelDialogProps = {
@@ -23,6 +30,9 @@ export type ModelPoolModelDialogProps = {
   providerOptions: ModelPoolModelDialogProviderOption[];
   /** Every model the pool already holds, so a rename cannot collide with one. */
   existingModels: string[];
+  /** Optional richer model graph nodes for cycle-aware fallback selection. */
+  fallbackCandidates?: readonly FallbackGraphNodeLike[];
+  aliases?: Readonly<Record<string, string>>;
   initialValue?: ModelPoolModelDialogValue | null;
   locked: boolean;
   onOpenChange(open: boolean): void;
@@ -33,15 +43,16 @@ export type ModelPoolModelDialogProps = {
 const EMPTY_VALUE: ModelPoolModelDialogValue = { model: "", providerIds: [] };
 
 /**
- * Adds or edits one model of the pool. A model is a `model_routes` entry whose
- * pattern is the model name, so the dialog edits exactly two things: the name
- * and the ordered provider chain behind it.
+ * Adds or edits one model of the pool, configuring its ordered direct provider
+ * chain and an optional cycle-checked fallback model.
  */
 export function ModelPoolModelDialog({
   open,
   mode,
   providerOptions,
   existingModels,
+  fallbackCandidates,
+  aliases,
   initialValue,
   locked,
   onOpenChange,
@@ -64,11 +75,21 @@ export function ModelPoolModelDialog({
     setValidationError(null);
   }, [initialValue, open]);
 
+  const fallbackOptions = useMemo(() => {
+    const nodes: FallbackGraphNodeLike[] = fallbackCandidates
+      ? [...fallbackCandidates]
+      : existingModels.map((model) => ({ model, enabled: true }));
+    const sourceModel = value.model.trim() || initialValue?.model?.trim() || "";
+    return buildFallbackModelOptions(nodes, sourceModel, aliases);
+  }, [aliases, existingModels, fallbackCandidates, initialValue?.model, value.model]);
+
   const optionLabel = (providerId: string): string =>
     providerOptions.find((option) => option.id === providerId)?.label ?? providerId;
 
   const toggleProvider = (providerId: string) => {
-    setSessionProviderIds((current) => current.includes(providerId) ? current : [...current, providerId]);
+    setSessionProviderIds((current) =>
+      current.includes(providerId) ? current : [...current, providerId],
+    );
     setValue((current) => ({
       ...current,
       providerIds: current.providerIds.includes(providerId)
@@ -112,47 +133,112 @@ export function ModelPoolModelDialog({
       setValidationError(t(`模型 ${model} 已存在。`, `Model ${model} already exists.`));
       return;
     }
-    if (value.providerIds.length === 0) {
-      setValidationError(t("至少选择一个服务商。", "Select at least one provider."));
+    const normalizedFallback = normalizeFallbackModel(value.fallbackModel);
+    if (value.providerIds.length === 0 && !normalizedFallback) {
+      setValidationError(
+        t(
+          "至少选择一个服务商，或指定一个兜底模型。",
+          "Select at least one provider or a fallback model.",
+        ),
+      );
       return;
     }
-    onSubmit({ model, providerIds: value.providerIds });
+    if (normalizedFallback) {
+      if (normalizedFallback === model) {
+        setValidationError(
+          t("兜底模型不能指向模型自身。", "Fallback model cannot reference itself."),
+        );
+        return;
+      }
+      const matched = fallbackOptions.find((option) => option.model === normalizedFallback);
+      if (matched?.cyclePath) {
+        const joined = matched.cyclePath.join(" ↪ ");
+        setValidationError(
+          t(
+            `无法保存：会形成循环兜底（${joined}）。`,
+            `Cannot save: creates a fallback cycle (${joined}).`,
+          ),
+        );
+        return;
+      }
+    }
+    onSubmit(
+      normalizedFallback
+        ? { model, providerIds: value.providerIds, fallbackModel: normalizedFallback }
+        : { model, providerIds: value.providerIds },
+    );
     onOpenChange(false);
   };
 
   // Keep candidates mounted after selection, including temporarily missing providers.
-  const choices = [...providerOptions, ...sessionProviderIds.filter((id) => !providerOptions.some((option) => option.id === id)).map((id) => ({ id, label: id }))];
+  const choices = [
+    ...providerOptions,
+    ...sessionProviderIds
+      .filter((id) => !providerOptions.some((option) => option.id === id))
+      .map((id) => ({ id, label: id })),
+  ];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} className="nt-model-dialog"
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      className="nt-model-dialog"
       title={mode === "add" ? t("添加模型", "Add model") : t("编辑模型", "Edit model")}
-      closeLabel={t("关闭", "Close")} initialFocusRef={nameRef} resolveReturnFocus={resolveReturnFocus}>
+      closeLabel={t("关闭", "Close")}
+      initialFocusRef={nameRef}
+      resolveReturnFocus={resolveReturnFocus}
+    >
       <form id={formId} className="nt-model-dialog__body" onSubmit={submit}>
         <Field label={t("模型名称", "Model name")}>
-          <Input ref={nameRef}
+          <Input
+            ref={nameRef}
             value={value.model}
             disabled={locked}
-            placeholder="deepseek-chat"
+            placeholder="gpt-6.1-sol"
             onChange={(event) => {
               const model = event.currentTarget.value;
               setValue((current) => ({ ...current, model }));
             }}
           />
         </Field>
-        {choices.length > 6 ? <MultiSelect label={t("服务商", "Providers")} disabled={locked}
-          options={choices.map((option) => ({ value: option.id, label: option.label, description: option.label !== option.id ? option.id : undefined }))}
-          values={value.providerIds} onValuesChange={(providerIds) => {
-            setSessionProviderIds((current) => [...new Set([...current, ...providerIds])]);
-            setValue((current) => ({ ...current, providerIds }));
-          }}
-          formatSummary={(count) => t(`已选 ${count} 项`, `${count} selected`)}
-          search={{ label: t("搜索服务商", "Search providers"), emptyMessage: t("无匹配服务商", "No matching providers") }} />
-          : <fieldset className="nt-model-dialog__choices" disabled={locked}>
+        {choices.length > 6 ? (
+          <MultiSelect
+            label={t("服务商", "Providers")}
+            disabled={locked}
+            options={choices.map((option) => ({
+              value: option.id,
+              label: option.label,
+              description: option.label !== option.id ? option.id : undefined,
+            }))}
+            values={value.providerIds}
+            onValuesChange={(providerIds) => {
+              setSessionProviderIds((current) => [...new Set([...current, ...providerIds])]);
+              setValue((current) => ({ ...current, providerIds }));
+            }}
+            formatSummary={(count) => t(`已选 ${count} 项`, `${count} selected`)}
+            search={{
+              label: t("搜索服务商", "Search providers"),
+              emptyMessage: t("无匹配服务商", "No matching providers"),
+            }}
+          />
+        ) : (
+          <fieldset className="nt-model-dialog__choices" disabled={locked}>
             <legend>{t("服务商", "Providers")}</legend>
-            {choices.map((option) => <Checkbox key={option.id} label={option.label} title={option.id}
-              checked={value.providerIds.includes(option.id)} onChange={() => toggleProvider(option.id)} />)}
-          </fieldset>}
-        <section className="nt-model-dialog__chain-panel" aria-label={t("服务商优先级", "Provider priority")}>
+            {choices.map((option) => (
+              <Checkbox
+                key={option.id}
+                label={option.label}
+                title={option.id}
+                checked={value.providerIds.includes(option.id)}
+                onChange={() => toggleProvider(option.id)}
+              />
+            ))}
+          </fieldset>
+        )}
+        <section
+          className="nt-model-dialog__chain-panel"
+          aria-label={t("服务商优先级", "Provider priority")}
+        >
           <header className="nt-model-dialog__chain-head">
             <strong>{t("服务商优先级", "Provider priority")}</strong>
             <span className="nt-model-dialog__chain-count">
@@ -169,7 +255,9 @@ export function ModelPoolModelDialog({
                   <strong className="nt-model-dialog__chain-label" title={providerId}>
                     {optionLabel(providerId)}
                   </strong>
-                  <IconButton variant="quiet" compact
+                  <IconButton
+                    variant="quiet"
+                    compact
                     disabled={locked || index === 0}
                     label={t(
                       `将 ${optionLabel(providerId)} 上移一位`,
@@ -179,7 +267,9 @@ export function ModelPoolModelDialog({
                   >
                     <ArrowUp size={13} aria-hidden="true" />
                   </IconButton>
-                  <IconButton variant="quiet" compact
+                  <IconButton
+                    variant="quiet"
+                    compact
                     disabled={locked || index === value.providerIds.length - 1}
                     label={t(
                       `将 ${optionLabel(providerId)} 下移一位`,
@@ -193,12 +283,49 @@ export function ModelPoolModelDialog({
               ))}
             </ol>
           ) : (
-            <p className="nt-copy">
-              {t("还没有选择服务商。", "No provider selected yet.")}
-            </p>
+            <p className="nt-copy">{t("还没有选择服务商。", "No provider selected yet.")}</p>
           )}
         </section>
-        {validationError ? <Notice tone="warning" role="alert">{validationError}</Notice> : null}
+        <Field label={t("兜底模型（前置渠道全部失败时调用）", "Fallback model")}>
+          <select
+            className="nt-mp-dialog-select"
+            aria-label={t("兜底模型", "Fallback model")}
+            disabled={locked}
+            value={value.fallbackModel ?? ""}
+            onChange={(event) => {
+              const next = event.currentTarget.value.trim();
+              setValue((current) => ({
+                ...current,
+                fallbackModel: next.length > 0 ? next : null,
+              }));
+            }}
+          >
+            <option value="">
+              {t("无兜底（前置全败后直接报错）", "No fallback")}
+            </option>
+            {fallbackOptions.map((option) =>
+              option.cyclePath ? (
+                <option key={option.model} value={option.model} disabled>
+                  {t(
+                    `${option.model}（禁止：会形成循环 ${option.cyclePath.join(" ↪ ")}）`,
+                    `${option.model} (blocked: cycle ${option.cyclePath.join(" ↪ ")})`,
+                  )}
+                </option>
+              ) : (
+                <option key={option.model} value={option.model}>
+                  {option.enabled
+                    ? option.model
+                    : t(`${option.model}（已停用）`, `${option.model} (disabled)`)}
+                </option>
+              ),
+            )}
+          </select>
+        </Field>
+        {validationError ? (
+          <Notice tone="warning" role="alert">
+            {validationError}
+          </Notice>
+        ) : null}
       </form>
       <div className="n-dialog-actions">
         <Button onClick={() => onOpenChange(false)}>{t("取消", "Cancel")}</Button>

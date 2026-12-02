@@ -32,9 +32,15 @@ export function SettingsNavigationProvider({ children }: { children: ReactNode }
 export function useSettingsNavigation() { return useContext(SettingsNavigation); }
 export function useSettingsCategoryLabels() {
   const { t } = useUiLocale();
-  return { appearance: t("常规", "General"), network: t("网络与共享", "Network & sharing"),
-    diagnostics: t("可观测性", "Observability"), backup: t("同步与备份", "Sync & backup"),
-    about: t("关于", "About"), backend: t("网络与共享", "Network & sharing"), desktop: t("常规", "General") };
+  return {
+    appearance: t("常规", "General"),
+    network: t("网络", "Network"),
+    diagnostics: t("日志", "Logs"),
+    backup: t("备份", "Backup"),
+    about: t("关于", "About"),
+    backend: t("网络", "Network"),
+    desktop: t("常规", "General"),
+  };
 }
 
 export function SettingsTabs({ category, onChange, locked = false, categories = visibleCategories() }: {

@@ -7,6 +7,8 @@ import { CredentialTestModelSummary } from "./CredentialTestModelSummary";
 import { defaultTestPolicy } from "./credentialTestPolicyDocument";
 import { selectedTestAccounts } from "./credentialTestSelection";
 import { prepareTestPlanRun, testPlanRows, type TestPlanChange, type TestPlanRow } from "./credentialTestPlansDocument";
+import { ProviderBrandIcon } from "./ProviderBrandIcon";
+import { providerCardVisual } from "./providerCardVisual";
 import { useTestPlanResults } from "./useTestPlanResults";
 import type { CredentialTestPolicy, CredentialTestScope } from "../../api/contracts";
 
@@ -76,8 +78,19 @@ export function CredentialTestManager(props: Props) {
     if (success) { void results.expand(pending, false); setPending(null); setError(null); results.refresh(); }
     else setError(t("计划删除失败，请检查配置错误。", "Plan deletion failed. Check the configuration error."));
   };
+  const visual = providerCardVisual({
+    providerId: section.providerId,
+    providerLabel: section.providerLabel,
+    providerPreset: section.providerPreset,
+    adapter: section.adapter,
+    protocolProfile: section.protocolProfile,
+  });
   return <Dialog open title={section.providerLabel} closeLabel={t("关闭测试弹窗", "Close test dialog")}
     className="nt-pool-test-dialog" onOpenChange={(open) => { if (!open) probe.closePilotActionDialog(); }}>
+    <div className="nt-dlg-head-badge">
+      <ProviderBrandIcon size="xs" iconKey={visual.iconKey} fallback={visual.iconLabel} />
+      <span className="nt-cp-pill">{section.providerLabel}</span>
+    </div>
     <TabsRoot ref={content} className="nt-test-manager" value={page} onValueChange={(value) => { setEditor(null); setPage(value as typeof page); setError(null); }}>
       <div className="nt-test-dialog-header">
         <TabList label={t("测试页面", "Test pages")}>

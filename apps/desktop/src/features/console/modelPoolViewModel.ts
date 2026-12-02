@@ -1,4 +1,5 @@
 import type { RouteAccountCatalog, RouteManagedAccount } from "./accountManagementViewModel";
+import { normalizeFallbackModel } from "./modelFallbackChain";
 import {
   aggregateProviderMetrics,
   type ProviderAggregateMetrics,
@@ -27,6 +28,8 @@ export type ModelRouteChain = {
    * matches upstream, so the model it names dispatches nowhere.
    */
   enabled: boolean;
+  /** Optional target model tried when all direct provider candidates fail. */
+  fallbackModel?: string | null;
 };
 
 /** One link of a model's provider fallback chain. */
@@ -57,6 +60,12 @@ export type ModelPoolCard = {
   enabledAccountCount: number;
   /** True when an exact-pattern route pins this order rather than inheriting it. */
   pinned: boolean;
+  /** True when `chain` differs from `defaultProviderIds` (inherited order). */
+  customOrder?: boolean;
+  /** Inherited provider order when no exact-pattern route overrides this model. */
+  defaultProviderIds?: string[];
+  /** Optional custom fallback model invoked when all direct channels fail. */
+  fallbackModel?: string | null;
   /**
    * False only when the model's own route is explicitly disabled. Inherited
    * chains are always on, matching the gateway's default.
@@ -89,6 +98,7 @@ export function modelRouteChainsFromRows(rows: readonly ModelRouteRowLike[]): Mo
     providerIds: readStringArray(row.route.provider_ids),
     priority: modelRoutePriority(row.route),
     enabled: row.route.enabled !== false,
+    fallbackModel: normalizeFallbackModel(row.route.fallback_model),
   }));
 }
 
@@ -264,40 +274,59 @@ export function buildModelPoolDirectory(
   return [...modelIndex.entries()]
     .map(([model, byProvider]) => {
       const order = resolveChainOrder(chains, model);
+      const wildcardOrder = resolveChainOrder(
+        chains.filter((chain) => chain.pattern !== model),
+        model,
+      );
       const pinnedChain = chains.find((chain) => chain.pattern === model) ?? null;
       const linkContext: LinkContext = { model, metricsByAccountId, resolver };
-      const placed = new Set<string>();
-      const chainLinks: ModelPoolProviderLink[] = [];
-      // 1. Providers the routes order, in the order the gateway would try them.
-      for (const providerId of order.providerIds) {
-        const bucket = byProvider.get(providerId);
-        if (!bucket) {
-          continue;
+
+      const inheritedSet = new Set<string>();
+      const defaultProviderIds: string[] = [];
+      for (const providerId of wildcardOrder.providerIds) {
+        if (byProvider.has(providerId) && !inheritedSet.has(providerId)) {
+          inheritedSet.add(providerId);
+          defaultProviderIds.push(providerId);
         }
-        placed.add(providerId);
-        chainLinks.push(buildLink(providerId, bucket, linkContext));
       }
-      // 2. Providers no route mentions. The gateway would try these in document
-      //    order, so the tail follows it rather than the alphabet.
-      const unrouted = [...byProvider.entries()]
-        .filter(([providerId]) => !placed.has(providerId))
+      const unroutedInherited = [...byProvider.entries()]
+        .filter(([providerId]) => !inheritedSet.has(providerId))
         .sort(compareUnrouted);
-      for (const [providerId, bucket] of unrouted) {
-        placed.add(providerId);
-        chainLinks.push(buildLink(providerId, bucket, linkContext));
-      }
-      // 3. Entries this model's own route pins that no account backs. Only the
-      //    exact-pattern route contributes here: a wildcard route's unrelated
-      //    providers are not this card's to keep.
-      for (const providerId of pinnedChain?.providerIds ?? []) {
-        if (placed.has(providerId)) {
-          continue;
-        }
-        placed.add(providerId);
-        chainLinks.push(buildLink(providerId, undefined, linkContext));
+      for (const [providerId] of unroutedInherited) {
+        inheritedSet.add(providerId);
+        defaultProviderIds.push(providerId);
       }
 
-      const accounts = [...byProvider.values()].flatMap((bucket) => bucket.accounts);
+      const placed = new Set<string>();
+      const chainLinks: ModelPoolProviderLink[] = [];
+      if (pinnedChain != null) {
+        // Exact-pattern route is authoritative for direct channels (mirrors Rust `candidates.rs`).
+        for (const providerId of pinnedChain.providerIds) {
+          if (placed.has(providerId)) {
+            continue;
+          }
+          placed.add(providerId);
+          chainLinks.push(buildLink(providerId, byProvider.get(providerId), linkContext));
+        }
+      } else {
+        for (const providerId of defaultProviderIds) {
+          const bucket = byProvider.get(providerId);
+          if (!bucket || placed.has(providerId)) {
+            continue;
+          }
+          placed.add(providerId);
+          chainLinks.push(buildLink(providerId, bucket, linkContext));
+        }
+      }
+
+      const activeBuckets = chainLinks
+        .map((link) => byProvider.get(link.providerId))
+        .filter((bucket): bucket is ProviderBucket => bucket != null);
+      const accounts = activeBuckets.flatMap((bucket) => bucket.accounts);
+      const customOrder =
+        pinnedChain != null &&
+        (chainLinks.length !== defaultProviderIds.length ||
+          chainLinks.some((link, index) => link.providerId !== defaultProviderIds[index]));
       // The card totals the chain it renders. Each link is already one provider
       // account's traffic for this model, so the links add up without the
       // double counting that summing account cards would introduce — and a
@@ -329,6 +358,9 @@ export function buildModelPoolDirectory(
         accountCount: accounts.length,
         enabledAccountCount: accounts.filter((account) => account.enabled).length,
         pinned: pinnedChain != null,
+        customOrder,
+        defaultProviderIds,
+        fallbackModel: pinnedChain?.fallbackModel ?? null,
         enabled: pinnedChain?.enabled ?? true,
         routedPatterns: order.patterns,
         metrics: cardMetrics.length > 0 ? aggregateProviderMetrics(cardMetrics) : null,

@@ -1,228 +1,242 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-
 import { NeuroProvider } from "@neuro/ui";
-import {
-  CredentialGroupsWorkspace,
-  type CredentialGroupsWorkspaceProps,
-} from "./CredentialGroupsWorkspace";
+import { createAccountGroupDraftRow, type AccountGroupDraftRow } from "./accountGroupDraft";
+import type { RouteAccountCatalog } from "./accountCatalogTypes";
+import { CredentialGroupsWorkspace, type CredentialGroupsWorkspaceProps } from "./CredentialGroupsWorkspace";
 
-function workspaceProps(
-  overrides: Partial<CredentialGroupsWorkspaceProps> = {},
-): CredentialGroupsWorkspaceProps {
-  const members = [
-    {
-      accountId: "acct-1",
-      displayName: "Account One",
-      providerId: "managed-openai",
-      providerLabel: "Managed OpenAI",
-      vendorLabel: "OpenAI",
-      mode: "credential" as const,
-      enabled: true,
-      groupIds: ["premium"],
-      groupLabels: ["Premium"],
-      selected: true,
-      searchText: "account one managed openai premium",
-    },
-    {
-      accountId: "acct-2",
-      displayName: "Account Two",
-      providerId: "managed-openai",
-      providerLabel: "Managed OpenAI",
-      vendorLabel: "OpenAI",
-      mode: "credential" as const,
-      enabled: true,
-      groupIds: [],
-      groupLabels: [],
-      selected: false,
-      searchText: "account two managed openai",
-    },
-  ];
+function catalogFixture(): RouteAccountCatalog {
+  return {
+    groups: [],
+    ungroupedCount: 0,
+    providerBuckets: [],
+    accounts: [
+      {
+        id: "acct-1",
+        displayName: "Account One",
+        vendorKey: "openai",
+        vendorName: "OpenAI",
+        providerId: "managed-openai",
+        providerLabel: "Managed OpenAI",
+        providerPreset: "openai",
+        baseUrl: null,
+        hostLabel: null,
+        mode: "credential",
+        enabled: true,
+        supportedModels: ["gpt-5", "claude-opus-4-1"],
+        groupIds: ["premium"],
+        groupNames: ["Premium"],
+      },
+      {
+        id: "acct-2",
+        displayName: "Account Two",
+        vendorKey: "openai",
+        vendorName: "OpenAI",
+        providerId: "managed-openai",
+        providerLabel: "Managed OpenAI",
+        providerPreset: "openai",
+        baseUrl: null,
+        hostLabel: null,
+        mode: "credential",
+        enabled: true,
+        supportedModels: ["claude-opus-4-1"],
+        groupIds: [],
+        groupNames: [],
+      },
+    ],
+  };
+}
 
+function buildProps(overrides: Partial<CredentialGroupsWorkspaceProps> = {}): CredentialGroupsWorkspaceProps {
+  const draft: AccountGroupDraftRow = {
+    ...createAccountGroupDraftRow({
+      groupId: "premium",
+      name: "Premium",
+      billingMultiplier: "1.5",
+      enabled: true,
+      providerCredentialIds: ["acct-1"],
+    }),
+    id: "row-premium",
+  };
   return {
     t: (_zh, en) => en,
     editorLocked: false,
-    groups: [
-      {
-        rowId: "row-premium",
-        groupId: "premium",
-        name: "Premium",
-        description: "Priority routing",
-        billingMultiplier: "1.5",
-        enabled: true,
-        notes: "Initial note",
-        memberCount: 1,
-        providerLabels: ["Managed OpenAI"],
-        modelLabels: ["gpt-5"],
-        providerScopes: [],
-        modelScopes: [],
-        metrics: null,
-      },
-    ],
+    groups: [],
     selectedGroupRowId: "row-premium",
-    selectedGroup: {
-      id: "row-premium",
-      groupId: "premium",
-      name: "Premium",
-      description: "Priority routing",
-      billingMultiplier: "1.5",
-      enabled: true,
-      notes: "Initial note",
-      providerCredentialIds: ["acct-1"],
-    },
+    selectedGroup: draft,
     selectedGroupIdInvalid: false,
     selectedGroupBillingInvalid: false,
-    selectedGroupMembers: [members[0]],
-    memberCandidates: members,
+    selectedGroupMembers: [],
+    memberCandidates: [],
     memberQuery: "",
     memberMode: "all",
+    draftRows: [draft],
+    accountCatalog: catalogFixture(),
     onSelectGroup: vi.fn(),
     onAddGroup: vi.fn(),
+    onCreatePoolInline: vi.fn(),
     onUpdateField: vi.fn(),
     onToggleEnabled: vi.fn(),
     onRemoveGroup: vi.fn(),
     onMemberQueryChange: vi.fn(),
     onMemberModeChange: vi.fn(),
     onToggleMember: vi.fn(),
+    onToggleWholePool: vi.fn(),
+    onToggleSingleAccount: vi.fn(),
+    onTogglePoolEnabledInGroup: vi.fn(),
+    onRemovePoolFromGroup: vi.fn(),
+    onToggleAccountEnabledInGroup: vi.fn(),
+    onRemoveAccountFromGroup: vi.fn(),
+    onToggleModelEnabledInGroup: vi.fn(),
+    onUpdateModelRuleInGroup: vi.fn(),
     ...overrides,
   };
 }
 
-function renderWorkspace(props: CredentialGroupsWorkspaceProps) {
-  const view = render(
-    <NeuroProvider>
-      <CredentialGroupsWorkspace {...props} />
-    </NeuroProvider>,
-  );
-  const card = screen.getByRole("region", { name: "Credential group administration" });
-  return { ...view, card };
-}
+describe("CredentialGroupsWorkspace V10 actions", () => {
+  it("supports double-click tab rename and inline new-pool Escape/Enter lifecycle", async () => {
+    const user = userEvent.setup();
+    const onCreatePoolInline = vi.fn(() => "row-new");
+    const props = buildProps({ onCreatePoolInline });
+    render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
 
-describe("CredentialGroupsWorkspace actions", () => {
-  it("preserves card actions, editor callbacks, and invalid-field associations", () => {
-    const props = workspaceProps({
-      selectedGroupIdInvalid: true,
-      selectedGroupBillingInvalid: true,
-    });
-    const { card } = renderWorkspace(props);
-    expect(within(screen.getByRole("navigation", { name: "Entitlement groups" })).getByRole("button", { name: /Premium/ })).toHaveAttribute("aria-current", "true");
+    const tab = screen.getByRole("tab", { name: /Premium/ });
+    await user.dblClick(tab);
+    const renameInput = screen.getByRole("textbox", { name: "Edit entitlement pool name" });
+    expect(renameInput).toHaveFocus();
+    await user.clear(renameInput);
+    await user.type(renameInput, "VIP Pool{Enter}");
+    expect(props.onUpdateField).toHaveBeenCalledWith("row-premium", "name", "VIP Pool");
 
-    fireEvent.click(within(card).getByRole("switch", { name: "Premium enabled" }));
-    fireEvent.click(within(card).getByRole("button", { name: "Delete group" }));
-    fireEvent.click(within(card).getByRole("button", { name: "Edit group" }));
-    const detail = screen.getByRole("dialog", { name: "Edit entitlement group" });
-    expect(props.onToggleEnabled).toHaveBeenCalledWith("row-premium", false);
-    expect(props.onRemoveGroup).toHaveBeenCalledWith("row-premium");
+    await user.click(screen.getByRole("button", { name: "New" }));
+    expect(onCreatePoolInline).not.toHaveBeenCalled();
+    const cancelInput = screen.getByRole("textbox", { name: "Edit entitlement pool name" });
+    await user.keyboard("{Escape}");
+    expect(cancelInput).not.toBeInTheDocument();
+    expect(onCreatePoolInline).not.toHaveBeenCalled();
 
-    const fields = [
-      ["Group ID", "groupId", "replacement-id"],
-      ["Group name", "name", "Replacement"],
-      ["Billing multiplier", "billingMultiplier", "2.25"],
-      ["Description", "description", "Replacement description"],
-      ["Notes", "notes", "Replacement note"],
-    ] as const;
-    for (const [label, field, value] of fields) {
-      fireEvent.change(within(detail).getByLabelText(new RegExp(`^${label}`)), {
-        target: { value },
-      });
-      expect(props.onUpdateField).toHaveBeenLastCalledWith("row-premium", field, value);
-    }
+    await user.click(screen.getByRole("button", { name: "New" }));
+    const confirmInput = screen.getByRole("textbox", { name: "Edit entitlement pool name" });
+    await user.clear(confirmInput);
+    await user.type(confirmInput, "Team Pool{Enter}");
+    expect(onCreatePoolInline).toHaveBeenCalledWith("Team Pool");
+  });
 
-    const groupId = within(detail).getByLabelText(/^Group ID/);
-    const billing = within(detail).getByLabelText(/^Billing multiplier/);
-    expect(groupId).toHaveAttribute("aria-invalid", "true");
-    expect(groupId).toHaveAccessibleDescription("Group ID is required.");
-    expect(billing).toHaveAttribute("aria-invalid", "true");
-    expect(billing).toHaveAccessibleDescription(
-      "Group billing multiplier must be a number greater than or equal to 0.",
+  it("requires Enter + secondary dialog confirmation before changing billing multiplier", async () => {
+    const user = userEvent.setup();
+    const props = buildProps();
+    render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
+
+    await user.click(screen.getByRole("button", { name: "Billing multiplier 1.5x" }));
+    const input = screen.getByRole("textbox", { name: "Billing multiplier" });
+    await user.clear(input);
+    await user.type(input, "2.4{Escape}");
+    expect(props.onUpdateField).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Billing multiplier 1.5x" }));
+    const input2 = screen.getByRole("textbox", { name: "Billing multiplier" });
+    fireEvent.change(input2, { target: { value: "2.4" } });
+    fireEvent.keyDown(input2, { key: "Enter" });
+
+    const confirm = await screen.findByRole("alertdialog", { name: "Confirm multiplier change?" });
+    expect(confirm).toHaveTextContent('Change "Premium" multiplier from 1.5x to 2.4x?');
+    await user.click(within(confirm).getByRole("button", { name: "Confirm" }));
+    expect(props.onUpdateField).toHaveBeenCalledWith("row-premium", "billingMultiplier", "2.4");
+  });
+
+  it("wires dual-granularity add dialog and 2-level pool/account switches and removals", async () => {
+    const user = userEvent.setup();
+    const props = buildProps();
+    render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
+
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    const dialog = screen.getByRole("dialog", { name: "Add credentials" });
+    await user.click(within(dialog).getByRole("button", { name: "Pool" }));
+    expect(props.onToggleWholePool).toHaveBeenCalledWith(
+      "row-premium",
+      ["managed-openai"],
+      ["acct-1", "acct-2"],
+    );
+    await user.click(within(dialog).getByRole("button", { name: /Managed OpenAI/ }));
+    const checkboxes = within(dialog).getAllByRole("checkbox");
+    await user.click(checkboxes[1]!);
+    expect(props.onToggleSingleAccount).toHaveBeenCalledWith(
+      "row-premium",
+      ["managed-openai"],
+      ["acct-1", "acct-2"],
+      "acct-2",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+
+    const table = within(screen.getByRole("table", { name: "Credentials" }));
+    await user.click(table.getByRole("switch", { name: "Managed OpenAI enabled" }));
+    expect(props.onTogglePoolEnabledInGroup).toHaveBeenCalledWith(
+      "row-premium",
+      ["managed-openai"],
+      false,
+    );
+    await user.click(table.getByRole("button", { name: "Delete Managed OpenAI" }));
+    expect(props.onRemovePoolFromGroup).toHaveBeenCalledWith(
+      "row-premium",
+      ["managed-openai"],
+      ["acct-1", "acct-2"],
     );
 
-    fireEvent.click(within(detail).getByRole("switch", { name: "Premium enabled state" }));
-    fireEvent.click(within(detail).getByRole("button", { name: "Remove group" }));
-    expect(props.onToggleEnabled).toHaveBeenLastCalledWith("row-premium", false);
-    expect(props.onRemoveGroup).toHaveBeenLastCalledWith("row-premium");
+    await user.click(table.getByRole("switch", { name: "Account One enabled" }));
+    expect(props.onToggleAccountEnabledInGroup).toHaveBeenCalledWith("row-premium", "acct-1", false);
+    await user.click(table.getByRole("button", { name: "Delete Account One" }));
+    expect(props.onRemoveAccountFromGroup).toHaveBeenCalledWith(
+      "row-premium",
+      ["managed-openai"],
+      ["acct-1", "acct-2"],
+      "acct-1",
+    );
   });
 
-  it("preserves member filtering and add/remove callback identities", async () => {
+  it("wires model-level switch and per-model advanced pool/account rules", async () => {
     const user = userEvent.setup();
-    const props = workspaceProps();
-    const { card } = renderWorkspace(props);
-    fireEvent.click(within(card).getByRole("button", { name: "Edit group" }));
-    const detail = screen.getByRole("dialog", { name: "Edit entitlement group" });
-
-    fireEvent.change(within(detail).getByLabelText("Filter candidate accounts"), {
-      target: { value: "managed" },
-    });
-    await user.selectOptions(within(detail).getByLabelText("Candidate scope"), "ungrouped");
-    await user.click(within(detail).getByRole("button", { name: "Remove Account One" }));
-    await user.click(within(detail).getByRole("button", { name: "Add Account Two" }));
-
-    expect(props.onMemberQueryChange).toHaveBeenCalledWith("managed");
-    expect(props.onMemberModeChange).toHaveBeenCalledWith("ungrouped");
-    expect(props.onToggleMember).toHaveBeenNthCalledWith(1, "row-premium", "acct-1");
-    expect(props.onToggleMember).toHaveBeenNthCalledWith(2, "row-premium", "acct-2");
-  });
-
-  it("locks every mutating card, editor, and membership control", () => {
-    const props = workspaceProps();
-    const { card, rerender } = renderWorkspace(props);
-    const toggle = within(card).getByRole("switch", { name: "Premium enabled" });
-    const edit = within(card).getByRole("button", { name: "Edit group" });
-    const remove = within(card).getByRole("button", { name: "Delete group" });
-    fireEvent.click(edit);
-    rerender(<NeuroProvider><CredentialGroupsWorkspace {...props} editorLocked /></NeuroProvider>);
-    const detail = screen.getByRole("dialog", { name: "Edit entitlement group" });
-
-    expect(toggle).toBeDisabled();
-    expect(edit).toBeDisabled();
-    expect(remove).toBeDisabled();
-    expect(within(detail).getByRole("switch", { name: "Premium enabled state" })).toBeDisabled();
-    expect(within(detail).getByRole("button", { name: "Remove group" })).toBeDisabled();
-    expect(within(detail).getByLabelText("Group ID")).toBeDisabled();
-    expect(within(detail).getByLabelText("Group name")).toBeDisabled();
-    expect(within(detail).getByLabelText("Billing multiplier")).toBeDisabled();
-    expect(within(detail).getByLabelText("Description")).toBeDisabled();
-    expect(within(detail).getByLabelText("Notes")).toBeDisabled();
-    expect(within(detail).getByRole("button", { name: "Remove Account One" })).toBeDisabled();
-    expect(within(detail).getByRole("button", { name: "Add Account Two" })).toBeDisabled();
-    expect(within(detail).getByLabelText("Filter candidate accounts")).toBeEnabled();
-    expect(within(detail).getByLabelText("Candidate scope")).toBeEnabled();
-  });
-
-  it("keeps the dialog and focus across autosave row replacement", async () => {
-    const user = userEvent.setup();
-    const props = workspaceProps();
-    const { card, rerender } = renderWorkspace(props);
-    await user.click(within(card).getByRole("button", { name: "Edit group" }));
-    const dialog = screen.getByRole("dialog");
-    const name = within(dialog).getByLabelText("Group name");
-    const replacement = {
-      ...props,
-      groups: [{ ...props.groups[0], rowId: "reloaded-row", name: "Saved Premium" }],
-      selectedGroupRowId: "reloaded-row",
-      selectedGroup: { ...props.selectedGroup!, id: "reloaded-row", name: "Saved Premium" },
+    const draftWithOverride: AccountGroupDraftRow = {
+      ...createAccountGroupDraftRow({
+        groupId: "premium",
+        name: "Premium",
+        billingMultiplier: "1.5",
+        enabled: true,
+        providerIds: ["managed-openai"],
+        modelRules: {
+          "claude-opus-4-1": {
+            disabledProviderIds: [],
+            disabledCredentialIds: ["acct-2"],
+          },
+        },
+      }),
+      id: "row-premium",
     };
-    rerender(<NeuroProvider><CredentialGroupsWorkspace {...replacement} /></NeuroProvider>);
+    const props = buildProps({ draftRows: [draftWithOverride] });
+    render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
 
-    expect(screen.getByRole("dialog")).toBe(dialog);
-    expect(name).toHaveFocus();
-    expect(name).toHaveValue("Saved Premium");
-    fireEvent.change(name, { target: { value: "Next edit" } });
-    expect(props.onUpdateField).toHaveBeenLastCalledWith("reloaded-row", "name", "Next edit");
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Edit group" })).toHaveFocus());
-  });
+    await user.click(screen.getByRole("button", { name: /^Models/ }));
+    const table = within(screen.getByRole("table", { name: "Available models" }));
+    await user.click(table.getByRole("switch", { name: "claude-opus-4-1 enabled" }));
+    expect(props.onToggleModelEnabledInGroup).toHaveBeenCalledWith(
+      "row-premium",
+      "claude-opus-4-1",
+      false,
+    );
 
-  it("closes when the edited group is removed instead of editing another group", async () => {
-    const user = userEvent.setup();
-    const props = workspaceProps();
-    const { card, rerender } = renderWorkspace(props);
-    await user.click(within(card).getByRole("button", { name: "Edit group" }));
-    rerender(<NeuroProvider><CredentialGroupsWorkspace {...props}
-      groups={[]} selectedGroup={null} selectedGroupRowId={null} /></NeuroProvider>);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(document.body).not.toHaveAttribute("data-scroll-locked"));
-    expect(screen.getByRole("button", { name: "Create first group" })).toBeInTheDocument();
+    await user.click(table.getByRole("button", { name: "claude-opus-4-1 advanced" }));
+    const advDialog = screen.getByRole("dialog", { name: /claude-opus-4-1/ });
+    await user.click(within(advDialog).getByRole("switch", { name: "Managed OpenAI model enabled" }));
+    expect(props.onUpdateModelRuleInGroup).toHaveBeenCalledWith("row-premium", "claude-opus-4-1", {
+      toggleProviderIds: ["managed-openai"],
+    });
+    await user.click(within(advDialog).getByRole("switch", { name: "Account One model enabled" }));
+    expect(props.onUpdateModelRuleInGroup).toHaveBeenCalledWith("row-premium", "claude-opus-4-1", {
+      toggleAccountId: "acct-1",
+    });
+    await user.click(within(advDialog).getByRole("button", { name: "Reset" }));
+    expect(props.onUpdateModelRuleInGroup).toHaveBeenCalledWith("row-premium", "claude-opus-4-1", {
+      reset: true,
+    });
   });
 });

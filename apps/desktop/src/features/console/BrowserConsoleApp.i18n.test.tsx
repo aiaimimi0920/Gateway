@@ -153,7 +153,7 @@ describe("BrowserConsoleApp localization", () => {
     expect(screen.queryByRole("button", { name: "退出登录" })).not.toBeInTheDocument();
     const navigation = within(screen.getByRole("navigation", { name: "Gateway console navigation" }));
     expect(navigation.getByRole("button", { name: "凭据池" })).toBeInTheDocument();
-    expect(navigation.getByRole("button", { name: "权益组" })).toBeInTheDocument();
+    expect(navigation.getByRole("button", { name: "权益池" })).toBeInTheDocument();
     // The compact console keeps language selection in Settings, not the titlebar.
     expect(screen.queryByRole("button", { name: "切换到英文" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "切换界面语言" })).not.toBeInTheDocument();

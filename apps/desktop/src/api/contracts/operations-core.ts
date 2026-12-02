@@ -138,6 +138,8 @@ export type ConsoleRequestAudit = {
   totalTokens: number | null;
   cacheCreationInputTokens: number | null;
   cacheReadInputTokens: number | null;
+  /** Settled cash charge in USD micros ($1.0000 = 1_000_000) when cash billing settled. */
+  costMicros?: number | null;
   clientHasCacheControl: boolean;
   autoCacheApplied: boolean;
   errorSummary: string | null;
@@ -155,6 +157,7 @@ export type ConsoleRequestAudit = {
 
 export type ConsoleRequestAuditResponse = {
   requests: ConsoleRequestAudit[];
+  totalCount?: number;
 };
 
 export type ConsoleAnalysisSample = {

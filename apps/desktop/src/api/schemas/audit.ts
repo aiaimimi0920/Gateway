@@ -112,6 +112,7 @@ export const consoleRequestAuditResponseSchema: z.ZodType<ConsoleRequestAuditRes
       totalTokens: consoleNullableNumberSchema,
       cacheCreationInputTokens: consoleNullableNumberSchema,
       cacheReadInputTokens: consoleNullableNumberSchema,
+      costMicros: consoleNullableNumberSchema.optional(),
       clientHasCacheControl: z.boolean(),
       autoCacheApplied: z.boolean(),
       errorSummary: consoleNullableStringSchema,
@@ -127,6 +128,7 @@ export const consoleRequestAuditResponseSchema: z.ZodType<ConsoleRequestAuditRes
       updatedAt: z.string().min(1),
     }),
   ),
+  totalCount: z.number().int().nonnegative().optional(),
 });
 
 export const consoleAnalysisSampleResponseSchema: z.ZodType<ConsoleAnalysisSampleResponse> =

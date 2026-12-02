@@ -38,16 +38,17 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
-    await user.click(screen.getByRole("button", { name: /添加分组/i }));
-    await user.type(screen.getByLabelText(/分组 ID/i), "temporary-group");
-    await user.click(screen.getByRole("button", { name: /^创建分组$/i }));
-    expect(within(screen.getByRole("navigation", { name: "权益分组" })).getByRole("button", { name: /^temporary-group/i })).toBeInTheDocument();
+    await openWorkspace(user, /权益池/i);
+    await user.click(screen.getByRole("button", { name: /新建/i }));
+    const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
+    await user.clear(renameInput);
+    await user.type(renameInput, "temporary-group{Enter}");
+    expect(within(screen.getByRole("tablist", { name: "权益池列表" })).getByRole("tab", { name: /^temporary-group/i })).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^刷新$/i }));
 
     await waitFor(() => {
-      expect(screen.queryByRole("button", { name: /^temporary-group/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole("tab", { name: /^temporary-group/i })).not.toBeInTheDocument();
     });
     expect(consoleApi.getRouteConfig).toHaveBeenCalledTimes(2);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
@@ -65,12 +66,18 @@ describe("BrowserConsoleApp", () => {
     expect(window.dispatchEvent(cleanEvent)).toBe(true);
     expect(cleanEvent.defaultPrevented).toBe(false);
 
-    await openWorkspace(user, /权益组/i);
-    await user.click(screen.getByRole("button", { name: /添加分组/i }));
-    await user.type(screen.getByLabelText(/分组 ID/i), "temporary-group");
+    await openWorkspace(user, /权益池/i);
+    await user.click(screen.getByRole("button", { name: /计费倍率/i }));
+    await user.type(screen.getByRole("textbox", { name: "计费倍率" }), "2");
     const formEvent = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(formEvent)).toBe(true);
-    await user.click(screen.getByRole("button", { name: /^创建分组$/i }));
+    expect(formEvent.defaultPrevented).toBe(false);
+    await user.keyboard("{Escape}");
+
+    await user.click(screen.getByRole("button", { name: /新建/i }));
+    const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
+    await user.clear(renameInput);
+    await user.type(renameInput, "temporary-group{Enter}");
 
     const dirtyEvent = new Event("beforeunload", { cancelable: true });
     expect(window.dispatchEvent(dirtyEvent)).toBe(false);
@@ -106,15 +113,14 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    expect(screen.getByRole("alert", { name: /active route diagnostics/i })).toHaveTextContent(
-      "active identity needs repair",
-    );
+    const toasts = within(screen.getByLabelText("Gateway notifications"));
+    expect(toasts.getByRole("alert")).toHaveTextContent("active identity needs repair");
     vi.mocked(consoleApi.getRouteConfig).mockResolvedValue(cleanResponse);
 
     await user.click(screen.getByRole("button", { name: /^刷新$/i }));
 
     await waitFor(() =>
-      expect(screen.queryByRole("alert", { name: /active route diagnostics/i })).not.toBeInTheDocument(),
+      expect(toasts.queryByText(/active identity needs repair/)).not.toBeInTheDocument(),
     );
   });
 
@@ -224,17 +230,14 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    expect(screen.getByRole("alert", { name: /active route diagnostics/i })).toHaveTextContent(
-      "active identity needs repair",
-    );
+    const toasts = within(screen.getByLabelText("Gateway notifications"));
+    expect(toasts.getByText(/active identity needs repair/)).toBeInTheDocument();
 
     vi.mocked(consoleApi.getRouteConfig).mockRejectedValueOnce(new Error("latest refresh failed"));
     await user.click(screen.getByRole("button", { name: /^刷新$/i }));
 
-    expect(await screen.findByText("latest refresh failed")).toBeInTheDocument();
-    expect(screen.getByRole("alert", { name: /active route diagnostics/i })).toHaveTextContent(
-      "active identity needs repair",
-    );
+    expect(await toasts.findByText("latest refresh failed")).toBeInTheDocument();
+    expect(toasts.getByText(/active identity needs repair/)).toBeInTheDocument();
   });
 
   it("blocks invalid account-group billing multipliers and autosaves valid scientific notation", async () => {
@@ -268,28 +271,33 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
-    await user.click(screen.getByRole("button", { name: "编辑分组" }));
-    const multiplier = screen.getByLabelText(/计费倍率/i);
-    const dialog = within(screen.getByRole("dialog", { name: "编辑权益组" }));
+    await openWorkspace(user, /权益池/i);
+    await user.click(screen.getByRole("button", { name: "计费倍率 1.5×" }));
+    const multiplier = screen.getByRole("textbox", { name: "计费倍率" });
 
     fireEvent.change(multiplier, { target: { value: "1abc" } });
+    fireEvent.keyDown(multiplier, { key: "Enter" });
     expect(multiplier).toHaveValue("1abc");
     expect(multiplier).toHaveAttribute("aria-invalid", "true");
     expect(multiplier).toHaveAttribute("aria-describedby");
-    expect(dialog.getByRole("alert")).toHaveTextContent(/计费倍率必须是大于等于 0 的数字/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/计费倍率必须是大于等于 0 的数字/i);
 
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
     expect(consoleApi.validateRouteConfig).not.toHaveBeenCalled();
 
     fireEvent.change(multiplier, { target: { value: "-1" } });
+    fireEvent.keyDown(multiplier, { key: "Enter" });
     expect(multiplier).toHaveValue("-1");
-    expect(dialog.getByRole("alert")).toHaveTextContent(/计费倍率必须是大于等于 0 的数字/i);
+    expect(screen.getByRole("alert")).toHaveTextContent(/计费倍率必须是大于等于 0 的数字/i);
 
     fireEvent.change(multiplier, { target: { value: "1e-2" } });
-    await waitFor(() => expect(dialog.queryByRole("alert")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(multiplier).toHaveAttribute("aria-invalid", "false");
+    fireEvent.keyDown(multiplier, { key: "Enter" });
+
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "确认修改倍率？" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "确认" }));
 
     const draft = await waitForCommittedRouteDraft(consoleApi);
     expect(draft.account_groups).toEqual([

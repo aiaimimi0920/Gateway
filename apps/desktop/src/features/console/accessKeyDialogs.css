@@ -1,74 +1,304 @@
-/* Business form geometry only; controls and modal appearance belong to @neuro/ui. */
+/* Streamlined 500px single-column modal layout for key creation, editing, and batch actions. */
 .n-dialog.nt-key-dialog--structured {
   display: flex;
   flex-direction: column;
-  width: min(820px, calc(100vw - 32px));
+  width: min(500px, calc(100vw - 32px));
   max-height: calc(100dvh - 40px);
   overflow: hidden;
 }
-.nt-key-dialog--structured > .n-dialog-title { flex-shrink: 0; }
-.nt-key-editor { display: flex; flex-direction: column; min-height: 0; }
+.nt-key-dialog--structured > .n-dialog-title {
+  flex-shrink: 0;
+}
+.nt-key-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
 .nt-key-dialog__body {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 0 0 16px;
+  padding: 0 0 14px;
 }
 .nt-key-dialog--structured .nt-key-form {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   margin: 0;
   padding: 0;
   border: 0;
-  gap: 18px 24px;
-}
-.nt-key-dialog--structured .nt-key-form > .n-field,
-.nt-key-dialog--structured .nt-key-quota-fields {
-  display: grid;
-  grid-template-columns: 80px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
+  gap: 14px;
   min-width: 0;
+}
+.nt-key-dialog--structured .nt-key-form .n-input {
+  min-height: 34px;
+  height: 34px;
+}
+
+.nt-key-field-stack {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.nt-key-field-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.nt-key-field-label {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--n-text);
+}
+
+/* Segmented pills inside modals — uniform rectangular radius, never native select ovals. */
+.nt-key-dialog--structured .nt-key-seg-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+}
+.nt-key-dialog--structured .nt-key-seg-grid .n-segment {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.nt-key-dialog--structured .nt-key-seg-grid .n-segment span {
+  box-sizing: border-box;
   width: 100%;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 400;
+  border-radius: 6px;
+  justify-content: center;
+  white-space: nowrap;
 }
-.nt-key-dialog--structured .nt-key-form .n-input,
-.nt-key-dialog--structured .n-select-trigger { height: 40px; }
-.nt-key-quota-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr);
+.nt-key-dialog--structured .nt-key-seg-grid .n-segment input:checked + span {
+  background: var(--n-panel);
+  color: var(--n-text);
+  border-color: var(--n-line);
+  font-weight: 550;
+  box-shadow: 0 1px 3px #0003;
+}
+
+/* Direct clickable group chips (used when <= 6 groups exist). */
+.nt-key-group-chips {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  min-width: 0;
 }
-.nt-key-dialog__footer { flex-shrink: 0; padding-top: 14px; border-top: 1px solid var(--n-line); }
-.nt-key-dialog__footer .n-dialog-actions { margin: 0; }
-.nt-key-editor > .nt-key-dialog__footer {
+.nt-key-group-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 11px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  color: var(--n-muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+.nt-key-group-chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.nt-key-group-chip.is-selected {
+  border-color: var(--n-signal-line);
+  background: var(--n-signal-soft);
+  color: var(--n-text);
+  font-weight: 550;
+}
+.nt-key-group-chip.is-selected .nt-key-group-chip__mark {
+  color: var(--n-signal);
+}
+.nt-key-group-chip.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.nt-key-group-chip:has(input:focus-visible) {
+  outline: 2px solid var(--n-signal);
+  outline-offset: 2px;
+}
+.nt-key-group-chip__meta {
+  color: var(--n-muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* On-demand quota input + unit suffix + quick presets. */
+.nt-key-quota-detail {
+  display: grid;
+  gap: 6px;
+  padding-top: 2px;
+}
+.nt-key-quota-input-row {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+}
+.nt-key-quota-input-row .n-input {
+  width: 100%;
+  padding-right: 58px;
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-quota-unit {
+  position: absolute;
+  right: 12px;
+  color: var(--n-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+.nt-key-quota-presets {
+  display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.nt-key-preset-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--n-line);
+  border-radius: 5px;
+  background: var(--n-control);
+  color: var(--n-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.nt-key-preset-btn:hover {
+  border-color: var(--n-signal-line);
+}
+
+.nt-key-server-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+/* Result & batch modal surfaces. */
+.nt-key-dialog--structured .nt-key-secret-result,
+.nt-key-batch-body {
+  display: grid;
   gap: 12px;
+  font-size: 12px;
 }
-.nt-key-editor > .nt-key-dialog__footer .n-notice { flex: 1 1 200px; max-height: 80px; overflow: auto; }
-.nt-key-editor [type="submit"] { min-width: 120px; }
-.nt-key-form > .n-choice-group { grid-column: 1 / -1; }
-.nt-key-confirm-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding-bottom: 14px; overflow-wrap: anywhere; }
-.nt-key-confirm-target code { color: var(--n-muted); }
-.nt-key-dialog--structured .nt-key-secret-result { display: grid; margin: 0; gap: 16px; }
-.nt-key-result-status, .nt-key-result-field__head { display: flex; align-items: center; gap: 8px; }
-.nt-key-result-status { color: var(--n-success); overflow-wrap: anywhere; }
-.nt-key-result-field__head { justify-content: space-between; margin-bottom: 8px; font-size: 12px; }
-.nt-key-result-field .n-input { font-family: var(--n-mono); }
-.nt-key-secret-value { resize: vertical; overflow-wrap: anywhere; }
-.nt-key-ledger-scroll > .n-table-scroll { max-height: min(62vh, 720px); }
-.nt-key-ledger-scroll .n-table { min-width: 760px; }
-.nt-key-row-name > strong, .nt-key-row-name > small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nt-key-row-name > small { color: var(--n-muted); }
-@media (max-width: 700px) {
-  .nt-key-dialog--structured .nt-key-form { grid-template-columns: minmax(0, 1fr); }
+.nt-key-result-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--n-success);
+  overflow-wrap: anywhere;
 }
+.nt-key-form__hint,
+.nt-key-batch-note {
+  margin: 0;
+  color: var(--n-muted);
+  line-height: 1.45;
+}
+.nt-key-result-field {
+  display: grid;
+  gap: 6px;
+}
+.nt-key-result-copy-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.nt-key-result-copy-row .n-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--n-mono);
+}
+.nt-key-batch-warning {
+  display: grid;
+  gap: 6px;
+}
+.nt-key-batch-warning button {
+  justify-self: start;
+}
+.nt-key-batch-preview {
+  list-style: none;
+  margin: 0;
+  padding: 8px 10px;
+  max-height: 132px;
+  overflow-y: auto;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  display: grid;
+  gap: 4px;
+}
+.nt-key-batch-preview li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.nt-key-batch-preview li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-key-batch-preview li > code,
+.nt-key-batch-preview li.is-more {
+  color: var(--n-muted);
+  flex: none;
+}
+
+.nt-key-confirm-target {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.nt-key-confirm-target code {
+  color: var(--n-muted);
+}
+
+.nt-key-dialog__footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--n-line);
+}
+.nt-key-dialog__footer .n-dialog-actions {
+  margin: 0;
+  margin-left: auto;
+}
+.nt-key-dialog__footer .n-notice {
+  flex: 1 1 180px;
+  max-height: 72px;
+  overflow: auto;
+}
+.nt-key-footer-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 520px) {
-  .n-dialog.nt-key-dialog--structured { padding: 16px; }
+  .n-dialog.nt-key-dialog--structured {
+    padding: 16px;
+  }
+  .nt-key-server-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

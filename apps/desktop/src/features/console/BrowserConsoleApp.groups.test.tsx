@@ -1,12 +1,6 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi, preserveCommittedRouteDocument } from "./BrowserConsoleApp.api-fixture";
 import {
@@ -16,12 +10,12 @@ import {
   waitForCommittedRouteDraft,
 } from "./BrowserConsoleApp.render-fixture";
 
-describe("BrowserConsoleApp", () => {
+describe("BrowserConsoleApp entitlement pools", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
 
-  it("opens an entitlement group editor from its card and autosaves the change", async () => {
+  it("renames a pool by double-clicking its tab and confirms multiplier changes via Enter dialog", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -74,25 +68,18 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
+    await openWorkspace(user, /权益池/i);
 
-    const groupCardToggle = within(screen.getByRole("navigation", { name: "权益分组" })).getByRole("button", { name: /VIP 分组/ });
-    await user.click(groupCardToggle);
-    expect(groupCardToggle).toHaveAttribute("aria-current", "true");
-    const edit = screen.getByRole("button", { name: "编辑分组" });
-    await user.click(edit);
+    const tabs = within(screen.getByRole("tablist", { name: "权益池列表" }));
+    const vipTab = tabs.getByRole("tab", { name: /VIP 分组/ });
+    expect(vipTab).toHaveAttribute("aria-selected", "true");
 
-    expect(groupCardToggle).toHaveAttribute("aria-current", "true");
-    expect(screen.getByRole("dialog", { name: "编辑权益组" })).toBeInTheDocument();
-    expect(document.querySelector(".nt-group-admin__detail")).toBeNull();
-    expect(screen.getByRole("textbox", { name: /分组 ID/i })).toHaveValue("group-vip");
-    expect(screen.getByRole("region", { name: /成员管理/i })).toBeInTheDocument();
-    const name = screen.getByRole("textbox", { name: /分组名称/i });
-    expect(name).toHaveFocus();
-    expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
-    await user.clear(name);
-    await user.type(name, "Updated VIP");
-    const draft = await waitForCommittedRouteDraft(consoleApi);
+    await user.dblClick(vipTab);
+    const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
+    await user.clear(renameInput);
+    await user.type(renameInput, "Updated VIP{Enter}");
+
+    let draft = await waitForCommittedRouteDraft(consoleApi);
     expect(draft.account_groups).toEqual([
       expect.objectContaining({
         id: "group-vip",
@@ -108,12 +95,28 @@ describe("BrowserConsoleApp", () => {
         provider_credential_ids: ["acc-prod-2"],
       },
     ]);
-    expect(screen.getByRole("dialog", { name: "编辑权益组" })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByLabelText("分组名称")).toBeEnabled());
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(screen.getByRole("button", { name: "编辑分组" })).toHaveFocus());
-    expect(screen.getByRole("heading", { name: "Updated VIP" })).toBeVisible();
-  }, 10_000);
+
+    const commitCountBeforeMult = vi.mocked(consoleApi.commitRouteConfig).mock.calls.length;
+    await user.click(screen.getByRole("button", { name: "计费倍率 1.5×" }));
+    const multInput = screen.getByRole("textbox", { name: "计费倍率" });
+    fireEvent.change(multInput, { target: { value: "2.2" } });
+    fireEvent.keyDown(multInput, { key: "Enter" });
+
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "确认修改倍率？" });
+    expect(confirmDialog).toHaveTextContent("确认将「Updated VIP」的倍率从 1.5× 修改为 2.2×？");
+    await user.click(within(confirmDialog).getByRole("button", { name: "确认" }));
+
+    draft = await waitForCommittedRouteDraft(consoleApi, commitCountBeforeMult);
+    expect(draft.account_groups).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "group-vip",
+          name: "Updated VIP",
+          billing_multiplier: 2.2,
+        }),
+      ]),
+    );
+  }, 12_000);
 
   it("reassigns an account routing pool from the account-card dropdown", async () => {
     const consoleApi = createConsoleApi();
@@ -171,15 +174,11 @@ describe("BrowserConsoleApp", () => {
       id: string;
       provider_credential_ids: string[];
     }>;
-    expect(
-      groups.find((group) => group.id === "group-a")?.provider_credential_ids,
-    ).toEqual([]);
-    expect(
-      groups.find((group) => group.id === "group-b")?.provider_credential_ids,
-    ).toEqual(["acc-prod-1"]);
+    expect(groups.find((group) => group.id === "group-a")?.provider_credential_ids).toEqual([]);
+    expect(groups.find((group) => group.id === "group-b")?.provider_credential_ids).toEqual(["acc-prod-1"]);
   });
 
-  it("adds a group and manages members from compact candidate rows while keeping the route draft in sync", async () => {
+  it("creates a pool inline, adds a whole credential pool, configures model switches and advanced rules, and autosaves", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -201,27 +200,20 @@ describe("BrowserConsoleApp", () => {
                   id: "acc-prod-1",
                   account_name: "生产账号 A",
                   api_key: "sk-prod-a",
-                  supported_models: ["gpt-5.4"],
+                  supported_models: ["claude-opus-4-1", "gpt-5.4"],
                 },
                 {
                   id: "acc-prod-2",
                   account_name: "生产账号 B",
                   api_key: "sk-prod-b",
-                  supported_models: ["gpt-5.4-mini"],
+                  supported_models: ["claude-opus-4-1", "gpt-5.4-mini"],
                 },
               ],
             },
           ],
-          model_routes: [{ pattern: "gpt-5.4", provider_ids: ["managed-provider"] }],
-          aliases: { answer: "gpt-5.4" },
-          account_groups: [
-            {
-              id: "group-vip",
-              name: "VIP 分组",
-              billing_multiplier: 1.5,
-              provider_credential_ids: ["acc-prod-1"],
-            },
-          ],
+          model_routes: [{ pattern: "claude-opus-4-1", provider_ids: ["managed-provider"] }],
+          aliases: {},
+          account_groups: [],
         },
         secrets: [{ path: "/providers/0/api_key", configured: true, preview: "sk-***" }],
         mutationSupported: true,
@@ -230,92 +222,71 @@ describe("BrowserConsoleApp", () => {
     await preserveCommittedRouteDocument(consoleApi);
 
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
     await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
+    await openWorkspace(user, /权益池/i);
 
-    await user.click(screen.getByRole("button", { name: /添加分组/i }));
-    expect(screen.getByRole("dialog", { name: "添加分组" })).toBeInTheDocument();
-    await user.type(screen.getByLabelText(/分组 ID/i), "group-team-b");
-    await user.type(screen.getByLabelText(/分组名称/i), "Team B");
-    await user.clear(screen.getByLabelText(/计费倍率/i));
-    await user.type(screen.getByLabelText(/计费倍率/i), "0.8");
-    expect(screen.getByRole("dialog", { name: "添加分组" })).toHaveClass("nt-group-edit-dialog");
-    await user.type(screen.getByRole("searchbox", { name: /筛选候选账号/i }), "生产账号 B");
-    await user.click(screen.getByRole("button", { name: /加入.*生产账号 B/i }));
-    expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: /^创建分组$/i }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await user.click(within(screen.getByRole("navigation", { name: "权益分组" })).getByRole("button", { name: /Team B/ }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "编辑分组" })).toBeEnabled());
-    await user.click(screen.getByRole("button", { name: "编辑分组" }));
-    await user.type(screen.getByRole("searchbox", { name: /筛选候选账号/i }), "生产账号 B");
-    expect(screen.getByRole("button", { name: /移除.*生产账号 B/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
+    await user.clear(renameInput);
+    await user.type(renameInput, "Team Pool{Enter}");
 
-    // Earlier field edits can commit before the member-edit debounce finishes.
-    await waitFor(() =>
-      expect(consoleApi.commitRouteConfig).toHaveBeenCalledWith(
-        "management-secret",
-        expect.objectContaining({
-          document: expect.objectContaining({
-            account_groups: expect.arrayContaining([
-              expect.objectContaining({
-                id: "group-team-b",
-                name: "Team B",
-                billing_multiplier: 0.8,
-                provider_credential_ids: ["acc-prod-2"],
-              }),
-            ]),
-          }),
-        }),
-      ),
-      { timeout: 3000 },
+    await user.click(screen.getByRole("button", { name: "添加" }));
+    const addDialog = screen.getByRole("dialog", { name: "添加凭据" });
+    await user.click(within(addDialog).getByRole("button", { name: "整池" }));
+    await user.click(within(addDialog).getByRole("button", { name: "完成" }));
+
+    await user.click(
+      within(screen.getByRole("group", { name: "视图切换" })).getByRole("button", { name: /^模型/ }),
     );
-  }, 10_000);
+    const modelsTable = within(screen.getByRole("table", { name: "可用模型" }));
+    await user.click(modelsTable.getByRole("switch", { name: "gpt-5.4-mini 启用" }));
 
-  it("keeps incomplete group forms out of the route document until confirmed", async () => {
+    await user.click(modelsTable.getByRole("button", { name: "claude-opus-4-1 高级配置" }));
+    const advDialog = screen.getByRole("dialog", { name: /claude-opus-4-1/ });
+    await user.click(within(advDialog).getByRole("switch", { name: "生产账号 B 模型状态" }));
+    await user.click(within(advDialog).getByRole("button", { name: "完成" }));
+
+    await waitFor(
+      () =>
+        expect(consoleApi.commitRouteConfig).toHaveBeenCalledWith(
+          "management-secret",
+          expect.objectContaining({
+            document: expect.objectContaining({
+              account_groups: expect.arrayContaining([
+                expect.objectContaining({
+                  id: "pool-1",
+                  name: "Team Pool",
+                  provider_ids: ["managed-provider"],
+                  provider_credential_ids: [],
+                  disabled_models: ["gpt-5.4-mini"],
+                  model_rules: {
+                    "claude-opus-4-1": {
+                      disabled_credential_ids: ["acc-prod-2"],
+                    },
+                  },
+                }),
+              ]),
+            }),
+          }),
+        ),
+      { timeout: 4000 },
+    );
+  }, 15_000);
+
+  it("cancels inline pool creation on Escape without saving", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
-
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
-    await user.click(screen.getByRole("button", { name: /添加分组/i }));
-    await user.type(screen.getByLabelText(/分组名称/i), "Incomplete group");
-    await user.click(screen.getByRole("button", { name: /^创建分组$/i }));
-
-    expect(screen.getByLabelText(/分组 ID/i)).toHaveAttribute("aria-invalid", "true");
-    expect(screen.getAllByText(/分组 ID 必须填写/i).length).toBeGreaterThan(0);
-
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
-    expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
-    expect(screen.queryByText("草稿待处理")).not.toBeInTheDocument();
-    expect(document.querySelector('[data-entitlement-group-card="completed-group"]')).toBeNull();
-    await user.type(screen.getByLabelText(/分组 ID/i), "completed-group");
-    await user.click(screen.getByRole("button", { name: /^创建分组$/i }));
-    const draft = await waitForCommittedRouteDraft(consoleApi);
-    expect(draft.account_groups).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: "completed-group", name: "Incomplete group" }),
-    ]));
-  }, 10_000);
-
-  it("cancels creation without changing the derived default group or saving", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
     await waitForConsoleReady();
-    await openWorkspace(user, /权益组/i);
-    expect(screen.getByRole("heading", { name: "default" })).toBeVisible();
-    const trigger = screen.getByRole("button", { name: /^添加分组$/i });
-    await user.click(trigger);
-    await user.type(screen.getByLabelText(/分组 ID/i), "cancelled-group");
+    await openWorkspace(user, /权益池/i);
+
+    await user.click(screen.getByRole("button", { name: "新建" }));
+    expect(screen.getByRole("textbox", { name: "编辑权益池名称" })).toHaveFocus();
     await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(trigger).toHaveFocus();
-    expect(screen.getByRole("heading", { name: "default" })).toBeVisible();
-    expect(within(screen.getByRole("navigation", { name: "权益分组" })).queryByRole("button", { name: /cancelled-group/ })).not.toBeInTheDocument();
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    expect(within(screen.getByRole("tablist", { name: "权益池列表" })).getAllByRole("tab")).toHaveLength(1);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+    });
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
   });
 });

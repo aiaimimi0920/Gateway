@@ -228,6 +228,7 @@ impl Identity {
             adapter: cursor_remote::AUTH_MODE.into(),
             model_alias: None,
             upstream_model: None,
+            model_fallback_hop: 0,
             resolved_execution_mode: ProviderExecutionMode::DirectHttp,
             priority: 0,
             weight: 0,

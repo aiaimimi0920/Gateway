@@ -143,6 +143,7 @@ pub(crate) async fn read_candidate(
         adapter: prepared.adapter,
         model_alias: Some(pin.model.to_owned()),
         upstream_model: Some(model.clone()),
+        model_fallback_hop: 0,
         resolved_execution_mode: match provider.execution_mode.as_str() {
             "browser_backed" => ProviderExecutionMode::BrowserBacked,
             _ => ProviderExecutionMode::DirectHttp,

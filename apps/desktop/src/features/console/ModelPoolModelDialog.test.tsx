@@ -93,3 +93,25 @@ it("disables edits after permission revocation but allows cancel and restores th
   await waitFor(() => expect(trigger).toHaveFocus());
   expect(submitted).not.toHaveBeenCalled();
 });
+
+it("allows fallback-only virtual models and disables candidate targets that would create a fallback cycle", async () => {
+  const { user, props } = setup({
+    existingModels: ["gpt-6.1-sol", "gpt-5.4"],
+    fallbackCandidates: [
+      { model: "gpt-6.1-sol", enabled: true, fallbackModel: "gpt-5.4" },
+      { model: "gpt-5.4", enabled: true, fallbackModel: null },
+      { model: "gpt-5.3-codex", enabled: true, fallbackModel: null },
+    ],
+    mode: "edit",
+    initialValue: { model: "gpt-5.4", providerIds: [] },
+  });
+  const fbSelect = screen.getByRole("combobox", { name: "Fallback model" });
+  expect(within(fbSelect).getByRole("option", { name: /gpt-6\.1-sol.*blocked: cycle/ })).toBeDisabled();
+  await user.selectOptions(fbSelect, "gpt-5.3-codex");
+  await user.click(screen.getByRole("button", { name: "Save model" }));
+  expect(props.onSubmit).toHaveBeenCalledExactlyOnceWith({
+    model: "gpt-5.4",
+    providerIds: [],
+    fallbackModel: "gpt-5.3-codex",
+  });
+});

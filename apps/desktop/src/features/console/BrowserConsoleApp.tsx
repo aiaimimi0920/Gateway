@@ -1,19 +1,23 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Notice } from "@neuro/ui";
-import { ProviderPoolToolbar } from "./ProviderPoolToolbar";
 import { DEFAULT_OPERATIONS_LIST_VIEW } from "./operationsListView";
 import { AccessKeyHeaderProvider, AccessKeyHeaderSlot } from "./AccessKeyHeader";
 import type { ProviderPoolView } from "./providerPoolView";
 import { useConsoleController } from "./useConsoleController";
-import { SettingsHeaderSlot, SettingsNavigationProvider } from "../settings/SettingsNavigation";
+import { useNAccountSession } from "../account/useNAccountSession";
+import {
+  SettingsHeaderSlot,
+  SettingsNavigationProvider,
+  useSettingsNavigation,
+  type SettingsCategory,
+} from "../settings/SettingsNavigation";
 import { ModelNameProvider } from "./ModelDisplayName";
-import { buildConsoleRouteFeedback } from "./consoleRouteFeedback";
+import { useConsoleFeedbackToasts } from "./useConsoleFeedbackToasts";
 import {
   buildConsoleNavigation,
   ROUTE_CONFIG_INDEPENDENT_WORKSPACES,
   type ConsoleWorkspaceId,
 } from "./consoleNavigation";
-import { ConsoleWorkspaceHeaderActions } from "./ConsoleWorkspaceHeaderActions";
 import { ConsoleIndependentWorkspace } from "./ConsoleIndependentWorkspace";
 import { ConsoleRouteWorkspace } from "./ConsoleRouteWorkspace";
 import { ConsoleGlobalDialogs } from "./ConsoleGlobalDialogs";
@@ -22,9 +26,23 @@ import { AppShell } from "../shell/AppShell";
 
 export type BrowserConsoleAppProps = {
   consoleApi?: ConsoleApi;
+  initialWorkspace?: ConsoleWorkspaceId;
+  initialRailCollapsed?: boolean;
 };
 
+const OPEN_SETTINGS_CATEGORIES: readonly SettingsCategory[] = [
+  "appearance",
+  "network",
+  "diagnostics",
+  "backup",
+  "about",
+];
+
 export function BrowserConsoleApp(props: BrowserConsoleAppProps) {
+  const existingSettingsNav = useSettingsNavigation();
+  if (existingSettingsNav) {
+    return <BrowserConsoleContent {...props} />;
+  }
   return (
     <SettingsNavigationProvider>
       <BrowserConsoleContent {...props} />
@@ -32,8 +50,14 @@ export function BrowserConsoleApp(props: BrowserConsoleAppProps) {
   );
 }
 
-function BrowserConsoleContent({ consoleApi }: BrowserConsoleAppProps) {
-  const controller = useConsoleController(consoleApi);
+function BrowserConsoleContent({
+  consoleApi,
+  initialWorkspace = "accounts",
+  initialRailCollapsed = false,
+}: BrowserConsoleAppProps) {
+  const controller = useConsoleController(consoleApi, initialWorkspace, initialRailCollapsed);
+  const settingsNav = useSettingsNavigation();
+  const accountSession = useNAccountSession();
   const [poolView, setPoolView] = useState<ProviderPoolView>({ query: "", sort: "default" });
   const [operationsView] = useState(DEFAULT_OPERATIONS_LIST_VIEW);
   const [groupPoolView, setGroupPoolView] = useState<ProviderPoolView>({ query: "", sort: "default" });
@@ -49,6 +73,8 @@ function BrowserConsoleContent({ consoleApi }: BrowserConsoleAppProps) {
     autosavePending,
     busy,
     consoleRailCollapsed,
+    credentialPoolAutomationError,
+    credentialRefillError,
     draftDirty,
     draftDocumentState,
     editorLocked,
@@ -58,48 +84,52 @@ function BrowserConsoleContent({ consoleApi }: BrowserConsoleAppProps) {
     openAddCredentialDialog,
     openAddModelDialog,
     operations,
+    providerCredentialInventoryError,
     refresh,
     routeConfig,
     setActiveWorkspace,
     setConsoleRailCollapsed,
     setProviderCatalogDialogOpen,
     t,
+    telemetryError,
   } = controller;
 
-  const { workspaceItems, utilityItems, activeWorkspaceLabel } = buildConsoleNavigation(
-    activeWorkspace,
-    t,
-  );
-  const { activeDiagnosticsFeedback, accountSummaryFeedback, draftStructureNotice } =
-    buildConsoleRouteFeedback({
-      activeRouteDiagnostics,
-      accountGroupSummaryError,
-      draftDocumentState,
-      t,
+  const { workspaceItems, utilityItems, accountItem, activeWorkspaceLabel } =
+    buildConsoleNavigation(activeWorkspace, t, {
+      signedIn: accountSession.signedIn,
+      displayName: accountSession.displayName,
+      avatarUrl: accountSession.avatarUrl,
+      avatarInitial: accountSession.avatarInitial,
     });
+  useConsoleFeedbackToasts({
+    routeLoaded: Boolean(routeConfig),
+    mutationSupported,
+    error,
+    activeRouteDiagnostics,
+    accountGroupSummaryError,
+    draftInvalid: draftDocumentState.invalid,
+    providerCredentialInventoryError,
+    credentialPoolAutomationError,
+    credentialRefillError,
+    telemetryError,
+    t,
+  });
 
   // These pages read from Postgres/Redis instead of the route draft, so they
   // must not sit behind the `routeConfig` gate below.
   const routeConfigIndependent = ROUTE_CONFIG_INDEPENDENT_WORKSPACES.includes(activeWorkspace);
-  const workspaceHeaderActions =
-    activeWorkspace === "accounts" || activeWorkspace === "groups" || activeWorkspace === "models" ? (
-      <ConsoleWorkspaceHeaderActions
-        activeWorkspace={activeWorkspace}
-        actionBusy={actionBusy}
-        autosavePending={autosavePending}
-        draftDirty={draftDirty}
-        editorLocked={editorLocked}
-        accountLedgerProviderOptions={accountLedgerProviderOptions}
-        modelPoolDialogProviderOptions={modelPoolDialogProviderOptions}
-        setProviderCatalogDialogOpen={setProviderCatalogDialogOpen}
-        openAddCredentialDialog={openAddCredentialDialog}
-        addAccountGroupRow={addAccountGroupRow}
-        openAddModelDialog={openAddModelDialog}
-        t={t}
-      />
-    ) : activeWorkspace === "access" ? (
-      <AccessKeyHeaderSlot slot="actions" />
-    ) : null;
+
+  useEffect(() => {
+    const handleOpenSettings = (event: Event) => {
+      const detail = (event as CustomEvent<string | null | undefined>).detail;
+      setActiveWorkspace("settings");
+      if (detail && OPEN_SETTINGS_CATEGORIES.includes(detail as SettingsCategory)) {
+        settingsNav?.setCategory(detail as SettingsCategory);
+      }
+    };
+    window.addEventListener("gateway:open-settings", handleOpenSettings);
+    return () => window.removeEventListener("gateway:open-settings", handleOpenSettings);
+  }, [setActiveWorkspace, settingsNav]);
 
   return (
     <AccessKeyHeaderProvider>
@@ -109,60 +139,44 @@ function BrowserConsoleContent({ consoleApi }: BrowserConsoleAppProps) {
           navLabel="Gateway console navigation"
           navItems={workspaceItems}
           utilityItems={utilityItems}
+          accountItem={accountItem}
           activeNavId={activeWorkspace}
           onNavigate={setActiveWorkspace}
           railCollapsed={consoleRailCollapsed}
           onToggleRailCollapsed={() => setConsoleRailCollapsed((current) => !current)}
           title={activeWorkspaceLabel}
           headerLeading={
-            activeWorkspace === "groups" ? (
-              <ProviderPoolToolbar
-                scope="groups"
-                value={groupPoolView}
-                onChange={setGroupPoolView}
-                t={t}
-              />
-            ) : activeWorkspace === "models" ? (
-              <ProviderPoolToolbar
-                scope="models"
-                value={modelPoolView}
-                onChange={setModelPoolView}
-                t={t}
-              />
-            ) : activeWorkspace === "operations" ? null : activeWorkspace === "access" ? (
-              <AccessKeyHeaderSlot slot="leading" />
-            ) : activeWorkspace === "settings" ? (
-              <SettingsHeaderSlot />
-            ) : undefined
+            activeWorkspace === "settings" ? <SettingsHeaderSlot /> : undefined
           }
-          headerActions={activeWorkspace === "accounts" ? null : workspaceHeaderActions}
-          onRefresh={() => void refresh()}
-          refreshBusy={busy}
+          headerActions={null}
+          onRefresh={() => {
+            if (activeWorkspace === "account") {
+              void accountSession.refreshSession();
+            }
+            void refresh();
+          }}
+          refreshBusy={busy || (activeWorkspace === "account" && accountSession.busy)}
           showLocaleToggle
           shellClassName={`nt-shell--console${consoleRailCollapsed ? " nt-shell--console-rail-collapsed" : ""}`}
           stageClassName="nt-stage--console"
           beforeStage={
-            <>
-              {activeWorkspace === "accounts" && (
-                <div className="nt-credential-pool-header">
-                  <ProviderPoolToolbar value={poolView} onChange={setPoolView} t={t} />
-                  {workspaceHeaderActions}
-                </div>
-              )}
-              {error ? (
-                <Notice tone="danger" className="nt-shell-feedback">
-                  <span>{error}</span>
-                </Notice>
-              ) : null}
-            </>
+            activeWorkspace === "access" ? (
+              <div className="nt-credential-pool-header nt-key-pool-header">
+                <AccessKeyHeaderSlot slot="leading" />
+                <AccessKeyHeaderSlot slot="actions" />
+              </div>
+            ) : null
           }
         >
           {routeConfigIndependent ? (
             <ConsoleIndependentWorkspace
-              activeWorkspace={activeWorkspace as "operations" | "access" | "settings"}
+              activeWorkspace={
+                activeWorkspace as "operations" | "access" | "settings" | "account"
+              }
               operations={operations}
               operationsView={operationsView}
               access={access}
+              accountSession={accountSession}
               editorLocked={editorLocked}
               t={t}
             />
@@ -170,33 +184,16 @@ function BrowserConsoleContent({ consoleApi }: BrowserConsoleAppProps) {
             // Keep navigation available when route storage is slow or unavailable.
             <Notice>{t("正在加载 Gateway 控制台...", "Loading Gateway console...")}</Notice>
           ) : routeConfig ? (
-            <>
-              {activeDiagnosticsFeedback}
-              {accountSummaryFeedback}
-              <section className="nt-workspace-ops">
-                {!mutationSupported ? (
-                  <Notice tone="warning" className="nt-diagnostics-report">
-                    <strong>{t("当前实例是只读模式", "This instance is read only")}</strong>
-                    <ul>
-                      <li>
-                        {t(
-                          "route-config runtime 没有启用写入支持，浏览器控制台暂时只能查看。",
-                          "Route-config mutation support is disabled, so this browser console is currently view-only.",
-                        )}
-                      </li>
-                    </ul>
-                  </Notice>
-                ) : null}
-              </section>
-              <ConsoleRouteWorkspace
-                activeWorkspace={activeWorkspace as "accounts" | "groups" | "models"}
-                controller={controller}
-                poolView={poolView}
-                groupPoolView={groupPoolView}
-                modelPoolView={modelPoolView}
-                draftStructureNotice={draftStructureNotice}
-              />
-            </>
+            <ConsoleRouteWorkspace
+              activeWorkspace={activeWorkspace as "accounts" | "groups" | "models"}
+              controller={controller}
+              poolView={poolView}
+              onPoolViewChange={setPoolView}
+              groupPoolView={groupPoolView}
+              modelPoolView={modelPoolView}
+              onModelPoolViewChange={setModelPoolView}
+              draftStructureNotice={null}
+            />
           ) : null}
         </AppShell>
         <ConsoleGlobalDialogs controller={controller} />

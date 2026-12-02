@@ -1,11 +1,11 @@
 import { ConfirmDialog } from "@neuro/ui";
 import { useRef, type ComponentProps, type Dispatch, type ReactNode, type SetStateAction } from "react";
-import { ModelPoolWorkspace } from "./ModelPoolWorkspace";
 import {
   ModelPoolModelDialog,
   type ModelPoolModelDialogMode,
   type ModelPoolModelDialogValue,
 } from "./ModelPoolModelDialog";
+import { ModelPoolWorkspace } from "./ModelPoolWorkspace";
 
 type ModelWorkspaceProps = ComponentProps<typeof ModelPoolWorkspace>;
 type ModelDialogProps = ComponentProps<typeof ModelPoolModelDialog>;
@@ -14,9 +14,17 @@ type ConsoleModelWorkspaceProps = {
   draftStructureNotice: ModelWorkspaceProps["notice"];
   editorLocked: boolean;
   modelPoolDirectory: ModelWorkspaceProps["models"];
+  aliases?: ModelWorkspaceProps["aliases"];
   poolView?: ModelWorkspaceProps["poolView"];
+  onPoolViewChange?: ModelWorkspaceProps["onPoolViewChange"];
+  autosaveStatus?: ReactNode;
+  addModelDisabled?: boolean;
+  openAddModelDialog?: () => void;
   entitlementAccountCardBridge: ModelWorkspaceProps["accountCards"];
   reorderModelPoolChain: ModelWorkspaceProps["onMoveProvider"];
+  removeModelPoolProvider?: ModelWorkspaceProps["onRemoveProvider"];
+  updateModelPoolFallback?: ModelWorkspaceProps["onUpdateFallback"];
+  renameModelPoolModel?: ModelWorkspaceProps["onRenameModel"];
   resetModelPoolChain: ModelWorkspaceProps["onResetChain"];
   toggleModelPoolEnabled: ModelWorkspaceProps["onToggleEnabled"];
   openEditModelDialog: ModelWorkspaceProps["onEditModel"];
@@ -24,7 +32,9 @@ type ConsoleModelWorkspaceProps = {
   modelPoolDialog: { mode: ModelPoolModelDialogMode; initial: ModelPoolModelDialogValue | null } | null;
   modelPoolDialogProviderOptions: ModelDialogProps["providerOptions"];
   modelPoolModelNames: ModelDialogProps["existingModels"];
-  setModelPoolDialog: Dispatch<SetStateAction<{ mode: ModelPoolModelDialogMode; initial: ModelPoolModelDialogValue | null } | null>>;
+  setModelPoolDialog: Dispatch<
+    SetStateAction<{ mode: ModelPoolModelDialogMode; initial: ModelPoolModelDialogValue | null } | null>
+  >;
   submitModelPoolDialog: ModelDialogProps["onSubmit"];
   pendingModelPoolRemoval: string | null;
   deleteModelPoolModel: (model: string) => void;
@@ -36,9 +46,17 @@ export function ConsoleModelWorkspace({
   draftStructureNotice,
   editorLocked,
   modelPoolDirectory,
+  aliases,
   poolView,
+  onPoolViewChange,
+  autosaveStatus,
+  addModelDisabled,
+  openAddModelDialog,
   entitlementAccountCardBridge,
   reorderModelPoolChain,
+  removeModelPoolProvider,
+  updateModelPoolFallback,
+  renameModelPoolModel,
   resetModelPoolChain,
   toggleModelPoolEnabled,
   openEditModelDialog,
@@ -54,8 +72,12 @@ export function ConsoleModelWorkspace({
 }: ConsoleModelWorkspaceProps) {
   const workspaceRef = useRef<HTMLDivElement>(null);
   const resolveReturnFocus = (target: HTMLElement | null) =>
-    target?.isConnected && target !== document.body && !target.matches(":disabled") && !target.closest("[inert]")
-      ? target : workspaceRef.current;
+    target?.isConnected &&
+    target !== document.body &&
+    !target.matches(":disabled") &&
+    !target.closest("[inert]")
+      ? target
+      : workspaceRef.current;
   return (
     <>
       <div ref={workspaceRef} tabIndex={-1} className="nt-model-workspace-frame">
@@ -64,9 +86,17 @@ export function ConsoleModelWorkspace({
           notice={draftStructureNotice}
           editorLocked={editorLocked}
           models={modelPoolDirectory}
+          aliases={aliases}
           poolView={poolView}
+          onPoolViewChange={onPoolViewChange}
+          autosaveStatus={autosaveStatus}
+          addModelDisabled={addModelDisabled}
+          onAddModel={openAddModelDialog}
           accountCards={entitlementAccountCardBridge}
           onMoveProvider={reorderModelPoolChain}
+          onRemoveProvider={removeModelPoolProvider}
+          onUpdateFallback={updateModelPoolFallback}
+          onRenameModel={renameModelPoolModel}
           onResetChain={resetModelPoolChain}
           onToggleEnabled={toggleModelPoolEnabled}
           onEditModel={openEditModelDialog}
@@ -78,6 +108,8 @@ export function ConsoleModelWorkspace({
         mode={modelPoolDialog?.mode ?? "add"}
         providerOptions={modelPoolDialogProviderOptions}
         existingModels={modelPoolModelNames}
+        fallbackCandidates={modelPoolDirectory}
+        aliases={aliases}
         initialValue={modelPoolDialog?.initial ?? null}
         locked={editorLocked}
         onOpenChange={(open) => {
@@ -96,12 +128,14 @@ export function ConsoleModelWorkspace({
           }
         }}
         title={t("确认删除模型", "Confirm model deletion")}
-        description={pendingModelPoolRemoval
-          ? t(
-            `将从当前草稿中删除模型 ${pendingModelPoolRemoval}：它的服务商顺序、各账号的模型声明、别名与模型映射都会一并移除。`,
-            `This removes model ${pendingModelPoolRemoval} from the current draft: its provider order, every account declaration, its aliases and its model map entries all go with it.`,
-          )
-          : ""}
+        description={
+          pendingModelPoolRemoval
+            ? t(
+                `将从当前草稿中删除模型 ${pendingModelPoolRemoval}：它的服务商顺序、各账号的模型声明、别名、模型映射与指向它的兜底引用都会一并移除。`,
+                `This removes model ${pendingModelPoolRemoval} from the current draft: its provider order, every account declaration, its aliases, its model map entries and any fallback references to it all go with it.`,
+              )
+            : ""
+        }
         confirmLabel={t("确认删除", "Delete model")}
         cancelLabel={t("取消", "Cancel")}
         confirmDisabled={editorLocked}

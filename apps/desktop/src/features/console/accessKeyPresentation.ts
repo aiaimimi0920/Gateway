@@ -38,6 +38,19 @@ export function newAccessKeyDraft(
 ): AccessKeyDraft {
   // These are local attribution namespaces, not invented Platform identities.
   const local = catalog?.storageMode === "local";
+  const enabledGroups = (catalog?.accountGroups ?? []).filter(
+    (group) => group.enabled,
+  );
+  const defaultGroup = enabledGroups.find(
+    (group) =>
+      group.id.toLowerCase() === "default" ||
+      group.name.trim().toLowerCase() === "default",
+  );
+  const preselectedGroups = defaultGroup
+    ? [defaultGroup.id]
+    : enabledGroups.length === 1
+      ? [enabledGroups[0].id]
+      : [];
   return {
     ...ACCESS_DEFAULT_KEY_DRAFT,
     keyKind: "normal",
@@ -45,7 +58,7 @@ export function newAccessKeyDraft(
     resolvedProjectId: local ? "local" : "",
     resolvedTenantId: local ? "local" : "",
     bundleIds: [],
-    accountGroupIds: [],
+    accountGroupIds: preselectedGroups,
   };
 }
 

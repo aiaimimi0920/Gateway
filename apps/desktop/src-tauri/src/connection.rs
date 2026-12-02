@@ -34,7 +34,7 @@ pub fn load_gateway_connection(window: Webview) -> Result<ConnectionSettings, St
     require_settings_window(&window)?;
     let result = gateway_app_dir().and_then(|dir| settings::load(&dir.join("connection.json")));
     if result.is_err() && window.label() == "main" {
-        window::show_settings(window.app_handle());
+        window::show_recovery(window.app_handle());
     }
     result
 }
@@ -54,7 +54,7 @@ pub async fn connect_gateway(
         .and_then(|result| result);
     // The settings window stays hidden during automatic startup, but failures must remain actionable.
     if result.is_err() && recovery_window {
-        window::show_settings(&fallback);
+        window::show_recovery(&fallback);
     }
     result
 }
@@ -102,7 +102,7 @@ fn connect(app: &AppHandle, settings: ConnectionSettings) -> Result<String, Stri
         if let Some(origin) = previous_origin {
             let _ = settings::console_url(&origin).and_then(|url| window::open(app, url));
         } else {
-            window::show_settings(app);
+            window::show_recovery(app);
         }
         if restore_settings.is_err() || restore_process.is_err() {
             return Err(

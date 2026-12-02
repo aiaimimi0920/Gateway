@@ -1,198 +1,286 @@
-/* Application layout only; standard controls own their appearance and interaction. */
+/* V5.1 Add Provider dialog: compact split pane + horizontal hairline key-value rows. */
 .n-dialog.nt-provider-catalog-dialog {
   display: grid;
-  width: min(1120px, calc(100vw - 32px));
-  height: min(730px, calc(100dvh - 32px));
+  width: min(820px, calc(100vw - 32px));
+  height: min(520px, calc(100dvh - 32px));
   max-height: none;
   grid-template-rows: auto minmax(0, 1fr);
-  gap: 14px;
+  gap: 0;
   overflow: hidden;
-  padding: 20px;
+  padding: 0;
 }
+
+.n-dialog.nt-provider-catalog-dialog > header,
+.n-dialog.nt-provider-catalog-dialog > .n-dialog-header {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--n-line);
+}
+
 .nt-provider-catalog {
   display: grid;
   min-height: 0;
   min-width: 0;
-  grid-template-columns: 228px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 212px minmax(0, 1fr);
+  gap: 0;
 }
+
 .nt-provider-catalog__directory,
 .nt-provider-catalog__form {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
 }
-.nt-provider-catalog__directory{
+
+.nt-provider-catalog__directory {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   padding: 10px;
-  gap: 10px;
+  gap: 8px;
+  border-right: 1px solid var(--n-line);
+  background: var(--n-rail, rgba(13, 15, 19, 0.72));
 }
-.nt-provider-catalog__categories{
+
+.nt-provider-catalog__categories {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--n-line);
+  border-radius: 6px;
+  background: var(--n-bg);
+}
+
+.nt-provider-catalog__categories > button {
+  flex: 1 1 auto;
   min-width: 0;
-  overflow-x: auto;
+  height: 22px;
+  padding: 0 5px;
+  font-size: 11px;
 }
+
 .nt-provider-catalog__list {
-  display: grid;
-  grid-auto-rows: max-content;
-  align-content: start;
-  gap: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
 }
+
 .nt-provider-catalog__item {
-  width: 100%;
+  display: flex;
+  align-items: center;
   justify-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  height: 29px;
+  padding: 0 8px;
+  border: 0;
+  border-left: 2px solid transparent;
+  border-radius: 0 6px 6px 0;
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
   text-align: left;
 }
-/* Provider acceptance is a domain status, not the button's selection state. */
-.nt-provider-catalog__item[data-adaptation="complete"] {
-  color: var(--n-info);
+
+.nt-provider-catalog__item[aria-pressed="true"] {
+  border-left-color: var(--n-signal);
+  background: var(--n-surface);
+  color: var(--n-text);
+  font-weight: 600;
 }
-.nt-provider-catalog__form{
+
+.nt-provider-catalog__form {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   padding: 0;
 }
-.nt-provider-catalog__basics{
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 16px;
-  align-content: start;
-  scrollbar-gutter: stable;
-}
-.nt-provider-catalog__qwen {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-.nt-qwen-endpoint-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.nt-qwen-endpoint-fields > :nth-last-child(-n + 2) {
-  grid-column: 1 / -1;
-}
+
 .nt-provider-catalog__tab-root {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   min-width: 0;
 }
-.nt-provider-catalog__tabs{
-  padding: 6px 12px;
+
+.nt-provider-catalog__tabs {
+  padding: 4px 14px 0;
+  border-bottom: 1px solid var(--n-line);
+  background: rgba(13, 15, 19, 0.4);
   min-width: 0;
 }
-.nt-provider-catalog__panels{
+
+.nt-provider-catalog__panels {
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 16px;
+  padding: 14px 16px;
 }
-.nt-catalog-settings-grid{
+
+.nt-provider-catalog__basics {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Convert CatalogField (<Field>) into V5.1 horizontal key-value sheet rows */
+.nt-catalog-sheet-row {
+  border-bottom: 1px solid var(--n-line);
+}
+
+.nt-dlg-sheet > .nt-catalog-sheet-row:last-child {
+  border-bottom: 0;
+}
+
+.nt-catalog-sheet-row > .n-field {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+
+.nt-catalog-sheet-row > .n-field > label {
+  color: var(--n-muted);
+  font-weight: 400;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nt-catalog-sheet-row > .n-field > .n-switch {
+  justify-self: end;
+}
+
+.nt-catalog-sheet-row--sub {
+  background: rgba(22, 26, 33, 0.34);
+}
+
+.nt-catalog-sheet-row--sub > .n-field {
+  min-height: 37px;
+  padding-left: 22px;
+  grid-template-columns: 102px minmax(0, 1fr);
+}
+
+.nt-catalog-sheet-row--sub[data-branch]::before {
+  display: none;
+}
+
+.nt-catalog-sheet-row--sub[data-branch] > .n-field > label::before {
+  content: attr(data-branch);
+  font-family: var(--nt-font-mono);
+  color: var(--n-line);
+  margin-right: 5px;
+}
+
+.nt-provider-catalog__qwen {
+  border-bottom: 1px solid var(--n-line);
+  padding: 8px 12px;
+}
+
+.nt-qwen-endpoint-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 18px;
-  align-content: start;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
-.nt-catalog-field--wide{
+
+.nt-qwen-endpoint-fields > :nth-last-child(-n + 2) {
   grid-column: 1 / -1;
 }
-.nt-catalog-settings-grid > div { min-width: 0; }
-.nt-catalog-connection { display: grid; gap: 7px; }
-.nt-catalog-inline{
+
+.nt-catalog-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.nt-catalog-field--wide {
+  grid-column: 1 / -1;
+}
+
+.nt-catalog-inline {
   display: flex;
   align-items: center;
   min-width: 0;
   gap: 8px;
 }
-.nt-catalog-inline > span{
+
+.nt-catalog-inline > span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.nt-catalog-inline > button{
-  flex-shrink: 0;
-}
-.nt-provider-catalog__actions{
+
+.nt-provider-catalog__actions {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 66px;
-  padding: 10px 16px;
+  justify-content: flex-end;
+  gap: 10px;
+  min-height: 48px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--n-line);
+  background: var(--n-rail, rgba(13, 15, 19, 0.72));
   box-sizing: border-box;
 }
-.nt-provider-catalog__actions > button{
-  flex-shrink: 0;
-  min-width: 70px;
-}
-.nt-provider-catalog__error{
+
+.nt-provider-catalog__error {
   flex: 1;
   min-width: 0;
-  max-height: 100px;
+  max-height: 76px;
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.nt-catalog-mapping{
+
+.nt-catalog-mapping {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
 }
-.nt-catalog-mapping > section{
+
+.nt-catalog-mapping > section {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
   min-width: 0;
-  gap: 10px;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: rgba(13, 15, 19, 0.45);
 }
-.nt-catalog-mapping h3{
-  font-size: 0.82rem;
+
+.nt-catalog-mapping h3 {
+  font-size: 12px;
   margin: 0;
+  color: var(--n-muted);
 }
-.nt-catalog-option-list{
-  height: 215px;
+
+.nt-catalog-option-list {
+  height: 170px;
   overflow: auto;
-  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
+
 .nt-catalog-option-list > button {
-  flex-shrink: 0;
   justify-content: flex-start;
-  white-space: normal;
   text-align: left;
-  overflow-wrap: anywhere;
 }
-.nt-catalog-option-list > label { flex-shrink: 0; }
-.nt-catalog-case {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  width: 100%;
-  overflow-wrap: anywhere;
-}
-.nt-catalog-case > button { flex: 1; min-width: 0; white-space: normal; }
-.nt-catalog-inline-editor,
-.nt-catalog-test-editor{
+
+.nt-catalog-inline-editor {
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
-.nt-catalog-inline-editor > button,
-.nt-catalog-test-editor > button{
+
+.nt-catalog-inline-editor > button {
   justify-self: start;
 }

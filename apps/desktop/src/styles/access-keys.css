@@ -1,83 +1,346 @@
-/* Key management owns its compact list and modal, using the shared Neuro palette. */
+/* Key management owns its compact full-page ledger, batch bar, and hover details. */
+.nt-key-manager {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  font-size: 12px;
+}
+
+/* Shared single-row ledger bar & pagination geometry (also used when mounted standalone). */
+.nt-key-manager .nt-operations-ledger-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 28px;
+  flex: 0 0 auto;
+}
+.nt-key-manager .nt-operations-ledger-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nt-key-manager .nt-operations-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.nt-key-manager .nt-operations-pagination button {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+.nt-key-manager .nt-operations-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+}
+.nt-key-manager .nt-operations-page-input {
+  width: 48px;
+  min-height: 26px;
+  height: 26px;
+  padding: 0 6px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-key-ledger-summary,
+.nt-key-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nt-key-ledger-summary strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-count-active {
+  color: var(--n-success);
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-quick-select-btn,
+.nt-key-batch-bar button {
+  min-height: 26px;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-batch-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--n-signal-line);
+  border-radius: 5px;
+  background: var(--n-signal-soft);
+  color: var(--n-signal);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-batch-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--nt-border);
+  margin-inline: 2px;
+}
+.nt-key-batch-delete-btn {
+  border-color: var(--n-danger);
+  color: var(--n-danger);
+}
+
+/* Zero-scrollbar full-page ledger card. */
+.nt-key-ledger-scroll {
+  overflow: hidden;
+  border: 1px solid var(--nt-border);
+  border-radius: var(--nt-radius-md);
+  background: var(--n-panel);
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.nt-key-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+.nt-key-table th {
+  height: 34px;
+  padding: 0 10px;
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nt-key-table td {
+  height: 41px;
+  padding: 0 10px;
+  vertical-align: middle;
+}
+.nt-key-table.is-full-page > tbody > tr:last-child > td {
+  border-bottom: 0;
+}
+.nt-key-table tr[data-status="revoked"] {
+  opacity: 0.76;
+}
+.nt-key-table tr[data-selected="true"] {
+  background: color-mix(in srgb, var(--n-signal) 7%, var(--n-panel));
+}
+.nt-key-col-check {
+  width: 38px;
+  padding-inline: 12px 4px;
+  text-align: center;
+}
+.nt-key-checkbox {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  vertical-align: middle;
+  accent-color: var(--n-signal);
+  cursor: pointer;
+}
+.nt-key-checkbox:disabled {
+  cursor: default;
+}
+.nt-key-col-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.nt-key-col-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.nt-key-inline-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nt-key-name-trigger {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+  cursor: default;
+}
+.nt-key-copy .n-copy-caption {
+  display: none;
+}
+.nt-key-copy {
+  padding: 3px;
+  min-width: 24px;
+  height: 24px;
+  flex: none;
+}
+
 .nt-key-group-label {
   display: block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.nt-key-ledger-scroll table { width: 100%; min-width: 760px; table-layout: fixed; }
-.nt-key-ledger-scroll th { height: 32px; }
-.nt-key-ledger-scroll td { height: 56px; vertical-align: middle; }
-.nt-key-ledger-scroll th:nth-child(3), .nt-key-ledger-scroll td:nth-child(3) { text-align: right; }
-.nt-key-row-name, .nt-key-usage { display: grid; gap: 3px; min-width: 0; }
-.nt-key-row-name strong, .nt-key-row-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nt-key-identity, .nt-key-row-name small, .nt-key-usage small { color: var(--nt-text-muted); }
-.nt-key-identity code { overflow: hidden; text-overflow: ellipsis; }
-.nt-key-copy .n-copy-caption { display: none; }
-.nt-key-copy { padding: 3px; min-width: 24px; height: 24px; }
-.nt-key-usage { white-space: normal; overflow-wrap: anywhere; }
-.nt-key-balance { font-variant-numeric: tabular-nums; }
-.nt-key-usage .nt-key-expired { color: var(--nt-warning); }
-.nt-key-address { display: flex; align-items: center; gap: 12px; }
-.nt-key-address code { overflow-wrap: anywhere; min-width: 0; }
-
-.nt-key-manager {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
+.nt-key-group-label.is-unbound {
+  display: inline-block;
+  color: var(--nt-text-muted);
+  border-bottom: 1px dotted var(--nt-border);
+  cursor: default;
+}
+.nt-key-balance {
+  font-variant-numeric: tabular-nums;
 }
 
-.nt-key-pagination {
-  display: flex;
+.nt-key-usage-inline {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  max-width: 100%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
+.nt-key-usage-inline.is-unused {
+  color: var(--nt-text-muted);
+}
+.nt-key-exp-pill {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--n-control);
+  color: var(--nt-text-muted);
+  font-size: 11px;
 }
 
-.nt-key-quota-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  align-items: start;
+.nt-key-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--nt-text-muted);
 }
-@media (max-width: 520px) {
-  .nt-key-quota-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.nt-key-status-dot > i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+.nt-key-status-dot[data-status="active"] {
+  color: var(--n-success);
+  font-weight: 500;
+}
+.nt-key-status-dot[data-status="inactive"],
+.nt-key-status-dot[data-status="expired"] {
+  color: var(--n-signal);
 }
 
-/* The table scrolls internally instead of stretching the shell on narrow screens. */
-.nt-key-ledger-scroll {
-  overflow: auto;
-  max-height: min(62vh, 720px);
-  border: 1px solid var(--nt-border);
-  border-radius: var(--nt-radius-md);
-}
 .nt-key-row-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-.nt-key-pagination {
+.nt-key-row-actions--end {
   justify-content: flex-end;
-  color: var(--nt-text-muted);
-  font-size: 0.78rem;
 }
-.nt-key-form {
-  border: 0;
-  padding: 0;
-  margin: 18px 0 0;
+.nt-key-row-actions button {
+  min-height: 26px;
+  height: 26px;
+}
+
+/* Hover tooltip card for key prefix/ID/timestamps. */
+.nt-key-hover-card {
+  z-index: 120;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-panel);
+  color: var(--n-text);
+  box-shadow: var(--n-shadow);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.nt-key-hover-arrow {
+  fill: var(--n-panel);
+  stroke: var(--n-line);
+  stroke-width: 1px;
+}
+.nt-key-hover-body {
   display: grid;
-  gap: 16px;
+  gap: 6px;
   min-width: 0;
 }
-.nt-key-secret-result {
+.nt-key-hover-dl {
   display: grid;
-  gap: 12px;
-  margin-top: 16px;
+  gap: 4px;
+  margin: 0;
 }
-.nt-key-secret-value {
-  width: 100%;
-  font-family: var(--nt-font-mono);
-  resize: vertical;
+.nt-key-hover-dl > div {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+}
+.nt-key-hover-dl dt {
+  color: var(--n-muted);
+}
+.nt-key-hover-dl dd {
+  margin: 0;
   overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.nt-key-hover-dl div.is-danger,
+.nt-key-hover-dl div.is-danger dt {
+  color: var(--n-danger);
+}
+.nt-key-hover-dl code {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* Lock outer console stage to single-viewport full-page layout when Advanced Server Disclosure is closed. */
+@media (min-height: 620px) and (min-width: 900px) {
+  .nt-stage--console:has(> .nt-access-workspace):not(:has(.nt-access-advanced[open])) {
+    align-content: stretch;
+    grid-template-rows: minmax(0, 1fr);
+    overflow: hidden;
+    scrollbar-gutter: auto;
+    padding: 10px 20px 14px;
+  }
+  .nt-stage--console:not(:has(.nt-access-advanced[open])) > .nt-access-workspace {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    gap: 8px;
+  }
+  .nt-stage--console:not(:has(.nt-access-advanced[open])) > .nt-access-workspace > .nt-key-manager {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .nt-key-ledger-scroll {
+    overflow-x: auto;
+  }
+  .nt-key-table {
+    min-width: 640px;
+  }
 }

@@ -170,6 +170,20 @@ impl LocalRuntime {
     pub(crate) fn sap_response_key(&self) -> Option<&[u8; 32]> {
         self.secret_seal.sap_response_key()
     }
+
+    pub(crate) fn seal_naccount(&self, bytes: &[u8]) -> Result<String, ()> {
+        self.secret_seal
+            .seal(b"neuro-gateway/naccount-session/v1\0", bytes, 32_768)
+    }
+
+    pub(crate) fn open_naccount(&self, sealed: &str) -> Result<Vec<u8>, ()> {
+        self.secret_seal.open_bytes(
+            b"neuro-gateway/naccount-session/v1\0",
+            sealed,
+            65_536,
+            32_768,
+        )
+    }
 }
 
 pub(crate) fn storage_error(error: sqlx::Error) -> GatewayError {

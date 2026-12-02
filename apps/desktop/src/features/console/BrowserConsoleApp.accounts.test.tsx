@@ -1,12 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi } from "./BrowserConsoleApp.api-fixture";
 import { renderWithProviders, waitForConsoleReady, openWorkspace } from "./BrowserConsoleApp.render-fixture";
@@ -94,8 +88,9 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     await user.click(screen.getByRole("button", { name: "生产账号 A" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
+    await user.click(screen.getByRole("tab", { name: "账号配置" }));
     const summaryAccount = document.querySelector('[data-account-card="acc-prod-1"]');
     expect(summaryAccount).not.toBeNull();
     expect(within(summaryAccount as HTMLElement).getByText("生产账号 A")).toBeInTheDocument();
@@ -172,13 +167,13 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    expect(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Managed OpenAI/ })).toBeInTheDocument();
     expect(screen.queryByText("legacy-media-account")).not.toBeInTheDocument();
     expect(screen.queryByText("Legacy media account")).not.toBeInTheDocument();
     expect(screen.queryByText("Gemini Canvas legacy media")).not.toBeInTheDocument();
   });
 
-  it("groups accounts by explicit vendor metadata before expanding individual providers", async () => {
+  it("lists individual provider pools cleanly without legacy vendor wrapper rows", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
     const initialResponse = await consoleApi.getRouteConfig("management-secret");
@@ -212,9 +207,9 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    const directory = within(screen.getByRole("navigation", { name: "服务商目录" }));
-    expect(directory.getByRole("button", { name: /Qwen OpenAI/ })).toBeInTheDocument();
-    expect(directory.getByRole("button", { name: /Qwen Web/ })).toBeInTheDocument();
+    const table = within(screen.getByRole("table", { name: "凭据池列表" }));
+    expect(table.getByRole("button", { name: /^Qwen OpenAI/ })).toBeInTheDocument();
+    expect(table.getByRole("button", { name: /^Qwen Web/ })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Alibaba / Qwen" })).not.toBeInTheDocument();
   });
 
@@ -248,9 +243,7 @@ describe("BrowserConsoleApp", () => {
             },
           ],
         },
-        secrets: [
-          { path: "/providers/0/api_key", configured: true, preview: "sk-***" },
-        ],
+        secrets: [{ path: "/providers/0/api_key", configured: true, preview: "sk-***" }],
       },
     });
 
@@ -261,13 +254,10 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-    await user.click(within(document.querySelector(".nt-credential-directory__head") as HTMLElement).getByRole("button", { name: "添加账号" }));
+    await user.click(screen.getByRole("button", { name: /添加账号 · Managed OpenAI/ }));
 
     const dialog = screen.getByRole("dialog", { name: /新增账号/i });
-    expect(
-      within(dialog).queryByRole("checkbox", { name: /账号启用状态/i }),
-    ).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: /账号启用状态/i })).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText(/^Provider$/i), "managed-provider");
     await user.type(within(dialog).getByLabelText(/账号 ID/i), "acc-prod-1");
     await user.type(within(dialog).getByLabelText("手动模型列表"), "gpt-5.4\ngpt-5.4-mini");
@@ -358,18 +348,15 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: "生产账号 A" }));
-    await user.click(screen.getByRole("button", { name: "编辑账号" }));
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
+    await user.click(screen.getByRole("button", { name: "编辑账号 生产账号 A" }));
 
     const dialog = screen.getByRole("dialog", { name: /编辑账号/i });
     expect(within(dialog).getByLabelText(/账号 ID/i)).toBeDisabled();
-    expect(within(dialog).queryByRole("checkbox", {
-      name: /账号启用状态/i,
-    })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("checkbox", { name: /账号启用状态/i })).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^API Key$/i), "sk-replaced-account");
     await user.click(within(dialog).getByRole("button", { name: /保存/i }));
 
-    expect(screen.getByRole("heading", { name: "生产账号 A" })).toBeVisible();
     await waitFor(() => expect(consoleApi.commitRouteConfig).toHaveBeenCalled(), { timeout: 3000 });
     await waitFor(() =>
       expect(consoleApi.commitRouteConfig).toHaveBeenCalledWith(
@@ -425,8 +412,8 @@ describe("BrowserConsoleApp", () => {
     expect(screen.getByRole("button", { name: "添加服务商" })).toBeEnabled();
     expect(screen.queryByText(/高级 JSON/i)).not.toBeInTheDocument();
 
-    await openWorkspace(user, /权益组/i);
-    const members = await screen.findByRole("table", { name: "组内账号" });
-    expect(within(members).getAllByRole("row")).toHaveLength(1);
+    await openWorkspace(user, /权益池/i);
+    expect(await screen.findByRole("tablist", { name: "权益池列表" })).toBeVisible();
+    expect(screen.getByText("暂无凭据")).toBeVisible();
   });
 });

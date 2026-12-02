@@ -66,9 +66,16 @@
   display: flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  gap: 8px;
+  padding: 8px 20px;
   border-bottom: 1px solid var(--nt-border);
+}
+
+@media (max-width: 640px) {
+  .nt-credential-pool-header {
+    gap: 6px;
+    padding: 6px 10px;
+  }
 }
 
 .nt-credential-pool-header .nt-provider-pool-toolbar {

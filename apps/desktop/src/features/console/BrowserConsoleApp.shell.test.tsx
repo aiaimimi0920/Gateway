@@ -36,9 +36,8 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    expect(screen.getByRole("alert", { name: /active route diagnostics/i })).toHaveTextContent(
-      "/providers/0/credentials/0/id",
-    );
+    const toasts = within(screen.getByLabelText("Gateway notifications"));
+    expect(toasts.getByRole("alert")).toHaveTextContent("/providers/0/credentials/0/id");
   });
 
   it("explains when the backend account summary is unavailable", async () => {
@@ -50,9 +49,8 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    expect(screen.getByRole("status", { name: /account summary status/i })).toHaveTextContent(
-      /account inventory unavailable/i,
-    );
+    const toasts = within(screen.getByLabelText("Gateway notifications"));
+    expect(toasts.getByText(/account inventory unavailable/i)).toBeInTheDocument();
   });
 
   it("keeps only the account, group, and model workspaces in the management sidebar", async () => {
@@ -62,7 +60,7 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     expect(workspaceButton(/凭据池/i)).toBeInTheDocument();
-    expect(workspaceButton(/权益组/i)).toBeInTheDocument();
+    expect(workspaceButton(/权益池/i)).toBeInTheDocument();
     expect(workspaceButton(/模型池/i)).toBeInTheDocument();
     for (const removed of [
       /Provider 资源/i,
@@ -93,14 +91,14 @@ describe("BrowserConsoleApp", () => {
     const settingsButton = within(utility).getByRole("button", { name: /设置/i });
 
     await user.click(settingsButton);
-    expect(await screen.findByRole("radiogroup", { name: /^外观$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: /^主题$/i })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /^语言$/i })).toBeInTheDocument();
     expect(within(screen.getByRole("tablist", { name: "设置分类" })).getAllByRole("tab").map(tab => tab.textContent))
-      .toEqual(["常规", "网络与共享", "可观测性", "同步与备份", "关于"]);
+      .toEqual(["常规", "网络", "日志", "备份", "关于"]);
     expect(document.querySelector(".nt-hud-strip")).toBeNull();
   });
 
-  it("collapses and restores the console sidebar without hiding navigation semantics", async () => {
+  it("collapses and restores the console sidebar as a persistent icon rail", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -118,9 +116,9 @@ describe("BrowserConsoleApp", () => {
     await user.click(collapse);
 
     expect(shell).toHaveClass("nt-shell--console-rail-collapsed");
-    expect(document.querySelector(".nt-rail")).toBeNull();
-    expect(consoleNavigation()).toHaveClass("nt-top-nav");
-    expect(workspaceButton(/凭据池|Credential pool/i)).toBeInTheDocument();
+    expect(document.querySelector(".nt-rail")).not.toBeNull();
+    expect(document.querySelector(".nt-top-nav")).toBeNull();
+    expect(workspaceButton(/凭据池|Credential pool/i)).toBe(activeWorkspace);
     const expand = screen.getByRole("button", { name: /展开侧栏|Expand sidebar/i });
     expect(expand).toHaveAttribute("aria-expanded", "false");
 
@@ -142,7 +140,7 @@ describe("BrowserConsoleApp", () => {
     expect(screen.queryByRole("heading", { name: /账号台账/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/统一查看 Gateway 当前可路由账号与启用状态/i)).not.toBeInTheDocument();
     expect(screen.queryByText("账号总数")).not.toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: /搜索账号/i })).toBeVisible();
+    expect(screen.getByRole("searchbox", { name: /搜索凭据/i })).toBeVisible();
     expect(screen.queryByText(/^当前显示$/)).not.toBeInTheDocument();
   });
 
@@ -203,20 +201,22 @@ describe("BrowserConsoleApp", () => {
     expect(screen.queryByRole("heading", { name: /账号台账/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/统一查看 Gateway 当前可路由账号与启用状态/i)).not.toBeInTheDocument();
     expect(screen.queryByText("账号总数")).not.toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: /搜索账号/i })).toBeVisible();
-    const directory = within(screen.getByRole("navigation", { name: "服务商目录" }));
-    await user.click(directory.getByRole("button", { name: /^Managed OpenAI/ }));
+    expect(screen.getByRole("searchbox", { name: /搜索凭据/i })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(screen.getByRole("button", { name: "生产账号 A" })).toBeVisible();
     expect(screen.getByRole("button", { name: "生产账号 B" })).toBeVisible();
-    for (const [name, id, groupId] of [["生产账号 A", "acc-prod-1", "group-vip"], ["生产账号 B", "acc-prod-2", "default"]]) {
-      await user.click(screen.getByRole("button", { name }));
-      await user.click(screen.getByRole("button", { name: "账号配置" }));
-      const card = within(screen.getByRole("article", { name: `${name} 账号` }));
-      expect(card.getByRole("combobox", { name: `调整 ${name} 分组池` })).toHaveAttribute("data-group-id", groupId);
-      expect(card.getByRole("switch", { name: `调度 ${id}` })).toBeChecked();
-      expect(card.getByRole("button", { name: `测试账号 ${name}` })).toBeEnabled();
-      expect(card.getByRole("button", { name: `删除账号 ${name}` })).toBeEnabled();
-      await user.click(screen.getByRole("button", { name: "← 返回账号列表" }));
+    for (const [name, id, groupLabel] of [
+      ["生产账号 A", "acc-prod-1", "VIP 分组"],
+      ["生产账号 B", "acc-prod-2", ""],
+    ]) {
+      const row = document.querySelector(`[data-account-row="${id}"]`) as HTMLElement;
+      expect(row).not.toBeNull();
+      if (groupLabel) {
+        expect(within(row).getByText(groupLabel)).toBeVisible();
+      }
+      expect(within(row).getByRole("switch", { name: `调度 ${name}` })).toBeChecked();
+      expect(within(row).getByRole("button", { name: `测试账号 ${name}` })).toBeEnabled();
+      expect(within(row).getByRole("button", { name: `删除账号 ${name}` })).toBeEnabled();
     }
   });
 

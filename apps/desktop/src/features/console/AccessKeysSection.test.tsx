@@ -24,7 +24,7 @@ import {
 describe("API Key manager", () => {
   beforeEach(() => window.localStorage.clear());
 
-  it("requires a group, supports multiple groups and disables unavailable groups", async () => {
+  it("requires a group, supports multiple inline groups and disables unavailable groups", async () => {
     const { api } = fixture();
     const user = userEvent.setup();
     renderWithProviders(<Harness api={api} />);
@@ -37,12 +37,11 @@ describe("API Key manager", () => {
     );
     const create = within(dialog).getByRole("button", { name: "创建 API Key" });
     expect(create).toBeDisabled();
-    await user.click(within(dialog).getByRole("button", { name: /^权益组，/ }));
     expect(
-      screen.getByRole("checkbox", { name: /停用组/ }),
+      within(dialog).getByRole("checkbox", { name: /停用组/ }),
     ).toBeDisabled();
-    await user.click(screen.getByRole("checkbox", { name: /基础组/ }));
-    await user.click(screen.getByRole("checkbox", { name: /高级组/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /基础组/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /高级组/ }));
     await user.click(create);
     await screen.findByRole("dialog", { name: "API Key 已生成" });
     expect(api.createAccessKey).toHaveBeenCalledWith(
@@ -61,13 +60,12 @@ describe("API Key manager", () => {
     ]);
     const user = userEvent.setup();
     renderWithProviders(<Harness api={api} />);
-    await screen.findByText("未绑定（旧密钥）");
+    await screen.findByText("未绑定");
     const trigger = screen.getByRole("button", { name: "编辑" });
     await user.click(trigger);
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByRole("button", { name: "保存" })).toBeDisabled();
-    await user.click(within(dialog).getByRole("button", { name: /^权益组，/ }));
-    await user.click(screen.getByRole("checkbox", { name: /高级组/ }));
+    await user.click(within(dialog).getByRole("checkbox", { name: /高级组/ }));
     vi.mocked(api.updateAccessKey!).mockRejectedValueOnce(
       new Error("save rejected"),
     );
@@ -75,9 +73,8 @@ describe("API Key manager", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "save rejected",
     );
-    await user.click(within(dialog).getByRole("button", { name: /^权益组，/ }));
     expect(
-      screen.getByRole("checkbox", { name: /高级组/ }),
+      within(dialog).getByRole("checkbox", { name: /高级组/ }),
     ).toBeChecked();
     await user.click(within(dialog).getByRole("button", { name: "保存" }));
     await waitFor(() =>
@@ -161,8 +158,12 @@ describe("API Key manager", () => {
     const user = userEvent.setup();
     renderWithProviders(<Harness api={api} />);
     const dialog = await openCreate(user);
-    expect(within(dialog).queryByRole("textbox", { name: "密钥前缀" })).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("归属与高级设置")).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("textbox", { name: "密钥前缀" }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("归属与高级设置"),
+    ).not.toBeInTheDocument();
     await user.type(
       within(dialog).getByRole("textbox", { name: "名称" }),
       "server-key",
@@ -175,10 +176,7 @@ describe("API Key manager", () => {
         within(dialog).getByRole("textbox", { name: label }),
         "real-id",
       );
-    await user.selectOptions(
-      within(dialog).getByRole("combobox", { name: "有效期" }),
-      "30",
-    );
+    await user.click(within(dialog).getByRole("radio", { name: "30 天" }));
     await user.click(
       within(dialog).getByRole("button", { name: "创建 API Key" }),
     );
@@ -208,10 +206,11 @@ describe("API Key manager", () => {
     await screen.findByText("active-key");
     const activeRow = within(screen.getByText("active-key").closest("tr")!);
     const expiredRow = within(screen.getByText("expired-key").closest("tr")!);
-    await user.click(expiredRow.getByRole("button", { name: "更多操作" }));
-    expect(screen.getByRole("menuitem", { name: "轮转" })).toHaveAttribute("aria-disabled", "true");
-    await user.keyboard("{Escape}");
-    expect(screen.getByText("revoked-key")).toBeVisible();
+    const revokedRow = within(screen.getByText("revoked-key").closest("tr")!);
+    expect(expiredRow.getByRole("button", { name: "删除" })).toBeVisible();
+    expect(revokedRow.getByRole("button", { name: "删除" })).toBeVisible();
+    expect(revokedRow.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+
     await user.click(activeRow.getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "停用" }));
     expect(api.setAccessKeyEnabled).not.toHaveBeenCalled();
@@ -227,25 +226,95 @@ describe("API Key manager", () => {
       ),
     );
     expect(await activeRow.findByText("已停用")).toBeInTheDocument();
-    await user.click(activeRow.getByRole("button", { name: "更多操作" }));
-    expect(screen.getByRole("menuitem", { name: "启用" })).toBeEnabled();
+    expect(activeRow.getByRole("button", { name: "启用" })).toBeEnabled();
   });
 
-  it("paginates long lists and searches across all pages", async () => {
+  it("paginates with top-right page-jump bar and searches across all pages", async () => {
     const { api } = fixture(
       Array.from({ length: 25 }, (_, index) => key(`key-${index}`)),
     );
     const user = userEvent.setup();
     renderWithProviders(<Harness api={api} />);
     await screen.findByText("key-0");
-    expect(screen.getAllByRole("row")).toHaveLength(21);
+    expect(screen.getAllByRole("row")).toHaveLength(16);
     await user.click(screen.getByRole("button", { name: "下一页" }));
-    expect(screen.getAllByRole("row")).toHaveLength(6);
-    await user.type(screen.getByRole("searchbox", { name: "搜索密钥" }), "key-0");
+    expect(screen.getAllByRole("row")).toHaveLength(11);
+    await user.type(
+      screen.getByRole("searchbox", { name: "搜索密钥" }),
+      "key-0",
+    );
     expect(screen.getByText("key-0")).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "下一页" }),
-    ).not.toBeInTheDocument();
+    expect(screen.getAllByRole("row")).toHaveLength(2);
+  });
+
+  it("supports one-click invalid selection, batch delete with active-key guard, and batch editing", async () => {
+    const { api } = fixture([
+      key("live-1", { metadata: { accountGroupIds: ["group-a"], models: ["m1"] } }),
+      key("live-2", { metadata: null }),
+      key("exp-1", { expiresAt: "2020-01-01T00:00:00Z" }),
+      key("rev-1", { revokedAt: "2026-01-01T00:00:00Z" }),
+    ]);
+    const user = userEvent.setup();
+    renderWithProviders(<Harness api={api} />);
+    await screen.findByText("live-1");
+
+    // One-click select all invalid (expired + revoked), plus accidentally check live-1.
+    await user.click(
+      screen.getByRole("button", { name: "一键选中已失效 (2)" }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: "选择密钥 live-1" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "批量删除 (3)" }),
+    );
+    const deleteDialog = screen.getByRole("dialog", {
+      name: "批量删除 API Key（3 个）",
+    });
+    expect(deleteDialog).toHaveTextContent("包含 1 个正在生效中的密钥");
+    await user.click(
+      within(deleteDialog).getByRole("button", {
+        name: "剔除生效与停用项，仅保留 2 个已失效密钥",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "确认删除 (2)" }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByText("exp-1")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("rev-1")).not.toBeInTheDocument();
+    expect(screen.getByText("live-1")).toBeVisible();
+
+    // Batch edit remaining two active keys while preserving live-1's model restriction.
+    await user.click(
+      screen.getByRole("checkbox", { name: "全选本页密钥" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "批量编辑 (2)" }),
+    );
+    const editDialog = screen.getByRole("dialog", {
+      name: "批量编辑密钥（2 个）",
+    });
+    await user.click(
+      within(editDialog).getByRole("radio", { name: "统一替换" }),
+    );
+    await user.click(
+      within(editDialog).getByRole("checkbox", { name: /高级组/ }),
+    );
+    await user.click(
+      within(editDialog).getByRole("button", { name: "保存批量修改 (2)" }),
+    );
+    await waitFor(() =>
+      expect(api.updateAccessKey).toHaveBeenCalledTimes(2),
+    );
+    expect(api.updateAccessKey).toHaveBeenCalledWith(
+      "management-fixture",
+      "live-1",
+      expect.objectContaining({
+        metadata: { models: ["m1"], accountGroupIds: ["group-b"] },
+      }),
+    );
   });
 
   it("blocks duplicate submissions and discards a late secret after leaving the workspace", async () => {
@@ -329,10 +398,15 @@ describe("API Key manager", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("accepts legacy catalogs without granting inferred local defaults", () => {
+  it("accepts legacy catalogs without granting inferred local defaults and preselects default group", () => {
     const parsed = consoleAccessCatalogSchema.parse({});
     expect(parsed.storageMode).toBeUndefined();
     expect(newAccessKeyDraft(parsed).resolvedTenantId).toBe("");
+    const withDefault = consoleAccessCatalogSchema.parse({
+      storageMode: "local",
+      accountGroups: [{ id: "g-def", name: "default", enabled: true, memberCount: 5 }],
+    });
+    expect(newAccessKeyDraft(withDefault).accountGroupIds).toEqual(["g-def"]);
     expect(
       accessKeyStatus(key("expired", { expiresAt: "2000-01-01T00:00:00Z" })),
     ).toBe("expired");

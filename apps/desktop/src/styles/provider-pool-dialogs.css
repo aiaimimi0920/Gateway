@@ -1,18 +1,24 @@
+/* V5.1 Test Manager & Model Mapping dialog styles: sleek sheets + hairline dividers. */
 .neuro-root .n-dialog.nt-pool-test-dialog {
-  width: min(980px, calc(100vw - 32px));
-  height: min(760px, calc(100dvh - 32px));
+  width: min(760px, calc(100vw - 32px));
+  height: min(620px, calc(100dvh - 32px));
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  gap: 12px;
+  gap: 10px;
 }
 
 .nt-pool-test-schedule {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(140px, 180px);
+  grid-template-columns: minmax(0, 1fr) minmax(130px, 160px);
   align-items: center;
-  gap: 16px;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: rgba(13, 15, 19, 0.55);
+  margin: 0;
 }
 
 .nt-test-dialog-header,
@@ -24,8 +30,17 @@
   gap: 8px;
 }
 
-.nt-test-dialog-header { justify-content: space-between; flex-wrap: wrap; }
-.nt-test-dialog-header > button { flex-shrink: 0; }
+.nt-test-dialog-header {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--n-line);
+  padding-bottom: 6px;
+}
+
+.nt-test-dialog-header > button {
+  flex-shrink: 0;
+}
+
 .nt-test-dialog-body {
   display: flex;
   flex-direction: column;
@@ -33,136 +48,283 @@
   flex: 1;
   overflow: hidden;
 }
-.nt-test-dialog-form { min-width: 0; overflow-y: auto; scrollbar-gutter: stable; padding-right: 8px; display: flex; flex-direction: column; gap: 16px; }
-.nt-test-results { min-width: 0; display: grid; gap: 12px; }
-.nt-test-selection,
-.nt-test-temporary { display: grid; gap: 8px; flex-shrink: 0; }
-.nt-test-selection__toolbar { flex-wrap: wrap; margin-bottom: 8px; }
-.nt-test-selection__list { min-width: 0; }
-.nt-test-inline { flex-wrap: wrap; }
-.nt-test-inline > .n-input { flex: 1 1 160px; min-width: 0; }
-.nt-test-inline > .n-field { flex: 1 1 160px; min-width: 0; }
-.nt-test-cases { max-height: 240px; overflow: auto; scrollbar-gutter: stable; display: grid; gap: 12px; }
-.nt-test-case-heading { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.nt-test-case-heading > small { flex-shrink: 0; }
-.nt-test-cases p,
-.nt-test-case-result p { font-size: 0.75rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.nt-test-inheritance { justify-content: space-between; }
-.nt-test-result { overflow-wrap: anywhere; }
-.nt-test-result h4 { margin: 0 0 4px; }
-.nt-test-result p { font-size: 0.75rem; }
-.nt-test-model-result { display: grid; gap: 4px; padding: 8px 0; font-size: 0.75rem; }
-.nt-test-case-result { padding: 8px 0; }
-.nt-test-dialog-footer { min-height: 62px; flex-shrink: 0; border-top: 1px solid var(--nt-border); padding-top: 8px; }
-.nt-test-dialog-footer .n-dialog-actions { margin-top: 8px; }
-/* Reserve two feedback lines plus standard Notice padding; selection never moves actions. */
-.nt-test-footer-status {
-  height: calc(3em + 22px);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
-}
-.nt-test-dialog-footer .n-dialog-actions > button { flex: 1 1 auto; }
-.nt-test-scope { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 8px; }
-.nt-test-scope-options { min-width: 0; }
-.nt-test-scope-anchor { font-size: 0.85rem; overflow-wrap: anywhere; }
-.nt-test-inheritance:empty { display: none; }
 
-/* Mapping is a master/detail resource browser, not a second control skin. */
+.nt-test-dialog-form {
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.nt-test-results {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.nt-test-selection,
+.nt-test-temporary {
+  display: grid;
+  gap: 8px;
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: rgba(13, 15, 19, 0.55);
+  margin: 0;
+}
+
+.nt-test-selection > legend,
+.nt-test-temporary > legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--n-text);
+}
+
+.nt-test-selection__toolbar {
+  flex-wrap: wrap;
+}
+
+.nt-test-selection__list {
+  min-width: 0;
+}
+
+.nt-test-inline {
+  flex-wrap: wrap;
+}
+
+.nt-test-inline > .n-input,
+.nt-test-inline > .n-field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.nt-test-cases {
+  max-height: 200px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+.nt-test-cases > article {
+  padding: 6px 8px;
+  border: 1px solid var(--n-line);
+  border-radius: 6px;
+  background: rgba(22, 26, 33, 0.35);
+}
+
+.nt-test-case-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nt-test-case-heading > small {
+  flex-shrink: 0;
+  color: var(--n-muted);
+}
+
+.nt-test-cases p,
+.nt-test-case-result p {
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 4px 0;
+}
+
+.nt-test-inheritance {
+  justify-content: space-between;
+}
+
+.nt-test-inheritance:empty {
+  display: none;
+}
+
+.nt-test-result {
+  overflow-wrap: anywhere;
+}
+
+.nt-test-result h4 {
+  margin: 0 0 4px;
+}
+
+.nt-test-result p {
+  font-size: 11.5px;
+}
+
+.nt-test-model-result {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  font-size: 11.5px;
+}
+
+.nt-test-case-result {
+  padding: 6px 0;
+}
+
+.nt-test-dialog-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--n-line);
+  padding-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.nt-test-footer-status {
+  flex: 1;
+  min-width: 0;
+  max-height: 54px;
+  overflow-y: auto;
+}
+
+.nt-test-scope {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+/* V5.1 Model Mapping dialog: 680px sleek two-sheet layout */
 .neuro-root .n-dialog.nt-model-map-dialog {
-  width: min(920px, calc(100vw - 32px));
-  height: min(680px, calc(100dvh - 32px));
+  width: min(680px, calc(100vw - 32px));
+  height: min(510px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
+
 .nt-model-map-columns {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
+  gap: 10px;
   flex: 1;
   min-height: 0;
   overflow: hidden;
 }
+
 .nt-model-map-column {
   display: flex;
   flex-direction: column;
   gap: 8px;
   min-width: 0;
   min-height: 0;
+  padding: 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: rgba(13, 15, 19, 0.55);
 }
+
 .nt-model-map-column h3 {
   margin: 0;
+  font-size: 12px;
+  font-weight: 600;
 }
+
 .nt-model-map-column .nt-copy {
   margin: 0;
+  color: var(--n-muted);
+  font-size: 11.5px;
   overflow-wrap: anywhere;
 }
+
 .nt-model-map-options {
   display: grid;
   grid-auto-rows: max-content;
   align-content: start;
-  gap: 4px;
+  gap: 3px;
   flex: 1;
-  min-height: 100px;
-  scrollbar-gutter: stable;
-  overflow: auto;
+  min-height: 90px;
+  overflow-y: auto;
 }
+
 .nt-model-map-targets {
   flex: 1;
-  min-height: 100px;
+  min-height: 90px;
 }
+
 .nt-model-map-source {
   width: 100%;
   min-width: 0;
   text-align: left;
   justify-content: start;
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
 }
+
 .nt-model-map-source > .n-button-label {
   width: 100%;
   min-width: 0;
 }
+
 .nt-model-map-source__text {
   display: grid;
   min-width: 0;
 }
+
 .nt-model-map-source__text strong,
 .nt-model-map-source__text small {
   min-width: 0;
   overflow-wrap: anywhere;
   font-weight: normal;
 }
+
 .nt-model-map-source__text small {
-  color: var(--nt-text-muted);
+  color: var(--n-muted);
 }
+
 .nt-model-map-target {
   min-width: 0;
-  min-height: 28px;
+  min-height: 26px;
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
 }
+
 .nt-model-map-target > span {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
 .nt-model-map-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 28px;
+  min-height: 26px;
 }
+
 .nt-model-map-toolbar small {
-  color: var(--nt-text-muted);
+  color: var(--n-muted);
   font-variant-numeric: tabular-nums;
 }
+
 .nt-model-map-custom {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   flex-shrink: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--n-line);
 }
+
 .nt-model-map-custom > label {
-  color: var(--nt-text-muted);
+  color: var(--n-muted);
+  font-size: 11px;
 }
+
 .nt-model-map-inline {
   display: flex;
   flex-wrap: wrap;
@@ -170,35 +332,20 @@
   gap: 6px;
   min-width: 0;
 }
+
 .nt-model-map-inline .n-input {
   min-width: 0;
-  flex: 1 1 120px;
+  flex: 1 1 110px;
+  font-family: var(--nt-font-mono);
 }
+
 .nt-model-map-inline .n-button {
   flex-shrink: 0;
 }
 
 @media (max-width: 520px) {
-  .nt-pool-test-schedule {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
+  .nt-pool-test-schedule,
   .nt-model-map-columns {
     grid-template-columns: minmax(0, 1fr);
-    grid-auto-rows: max-content;
-    align-content: start;
-    overflow-y: auto;
-    scrollbar-gutter: stable;
-  }
-  .nt-model-map-column {
-    min-height: 0;
-  }
-  .nt-model-map-targets {
-    flex: none;
-    min-height: 0;
-  }
-  .nt-model-map-options {
-    flex: none;
-    height: 150px;
   }
 }

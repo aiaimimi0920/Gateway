@@ -17,7 +17,6 @@ use crate::error::GatewayError;
 use crate::routing::candidate::RouteCandidate;
 use crate::routing::config::RouteAccountGroupConstraint;
 use crate::routing::protocol_resolution::route_policy_family_matches_candidate;
-use crate::routing::queue::build_candidate_queue_with_latency;
 use crate::state::AppState;
 
 use super::stage_route_health::collect_candidate_health_snapshots;
@@ -25,6 +24,7 @@ use super::{CredentialSource, PipelineContext};
 
 mod account_group;
 mod candidate_policy;
+mod model_fallback;
 mod redis_candidates;
 pub(super) mod rejections;
 mod reservation;
@@ -91,15 +91,17 @@ async fn run_inner(
         }
         return Err(crate::routing::config::cursor::unavailable());
     }
-    let mut account_group_constraint = route_snapshot
+    let mut base_account_group_constraint = route_snapshot
         .account_group_constraint(requested_account_group_id.as_deref())
         .map_err(map_account_group_selection_error)?;
     let key_groups =
         crate::access_key_groups::session_constraint(state, ctx.session.as_ref(), &route_snapshot)
             .await?;
     if let Some(groups) = &key_groups {
-        account_group_constraint.intersect(groups);
+        base_account_group_constraint.intersect(groups);
     }
+    let account_group_constraint =
+        base_account_group_constraint.scoped_to_model(&route_snapshot, model);
     let credential_ref = ctx
         .credential_ref
         .clone()
@@ -316,7 +318,7 @@ async fn run_inner(
             let preferred = smart::preferred_account(ctx, state);
             let resolution = route_snapshot.resolve_candidates_admitted_with_preferred(
                 model,
-                &account_group_constraint,
+                &base_account_group_constraint,
                 &|p, c, m| {
                     crate::routing::admission::subject_queueable(
                         state,
@@ -336,16 +338,10 @@ async fn run_inner(
         }
     }
 
-    // Redis and PostgreSQL candidates are already concrete accounts. Apply
-    // the same validated group constraint used by access-catalog and YAML
-    // routing before affinity or queue ordering can select an outside account.
-    all_candidates = account_group_constraint.filter_candidates(all_candidates);
-    if mimo::has_plan(&all_candidates) {
-        all_candidates.retain(mimo::not_metered);
-    }
-    if opencode::has_go_plan(&all_candidates) {
-        all_candidates.retain(opencode::not_metered);
-    }
+    // Redis and PostgreSQL candidates are Hop 0 concrete accounts; YAML fallback
+    // hops (`model_fallback_hop > 0`) were already scoped per hop.
+    all_candidates =
+        model_fallback::filter_hop0_and_plan_boundaries(&account_group_constraint, all_candidates);
     let pre_queueable_candidates = all_candidates.clone();
     rejections::retain_queueable(ctx, state, &mut all_candidates);
     if key_groups.is_some() && all_candidates.is_empty() {
@@ -364,7 +360,7 @@ async fn run_inner(
         } else {
             return Err(account_group::key_group_candidates_error(
                 &route_snapshot,
-                &account_group_constraint,
+                &base_account_group_constraint,
                 model,
                 &ctx.rejected_candidates,
             ));
@@ -469,7 +465,7 @@ async fn run_inner(
         concurrency_snapshots,
     )
     .await;
-    let mut queue = build_candidate_queue_with_latency(
+    let mut queue = model_fallback::build_hop_partitioned_queue(
         &all_candidates,
         &selection_strategy,
         sticky_provider_id.as_deref(),

@@ -6,6 +6,10 @@ import { withDefaultAccountGroup } from "./defaultAccountGroup";
 import { modelSelectionSchema, selectedModels } from "./credentialModelSelection";
 import { filterVercelAccountModels } from "./vercelFreeCatalog";
 
+import type { AccountGroupModelRule } from "./accountCatalogTypes";
+
+export type { AccountGroupModelRule };
+
 export type RouteAccountGroup = {
   id: string;
   name: string;
@@ -14,6 +18,12 @@ export type RouteAccountGroup = {
   enabled: boolean;
   notes: string | null;
   providerCredentialIds: string[];
+  providerIds?: string[];
+  excludedCredentialIds?: string[];
+  disabledProviderIds?: string[];
+  disabledCredentialIds?: string[];
+  disabledModels?: string[];
+  modelRules?: Record<string, AccountGroupModelRule>;
 };
 
 export type RouteManagedAccount = {
@@ -123,10 +133,25 @@ export function readStringArray(value: unknown): string[] {
     .filter((entry) => entry.length > 0);
 }
 
+function readModelRules(value: unknown): Record<string, AccountGroupModelRule> {
+  if (!isRecord(value)) return {};
+  const rules: Record<string, AccountGroupModelRule> = {};
+  for (const [rawModel, rawRule] of Object.entries(value)) {
+    const model = rawModel.trim();
+    if (!model || !isRecord(rawRule)) continue;
+    const disabledProviderIds = readStringArray(rawRule.disabled_provider_ids);
+    const disabledCredentialIds = readStringArray(rawRule.disabled_credential_ids);
+    if (disabledProviderIds.length > 0 || disabledCredentialIds.length > 0) {
+      rules[model] = { disabledProviderIds, disabledCredentialIds };
+    }
+  }
+  return rules;
+}
+
 export function routeAccountGroupsFromDocument(document: ConsoleRouteDocument): RouteAccountGroup[] {
   const groupsValue = (document as Record<string, unknown>).account_groups;
   return withDefaultAccountGroup(document, (Array.isArray(groupsValue) ? groupsValue : [])
-    .map((entry) => {
+    .map((entry): RouteAccountGroup | null => {
       if (!isRecord(entry)) {
         return null;
       }
@@ -152,7 +177,13 @@ export function routeAccountGroupsFromDocument(document: ConsoleRouteDocument): 
             ? entry.notes.trim()
             : null,
         providerCredentialIds: readStringArray(entry.provider_credential_ids),
-      } satisfies RouteAccountGroup;
+        providerIds: readStringArray(entry.provider_ids),
+        excludedCredentialIds: readStringArray(entry.excluded_credential_ids),
+        disabledProviderIds: readStringArray(entry.disabled_provider_ids),
+        disabledCredentialIds: readStringArray(entry.disabled_credential_ids),
+        disabledModels: readStringArray(entry.disabled_models),
+        modelRules: readModelRules(entry.model_rules),
+      };
     })
     .filter((entry): entry is RouteAccountGroup => entry !== null));
 }

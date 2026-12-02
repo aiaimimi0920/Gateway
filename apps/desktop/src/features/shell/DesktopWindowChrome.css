@@ -21,11 +21,11 @@
 }
 
 :root:has(.nt-native-controls) .nt-titlebar__controls {
-  padding-right: 186px;
+  padding-right: 140px;
 }
 
 :root:has(.nt-native-controls) .auth-page__toolbar {
-  right: 196px;
+  right: 150px;
 }
 
 .nt-native-auth-drag {
@@ -33,7 +33,7 @@
   z-index: 30;
   top: 0;
   left: 0;
-  right: 240px;
+  right: 150px;
   height: 50px;
   user-select: none;
 }

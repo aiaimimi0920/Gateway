@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
@@ -16,9 +18,11 @@ it("expands the directory, preserves route controls and bounds the catalog", asy
   const user = userEvent.setup();
   const move = vi.fn(); const edit = vi.fn(); const reset = vi.fn(); const toggle = vi.fn();
   render(<NeuroProvider><ModelPoolWorkspace t={t} models={[model]} editorLocked={false} onMoveProvider={move} onResetChain={reset} onEditModel={edit} onDeleteModel={vi.fn()} onToggleEnabled={toggle} /></NeuroProvider>);
-  expect(screen.queryByRole("table", { name: "Provider priority" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "sample fallback model" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "sample" }));
-  await user.click(screen.getByRole("button", { name: "Move gamma up" }));
+  const grip = screen.getByRole("button", { name: "Drag gamma to reorder" });
+  grip.focus();
+  await user.keyboard("{ArrowUp}");
   expect(move).toHaveBeenCalledWith("sample", "gamma", "up");
   await user.click(screen.getByRole("button", { name: "Edit model" })); expect(edit).toHaveBeenCalledWith("sample");
   await user.click(screen.getByRole("button", { name: "Restore inherited order" })); expect(reset).toHaveBeenCalledWith("sample");
@@ -53,13 +57,20 @@ it("supports keyboard order changes and blocks changes while locked", async () =
   onMove.mockClear(); fireEvent.keyDown(grip, { key: "ArrowUp" }); expect(onMove).not.toHaveBeenCalled();
 });
 
-it("renders entitlement master/detail using selected membership and exposes model scope", async () => {
+it("renders entitlement pool tabs, credentials tree and model scope", async () => {
   const props = populatedWorkspaceProps(); const user = userEvent.setup();
   renderWorkspace(props);
-  expect(screen.getByRole("navigation", { name: "Entitlement groups" })).toBeVisible();
-  const accounts = screen.getByRole("table", { name: "Group accounts" });
-  expect(within(accounts).getAllByRole("row").length).toBeGreaterThan(1);
-  await user.click(screen.getByRole("radio", { name: "Models" }));
-  expect(screen.getByRole("table", { name: "Group models" })).toBeVisible();
+  expect(screen.getByRole("tablist", { name: "Entitlement pools" })).toBeVisible();
+  const credentials = screen.getByRole("table", { name: "Credentials" });
+  expect(within(credentials).getAllByRole("row").length).toBeGreaterThan(1);
+  await user.click(screen.getByRole("button", { name: /^Models/ }));
+  expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
   expect(screen.queryByText("Flip card")).not.toBeInTheDocument();
+});
+
+it("scopes directory input sizing to text inputs so Switch controls never stretch to 250px", () => {
+  const css = readFileSync(resolve(process.cwd(), "src/features/console/PoolDirectory.css"), "utf8");
+  expect(css).not.toMatch(/\.nt-directory-toolbar\s+input\b/);
+  expect(css).toContain(".nt-directory-toolbar > .n-input { width: 250px; max-width: 100%; }");
+  expect(css).toContain(".nt-group-directory-body > .nt-directory-toolbar { margin-top: 0; }");
 });

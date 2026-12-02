@@ -57,16 +57,15 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^LongCat/ }));
-    const stats = within(screen.getByRole("region", { name: "LongCat 统计" }));
-    for (const label of ["并发", "上游费用估算", "平台收入", "请求数"]) {
-      expect(stats.getByText(label).parentElement).toHaveTextContent("—");
-    }
-    expect(stats.queryByRole("img", { name: /热度图/ })).not.toBeInTheDocument();
+    const parentRow = document.querySelector('[data-provider-row="longcat"]') as HTMLElement;
+    expect(parentRow).not.toBeNull();
+    expect(within(parentRow).getAllByText("—").length).toBeGreaterThanOrEqual(2);
+    await user.click(within(parentRow).getByRole("button", { name: /^LongCat/ }));
     expect(screen.getByRole("button", { name: "LongCat Current" })).toBeVisible();
     expect(screen.queryByText(/demo/i)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "LongCat Current" }));
-    expect(screen.getByRole("region", { name: "LongCat Current 统计" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: /编辑账号/ })).toBeVisible();
+    expect(screen.getByRole("tab", { name: "模型调用", selected: true })).toBeVisible();
   });
 
   it("creates and autosaves a custom provider card with an explicitly empty pool", async () => {
@@ -163,15 +162,16 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    const directory = within(screen.getByRole("navigation", { name: "服务商目录" }));
-    expect(directory.getByRole("button", { name: /^Gemini Business/ })).toBeVisible();
-    expect(directory.getByRole("button", { name: /^gemini-canvas/ })).toBeVisible();
-    expect(directory.queryByRole("button", { name: /Gemini Web \/u\/1\// })).not.toBeInTheDocument();
-    await user.click(directory.getByRole("button", { name: /^gemini-web/ }));
+    const table = within(screen.getByRole("table", { name: "凭据池列表" }));
+    expect(table.getByRole("button", { name: /^Gemini Business/ })).toBeVisible();
+    expect(table.getByRole("button", { name: /^gemini-canvas/ })).toBeVisible();
+    expect(table.queryByRole("button", { name: /Gemini Web \/u\/1\// })).not.toBeInTheDocument();
+    await user.click(table.getByRole("button", { name: /^gemini-web/ }));
     expect(screen.getByRole("button", { name: "Gemini Web Account" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Gemini Chat Account" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Canvas Account" })).not.toBeInTheDocument();
-    await user.click(directory.getByRole("button", { name: /^gemini-canvas/ }));
+    await user.click(table.getByRole("button", { name: /^gemini-web/ }));
+    await user.click(table.getByRole("button", { name: /^gemini-canvas/ }));
     expect(screen.getByRole("button", { name: "Canvas Account" })).toBeVisible();
     expect(screen.queryByRole("button", { name: "Gemini Web Account" })).not.toBeInTheDocument();
   });

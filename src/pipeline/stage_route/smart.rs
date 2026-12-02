@@ -208,10 +208,15 @@ pub(super) async fn apply(
         std::collections::HashMap::new();
     let mut scored = Vec::with_capacity(ctx.candidates.len());
     for (index, candidate) in ctx.candidates.iter().enumerate() {
+        let cand_model = candidate
+            .upstream_model
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or(model);
         let measured = policy
             .measurements
             .iter()
-            .find(|row| row.provider == candidate.provider_account_id && row.model == model);
+            .find(|row| row.provider == candidate.provider_account_id && row.model == cand_model);
         let intelligence = measured
             .filter(|row| row.valid_until_unix.is_none_or(|expiry| expiry > now))
             .and_then(|row| row.intelligence)
@@ -235,7 +240,7 @@ pub(super) async fn apply(
                 if let Ok(quote) = crate::cash_billing::pricing::quote(
                     &snapshot,
                     candidate,
-                    model,
+                    cand_model,
                     None,
                     ctx.account_group_id.as_deref(),
                     payload,
@@ -267,24 +272,33 @@ pub(super) async fn apply(
         scored.push((
             index,
             blocked,
-            if account.as_ref().is_some_and(|(provider, credential)| {
-                provider == &candidate.provider_account_id
-                    && Some(credential.as_str())
-                        == candidate
-                            .provider_credential_id
-                            .as_deref()
-                            .or(candidate.payload.credential_id.as_deref())
-            }) {
+            if candidate.model_fallback_hop == 0
+                && account.as_ref().is_some_and(|(provider, credential)| {
+                    provider == &candidate.provider_account_id
+                        && Some(credential.as_str())
+                            == candidate
+                                .provider_credential_id
+                                .as_deref()
+                                .or(candidate.payload.credential_id.as_deref())
+                })
+            {
                 2u8
-            } else {
+            } else if candidate.model_fallback_hop == 0 {
                 u8::from(sticky.as_deref() == Some(&candidate.provider_account_id))
+            } else {
+                0u8
             },
-            tier(runtime.score(&candidate.provider_account_id, model)),
+            tier(runtime.score(&candidate.provider_account_id, cand_model)),
             tier(intelligence),
             price,
+            candidate.model_fallback_hop,
         ));
     }
     scored.sort_by(|a, b| {
+        let hop_cmp = a.6.cmp(&b.6);
+        if !hop_cmp.is_eq() {
+            return hop_cmp;
+        }
         let eligible = a.1.cmp(&b.1);
         if !eligible.is_eq() {
             return eligible;

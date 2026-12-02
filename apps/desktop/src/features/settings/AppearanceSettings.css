@@ -1,9 +1,9 @@
 .nt-settings-fields { display: grid; min-width: 0; }
 /* Every row owns the full content width, including native child-view content. */
-.nt-setting-row { display: grid; grid-template-columns: clamp(100px, 16%, 180px) minmax(0, 1fr); align-items: center; gap: 24px; min-width: 0; min-height: 60px; padding-block: 12px; border-bottom: 1px solid var(--nt-border); font-size: 13px; }
+.nt-setting-row { box-sizing: border-box; display: grid; grid-template-columns: clamp(100px, 16%, 180px) minmax(0, 1fr); align-items: center; gap: 24px; min-width: 0; min-height: 44px; padding-block: 7px; border-bottom: 1px solid var(--nt-border); font-size: 13px; }
 .nt-setting-row > label, .nt-setting-label { font-weight: 600; white-space: nowrap; }
 .nt-setting-row > .n-button { justify-self: end; }
-.nt-settings-feedback-slot { min-width: 0; min-height: 36px; }
+.nt-settings-feedback-slot { min-width: 0; }
 @container settings (max-width: 480px) {
   .nt-setting-row { grid-template-columns: 100px minmax(0, 1fr); gap: 12px; }
 }

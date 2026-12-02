@@ -73,7 +73,14 @@ export type AccountsLedgerPilotSection = {
 export type AccountsLedgerWorkspaceProps = {
   t: TranslateFn;
   notice?: ReactNode;
+  autosaveStatus?: ReactNode;
   poolView?: ProviderPoolView;
+  onPoolViewChange?: (next: ProviderPoolView) => void;
+  onOpenProviderCatalog?: () => void;
+  onOpenAddAccount?: () => void;
+  addAccountDisabled?: boolean;
+  onRenameProvider?: (providerId: string, nextLabel: string) => void;
+  onInspectCredential?: (providerId: string, accountId: string) => boolean;
   renderProviderSettings?: (section: AccountsLedgerPilotSection) => ReactNode;
   renderProviderDetails?: (section: AccountsLedgerPilotSection) => ReactNode;
   editorLocked: boolean;

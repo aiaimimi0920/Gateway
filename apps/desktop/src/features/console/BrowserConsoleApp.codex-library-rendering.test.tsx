@@ -1,15 +1,9 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import {
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
-import { createConsoleApi, preserveCommittedRouteDocument } from "./BrowserConsoleApp.api-fixture";
-import { renderWithProviders, waitForConsoleReady, openWorkspace, waitForCommittedRouteDraft } from "./BrowserConsoleApp.render-fixture";
+import { createConsoleApi } from "./BrowserConsoleApp.api-fixture";
+import { renderWithProviders, waitForConsoleReady, openWorkspace } from "./BrowserConsoleApp.render-fixture";
 
 describe("BrowserConsoleApp", () => {
   beforeEach(() => {
@@ -46,15 +40,12 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /codex/i }));
-    const accountLibrary = screen.getByRole("table");
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
     expect(screen.getByText("尚未添加账号")).toBeVisible();
-    expect(within(accountLibrary).getAllByRole("row")).toHaveLength(1);
-    expect(within(accountLibrary).queryByRole("switch")).not.toBeInTheDocument();
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
   });
 
-  it("renders configured Codex categories together in the account directory", async () => {
+  it("renders configured Codex categories together in the expanded provider tree", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
     const initialResponse = await consoleApi.getRouteConfig("management-secret");
@@ -89,51 +80,15 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /codex/i }));
-    const accountLibrary = screen.getByRole("table");
-    expect(within(accountLibrary).getAllByRole("row")).toHaveLength(4);
-    for (const name of ["Card A", "Card B", "Card C"]) expect(within(accountLibrary).getByRole("button", { name })).toBeVisible();
-    expect(screen.queryByRole("region", { name: /codex 账号明细/i })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
+    const table = screen.getByRole("table", { name: "凭据池列表" });
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    for (const name of ["Card A", "Card B", "Card C"]) {
+      expect(within(table).getByRole("button", { name })).toBeVisible();
+    }
   });
 
-  it("does not expose legacy codex identity-category pool rows below the provider card", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
-    const initialResponse = await consoleApi.getRouteConfig("management-secret");
-    vi.mocked(consoleApi.getRouteConfig).mockResolvedValue({
-      routeConfig: {
-        ...initialResponse.routeConfig,
-        document: {
-          providers: [
-            {
-              id: "codex",
-              label: "codex",
-              vendor_key: "openai",
-              vendor_name: "OpenAI",
-              base_url: "https://chatgpt.com/backend-api",
-              enabled: true,
-            },
-          ],
-          model_routes: [],
-          aliases: {},
-          account_groups: [],
-        },
-        mutationSupported: true,
-      },
-    });
-
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /codex/i }));
-
-    expect(screen.getByRole("table")).toBeVisible();
-    expect(screen.queryByRole("spinbutton", { name: /Plus 目标号池容量/i })).not.toBeInTheDocument();
-    expect(document.querySelector(".nt-provider-subtab-row")).toBeNull();
-  });
-
-  it("does not expose the legacy add-account-category action", async () => {
+  it("does not expose legacy codex identity-category pool rows or add-category prompt", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
     const initialResponse = await consoleApi.getRouteConfig("management-secret");
@@ -164,7 +119,11 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /codex/i }));
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
+
+    expect(screen.getByRole("table", { name: "凭据池列表" })).toBeVisible();
+    expect(screen.queryByRole("spinbutton", { name: /Plus 目标号池容量/i })).not.toBeInTheDocument();
+    expect(document.querySelector(".nt-provider-subtab-row")).toBeNull();
     expect(screen.queryByRole("button", { name: /添加账号类别/i })).not.toBeInTheDocument();
     expect(prompt).not.toHaveBeenCalled();
   });
@@ -185,12 +144,14 @@ describe("BrowserConsoleApp", () => {
               vendor_name: "OpenAI",
               base_url: "https://chatgpt.com/backend-api",
               enabled: true,
-              credentials: [{
-                id: "codex-configured-1",
-                account_name: "Configured Codex account",
-                enabled: true,
-                credential_identity_category_id: "free",
-              }],
+              credentials: [
+                {
+                  id: "codex-configured-1",
+                  account_name: "Configured Codex account",
+                  enabled: true,
+                  credential_identity_category_id: "free",
+                },
+              ],
             },
           ],
           model_routes: [],
@@ -205,15 +166,14 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /codex/i }));
-    const accountLibrary = screen.getByRole("table");
-    expect(within(accountLibrary).getAllByRole("row")).toHaveLength(2);
-    expect(within(accountLibrary).getByRole("button", { name: "Configured Codex account" })).toBeVisible();
-    expect(within(accountLibrary).getByRole("switch", { name: "调度 Configured Codex account" })).toBeEnabled();
-    expect(within(accountLibrary).queryByText(/demo/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^codex/i }));
+    const table = screen.getByRole("table", { name: "凭据池列表" });
+    expect(within(table).getByRole("button", { name: "Configured Codex account" })).toBeVisible();
+    expect(within(table).getByRole("switch", { name: "调度 Configured Codex account" })).toBeEnabled();
+    expect(within(table).queryByText(/demo/i)).not.toBeInTheDocument();
   });
 
-  it("filters account enabled state locally without changing the route draft", async () => {
+  it("filters pool status locally without changing the route draft", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -226,8 +186,8 @@ describe("BrowserConsoleApp", () => {
         document: {
           providers: [
             {
-              id: "managed-provider",
-              label: "Managed OpenAI",
+              id: "active-provider",
+              label: "Active OpenAI",
               preset: "openai",
               base_url: "https://api.example.com/v1",
               credentials: [
@@ -238,6 +198,14 @@ describe("BrowserConsoleApp", () => {
                   api_key: "sk-prod-a",
                   supported_models: ["gpt-5.4"],
                 },
+              ],
+            },
+            {
+              id: "disabled-provider",
+              label: "Disabled OpenAI",
+              preset: "openai",
+              base_url: "https://api.example.com/v1",
+              credentials: [
                 {
                   id: "acc-prod-2",
                   account_name: "生产账号 B",
@@ -248,18 +216,11 @@ describe("BrowserConsoleApp", () => {
               ],
             },
           ],
-          model_routes: [{ pattern: "gpt-5.4", provider_ids: ["managed-provider"] }],
-          aliases: { answer: "gpt-5.4" },
-          account_groups: [
-            {
-              id: "group-vip",
-              name: "VIP 分组",
-              billing_multiplier: 1.5,
-              provider_credential_ids: ["acc-prod-1"],
-            },
-          ],
+          model_routes: [{ pattern: "gpt-5.4", provider_ids: ["active-provider"] }],
+          aliases: {},
+          account_groups: [],
         },
-        secrets: [{ path: "/providers/0/api_key", configured: true, preview: "sk-***" }],
+        secrets: [],
         mutationSupported: true,
       },
     });
@@ -269,14 +230,14 @@ describe("BrowserConsoleApp", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
 
-    expect(screen.getByRole("button", { name: "生产账号 A" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "生产账号 B" })).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "已启用" }));
-    expect(screen.getByRole("button", { name: "生产账号 A" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "生产账号 B" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "已停用" }));
-    expect(screen.getByRole("button", { name: "生产账号 B" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: "生产账号 A" })).not.toBeInTheDocument();
+    const statusBar = within(screen.getByRole("group", { name: "凭据状态筛选" }));
+    await user.click(statusBar.getByRole("button", { name: /^可用/ }));
+    expect(screen.getByRole("button", { name: /^Active OpenAI/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Disabled OpenAI/ })).not.toBeInTheDocument();
+
+    await user.click(statusBar.getByRole("button", { name: /^停用/ }));
+    expect(screen.getByRole("button", { name: /^Disabled OpenAI/ })).toBeVisible();
+    expect(screen.queryByRole("button", { name: /^Active OpenAI/ })).not.toBeInTheDocument();
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
   });
 });

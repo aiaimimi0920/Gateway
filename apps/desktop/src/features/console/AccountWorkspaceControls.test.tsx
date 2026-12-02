@@ -12,8 +12,7 @@ describe("account workspace standard controls", () => {
   it("preserves the settings dialog and disables editing during a background lock", () => {
     const props = workspaceProps();
     const { rerender } = render(<NeuroProvider><AccountsLedgerWorkspace {...props} /></NeuroProvider>);
-    fireEvent.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^Managed OpenAI/ }));
-    fireEvent.click(screen.getByRole("button", { name: "服务商设置" }));
+    fireEvent.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
     const opener = screen.getByRole("button", { name: "编辑 Managed OpenAI 最大可用池" });
     rerender(<NeuroProvider><AccountsLedgerWorkspace {...props} editorLocked /></NeuroProvider>);
     expect(opener).toBeDisabled();

@@ -1,7 +1,7 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { useRef, useState, type ReactNode } from "react";
 import { IconButton, NavigationItem } from "@neuro/ui";
 import {
-  ChevronLeft,
   Languages,
   Minus,
   Monitor,
@@ -21,6 +21,7 @@ import { ShellPageTitle } from "./ShellPageTitle";
 export type ShellNavItem<Id extends string = string> = {
   id: Id;
   label: string;
+  ariaLabel?: string;
   icon: ReactNode;
 };
 
@@ -115,6 +116,54 @@ export function LocaleToggleButton() {
   );
 }
 
+function RailNavButton<Id extends string>({
+  item,
+  active,
+  collapsed,
+  onNavigate,
+}: {
+  item: ShellNavItem<Id>;
+  active: boolean;
+  collapsed: boolean;
+  onNavigate(id: Id): void;
+}) {
+  const [tipOpen, setTipOpen] = useState(false);
+  const itemRef = useRef<HTMLButtonElement | null>(null);
+  const showTooltip = collapsed && tipOpen;
+  const portalContainer = showTooltip
+    ? (itemRef.current?.closest(".neuro-root")?.querySelector<HTMLElement>(".n-portal-host") ?? undefined)
+    : undefined;
+
+  return (
+    <Tooltip.Root open={showTooltip} onOpenChange={collapsed ? setTipOpen : undefined}>
+      <Tooltip.Trigger asChild>
+        <NavigationItem
+          ref={itemRef}
+          className="nt-rail__item"
+          active={active}
+          aria-label={item.ariaLabel ?? item.label}
+          onClick={() => {
+            setTipOpen(false);
+            onNavigate(item.id);
+          }}
+        >
+          <span className="nt-rail__icon" aria-hidden="true">
+            {item.icon}
+          </span>
+          <span className="nt-rail__label">{item.label}</span>
+        </NavigationItem>
+      </Tooltip.Trigger>
+      {showTooltip ? (
+        <Tooltip.Portal container={portalContainer}>
+          <Tooltip.Content className="n-tooltip" side="right" sideOffset={8}>
+            {item.label}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      ) : null}
+    </Tooltip.Root>
+  );
+}
+
 export type AppShellProps<Id extends string = string> = {
   productName: string;
   navLabel: string;
@@ -122,14 +171,13 @@ export type AppShellProps<Id extends string = string> = {
   activeNavId: Id;
   onNavigate(id: Id): void;
   utilityItems?: readonly ShellNavItem<Id>[];
+  accountItem?: ShellNavItem<Id>;
   railCollapsed: boolean;
   onToggleRailCollapsed(): void;
   railFooter?: ReactNode;
   title: string;
   headerLeading?: ReactNode;
   headerActions?: ReactNode;
-  onBack?: () => void;
-  backLabel?: string;
   onRefresh?: () => void;
   refreshBusy?: boolean;
   showWindowControls?: boolean;
@@ -149,14 +197,13 @@ export function AppShell<Id extends string = string>({
   activeNavId,
   onNavigate,
   utilityItems,
+  accountItem,
   railCollapsed,
   onToggleRailCollapsed,
   railFooter,
   title,
   headerLeading,
   headerActions,
-  onBack,
-  backLabel,
   onRefresh,
   refreshBusy = false,
   showWindowControls = false,
@@ -172,95 +219,94 @@ export function AppShell<Id extends string = string>({
   const toggleLabel = railCollapsed ? t("展开侧栏", "Expand sidebar") : t("收起侧栏", "Collapse sidebar");
   const settings = activeNavId === "settings";
   const consoleShell = shellClassName?.includes("console") || shellClassName?.includes("settings-native");
-  const toggleRef = useRef<HTMLButtonElement>(null);
-  const restoreToggleFocus = useRef(false);
-  useLayoutEffect(() => {
-    // Collapsing moves the trigger between the rail and header; retain keyboard focus.
-    if (restoreToggleFocus.current) toggleRef.current?.focus();
-    restoreToggleFocus.current = false;
-  }, [railCollapsed]);
-  const toggle = <IconButton compact variant="quiet" className="nt-console-rail-toggle" title={toggleLabel} label={toggleLabel}
-    ref={toggleRef} aria-expanded={!railCollapsed} onClick={event => {
-      restoreToggleFocus.current = document.activeElement === event.currentTarget;
-      onToggleRailCollapsed();
-    }}>
-    {railCollapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
-  </IconButton>;
-  const brand = <><span className="nt-brand__mark"><GatewayMark /></span><strong className="nt-brand__name">{productName}</strong></>;
-
-  const renderNavItem = (item: ShellNavItem<Id>) => {
-    const active = item.id === activeNavId;
-    return (
-      <NavigationItem
-        key={item.id}
-        className="nt-rail__item"
-        active={active}
-        title={item.label}
-        aria-label={item.label}
-        onClick={() => onNavigate(item.id)}
-      >
-        <span className="nt-rail__icon" aria-hidden="true">
-          {item.icon}
-        </span>
-        <span className="nt-rail__label">{item.label}</span>
-      </NavigationItem>
-    );
-  };
 
   return (
     <main
       className={`nt-shell nt-shell--compact${settings ? " nt-shell--settings" : ""}${railCollapsed ? " nt-shell--rail-collapsed" : ""}${shellClassName ? ` ${shellClassName}` : ""
         }`}
     >
-      {!railCollapsed && <aside className="nt-rail">
-        <div className="nt-brand" data-tauri-drag-region>
-          {brand}
-        </div>
-        <div className="nt-rail__context">{toggle}</div>
-
-        <nav className="nt-rail__nav" aria-label={navLabel}>
-          {navItems.map(renderNavItem)}
-        </nav>
-
-        {utilityItems?.length || railFooter ? (
-          <div className="nt-rail__utility">
-            {railFooter}
-            {utilityItems?.length ? (
-              <nav className="nt-rail__utility-nav" aria-label={t("辅助导航", "Utility navigation")}>
-                {utilityItems.map(renderNavItem)}
-              </nav>
-            ) : null}
-            {settings && headerLeading}
+      <Tooltip.Provider delayDuration={160} skipDelayDuration={80}>
+        <aside className="nt-rail">
+          <div className="nt-brand" data-tauri-drag-region>
+            <IconButton
+              compact
+              variant="quiet"
+              className="nt-console-rail-toggle"
+              title={toggleLabel}
+              label={toggleLabel}
+              aria-expanded={!railCollapsed}
+              onClick={onToggleRailCollapsed}
+            >
+              <span className="nt-rail-toggle__collapse" aria-hidden="true">
+                <PanelLeftClose size={16} aria-hidden="true" />
+              </span>
+              <span className="nt-rail-toggle__mark" aria-hidden="true">
+                <GatewayMark />
+              </span>
+              <span className="nt-rail-toggle__expand" aria-hidden="true">
+                <PanelLeftOpen size={16} aria-hidden="true" />
+              </span>
+            </IconButton>
+            <div className="nt-brand__tail" aria-hidden={railCollapsed || undefined}>
+              <span className="nt-brand__mark">
+                <GatewayMark />
+              </span>
+              <strong className="nt-brand__name">{productName}</strong>
+            </div>
           </div>
-        ) : null}
-      </aside>}
+
+          <nav className="nt-rail__nav" aria-label={navLabel}>
+            {navItems.map((item) => (
+              <RailNavButton
+                key={item.id}
+                item={item}
+                active={item.id === activeNavId}
+                collapsed={railCollapsed}
+                onNavigate={onNavigate}
+              />
+            ))}
+          </nav>
+
+          {utilityItems?.length || accountItem || railFooter ? (
+            <div className="nt-rail__utility">
+              {railFooter}
+              {utilityItems?.length ? (
+                <nav className="nt-rail__utility-nav" aria-label={t("辅助导航", "Utility navigation")}>
+                  {utilityItems.map((item) => (
+                    <RailNavButton
+                      key={item.id}
+                      item={item}
+                      active={item.id === activeNavId}
+                      collapsed={railCollapsed}
+                      onNavigate={onNavigate}
+                    />
+                  ))}
+                </nav>
+              ) : null}
+              {accountItem ? (
+                <div className="nt-rail__account-divider">
+                  <RailNavButton
+                    item={accountItem}
+                    active={accountItem.id === activeNavId}
+                    collapsed={railCollapsed}
+                    onNavigate={onNavigate}
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </aside>
+      </Tooltip.Provider>
 
       <header className="nt-titlebar">
-        {/* Window chrome excludes interactive descendants from dragging, including the compact top navigation. */}
         <div className="nt-titlebar__drag" data-tauri-drag-region>
-          {railCollapsed && toggle}
-          {railCollapsed && <>
-            <div className="nt-brand" data-tauri-drag-region>{brand}</div>
-            <nav className="nt-top-nav" aria-label={navLabel}>{navItems.map(renderNavItem)}</nav>
-          </>}
           <ShellPageTitle title={title} settings={settings} />
         </div>
         <div className="nt-titlebar__controls">
-          {(!settings || railCollapsed) && headerLeading}
+          {!settings && headerLeading}
           {headerActions ? <div className="nt-actions nt-actions--right">{headerActions}</div> : null}
-          {onBack ? (
-            <IconButton compact variant="quiet"
-              className="nt-titlebar__back"
-              title={backLabel ?? t("返回", "Back")}
-              label={backLabel ?? t("返回", "Back")}
-              onClick={onBack}
-            >
-              <ChevronLeft size={17} aria-hidden="true" />
-            </IconButton>
-          ) : null}
           {titlebarActions}
           {settings && <SettingsSearch />}
-          {railCollapsed && !!utilityItems?.length && <nav className="nt-top-utility" aria-label={t("辅助导航", "Utility navigation")}>{utilityItems.map(renderNavItem)}</nav>}
           {showLocaleToggle && !consoleShell ? <LocaleToggleButton /> : null}
           {showThemeToggle && !consoleShell ? <ThemeToggleButton /> : null}
           {onRefresh ? (
@@ -306,6 +352,9 @@ export function AppShell<Id extends string = string>({
       </header>
 
       <section className="nt-board">
+        {settings && headerLeading ? (
+          <div className="nt-settings-subheader">{headerLeading}</div>
+        ) : null}
         {beforeStage}
 
         <section className={`nt-stage${stageClassName ? ` ${stageClassName}` : ""}`}>{children}</section>

@@ -1,6 +1,8 @@
 import { Button, Checkbox, Dialog, Input, MultiSelect, Notice } from "@neuro/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import { ProviderBrandIcon } from "./ProviderBrandIcon";
+import { providerCardVisual } from "./providerCardVisual";
 import type { ProviderModelMappingEntry } from "./providerModelMappingDocument";
 import { validModelId, modelIdLimit, type ModelIdPolicy } from "./providerModelId";
 export type { ProviderModelMappingEntry } from "./providerModelMappingDocument";
@@ -108,12 +110,17 @@ export function ProviderModelMappingDialog({ open, providerId, providerLabel, mo
     setExtraTargets((names) => names.filter((name) => !removed.includes(name) || next.some((entry) => entry.upstreamModel === name)));
     setCustomTarget("");
   };
+  const visual = providerCardVisual({ providerId, providerLabel, providerPreset: null });
   return (
     <Dialog open={open} onOpenChange={onOpenChange} className="nt-model-map-dialog"
       title={t(`模型映射 · ${providerLabel}`, `Model mapping · ${providerLabel}`)}
       closeLabel={t("关闭", "Close")} initialFocusRef={searchRef}>
+      <div className="nt-dlg-head-badge" style={{ marginBottom: 8 }}>
+        <ProviderBrandIcon size="xs" iconKey={visual.iconKey} fallback={visual.iconLabel} />
+        <span className="nt-cp-pill">{providerLabel}</span>
+      </div>
       <div className="nt-model-map-columns">
-        <section className="nt-model-map-column" aria-label={t("用户模型", "Requested models")}>
+        <section className="nt-model-map-column nt-dlg-sheet" aria-label={t("用户模型", "Requested models")}>
           <div className="nt-model-map-toolbar"><h3>{t("用户模型", "Requested models")}</h3>
             <Checkbox label={t("已映射", "Mapped")} checked={mappedOnly} onChange={(event) => setMappedOnly(event.target.checked)} />
           </div>
@@ -138,7 +145,7 @@ export function ProviderModelMappingDialog({ open, providerId, providerLabel, mo
             </div>
           </div>
         </section>
-        <section className="nt-model-map-column" aria-label={t("凭据池模型", "Pool models")}>
+        <section className="nt-model-map-column nt-dlg-sheet" aria-label={t("凭据池模型", "Pool models")}>
           <div className="nt-model-map-toolbar"><h3>{t("凭据池模型", "Pool models")}</h3><small>{t(`已选 ${selected.length}`, `${selected.length} selected`)}</small></div>
           {targets.length > 6 ? <div className="nt-model-map-targets">
             <MultiSelect label={t("映射目标", "Mapped targets")} compact disabled={locked || !source}

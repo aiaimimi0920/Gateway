@@ -39,8 +39,8 @@ import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
 
 type CredentialDialogEditorOptions = {
   editorText: string;
-  credentialDialogState: { mode: CredentialDialogMode; initialValue: CredentialDialogValue | null } | null;
-  setCredentialDialogState: Dispatch<SetStateAction<{ mode: CredentialDialogMode; initialValue: CredentialDialogValue | null } | null>>;
+  credentialDialogState: { mode: CredentialDialogMode; initialValue: CredentialDialogValue | null; initialPanel?: "traffic" | "config" } | null;
+  setCredentialDialogState: Dispatch<SetStateAction<{ mode: CredentialDialogMode; initialValue: CredentialDialogValue | null; initialPanel?: "traffic" | "config" } | null>>;
   setCredentialSecretEdits: Dispatch<SetStateAction<CredentialSecretEdit[]>>;
   setError: Dispatch<SetStateAction<string | null>>;
   replaceEditorDocument: (document: ConsoleRouteDocument, syncStructuredEditors?: boolean) => void;
@@ -78,13 +78,17 @@ export function useCredentialDialogEditor({
   }, [editorText]);
 
   const openEditCredentialDialog = useCallback(
-    (providerId: string, credentialId: string) => {
+    (
+      providerId: string,
+      credentialId: string,
+      initialPanel: "traffic" | "config" = "config",
+    ): boolean => {
       let document: ConsoleRouteDocument;
       try {
         document = parseRouteDocument(editorText);
       } catch {
         setError(t("当前 JSON 草稿不可解析。", "The current JSON draft is invalid."));
-        return;
+        return false;
       }
       const initialValue = credentialDialogValueFromDocument(
         document,
@@ -92,17 +96,20 @@ export function useCredentialDialogEditor({
         credentialId,
       );
       if (!initialValue) {
-        setError(
-          t(
-            `找不到账号 ${credentialId}。`,
-            `Account ${credentialId} could not be found.`,
-          ),
-        );
-        return;
+        if (initialPanel === "config") {
+          setError(
+            t(
+              `找不到账号 ${credentialId}。`,
+              `Account ${credentialId} could not be found.`,
+            ),
+          );
+        }
+        return false;
       }
-      setCredentialDialogState({ mode: "edit", initialValue });
+      setCredentialDialogState({ mode: "edit", initialValue, initialPanel });
+      return true;
     },
-    [editorText, t],
+    [editorText, setCredentialDialogState, setError, t],
   );
 
   const updateCredentialSecretEdit = useCallback((value: CredentialDialogValue, qwenBinding?: QwenMaterialBinding, kiroKeyBinding?: KiroKeyMaterialBinding, vertexExpressBinding?: VertexExpressMaterialBinding, lumaAgentsBinding?: LumaAgentsMaterialBinding) => {

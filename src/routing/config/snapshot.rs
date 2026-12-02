@@ -85,10 +85,14 @@ impl RouteConfigSnapshot {
         model: Option<&str>,
         constraint: Option<&RouteAccountGroupConstraint>,
     ) -> CandidateResolution {
-        candidates::resolve_candidates_with_authorization(
+        model_fallback::resolve_candidates_with_model_fallback(
             self.compiled(),
             model,
-            constraint.and_then(|value| value.allowed_account_ids.as_ref()),
+            constraint,
+            None,
+            None,
+            false,
+            None,
         )
     }
 
@@ -116,10 +120,11 @@ impl RouteConfigSnapshot {
         authorized_group_fallback: bool,
         preferred: Option<&(String, String)>,
     ) -> CandidateResolution {
-        candidates::resolve_candidates_filtered(
+        model_fallback::resolve_candidates_with_model_fallback(
             self.compiled(),
             model,
-            constraint.allowed_account_ids.as_ref(),
+            Some(constraint),
+            None,
             Some(admission),
             authorized_group_fallback,
             preferred,
@@ -132,11 +137,16 @@ impl RouteConfigSnapshot {
         account_group_id: Option<&str>,
     ) -> Result<Vec<RouteCandidate>, RouteAccountGroupSelectionError> {
         let constraint = self.account_group_constraint(account_group_id)?;
-        Ok(resolve_candidates_inner_with_account_filter(
+        Ok(model_fallback::resolve_candidates_with_model_fallback(
             self.compiled(),
             model,
-            constraint.allowed_account_ids.as_ref(),
-        ))
+            Some(&constraint),
+            None,
+            None,
+            false,
+            None,
+        )
+        .candidates)
     }
 
     pub fn resolve_candidates_with_authorization_for_account_group(
@@ -145,10 +155,14 @@ impl RouteConfigSnapshot {
         account_group_id: Option<&str>,
     ) -> Result<CandidateResolution, RouteAccountGroupSelectionError> {
         let constraint = self.account_group_constraint(account_group_id)?;
-        Ok(candidates::resolve_candidates_with_authorization(
+        Ok(model_fallback::resolve_candidates_with_model_fallback(
             self.compiled(),
             model,
-            constraint.allowed_account_ids.as_ref(),
+            Some(&constraint),
+            None,
+            None,
+            false,
+            None,
         ))
     }
 
@@ -156,7 +170,11 @@ impl RouteConfigSnapshot {
         &self,
         account_group_id: Option<&str>,
     ) -> Result<RouteAccountGroupConstraint, RouteAccountGroupSelectionError> {
-        build_account_group_constraint(self.effective_account_groups(), account_group_id)
+        build_account_group_constraint(
+            self.effective_account_groups(),
+            self.compiled(),
+            account_group_id,
+        )
     }
 
     pub fn list_models(&self) -> Vec<ModelInfo> {

@@ -20,14 +20,14 @@ describe("cash-limited API Key editor", () => {
       within(dialog).getByRole("textbox", { name: "名称" }),
       "cash key",
     );
-    const quota = within(dialog).getByRole("combobox", { name: "额度限制" });
+    const quota = within(dialog).getByRole("radiogroup", { name: "额度限制" });
     expect(
-      within(quota).getByRole("option", { name: "Token 总量" }),
+      within(quota).getByRole("radio", { name: "Token 总量" }),
     ).toBeInTheDocument();
     expect(
-      within(quota).getByRole("option", { name: "请求次数" }),
+      within(quota).getByRole("radio", { name: "请求次数" }),
     ).toBeInTheDocument();
-    await user.selectOptions(quota, "cash_prepaid");
+    await user.click(within(quota).getByRole("radio", { name: "金额上限" }));
     const create = within(dialog).getByRole("button", { name: "创建 API Key" });
     expect(create).toBeDisabled();
     await user.type(
@@ -107,19 +107,19 @@ describe("cash-limited API Key editor", () => {
     const view = renderWithProviders(<Harness api={api} />);
     let dialog = await openCreate(user);
     expect(
-      within(dialog).queryByRole("option", { name: "总花费" }),
+      within(dialog).queryByRole("radio", { name: "金额上限" }),
     ).not.toBeInTheDocument();
     view.unmount();
     catalog.cashQuotaSupported = true;
     renderWithProviders(<Harness api={api} />);
     dialog = await openCreate(user);
-    const quota = within(dialog).getByRole("combobox", { name: "额度限制" });
-    await user.selectOptions(quota, "token_prepaid");
+    const quota = within(dialog).getByRole("radiogroup", { name: "额度限制" });
+    await user.click(within(quota).getByRole("radio", { name: "Token 总量" }));
     await user.type(
       within(dialog).getByRole("spinbutton", { name: "总 Token 额度" }),
       "1000000",
     );
-    await user.selectOptions(quota, "cash_prepaid");
+    await user.click(within(quota).getByRole("radio", { name: "金额上限" }));
     expect(
       within(dialog).getByRole("spinbutton", { name: "总花费（USD）" }),
     ).toHaveValue(null);

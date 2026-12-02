@@ -132,7 +132,6 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
           }} />
       </Toolbar>
       <Field label={t("授权链接", "Authorization URL")}><Input readOnly value={session.authorizationUrl} /></Field>
-      <p className="n-muted">{t("授权页面在当前设备的浏览器打开。连接远程 Gateway 时，若回调页面无法访问，请复制地址栏中的完整回调地址并粘贴到下方。", "Authorization opens in this device's browser. With a remote Gateway, if the callback page is unreachable, copy its complete address from the address bar and paste it below.")}</p>
       <Disclosure title={t("未自动返回？粘贴回调地址", "No automatic callback? Paste the callback URL")}>
         <Stack>
           <Field label={t("回调地址", "Callback URL")}><Input value={callbackUrl} onChange={(event) => setCallbackUrl(event.target.value)} placeholder={kind === "antigravity" ? "http://localhost:51121/oauth-callback?..." : "http://localhost:1455/auth/callback?..."} /></Field>

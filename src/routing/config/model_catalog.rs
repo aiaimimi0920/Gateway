@@ -1,4 +1,5 @@
-//! Public model discovery filtered by available runtime accounts.
+//! Public model discovery filtered by available runtime accounts, including
+//! cycle-bounded `ModelRoute.fallback_model` availability chains.
 
 use super::*;
 
@@ -68,11 +69,42 @@ pub(super) fn model_has_available_candidate(
     requested_model: &str,
     available_provider_ids: &HashSet<&str>,
 ) -> bool {
-    let resolved_alias = resolve_alias_inner(guard, requested_model);
-    let resolved_model = resolved_alias.as_deref().unwrap_or(requested_model);
-    if super::search_tools::is_retired(resolved_model) {
-        return false;
+    let mut current = requested_model;
+    let mut visited = HashSet::<String>::new();
+
+    for hop in 0..=model_fallback::MAX_MODEL_FALLBACK_HOPS {
+        let resolved_alias = resolve_alias_inner(guard, current);
+        let resolved_model = resolved_alias.as_deref().unwrap_or(current);
+        if visited.contains(current) || visited.contains(resolved_model) {
+            return false;
+        }
+        visited.insert(current.to_owned());
+        visited.insert(resolved_model.to_owned());
+
+        if super::search_tools::is_retired(resolved_model)
+            || model_fallback::is_model_disabled_by_route(guard, resolved_model)
+        {
+            return false;
+        }
+        if single_hop_has_available_candidate(guard, resolved_model, available_provider_ids) {
+            return true;
+        }
+        if hop == model_fallback::MAX_MODEL_FALLBACK_HOPS {
+            break;
+        }
+        let Some(next) = model_fallback::next_fallback_model(guard, resolved_model) else {
+            return false;
+        };
+        current = next;
     }
+    false
+}
+
+fn single_hop_has_available_candidate(
+    guard: &RouteConfigInner,
+    resolved_model: &str,
+    available_provider_ids: &HashSet<&str>,
+) -> bool {
     let available = |id: &str| {
         available_provider_ids.contains(id)
             && guard.provider(id).is_some_and(|provider| {
@@ -106,8 +138,6 @@ pub(super) fn model_has_available_candidate(
         .filter(|route| glob_match(&route.pattern, resolved_model))
     {
         matched_route = true;
-        // Mirrors `resolve`: a disabled rule matches but serves nobody, so the
-        // model drops out of the listing instead of falling through.
         if !route.enabled {
             continue;
         }
@@ -135,6 +165,24 @@ pub(super) fn model_has_available_candidate(
     }
 
     !explicitly_supported && available_provider_ids.iter().any(|id| available(id))
+}
+
+pub(super) fn single_hop_has_available_candidate_for_admission(
+    guard: &RouteConfigInner,
+    _raw_model: &str,
+    resolved_model: &str,
+    available_provider_ids: &HashSet<&str>,
+    has_account_group_scope: bool,
+) -> bool {
+    single_hop_has_available_candidate(guard, resolved_model, available_provider_ids)
+        || (has_account_group_scope
+            && guard.model_routes.iter().any(|r| {
+                r.enabled && glob_match(&r.pattern, resolved_model) && !r.provider_ids.is_empty()
+            })
+            && guard.providers.iter().any(|p| {
+                available_provider_ids.contains(p.id.as_str())
+                    && model_mapping::provider_supports_model(p, resolved_model)
+            }))
 }
 
 /// A fixed "created" timestamp (2026-01-01T00:00:00Z as UNIX seconds).

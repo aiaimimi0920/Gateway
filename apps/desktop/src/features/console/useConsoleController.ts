@@ -39,9 +39,14 @@ import { useUiLocale } from "../../i18n/UiLocaleProvider";
 type CredentialDialogState = {
   mode: CredentialDialogMode;
   initialValue: CredentialDialogValue | null;
+  initialPanel?: "traffic" | "config";
 };
 
-export function useConsoleController(consoleApi?: ConsoleApi) {
+export function useConsoleController(
+  consoleApi?: ConsoleApi,
+  initialWorkspace: ConsoleWorkspaceId = "accounts",
+  initialRailCollapsed = false,
+) {
   const host = useGatewayHost();
   const session = useManagementSession();
   const { locale, t } = useUiLocale();
@@ -83,8 +88,8 @@ export function useConsoleController(consoleApi?: ConsoleApi) {
     pilotActionDialog,
     ...pilotDialogSession
   } = usePilotDialogSession();
-  const [activeWorkspace, setActiveWorkspace] = useState<ConsoleWorkspaceId>("accounts");
-  const [consoleRailCollapsed, setConsoleRailCollapsed] = useState(false);
+  const [activeWorkspace, setActiveWorkspace] = useState<ConsoleWorkspaceId>(initialWorkspace);
+  const [consoleRailCollapsed, setConsoleRailCollapsed] = useState(initialRailCollapsed);
   // Both of these own their own fetching, keyed off the active workspace, so
   // nothing is requested until the operator actually opens the page.
   const operations = useOperationsData({
@@ -192,6 +197,7 @@ export function useConsoleController(consoleApi?: ConsoleApi) {
     filteredAccountLedgerRows,
     consoleTelemetry,
     accountPilotSections,
+    unfilteredAccountPilotSections,
     accountCardMetricsById,
     pilotAccountsById,
     accountLedgerGroupOptions,
@@ -419,8 +425,8 @@ export function useConsoleController(consoleApi?: ConsoleApi) {
     ...accountDiscovery, client, ...accountGroupEditor, ...credentialDialogEditor,
     ...credentialPoolActions, ...credentialSelectors, ...geminiManualAdd, ...groupSelection,
     ...modelPoolEditor, ...pilotPolicyEditor, ...probeScheduleEditor, ...providerCatalogEditor,
-    access, accountGroupSummaryError, accountLedgerGroupOptions, accountLedgerProviderOptions,
-    accountPilotSections, actionBusy, activePilotManagedAccount, activePilotProbeResult,
+    access, accountGroupDraftRows, accountGroupSummaryError, accountLedgerGroupOptions, accountLedgerProviderOptions,
+    accountPilotSections, unfilteredAccountPilotSections, actionBusy, activePilotManagedAccount, activePilotProbeResult,
     activePilotStatsView, activeRouteDiagnostics: routeConfig?.routeConfig.diagnostics?.diagnostics ?? [],
     activeWorkspace, autosavePending, retrySave, busy, consoleRailCollapsed, credentialDialogState,
     credentialPoolAutomationError, providerCatalogDrivers: credentialPoolAutomation?.automation.drivers ?? [],

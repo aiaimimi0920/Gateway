@@ -367,6 +367,10 @@ pub struct RouteCandidate {
     /// resolution.
     pub upstream_model: Option<String>,
 
+    /// Zero for the caller's requested model; `1..=4` when produced by a
+    /// `ModelRoute.fallback_model` hop.
+    pub model_fallback_hop: u8,
+
     /// Execution mode resolved for the current endpoint kind.
     pub resolved_execution_mode: ProviderExecutionMode,
 
@@ -484,6 +488,7 @@ mod tests {
             adapter: "openai_compatible".to_string(),
             model_alias: None,
             upstream_model: Some("gpt-4o".to_string()),
+            model_fallback_hop: 0,
             resolved_execution_mode: ProviderExecutionMode::DirectHttp,
             priority,
             weight,

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { useUiTheme } from "../../theme/UiThemeProvider";
 import type { EmbeddedSettingsContext } from "../../platform/desktopSettings";
@@ -25,13 +25,30 @@ export function EmbeddedDesktopSettings({ context: initialContext }: { context: 
     return () => window.removeEventListener("gateway:settings-context", update);
   }, []);
   useLayoutEffect(() => { setLocale(context.locale); setMode(context.theme); }, [context.locale, context.theme, setLocale, setMode]);
+  const contentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = contentRef.current;
+    if (!node) return;
+    const report = () => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      if (height >= 40) {
+        void invoke("set_gateway_settings_height", { height, revision: context.revision }).catch(() => {});
+      }
+    };
+    report();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(report);
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, [context.revision, context.category, locale]);
   useEffect(() => {
     if (locale === context.locale && resolved === context.theme) {
       void invoke("gateway_settings_ready", { revision: context.revision }).catch(() => {});
     }
   }, [context.revision, context.locale, context.theme, locale, resolved]);
   return <div className="nt-embedded-settings nt-settings-workspace">
-    {context.category === "about" ? <EmbeddedAbout revision={context.revision} /> : context.category === "backend" ? <EmbeddedBackend current={context.current} revision={context.revision} /> : <EmbeddedPreferences revision={context.revision} />}
+    <div ref={contentRef} className="nt-embedded-settings__content">
+      {context.category === "about" ? <EmbeddedAbout revision={context.revision} /> : context.category === "backend" ? <EmbeddedBackend current={context.current} revision={context.revision} /> : <EmbeddedPreferences revision={context.revision} />}
+    </div>
   </div>;
 }
 

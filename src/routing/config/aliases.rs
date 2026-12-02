@@ -10,7 +10,7 @@ use super::*;
 /// 3. If the pattern ends with `"*"` → prefix match on `pattern[..len-1]`.
 /// 4. If the pattern starts with `"*"` → suffix match on `pattern[1..]`.
 /// 5. Otherwise → exact match.
-pub(super) fn glob_match(pattern: &str, model: &str) -> bool {
+pub(crate) fn glob_match(pattern: &str, model: &str) -> bool {
     if pattern == "*" {
         return true;
     }

@@ -17,8 +17,7 @@ describe("standard lifecycle controls", () => {
     const user = userEvent.setup();
     const props = workspaceProps();
     const { rerender } = render(<NeuroProvider><AccountsLedgerWorkspace {...props} /></NeuroProvider>);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^Managed OpenAI/ }));
-    await user.click(screen.getByRole("button", { name: "服务商设置" }));
+    await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
     const opener = screen.getByRole("switch", { name: "Managed OpenAI 彻底删除模式" });
     await user.click(opener);
     rerender(<NeuroProvider><AccountsLedgerWorkspace {...props} editorLocked /></NeuroProvider>);
@@ -34,8 +33,7 @@ describe("standard lifecycle controls", () => {
     const onToggleProviderAutoRefill = vi.fn();
     const props = workspaceProps({ onToggleProviderAutoRefill });
     const { rerender } = render(<NeuroProvider><AccountsLedgerWorkspace {...props} /></NeuroProvider>);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^Managed OpenAI/ }));
-    await user.click(screen.getByRole("button", { name: "服务商设置" }));
+    await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
     const toggle = screen.getByRole("switch", { name: "Managed OpenAI 自动补号" });
     expect(toggle.tagName).toBe("INPUT");
     expect(toggle.closest("label")).toHaveClass("n-switch");

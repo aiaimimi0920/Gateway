@@ -55,6 +55,7 @@ fn make_candidate(id: &str, priority: i32, weight: i32) -> RouteCandidate {
         adapter: "openai_compatible".to_string(),
         model_alias: None,
         upstream_model: None,
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority,
         weight,

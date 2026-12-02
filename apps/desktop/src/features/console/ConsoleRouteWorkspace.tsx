@@ -1,10 +1,11 @@
 import { useMemo, type ReactNode } from "react";
-import { Notice } from "@neuro/ui";
 import { configuredStorageSecrets } from "./providerStorageConnection";
 import { configuredHealthSecrets } from "./siteHealthSecretDraft";
 import { ProviderSiteHealthSettings } from "./ProviderSiteHealthSettings";
 import { QwenProviderEndpointSettings } from "./QwenProviderEndpointSettings";
 import { ProviderConnectionSettings } from "./ProviderConnectionSettings";
+import { providerConnectionEditable, providerConnectionValue } from "./providerConnectionDraft";
+import { isRecord } from "./routeDocument";
 import type { ProviderPoolView } from "./providerPoolView";
 import type { useConsoleController } from "./useConsoleController";
 import { ConsoleModelWorkspace } from "./ConsoleModelWorkspace";
@@ -19,8 +20,10 @@ export type ConsoleRouteWorkspaceProps = {
   activeWorkspace: "accounts" | "groups" | "models";
   controller: ReturnType<typeof useConsoleController>;
   poolView: ProviderPoolView;
+  onPoolViewChange?: (next: ProviderPoolView) => void;
   groupPoolView: ProviderPoolView;
   modelPoolView: ProviderPoolView;
+  onModelPoolViewChange?: (next: ProviderPoolView) => void;
   draftStructureNotice: ReactNode;
 };
 
@@ -32,14 +35,28 @@ export function ConsoleRouteWorkspace({
   activeWorkspace,
   controller,
   poolView,
+  onPoolViewChange,
   groupPoolView,
   modelPoolView,
+  onModelPoolViewChange,
   draftStructureNotice,
 }: ConsoleRouteWorkspaceProps) {
   const {
+    actionBusy,
+    accountGroupDraftRows,
     accountLedgerGroupOptions,
     accountPilotSections,
+    unfilteredAccountPilotSections,
     addAccountGroupRow,
+    createEntitlementPoolInline,
+    toggleGroupWholeCredentialPool,
+    toggleGroupSingleAccount,
+    toggleGroupCredentialPoolEnabled,
+    removeGroupCredentialPool,
+    toggleGroupAccountEnabled,
+    removeGroupAccount,
+    toggleGroupModelEnabled,
+    updateGroupModelRule,
     autosavePending,
     closePilotActionDialog,
     credentialArchivePurgeBusy,
@@ -71,6 +88,7 @@ export function ConsoleRouteWorkspace({
     modelPoolModelNames,
     mutationSupported,
     openAddCredentialDialog,
+    openAddModelDialog,
     openDuplicateCredentialDialog,
     openEditCredentialDialog,
     openEditModelDialog,
@@ -85,7 +103,9 @@ export function ConsoleRouteWorkspace({
     providerCredentialInventoryError,
     removeAccountGroupRow,
     removeCredential,
+    removeModelPoolProvider,
     removeProvider,
+    renameModelPoolModel,
     reorderModelPoolChain,
     resetModelPoolChain,
     routeConfig,
@@ -111,6 +131,7 @@ export function ConsoleRouteWorkspace({
     updateAccountGroupEnabled,
     updateAccountGroupRow,
     updateIdentityCategoryAutomationToggle,
+    updateModelPoolFallback,
     updatePilotIdentityCategoryPolicy,
     updatePilotProviderPolicy,
     updateProviderAutomationToggle,
@@ -122,11 +143,41 @@ export function ConsoleRouteWorkspace({
   const healthSecrets = useMemo(() => configuredHealthSecrets(routeConfig), [routeConfig]);
   const storageSecrets = useMemo(() => configuredStorageSecrets(routeConfig), [routeConfig]);
 
+  const draftAutosaveStatus =
+    actionBusy === "save" || autosavePending || draftDirty ? (
+      <span className="nt-console-autosave" role="status">
+        {actionBusy === "save"
+          ? t("自动保存中...", "Autosaving...")
+          : autosavePending
+            ? t("待自动保存", "Autosave pending")
+            : t("更改未应用", "Changes not applied")}
+      </span>
+    ) : null;
+
   if (activeWorkspace === "accounts") {
     return (
       <AccountsLedgerWorkspace
         t={t}
+        autosaveStatus={draftAutosaveStatus}
         poolView={poolView}
+        onPoolViewChange={onPoolViewChange}
+        onOpenProviderCatalog={() => controller.setProviderCatalogDialogOpen(true)}
+        onOpenAddAccount={() => openAddCredentialDialog()}
+        addAccountDisabled={editorLocked || controller.accountLedgerProviderOptions.length <= 1}
+        onRenameProvider={(providerId, nextLabel) => {
+          const provider = draftDocumentState.document?.providers.find(
+            (p) => isRecord(p) && p.id === providerId,
+          );
+          if (!isRecord(provider) || !providerConnectionEditable(provider)) return;
+          const current = providerConnectionValue(provider);
+          controller.applyProviderConnectionDraft(providerId, JSON.stringify(provider), {
+            ...current,
+            label: nextLabel,
+          });
+        }}
+        onInspectCredential={(providerId, accountId) =>
+          openEditCredentialDialog(providerId, accountId, "traffic")
+        }
         renderProviderDetails={(section) => (
           <ProviderConnectionSettings
             key={section.providerId}
@@ -176,51 +227,7 @@ export function ConsoleRouteWorkspace({
             />
           </>
         )}
-        notice={
-          <>
-            {draftStructureNotice}
-            {providerCredentialInventoryError ? (
-              <Notice tone="warning">
-                <span>
-                  {t(
-                    `账号库与额度状态暂时不可用：${providerCredentialInventoryError}`,
-                    `Account library and quota status is temporarily unavailable: ${providerCredentialInventoryError}`,
-                  )}
-                </span>
-              </Notice>
-            ) : null}
-            {credentialPoolAutomationError ? (
-              <Notice tone="warning">
-                <span>
-                  {t(
-                    `自动补号状态暂时不可用：${credentialPoolAutomationError}`,
-                    `Pool automation status is temporarily unavailable: ${credentialPoolAutomationError}`,
-                  )}
-                </span>
-              </Notice>
-            ) : null}
-            {credentialRefillError ? (
-              <Notice tone="warning">
-                <span>
-                  {t(
-                    `补号任务状态暂时不可用：${credentialRefillError}`,
-                    `Credential refill task status is temporarily unavailable: ${credentialRefillError}`,
-                  )}
-                </span>
-              </Notice>
-            ) : null}
-            {telemetryError ? (
-              <Notice tone="warning">
-                <span>
-                  {t(
-                    `实时并发、费用与成功率暂时不可用，卡片上的相关数字会显示为“—”：${telemetryError}`,
-                    `Live concurrency, cost and success-rate telemetry is temporarily unavailable; those card numbers render as "—": ${telemetryError}`,
-                  )}
-                </span>
-              </Notice>
-            ) : null}
-          </>
-        }
+        notice={null}
         editorLocked={editorLocked}
         totalAccounts={displayedAccountCatalog.accounts.length}
         visibleCount={filteredAccountLedgerRows.length}
@@ -357,6 +364,9 @@ export function ConsoleRouteWorkspace({
           notice={draftStructureNotice}
           editorLocked={editorLocked}
           groups={groupDirectory}
+          draftRows={accountGroupDraftRows}
+          pilotSections={unfilteredAccountPilotSections}
+          accountCatalog={displayedAccountCatalog}
           poolView={groupPoolView}
           selectedGroupRowId={effectiveSelectedAccountGroupRowId}
           selectedGroup={selectedAccountGroupDraft}
@@ -369,12 +379,21 @@ export function ConsoleRouteWorkspace({
           accountCards={entitlementAccountCardBridge}
           onSelectGroup={setSelectedAccountGroupRowId}
           onAddGroup={addAccountGroupRow}
+          onCreatePoolInline={createEntitlementPoolInline}
           onUpdateField={updateAccountGroupRow}
           onToggleEnabled={updateAccountGroupEnabled}
           onRemoveGroup={removeAccountGroupRow}
           onMemberQueryChange={setGroupMemberQuery}
           onMemberModeChange={setGroupMemberMode}
           onToggleMember={toggleAccountGroupMember}
+          onToggleWholePool={toggleGroupWholeCredentialPool}
+          onToggleSingleAccount={toggleGroupSingleAccount}
+          onTogglePoolEnabledInGroup={toggleGroupCredentialPoolEnabled}
+          onRemovePoolFromGroup={removeGroupCredentialPool}
+          onToggleAccountEnabledInGroup={toggleGroupAccountEnabled}
+          onRemoveAccountFromGroup={removeGroupAccount}
+          onToggleModelEnabledInGroup={toggleGroupModelEnabled}
+          onUpdateModelRuleInGroup={updateGroupModelRule}
         />
         {groupAccountRemovalDialog}
       </>
@@ -387,9 +406,19 @@ export function ConsoleRouteWorkspace({
       draftStructureNotice={draftStructureNotice}
       editorLocked={editorLocked}
       modelPoolDirectory={modelPoolDirectory}
+      aliases={draftDocumentState.document?.aliases}
       poolView={modelPoolView}
+      onPoolViewChange={onModelPoolViewChange}
+      autosaveStatus={draftAutosaveStatus}
+      addModelDisabled={
+        modelPoolDialogProviderOptions.length === 0 && modelPoolDirectory.length === 0
+      }
+      openAddModelDialog={openAddModelDialog}
       entitlementAccountCardBridge={entitlementAccountCardBridge}
       reorderModelPoolChain={reorderModelPoolChain}
+      removeModelPoolProvider={removeModelPoolProvider}
+      updateModelPoolFallback={updateModelPoolFallback}
+      renameModelPoolModel={renameModelPoolModel}
       resetModelPoolChain={resetModelPoolChain}
       toggleModelPoolEnabled={toggleModelPoolEnabled}
       openEditModelDialog={openEditModelDialog}

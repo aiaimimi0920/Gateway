@@ -97,6 +97,7 @@ fn candidate(server: &Server) -> RouteCandidate {
         adapter: "bedrock_converse_compatible".into(),
         model_alias: None,
         upstream_model: Some("upstream-model".into()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 100,
         weight: 1,

@@ -13,11 +13,12 @@ fn audit_query_preserves_distinct_access_identities_and_explicit_false() {
         "/?projectId=project-a&routePolicyId=route-a&providerAccountId=provider-a",
         "&apiKeyId=api-a&userCredentialId=credential-a&accessKeyId=access-a",
         "&sourceAccessKeyId=source-a&stream=false&fallbackEligible=false",
-        "&artifactAvailable=false&limit=0"
+        "&artifactAvailable=false&limit=0&offset=75"
     )
     .parse()
     .unwrap();
     let Query(query) = Query::<RequestAuditQuery>::try_from_uri(&uri).unwrap();
+    assert_eq!(query.offset, Some(75));
     let filters = into_filters(query);
     assert_eq!(filters.project_id.as_deref(), Some("project-a"));
     assert_eq!(filters.route_policy_id.as_deref(), Some("route-a"));

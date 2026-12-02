@@ -6,6 +6,7 @@ import { isCodexProvider } from "./siteHealth";
 import { supportsAccountDiscovery } from "./accountDiscovery";
 import { catalogProviderKind } from "./officialModelCatalog";
 import { AccountGroupDialog } from "./AccountGroupDialog";
+import { AccountBillingInlineRow } from "./AccountBillingInlineRow";
 import { CredentialDialog } from "./CredentialDialog";
 import { sessionProductForPreset } from "./providerSessionProducts";
 import { isBedrockProvider } from "./bedrockMaterial";
@@ -251,6 +252,36 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
         <CredentialDialog
           open
           mode={credentialDialogState.mode}
+          initialPanel={credentialDialogState.initialPanel}
+          accountTraffic={
+            credentialDialogState.mode === "edit" && credentialDialogState.initialValue
+              ? (() => {
+                  const targetPid = credentialDialogState.initialValue.providerId;
+                  const targetAid = credentialDialogState.initialValue.credentialId;
+                  const matched = controller.accountPilotSections
+                    .flatMap((section) => [
+                      ...section.directAccounts,
+                      ...section.identityCategories.flatMap((cat) => cat.accounts),
+                    ])
+                    .find((acc) => acc.providerId === targetPid && acc.accountId === targetAid);
+                  return matched
+                    ? {
+                        models: matched.supportedModels ?? [],
+                        traffic: matched.modelTraffic,
+                        displayName: matched.displayName,
+                      }
+                    : null;
+                })()
+              : null
+          }
+          renderBillingRow={(providerId, credentialId, disabled) => (
+            <AccountBillingInlineRow
+              providerId={providerId}
+              accountId={credentialId}
+              disabled={disabled}
+              t={t}
+            />
+          )}
           providerOptions={credentialProviderOptions}
           supportsBasispoints={(id) => isCodexProvider(controller.draftDocumentState.document?.providers.find((p) => !!p && typeof p === "object" && (p as Record<string, unknown>).id === id))}
           supportsWebSession={(id) => controller.draftDocumentState.document?.providers.some((p) => !!p && typeof p === "object" && (p as Record<string, unknown>).id === id && (p as Record<string, unknown>).preset === "chatgpt-web-reverse") ?? false}

@@ -20,6 +20,7 @@ export type ConsoleRequestFilters = {
   createdFrom?: string;
   createdTo?: string;
   limit?: number;
+  offset?: number;
 };
 
 /** Mirrors `AnomalyIncidentQuery`. */
@@ -80,6 +81,7 @@ export type ConsoleAnalysisExportFilters = {
   createdFrom?: string;
   createdTo?: string;
   limit?: number;
+  offset?: number;
 };
 
 /** Drops empty values so the gateway sees an absent filter, not an empty one. */

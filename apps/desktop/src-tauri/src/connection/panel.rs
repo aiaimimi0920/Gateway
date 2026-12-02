@@ -154,11 +154,13 @@ fn show(app: &AppHandle, layout: Layout) -> Result<(), String> {
         (same, queue.revision)
     };
     if let Some(view) = app.get_webview(LABEL) {
-        view.set_bounds(bounds).map_err(|e| e.to_string())?;
         if same {
+            view.set_bounds(bounds).map_err(|e| e.to_string())?;
             reveal(app, revision)?;
         } else {
+            // Hide before applying new bounds so switching sub-tabs never stretches the old bitmap.
             view.hide().map_err(|e| e.to_string())?;
+            view.set_bounds(bounds).map_err(|e| e.to_string())?;
             update_context(app)?;
         }
         return Ok(());
@@ -336,6 +338,50 @@ pub fn set_gateway_settings_busy(
         } else {
             "window.dispatchEvent(new CustomEvent('gateway:settings-busy',{detail:false}))"
         },
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_gateway_settings_height(
+    app: AppHandle,
+    webview: Webview,
+    height: u32,
+    revision: u64,
+) -> Result<(), String> {
+    if webview.label() != LABEL {
+        return Err("Only the local settings view may report its height".into());
+    }
+    let clamped = height.clamp(40, 1200);
+    let updated_layout = {
+        let state = app.state::<PanelState>();
+        let mut queue = state.0.lock().map_err(|_| "Settings lock poisoned")?;
+        if !queue.visible || queue.revision != revision || queue.close_pending {
+            return Ok(());
+        }
+        queue.active.as_mut().and_then(|active| {
+            (active.height.abs_diff(clamped) > 1).then(|| {
+                active.height = clamped;
+                active.clone()
+            })
+        })
+    };
+    if let (Some(layout), Some(window), Some(view)) = (
+        updated_layout,
+        app.get_window("gateway-console"),
+        app.get_webview(LABEL),
+    ) {
+        if let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) {
+            if let Some(bounds) = layout.bounds(size.to_logical(scale)) {
+                let _ = view.set_bounds(bounds);
+            }
+        }
+    }
+    notify(
+        &app,
+        &format!(
+            "window.dispatchEvent(new CustomEvent('gateway:settings-height',{{detail:{clamped}}}))"
+        ),
     );
     Ok(())
 }

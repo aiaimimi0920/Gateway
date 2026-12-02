@@ -99,8 +99,7 @@ describe("BrowserConsoleApp", () => {
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /^Gemini Business/i }));
-    await user.click(within(document.querySelector(".nt-credential-directory__head") as HTMLElement).getByRole("button", { name: "添加账号" }));
+    await user.click(screen.getByRole("button", { name: /添加账号 · Gemini Business/i }));
 
     await waitFor(() =>
       expect(consoleApi.createGeminiAuthSession).toHaveBeenCalledWith("management-secret", {

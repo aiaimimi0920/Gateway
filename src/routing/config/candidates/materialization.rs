@@ -154,6 +154,7 @@ pub(super) fn provider_to_candidate(
         payload: selected_payload,
         model_alias: alias.map(|s| s.to_string()),
         upstream_model,
+        model_fallback_hop: 0,
         resolved_execution_mode,
         priority,
         weight: 100,

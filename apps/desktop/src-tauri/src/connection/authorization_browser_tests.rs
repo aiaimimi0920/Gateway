@@ -23,6 +23,27 @@ fn luma_allows_only_the_mcp_authorization_endpoint() {
 }
 
 #[test]
+fn naccount_allows_only_authorize_login_and_account_center_paths() {
+    for valid in [
+        "https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?client_id=abc&state=xyz",
+        "https://naccount-auth.aiaimimi.com/login?state=xyz",
+        "https://naccount-auth.aiaimimi.com/account",
+    ] {
+        assert!(allowed(&Url::parse(valid).unwrap()), "{valid}");
+    }
+    for invalid in [
+        "http://naccount-auth.aiaimimi.com/oauth2/v1/authorize",
+        "https://naccount-auth.aiaimimi.com:444/account",
+        "https://naccount-auth.aiaimimi.com/oauth2/v1/token",
+        "https://naccount-auth.aiaimimi.com.evil.invalid/account",
+        "https://user:pw@naccount-auth.aiaimimi.com/account",
+        "https://naccount-auth.aiaimimi.com/account#secret",
+    ] {
+        assert!(!allowed(&Url::parse(invalid).unwrap()), "{invalid}");
+    }
+}
+
+#[test]
 fn nous_allows_only_the_fixed_device_authorization_origin() {
     let url = Url::parse("https://portal.nousresearch.com/device?user_code=ABCD").unwrap();
     assert!(allowed(&url));

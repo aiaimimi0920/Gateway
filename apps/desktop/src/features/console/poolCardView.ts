@@ -34,7 +34,11 @@ function visibleCards<T>(cards: readonly T[], view: ProviderPoolView, rank: (car
 export function visibleModelCards(cards: readonly ModelPoolCard[], view: ProviderPoolView): ModelPoolCard[] {
   return visibleCards(cards, view, (card) => ({
     name: card.model,
-    search: [card.model, ...card.chain.flatMap((link) => [link.providerId, link.providerLabel])],
+    search: [
+      card.model,
+      ...card.chain.flatMap((link) => [link.providerId, link.providerLabel]),
+      ...(card.fallbackModel ? [card.fallbackModel] : []),
+    ],
     count: card.enabledAccountCount, requests: card.metrics?.requests ?? null, success: card.metrics?.successRate ?? null,
   }));
 }

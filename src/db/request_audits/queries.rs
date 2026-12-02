@@ -65,7 +65,7 @@ pub async fn list_request_audits(
     push_request_audit_filters(&mut builder, filters, created_from, created_to);
 
     builder
-        .push(" order by created_at desc limit ")
+        .push(" order by created_at desc, id desc limit ")
         .push_bind(i64::try_from(limit).unwrap_or(1000));
 
     let rows = builder
@@ -75,6 +75,57 @@ pub async fn list_request_audits(
         .map_err(map_db_error)?;
 
     Ok(rows.into_iter().map(to_request_audit_view).collect())
+}
+
+pub async fn list_request_audits_page(
+    pool: &PgPool,
+    filters: &RequestAuditFilters,
+    offset: usize,
+) -> Result<(Vec<GatewayRequestAuditView>, u64), GatewayError> {
+    let (created_from, created_to) = parse_request_audit_created_range(filters)?;
+
+    let mut count_builder =
+        QueryBuilder::<Postgres>::new("select count(*) from gateway_request_audits where 1 = 1");
+    push_request_audit_filters(&mut count_builder, filters, created_from, created_to);
+    let total: i64 = count_builder
+        .build_query_scalar()
+        .fetch_one(pool)
+        .await
+        .map_err(map_db_error)?;
+
+    let limit = filters.limit.unwrap_or(200).clamp(1, 1000);
+    let bounded_offset = offset.min(1_000_000);
+    let mut builder = QueryBuilder::<Postgres>::new(
+        r#"
+        select
+          id, project_id, api_key_id, user_credential_id, access_key_id, source_access_key_id, session_id, route_policy_id, provider_account_id,
+          protocol_family, endpoint_kind, requested_model, resolved_model, model_alias,
+          stream, status, upstream_status, duration_ms, prompt_tokens, completion_tokens,
+          total_tokens, cache_creation_input_tokens, cache_read_input_tokens, client_has_cache_control, auto_cache_applied,
+          error_summary, route_trace, analysis_profile,
+          request_artifact_object_key, response_artifact_object_key, response_id,
+          previous_response_id, client_disconnected_at, created_at, completed_at, updated_at
+        from gateway_request_audits
+        where 1 = 1
+        "#,
+    );
+    push_request_audit_filters(&mut builder, filters, created_from, created_to);
+    builder
+        .push(" order by created_at desc, id desc limit ")
+        .push_bind(i64::try_from(limit).unwrap_or(1000))
+        .push(" offset ")
+        .push_bind(i64::try_from(bounded_offset).unwrap_or(0));
+
+    let rows = builder
+        .build_query_as::<GatewayRequestAuditRow>()
+        .fetch_all(pool)
+        .await
+        .map_err(map_db_error)?;
+
+    Ok((
+        rows.into_iter().map(to_request_audit_view).collect(),
+        u64::try_from(total.max(0)).unwrap_or(0),
+    ))
 }
 
 pub async fn get_request_audit(

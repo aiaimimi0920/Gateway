@@ -10,6 +10,8 @@ import { CredentialTestPlanFields } from "./CredentialTestPlanFields";
 import { CredentialTestScopeFields } from "./CredentialTestScopeFields";
 import { CredentialTestPlanHeader } from "./CredentialTestPlanHeader";
 import { CredentialTestResults } from "./CredentialTestResults";
+import { ProviderBrandIcon } from "./ProviderBrandIcon";
+import { providerCardVisual } from "./providerCardVisual";
 import { useCredentialTestRuns, type TestProbeAction, type TestResultLoader } from "./useCredentialTestRuns";
 import { testScopeKey } from "./credentialTestPolicyDocument";
 
@@ -95,6 +97,19 @@ export function CredentialTestDialog({ probe, schedule, document, initialScope, 
     </div>
   </>;
   if (embedded) return content;
+  const visual = providerCardVisual({
+    providerId: section.providerId,
+    providerLabel: section.providerLabel,
+    providerPreset: section.providerPreset,
+    adapter: section.adapter,
+    protocolProfile: section.protocolProfile,
+  });
   return <Dialog open title={t(`测试 · ${section.providerLabel}`, `Test · ${section.providerLabel}`)} closeLabel={t("关闭测试弹窗", "Close test dialog")}
-    className="nt-pool-test-dialog" onOpenChange={(open) => { if (!open) close(); }}>{content}</Dialog>;
+    className="nt-pool-test-dialog" onOpenChange={(open) => { if (!open) close(); }}>
+    <div className="nt-dlg-head-badge">
+      <ProviderBrandIcon size="xs" iconKey={visual.iconKey} fallback={visual.iconLabel} />
+      <span className="nt-cp-pill">{section.providerLabel}</span>
+    </div>
+    {content}
+  </Dialog>;
 }

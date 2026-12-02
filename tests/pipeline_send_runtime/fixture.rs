@@ -304,6 +304,7 @@ pub fn candidate_at(base_url: &str, label: &str) -> RouteCandidate {
         adapter: "openai_compatible".to_string(),
         model_alias: None,
         upstream_model: Some("upstream-model".to_string()),
+        model_fallback_hop: 0,
         resolved_execution_mode: ProviderExecutionMode::DirectHttp,
         priority: 100,
         weight: 1,

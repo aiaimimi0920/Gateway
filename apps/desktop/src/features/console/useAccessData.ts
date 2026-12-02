@@ -20,6 +20,7 @@ import {
   parseScopeList,
   type AccessAffinityDraft,
   type AccessBundleDraft,
+  type AccessKeyBatchPatch,
   type AccessKeyDraft,
   type AccessPanelState,
   type AccessRevealedSecret,
@@ -73,6 +74,15 @@ export type UseAccessDataResult = {
   ) => Promise<boolean>;
   copyKey: (accessKeyId: string) => Promise<boolean>;
   updateKey: (key: ConsoleAccessKey, draft: AccessKeyDraft) => Promise<boolean>;
+  batchDeleteKeys: (accessKeyIds: string[]) => Promise<boolean>;
+  batchLifecycleKeys: (
+    accessKeyIds: string[],
+    action: "enable" | "disable",
+  ) => Promise<boolean>;
+  batchUpdateKeys: (
+    keys: ConsoleAccessKey[],
+    patch: AccessKeyBatchPatch,
+  ) => Promise<boolean>;
 
   bundleDraft: AccessBundleDraft;
   setBundleDraft: (next: AccessBundleDraft) => void;

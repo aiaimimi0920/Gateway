@@ -14,13 +14,18 @@ import type {
 import {
   ACCESS_DEFAULT_KEY_DRAFT,
   buildAccessKeyInput,
+  type AccessKeyBatchPatch,
   type AccessKeyDraft,
   type AccessPanelState,
   type AccessRevealedSecret,
   type TranslateFn,
 } from "./accessKeysTypes";
 import { validKeyGroups } from "./accessKeyGroups";
-import { editedAccessKeyInput } from "./accessKeyEditing";
+import {
+  buildBatchEditedKeyInput,
+  editedAccessKeyInput,
+  validBatchKeyPatch,
+} from "./accessKeyEditing";
 import { validKeyQuota } from "./accessKeyQuota";
 import { accessKeyDraftValid } from "./accessKeyPresentation";
 
@@ -275,6 +280,134 @@ export function useAccessKeyActions({
     [active, api, loadCatalog, managementToken],
   );
 
+  const batchDeleteKeys = useCallback(
+    async (accessKeyIds: string[]) => {
+      if (
+        !active ||
+        !managementToken ||
+        keyMutation.current ||
+        !api.deleteAccessKey ||
+        accessKeyIds.length === 0
+      ) {
+        return false;
+      }
+      keyMutation.current = true;
+      const epoch = keyEpoch.current;
+      setKeyBusyId("__batch__");
+      try {
+        for (const id of accessKeyIds) {
+          if (epoch !== keyEpoch.current) return false;
+          await api.deleteAccessKey(managementToken, id);
+        }
+        if (epoch !== keyEpoch.current) return false;
+        await loadCatalog();
+        return epoch === keyEpoch.current;
+      } catch (cause) {
+        if (epoch === keyEpoch.current) {
+          void loadCatalog();
+          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
+        }
+        return false;
+      } finally {
+        if (epoch === keyEpoch.current) {
+          keyMutation.current = false;
+          setKeyBusyId(null);
+        }
+      }
+    },
+    [active, api, loadCatalog, managementToken, setCatalog],
+  );
+
+  const batchLifecycleKeys = useCallback(
+    async (accessKeyIds: string[], action: "enable" | "disable") => {
+      if (
+        !active ||
+        !managementToken ||
+        keyMutation.current ||
+        !api.setAccessKeyEnabled ||
+        accessKeyIds.length === 0
+      ) {
+        return false;
+      }
+      keyMutation.current = true;
+      const epoch = keyEpoch.current;
+      setKeyBusyId("__batch__");
+      try {
+        for (const id of accessKeyIds) {
+          if (epoch !== keyEpoch.current) return false;
+          await api.setAccessKeyEnabled(
+            managementToken,
+            id,
+            action === "enable",
+          );
+        }
+        if (epoch !== keyEpoch.current) return false;
+        await loadCatalog();
+        return epoch === keyEpoch.current;
+      } catch (cause) {
+        if (epoch === keyEpoch.current) {
+          void loadCatalog();
+          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
+        }
+        return false;
+      } finally {
+        if (epoch === keyEpoch.current) {
+          keyMutation.current = false;
+          setKeyBusyId(null);
+        }
+      }
+    },
+    [active, api, loadCatalog, managementToken, setCatalog],
+  );
+
+  const batchUpdateKeys = useCallback(
+    async (keys: ConsoleAccessKey[], patch: AccessKeyBatchPatch) => {
+      if (
+        !active ||
+        !managementToken ||
+        keyMutation.current ||
+        !api.updateAccessKey ||
+        !catalog.data ||
+        keys.length === 0 ||
+        !validBatchKeyPatch(
+          patch,
+          catalog.data.accountGroups,
+          catalog.data.cashQuotaSupported,
+        )
+      ) {
+        return false;
+      }
+      keyMutation.current = true;
+      const epoch = keyEpoch.current;
+      setKeyBusyId("__batch__");
+      try {
+        for (const item of keys) {
+          if (epoch !== keyEpoch.current) return false;
+          await api.updateAccessKey(
+            managementToken,
+            item.id,
+            buildBatchEditedKeyInput(item, patch, catalog.data),
+          );
+        }
+        if (epoch !== keyEpoch.current) return false;
+        await loadCatalog();
+        return epoch === keyEpoch.current;
+      } catch (cause) {
+        if (epoch === keyEpoch.current) {
+          void loadCatalog();
+          setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
+        }
+        return false;
+      } finally {
+        if (epoch === keyEpoch.current) {
+          keyMutation.current = false;
+          setKeyBusyId(null);
+        }
+      }
+    },
+    [active, api, catalog.data, loadCatalog, managementToken, setCatalog],
+  );
+
   return {
     keyDraft,
     setKeyDraft,
@@ -285,5 +418,8 @@ export function useAccessKeyActions({
     keyLifecycle,
     updateKey,
     copyKey,
+    batchDeleteKeys,
+    batchLifecycleKeys,
+    batchUpdateKeys,
   };
 }

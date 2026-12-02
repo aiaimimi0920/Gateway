@@ -4,28 +4,57 @@ import { expect, it } from "vitest";
 import { pilotAccount, pilotSection, renderWorkspace, workspaceProps } from "./AccountsLedgerWorkspace.fixtures";
 import { providerAccessKind, providerAccessLabel } from "./providerAccessKind";
 
-it("shows the directory and keeps provider/account statistics independent", async () => {
+it("renders the two-level tree table and keeps provider/account statistics independent", async () => {
   const user = userEvent.setup();
-  renderWorkspace(workspaceProps({ pilotSections: [pilotSection({ directAccounts: [pilotAccount({ requestCount: 17 }), pilotAccount({ accountId: "two", displayName: "Account 2", requestCount: 29 })] })] }));
-  await user.click(within(screen.getByRole("navigation", { name: "服务商目录" })).getByRole("button", { name: /Managed OpenAI/ }));
-  expect(within(screen.getByRole("region", { name: "Managed OpenAI 统计" })).getByText("46")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Account 1" }));
-  expect(within(screen.getByRole("region", { name: "Account 1 统计" })).getByText("17")).toBeVisible();
-  expect(screen.queryByText("46")).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: "切换账号" }), "managed-provider:two");
-  expect(within(screen.getByRole("region", { name: "Account 2 统计" })).getByText("29")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "← 返回账号列表" }));
-  expect(screen.getByRole("button", { name: "Account 1" })).toBeVisible();
+  renderWorkspace(
+    workspaceProps({
+      pilotSections: [
+        pilotSection({
+          directAccounts: [
+            pilotAccount({ requestCount: 17, supportedModels: ["gpt-5.4"] }),
+            pilotAccount({ accountId: "two", displayName: "Account 2", requestCount: 29, supportedModels: ["gpt-5.4-mini"] }),
+          ],
+        }),
+      ],
+    }),
+  );
+
+  const parentRow = document.querySelector('[data-provider-row="managed-provider"]') as HTMLElement;
+  expect(parentRow).not.toBeNull();
+  expect(within(parentRow).getByText("46")).toBeVisible();
+  expect(parentRow.querySelector("[data-provider-icon]")).toHaveAttribute("data-provider-icon", "openai");
+
+  await user.click(within(parentRow).getByRole("button", { name: /^Managed OpenAI/ }));
+  const child1 = document.querySelector('[data-account-row="acct-1"]') as HTMLElement;
+  const child2 = document.querySelector('[data-account-row="two"]') as HTMLElement;
+  expect(within(child1).getByText("17")).toBeVisible();
+  expect(within(child2).getByText("29")).toBeVisible();
+
+  await user.click(within(child1).getByRole("button", { name: "Account 1" }));
+  const trafficDialog = screen.getByRole("dialog", { name: "Account 1" });
+  expect(within(trafficDialog).getByRole("tab", { name: "模型调用", selected: true })).toBeVisible();
+  expect(within(trafficDialog).getByText("gpt-5.4")).toBeVisible();
+  await user.click(within(trafficDialog).getByRole("button", { name: "关闭" }));
+  expect(screen.queryByRole("dialog", { name: "Account 1" })).not.toBeInTheDocument();
 });
-it("preserves provider actions and locked dispatch", async () => {
-  const user = userEvent.setup(); const props = workspaceProps({ editorLocked: true });
+
+it("preserves provider actions, status filters, and locked dispatch", async () => {
+  const user = userEvent.setup();
+  const props = workspaceProps({ editorLocked: true });
   renderWorkspace(props);
-  await user.click(within(screen.getByRole("navigation")).getByRole("button", { name: /Managed OpenAI/ }));
-  expect(screen.getByRole("button", { name: "添加账号" })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: "服务商调度" })).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "服务商设置" }));
+
+  const statusGroup = screen.getByRole("group", { name: "凭据状态筛选" });
+  expect(within(statusGroup).getByRole("button", { name: "全部" })).toHaveTextContent(/^全部$/);
+  expect(within(statusGroup).getByRole("button", { name: /^可用/ })).toBeVisible();
+  expect(within(statusGroup).getByRole("button", { name: /^异常/ })).toBeVisible();
+  expect(within(statusGroup).getByRole("button", { name: /^停用/ })).toBeVisible();
+
+  expect(screen.getByRole("button", { name: /添加账号 · Managed OpenAI/ })).toBeDisabled();
+  expect(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   expect(screen.getByRole("dialog", { name: "服务商设置" })).toBeVisible();
 });
+
 it("classifies custom compatibility metadata without renaming legacy labels", () => {
   expect(providerAccessKind({ adapter: "openai_compatible" })).toBe("custom");
   expect(providerAccessKind({ adapter: "openai_compatible", providerPreset: "openai" })).toBe("api");

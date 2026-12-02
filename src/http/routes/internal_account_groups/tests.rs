@@ -424,6 +424,7 @@ async fn account_group_summary_exposes_effective_billing_multiplier_and_membersh
                 "openai-default::default".to_string(),
                 "codex-live".to_string(),
             ],
+            ..Default::default()
         }],
     })
     .expect("route config");
