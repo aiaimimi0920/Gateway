@@ -9,6 +9,7 @@ mod profile;
 mod sleep_prevention;
 mod startup_arguments;
 mod state;
+mod tray_popup;
 mod updates;
 
 use serde::Serialize;
@@ -102,6 +103,14 @@ pub fn run() {
         })
         .on_window_event(connection::handle_window_event)
         .invoke_handler(|invoke| {
+            if invoke.message.webview_ref().label() == tray_popup::LABEL {
+                let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![
+                    tray_popup::tray_action,
+                    tray_popup::tray_appearance,
+                    tray_popup::tray_startup
+                ];
+                return handler(invoke);
+            }
             // Embedded assets receive only settings commands, not legacy profile/process/log-tail IPC.
             if invoke.message.webview_ref().label() == connection::panel::LABEL {
                 let handler: fn(tauri::ipc::Invoke<tauri::Wry>) -> bool = tauri::generate_handler![

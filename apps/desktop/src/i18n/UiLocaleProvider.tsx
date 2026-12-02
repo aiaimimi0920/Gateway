@@ -49,6 +49,14 @@ const UiLocaleContext = createContext<UiLocaleContextValue>(defaultContextValue)
 
 export function UiLocaleProvider({ children, initialLocale }: PropsWithChildren<{ initialLocale?: UiLocale }>) {
   const [locale, setLocale] = useState<UiLocale>(() => initialLocale ?? detectInitialLocale());
+  useEffect(() => {
+    const accept = (event: Event) => {
+      const next = normalizeLocale((event as CustomEvent).detail);
+      if (next) setLocale(next);
+    };
+    window.addEventListener("gateway:tray-locale", accept);
+    return () => window.removeEventListener("gateway:tray-locale", accept);
+  }, []);
 
   useEffect(() => {
     if (typeof window !== "undefined") {

@@ -29,7 +29,7 @@ it("persists actual native preferences and does not send unrelated fields", asyn
   await act(() => result.current.update({ closeBehavior: "tray" }));
   expect(invoke).toHaveBeenLastCalledWith("save_gateway_desktop_preferences", {
     settings: { closeBehavior: "tray", sleepMode: "off", retentionDays: 0, logLimitMb: 0 },
-    autostart: false,
+    autostart: undefined,
   });
   expect(result.current.value?.closeBehavior).toBe("tray");
 });
@@ -61,7 +61,7 @@ it("saves the native display-awake mode when invoked programmatically", async ()
   await act(() => result.current.update({ sleepMode: "display" }));
   expect(invoke).toHaveBeenLastCalledWith("save_gateway_desktop_preferences", {
     settings: { closeBehavior: "exit", sleepMode: "display", retentionDays: 0, logLimitMb: 0 },
-    autostart: false,
+    autostart: undefined,
   });
   expect(result.current.value?.sleepMode).toBe("display");
 });
