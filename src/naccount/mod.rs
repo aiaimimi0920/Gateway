@@ -1,43 +1,48 @@
-//! Unified NAccount OAuth2 PKCE session for Gateway Console (`Gateway Desktop` client).
+//! Unified NAccount 3.5.1+ OIDC PKCE session for Gateway Console (`Gateway Desktop` client).
+mod callback;
 #[cfg(test)]
 mod callback_tests;
+mod oidc;
 mod store;
 mod transport;
 
+pub use callback::{callback_html, extract_callback_code, parse_callback_query, CallbackOutcome};
+
 use crate::{console::ConsoleConfig, error::GatewayError, local_runtime::LocalRuntime};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use callback::{callback_uri, serve_fallback_callback};
+use oidc::{extract_jwt_kid, jwks_has_kid, verify_id_token, DiscoveryMetadata, VerifiedIdToken};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 use std::{
     sync::Arc,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use store::{
     apply_tokens_and_profile, load_sealed_disk, public_view, save_sealed_disk, NAccountRecord,
 };
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    sync::Mutex,
-    task::JoinHandle,
-};
+use tokio::{sync::Mutex, task::JoinHandle};
 
-pub const ISSUER: &str = "https://naccount-auth.aiaimimi.com";
-pub const ACCOUNT_CENTER_URL: &str = "https://naccount-auth.aiaimimi.com/account";
+pub const ISSUER: &str = "https://auth.aiaimimi.com";
+pub const ACCOUNT_CENTER_URL: &str = "https://account.aiaimimi.com/";
 pub const DEFAULT_CLIENT_ID: &str =
     "70a97d9c068bA2C9073128f9DDfd525e5B13A58a84B08A3d95ed8A8bd492d405";
 pub const PRIMARY_CALLBACK_PORT: u16 = 4200;
 pub const FALLBACK_CALLBACK_PORT: u16 = 14285;
 const PENDING_TTL_SECS: u64 = 600;
+const METADATA_CACHE_TTL: Duration = Duration::from_secs(600);
 
 #[derive(Debug, Default)]
 pub struct NAccountRuntime {
     inner: Mutex<RuntimeInner>,
+    metadata_cache: parking_lot::Mutex<Option<(String, Instant, DiscoveryMetadata)>>,
+    jwks_cache: parking_lot::Mutex<Option<(String, Instant, Value)>>,
     issuer_override: parking_lot::RwLock<Option<String>>,
 }
 
 #[derive(Debug, Default)]
 struct RuntimeInner {
-    hydrated: bool,
+    hydrated_issuer: Option<String>,
     current: Option<NAccountRecord>,
     fallback_listener: Option<JoinHandle<()>>,
 }
@@ -76,49 +81,6 @@ pub(super) fn configured_client_id() -> Result<String, GatewayError> {
     Ok(value)
 }
 
-fn callback_uri(port: u16) -> String {
-    format!("http://127.0.0.1:{port}/v1/naccount/callback")
-}
-
-pub fn extract_callback_code(
-    query: &str,
-    expected_state: &str,
-    started_at: u64,
-    now: u64,
-) -> Result<String, GatewayError> {
-    let parsed = reqwest::Url::parse(&format!("http://127.0.0.1/v1/naccount/callback?{query}"))
-        .map_err(|_| {
-            GatewayError::bad_request("Invalid OAuth callback query")
-                .with_code("naccount_callback_invalid")
-        })?;
-    let pairs: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
-    let values = |key: &str| -> Vec<String> {
-        pairs
-            .iter()
-            .filter(|(k, _)| k == key)
-            .map(|(_, v)| v.clone())
-            .collect()
-    };
-    let states = values("state");
-    let mut codes = values("code");
-    if !values("error").is_empty()
-        || expected_state.is_empty()
-        || states.len() != 1
-        || codes.len() != 1
-        || states[0] != expected_state
-        || codes[0].is_empty()
-        || codes[0].len() > 4096
-        || now < started_at
-        || now.saturating_sub(started_at) >= PENDING_TTL_SECS
-    {
-        return Err(
-            GatewayError::bad_request("OAuth callback expired or invalid")
-                .with_code("naccount_callback_invalid"),
-        );
-    }
-    Ok(codes.remove(0))
-}
-
 impl NAccountRuntime {
     fn issuer(&self) -> String {
         self.issuer_override
@@ -131,6 +93,8 @@ impl NAccountRuntime {
     #[cfg(test)]
     pub(crate) fn set_test_issuer(&self, issuer: String) {
         *self.issuer_override.write() = Some(issuer);
+        *self.metadata_cache.lock() = None;
+        *self.jwks_cache.lock() = None;
     }
 
     pub fn close(&self) {
@@ -141,18 +105,55 @@ impl NAccountRuntime {
         }
     }
 
+    async fn resolve_discovery(&self, issuer: &str) -> Result<DiscoveryMetadata, GatewayError> {
+        if let Some((cached_issuer, at, meta)) = self.metadata_cache.lock().clone() {
+            if cached_issuer == issuer && at.elapsed() < METADATA_CACHE_TTL {
+                return Ok(meta);
+            }
+        }
+        let fresh = transport::fetch_discovery(issuer).await?;
+        *self.metadata_cache.lock() = Some((issuer.to_owned(), Instant::now(), fresh.clone()));
+        Ok(fresh)
+    }
+
+    async fn verify_token_with_jwks(
+        &self,
+        issuer: &str,
+        client_id: &str,
+        jwks_uri: &str,
+        id_token: &str,
+    ) -> Result<VerifiedIdToken, GatewayError> {
+        let kid = extract_jwt_kid(id_token)?;
+        let cached = self.jwks_cache.lock().clone().and_then(|(uri, at, jwks)| {
+            (uri == jwks_uri && at.elapsed() < METADATA_CACHE_TTL && jwks_has_kid(&jwks, &kid))
+                .then_some(jwks)
+        });
+        let jwks = match cached {
+            Some(jwks) => jwks,
+            None => {
+                let fetched = transport::fetch_jwks(jwks_uri).await?;
+                *self.jwks_cache.lock() =
+                    Some((jwks_uri.to_owned(), Instant::now(), fetched.clone()));
+                fetched
+            }
+        };
+        verify_id_token(issuer, client_id, id_token, &jwks, now_secs())
+    }
+
     fn ensure_hydrated(
         inner: &mut RuntimeInner,
+        issuer: &str,
         config: &ConsoleConfig,
         local: Option<&LocalRuntime>,
     ) {
-        if !inner.hydrated {
-            inner.current = load_sealed_disk(config, local);
-            inner.hydrated = true;
+        if inner.hydrated_issuer.as_deref() != Some(issuer) {
+            inner.current = load_sealed_disk(issuer, config, local);
+            inner.hydrated_issuer = Some(issuer.to_owned());
         }
         if inner.current.as_ref().is_some_and(|rec| {
-            rec.access_token.is_empty()
-                && now_secs().saturating_sub(rec.started_at) >= PENDING_TTL_SECS
+            rec.issuer != issuer
+                || (rec.access_token.is_empty()
+                    && now_secs().saturating_sub(rec.started_at) >= PENDING_TTL_SECS)
         }) {
             inner.current = None;
             if let Some(handle) = inner.fallback_listener.take() {
@@ -170,6 +171,7 @@ impl NAccountRuntime {
         let mut inner = self.inner.lock().await;
         Self::ensure_hydrated(
             &mut inner,
+            &issuer,
             &state.config.console,
             state.local_runtime.as_ref(),
         );
@@ -186,21 +188,27 @@ impl NAccountRuntime {
                     )
                     .with_code("naccount_logout_required"));
                 }
+                let client_id = configured_client_id()?;
+                // Fail closed before launching the browser if the new OIDC issuer is unreachable
+                // or its discovery contract does not match `PUBLIC_INTEGRATION.md`.
+                let _ = self.resolve_discovery(&issuer).await?;
                 if let Some(handle) = inner.fallback_listener.take() {
                     handle.abort();
                 }
                 let redirect_uri = if state.config.port == PRIMARY_CALLBACK_PORT {
                     callback_uri(PRIMARY_CALLBACK_PORT)
                 } else {
-                    let listener =
-                        tokio::net::TcpListener::bind(("127.0.0.1", FALLBACK_CALLBACK_PORT))
-                            .await
-                            .map_err(|_| {
-                                GatewayError::conflict(
+                    let listener = tokio::net::TcpListener::bind((
+                        "127.0.0.1",
+                        FALLBACK_CALLBACK_PORT,
+                    ))
+                    .await
+                    .map_err(|_| {
+                        GatewayError::conflict(
                             "Fallback NAccount callback port 127.0.0.1:14285 is unavailable",
                         )
                         .with_code("naccount_callback_port_required")
-                            })?;
+                    })?;
                     let runtime = Arc::clone(self);
                     let app_state = Arc::clone(state);
                     inner.fallback_listener = Some(tokio::spawn(async move {
@@ -213,7 +221,8 @@ impl NAccountRuntime {
                     callback_uri(FALLBACK_CALLBACK_PORT)
                 };
                 let record = NAccountRecord {
-                    client_id: configured_client_id()?,
+                    issuer: issuer.clone(),
+                    client_id,
                     redirect_uri,
                     state: random_token()?,
                     verifier: random_token()?,
@@ -231,13 +240,17 @@ impl NAccountRuntime {
                 if record.access_token.is_empty() {
                     return Ok(public_view(&issuer, Some(&record)));
                 }
-                if record.refresh_token.is_empty() {
+                if record.refresh_token.is_empty() || record.issuer != issuer {
                     inner.current = None;
                     save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                     return Ok(public_view(&issuer, None));
                 }
+                let discovery = match self.resolve_discovery(&issuer).await {
+                    Ok(meta) => meta,
+                    Err(_) => return Ok(public_view(&issuer, Some(&record))),
+                };
                 let token_res = transport::exchange_token(
-                    &issuer,
+                    &discovery.token_endpoint,
                     &[
                         ("grant_type", "refresh_token"),
                         ("client_id", record.client_id.as_str()),
@@ -247,15 +260,45 @@ impl NAccountRuntime {
                 .await;
                 let token = match token_res {
                     Ok(val) => val,
-                    Err(err) if err.http_status == Some(401) => {
+                    Err(err) if matches!(err.http_status, Some(400 | 401)) => {
                         inner.current = None;
                         save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                         return Ok(public_view(&issuer, None));
                     }
                     Err(_) => return Ok(public_view(&issuer, Some(&record))),
                 };
+                let verified_id = if let Some(raw_id) = token
+                    .get("id_token")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    match self
+                        .verify_token_with_jwks(
+                            &issuer,
+                            &record.client_id,
+                            &discovery.jwks_uri,
+                            raw_id,
+                        )
+                        .await
+                    {
+                        Ok(verified) => Some(verified),
+                        Err(_) => {
+                            inner.current = None;
+                            save_sealed_disk(
+                                &state.config.console,
+                                state.local_runtime.as_ref(),
+                                None,
+                            );
+                            return Ok(public_view(&issuer, None));
+                        }
+                    }
+                } else {
+                    None
+                };
                 let access = token["access_token"].as_str().unwrap_or_default();
-                let profile = match transport::fetch_profile(&issuer, access).await {
+                let profile = match transport::fetch_profile(&discovery.userinfo_endpoint, access)
+                    .await
+                {
                     Ok(val) => val,
                     Err(err) if err.http_status == Some(401) => {
                         inner.current = None;
@@ -264,7 +307,13 @@ impl NAccountRuntime {
                     }
                     Err(err) => return Err(err),
                 };
-                apply_tokens_and_profile(&mut record, &token, &profile)?;
+                apply_tokens_and_profile(
+                    &issuer,
+                    &mut record,
+                    &token,
+                    verified_id.as_ref(),
+                    &profile,
+                )?;
                 save_sealed_disk(
                     &state.config.console,
                     state.local_runtime.as_ref(),
@@ -281,9 +330,18 @@ impl NAccountRuntime {
                 let prev = inner.current.take();
                 save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                 let revoked = match prev {
-                    Some(rec) if !rec.refresh_token.is_empty() => {
-                        transport::revoke_refresh_token(&issuer, &rec.client_id, &rec.refresh_token)
-                            .await
+                    Some(rec) if !rec.refresh_token.is_empty() && rec.issuer == issuer => {
+                        match self.resolve_discovery(&issuer).await {
+                            Ok(meta) => {
+                                transport::revoke_refresh_token(
+                                    &meta.revocation_endpoint,
+                                    &rec.client_id,
+                                    &rec.refresh_token,
+                                )
+                                .await
+                            }
+                            Err(_) => false,
+                        }
                     }
                     _ => true,
                 };
@@ -307,7 +365,7 @@ impl NAccountRuntime {
         self.finish_callback(state, raw_query, false).await
     }
 
-    async fn finish_callback(
+    pub(super) async fn finish_callback(
         &self,
         state: &crate::state::AppState,
         raw_query: &str,
@@ -317,6 +375,7 @@ impl NAccountRuntime {
         let mut inner = self.inner.lock().await;
         Self::ensure_hydrated(
             &mut inner,
+            &issuer,
             &state.config.console,
             state.local_runtime.as_ref(),
         );
@@ -328,17 +387,27 @@ impl NAccountRuntime {
             return Err(GatewayError::conflict("NAccount is already signed in")
                 .with_code("naccount_callback_invalid"));
         }
-        let code =
-            extract_callback_code(raw_query, &pending.state, pending.started_at, now_secs())?;
+        let outcome =
+            parse_callback_query(raw_query, &pending.state, pending.started_at, now_secs())?;
+        // State matched a live pending transaction: consume it immediately (single-use).
         let mut pending = inner.current.take().expect("pending validated under lock");
         if let Some(handle) = inner.fallback_listener.take() {
-            // The alternate listener must finish its exchange and HTTP response.
             if !from_listener {
                 handle.abort();
             }
         }
+        let code = match outcome {
+            CallbackOutcome::Authorized(code) => code,
+            CallbackOutcome::ProviderError => {
+                return Err(GatewayError::bad_request(
+                    "NAccount authorization was cancelled or denied",
+                )
+                .with_code("naccount_authorization_denied"));
+            }
+        };
+        let discovery = self.resolve_discovery(&issuer).await?;
         let token = transport::exchange_token(
-            &issuer,
+            &discovery.token_endpoint,
             &[
                 ("grant_type", "authorization_code"),
                 ("client_id", pending.client_id.as_str()),
@@ -348,9 +417,21 @@ impl NAccountRuntime {
             ],
         )
         .await?;
+        let raw_id_token = token["id_token"].as_str().ok_or_else(|| {
+            GatewayError::unauthorized("Missing NAccount ID token")
+                .with_code("naccount_id_token_invalid")
+        })?;
+        let verified_id = self
+            .verify_token_with_jwks(
+                &issuer,
+                &pending.client_id,
+                &discovery.jwks_uri,
+                raw_id_token,
+            )
+            .await?;
         let access = token["access_token"].as_str().unwrap_or_default();
-        let profile = transport::fetch_profile(&issuer, access).await?;
-        apply_tokens_and_profile(&mut pending, &token, &profile)?;
+        let profile = transport::fetch_profile(&discovery.userinfo_endpoint, access).await?;
+        apply_tokens_and_profile(&issuer, &mut pending, &token, Some(&verified_id), &profile)?;
         save_sealed_disk(
             &state.config.console,
             state.local_runtime.as_ref(),
@@ -358,122 +439,5 @@ impl NAccountRuntime {
         );
         inner.current = Some(pending);
         Ok(())
-    }
-}
-
-async fn serve_fallback_callback(
-    listener: tokio::net::TcpListener,
-    runtime: Arc<NAccountRuntime>,
-    state: Arc<crate::state::AppState>,
-) {
-    loop {
-        let Ok((mut stream, peer)) = listener.accept().await else {
-            return;
-        };
-        if !peer.ip().is_loopback() {
-            continue;
-        }
-        let mut buf = [0u8; 8192];
-        let Ok(Ok(read)) = tokio::time::timeout(Duration::from_secs(5), async {
-            let mut n = 0;
-            while n < buf.len() && !buf[..n].contains(&b'\n') {
-                let count = stream.read(&mut buf[n..]).await?;
-                if count == 0 {
-                    break;
-                }
-                n += count;
-            }
-            Ok::<_, std::io::Error>(n)
-        })
-        .await
-        else {
-            continue;
-        };
-        let head = String::from_utf8_lossy(&buf[..read]);
-        let target = head
-            .lines()
-            .next()
-            .and_then(|line| line.strip_prefix("GET "))
-            .and_then(|rest| rest.split_whitespace().next())
-            .unwrap_or("");
-        let (ok, finished) = match target.strip_prefix("/v1/naccount/callback?") {
-            Some(query) => match runtime.finish_callback(&state, query, true).await {
-                Ok(()) => (true, true),
-                Err(error) => (
-                    false,
-                    error.code.as_deref() != Some("naccount_callback_invalid"),
-                ),
-            },
-            None => (false, false),
-        };
-        let (status_line, html) = callback_html(ok);
-        let response = format!(
-        "HTTP/1.1 {status_line}\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-        html.len()
-    );
-        let _ = stream.write_all(response.as_bytes()).await;
-        let _ = stream.shutdown().await;
-        if finished {
-            return;
-        }
-    }
-}
-
-pub fn callback_html(ok: bool) -> (&'static str, &'static str) {
-    if ok {
-        (
-            "200 OK",
-            "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>NAccount · Gateway</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090c11;color:#f7f8ef;font:14px/1.6 system-ui,sans-serif}.card{padding:24px 32px;border:1px solid rgba(247,248,239,.12);border-radius:8px;background:#0e1218;text-align:center}strong{display:block;font-size:16px;margin-bottom:6px;color:#d9ff38}span{color:#929a9f;font-size:13px}</style></head><body><div class=\"card\"><strong>登录成功</strong><span>已同步至 Gateway 客户端，现在可以关闭此页面。</span></div></body></html>",
-        )
-    } else {
-        (
-            "400 Bad Request",
-            "<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>NAccount · Gateway</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#090c11;color:#f7f8ef;font:14px/1.6 system-ui,sans-serif}.card{padding:24px 32px;border:1px solid rgba(244,63,94,.35);border-radius:8px;background:#0e1218;text-align:center}strong{display:block;font-size:16px;margin-bottom:6px;color:#f43f5e}span{color:#929a9f;font-size:13px}</style></head><body><div class=\"card\"><strong>登录回调已过期或无效</strong><span>请返回 Gateway 客户端重新点击「登录 / 注册」。</span></div></body></html>",
-        )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn pkce_url_and_callback_validation_reject_tampering_and_hide_verifier() {
-        let state = random_token().unwrap();
-        let verifier = random_token().unwrap();
-        let record = NAccountRecord {
-            client_id: DEFAULT_CLIENT_ID.into(),
-            redirect_uri: callback_uri(PRIMARY_CALLBACK_PORT),
-            state: state.clone(),
-            verifier: verifier.clone(),
-            started_at: 100,
-            ..Default::default()
-        };
-        let view = public_view(ISSUER, Some(&record));
-        let serialized = view.to_string();
-        assert!(!serialized.contains(&verifier));
-        let auth = reqwest::Url::parse(view["authorizationUrl"].as_str().unwrap()).unwrap();
-        assert_eq!(auth.origin().ascii_serialization(), ISSUER);
-        assert!(
-            auth.query_pairs()
-                .any(|(k, v)| k == "redirect_uri"
-                    && v == "http://127.0.0.1:4200/v1/naccount/callback")
-        );
-
-        let ok_query = format!("state={state}&code=auth-code-1");
-        assert_eq!(
-            extract_callback_code(&ok_query, &state, 100, 120).unwrap(),
-            "auth-code-1"
-        );
-        assert!(extract_callback_code(&ok_query, &state, 100, 700).is_err());
-        assert!(extract_callback_code(&format!("{ok_query}&code=dup"), &state, 100, 120).is_err());
-        assert!(extract_callback_code("state=wrong&code=auth-code-1", &state, 100, 120).is_err());
-        assert!(extract_callback_code(
-            &format!("{ok_query}&error=access_denied"),
-            &state,
-            100,
-            120
-        )
-        .is_err());
     }
 }

@@ -23,21 +23,26 @@ fn luma_allows_only_the_mcp_authorization_endpoint() {
 }
 
 #[test]
-fn naccount_allows_only_authorize_login_and_account_center_paths() {
+fn naccount_allows_only_official_auth_and_account_brand_origins() {
     for valid in [
-        "https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?client_id=abc&state=xyz",
-        "https://naccount-auth.aiaimimi.com/login?state=xyz",
-        "https://naccount-auth.aiaimimi.com/account",
+        "https://auth.aiaimimi.com/oauth2/v1/authorize?client_id=abc&state=xyz",
+        "https://auth.aiaimimi.com/login?state=xyz",
+        "https://auth.aiaimimi.com/account",
+        "https://auth.aiaimimi.com/oauth2/v1/logout?client_id=abc&state=xyz",
+        "https://account.aiaimimi.com/",
     ] {
         assert!(allowed(&Url::parse(valid).unwrap()), "{valid}");
     }
     for invalid in [
-        "http://naccount-auth.aiaimimi.com/oauth2/v1/authorize",
-        "https://naccount-auth.aiaimimi.com:444/account",
-        "https://naccount-auth.aiaimimi.com/oauth2/v1/token",
-        "https://naccount-auth.aiaimimi.com.evil.invalid/account",
-        "https://user:pw@naccount-auth.aiaimimi.com/account",
-        "https://naccount-auth.aiaimimi.com/account#secret",
+        "https://naccount-auth.aiaimimi.com/login?state=xyz",
+        "https://account.aiaimimi.com/?state=probe",
+        "https://account.aiaimimi.com/oauth2/v1/authorize",
+        "http://auth.aiaimimi.com/oauth2/v1/authorize",
+        "https://auth.aiaimimi.com:444/account",
+        "https://auth.aiaimimi.com/oauth2/v1/token",
+        "https://auth.aiaimimi.com.evil.invalid/account",
+        "https://user:pw@auth.aiaimimi.com/account",
+        "https://auth.aiaimimi.com/account#secret",
     ] {
         assert!(!allowed(&Url::parse(invalid).unwrap()), "{invalid}");
     }

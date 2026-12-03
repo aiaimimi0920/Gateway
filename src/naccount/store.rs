@@ -1,5 +1,5 @@
-//! Encrypted `.ng` persistence and safe public view projection for NAccount sessions.
-use super::{configured_client_id, ACCOUNT_CENTER_URL};
+//! Encrypted `.ng` persistence and safe public view projection for NAccount 3.5.1+ sessions.
+use super::{configured_client_id, oidc::VerifiedIdToken, ACCOUNT_CENTER_URL};
 use crate::{
     console::{ConsoleConfig, RouteConfigPersistence},
     error::GatewayError,
@@ -16,6 +16,8 @@ const SESSION_FILE: &str = "naccount-session.json";
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct NAccountRecord {
+    #[serde(default)]
+    pub issuer: String,
     pub client_id: String,
     pub redirect_uri: String,
     pub state: String,
@@ -38,19 +40,16 @@ struct SealedEnvelope {
 }
 
 pub(super) fn authorization_url(issuer: &str, record: &NAccountRecord) -> String {
-    let mut url =
-        reqwest::Url::parse(&format!("{issuer}/oauth2/v1/authorize")).expect("valid issuer");
+    let mut url = reqwest::Url::parse(&format!("{issuer}/login")).expect("valid issuer");
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(record.verifier.as_bytes()));
     url.query_pairs_mut().extend_pairs([
         ("client_id", record.client_id.as_str()),
-        ("response_type", "code"),
         ("redirect_uri", record.redirect_uri.as_str()),
+        ("response_type", "code"),
+        ("scope", "openid profile offline_access"),
         ("state", record.state.as_str()),
         ("code_challenge", challenge.as_str()),
         ("code_challenge_method", "S256"),
-        ("scope", "openid profile offline_access"),
-        ("authorize_method", "redirect"),
-        ("policy", "sign_in_or_sign_up"),
     ]);
     url.into()
 }
@@ -107,8 +106,10 @@ pub(super) fn public_view(issuer: &str, record: Option<&NAccountRecord>) -> Valu
 }
 
 pub(super) fn apply_tokens_and_profile(
+    issuer: &str,
     record: &mut NAccountRecord,
     token: &Value,
+    verified_id: Option<&VerifiedIdToken>,
     profile: &Value,
 ) -> Result<(), GatewayError> {
     let access = token["access_token"]
@@ -118,24 +119,34 @@ pub(super) fn apply_tokens_and_profile(
             GatewayError::server_error("Missing NAccount access token")
                 .with_code("naccount_response_invalid")
         })?;
-    let principal = profile["authId"]
+    let subject = profile["sub"]
         .as_str()
-        .or_else(|| profile["sub"].as_str())
-        .filter(|s| !s.is_empty() && s.len() <= 200)
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && s.len() <= 200 && !s.chars().any(char::is_control))
         .ok_or_else(|| {
-            GatewayError::server_error("Missing NAccount subject")
+            GatewayError::server_error("Missing NAccount userinfo sub")
                 .with_code("naccount_response_invalid")
         })?;
-    if !record.principal.is_empty() && record.principal != principal {
+    if let Some(verified) = verified_id {
+        if verified.issuer != issuer || verified.subject != subject {
+            return Err(GatewayError::unauthorized(
+                "NAccount userinfo subject did not match verified ID token",
+            )
+            .with_code("naccount_identity_changed"));
+        }
+    }
+    if !record.principal.is_empty() && (record.issuer != issuer || record.principal != subject) {
         return Err(
             GatewayError::unauthorized("NAccount identity changed during refresh")
                 .with_code("naccount_identity_changed"),
         );
     }
-    record.principal = principal.to_owned();
+    record.issuer = issuer.to_owned();
+    record.principal = subject.to_owned();
     let nickname: String = profile["nickname"]
         .as_str()
         .or_else(|| profile["preferred_username"].as_str())
+        .or_else(|| verified_id.and_then(|v| v.display_name.as_deref()))
         .map(str::trim)
         .unwrap_or_default()
         .chars()
@@ -153,7 +164,7 @@ pub(super) fn apply_tokens_and_profile(
     } else if !email.is_empty() {
         email.clone()
     } else {
-        principal.chars().take(200).collect()
+        subject.chars().take(200).collect()
     };
     record.email = email;
     record.avatar_url = sanitize_avatar_url(
@@ -162,7 +173,13 @@ pub(super) fn apply_tokens_and_profile(
             .or_else(|| profile["avatar"].as_str()),
     );
     record.access_token = access.to_owned();
-    if let Some(refresh) = token["refresh_token"].as_str() {
+    // NAccount 3.5.1 refresh returns a fresh access token without rotating refresh_token;
+    // preserve the existing refresh_token whenever the response omits it.
+    if let Some(refresh) = token.get("refresh_token").filter(|v| !v.is_null()) {
+        let refresh = refresh.as_str().ok_or_else(|| {
+            GatewayError::server_error("Invalid NAccount refresh token")
+                .with_code("naccount_response_invalid")
+        })?;
         if refresh.is_empty() || refresh.len() > 8192 {
             return Err(GatewayError::server_error("Invalid NAccount refresh token")
                 .with_code("naccount_response_invalid"));
@@ -175,6 +192,7 @@ pub(super) fn apply_tokens_and_profile(
 }
 
 pub(super) fn load_sealed_disk(
+    expected_issuer: &str,
     config: &ConsoleConfig,
     local: Option<&LocalRuntime>,
 ) -> Option<NAccountRecord> {
@@ -183,7 +201,7 @@ pub(super) fn load_sealed_disk(
     let path = store.state_root().join(SESSION_FILE);
     store.validate_optional_managed_file(&path).ok()?;
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
+    std::fs::File::open(&path)
         .ok()?
         .take(65_537)
         .read_to_end(&mut bytes)
@@ -195,9 +213,19 @@ pub(super) fn load_sealed_disk(
     if !env.sealed {
         return None;
     }
-    let plain = local.open_naccount(&env.ciphertext).ok()?;
+    let plain = match local.open_naccount(&env.ciphertext) {
+        Ok(plain) => plain,
+        Err(()) => {
+            let _ = std::fs::remove_file(&path);
+            return None;
+        }
+    };
     let record: NAccountRecord = serde_json::from_slice(&plain).ok()?;
-    (!record.access_token.is_empty()).then_some(record)
+    if record.access_token.is_empty() || record.issuer != expected_issuer {
+        let _ = std::fs::remove_file(&path);
+        return None;
+    }
+    Some(record)
 }
 
 pub(super) fn save_sealed_disk(

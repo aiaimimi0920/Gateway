@@ -6,7 +6,7 @@ export const server = setupServer(
     HttpResponse.json({
       status: "signed_out",
       configured: true,
-      accountCenterUrl: "https://naccount-auth.aiaimimi.com/account",
+      accountCenterUrl: "https://account.aiaimimi.com/",
     }),
   ),
 );

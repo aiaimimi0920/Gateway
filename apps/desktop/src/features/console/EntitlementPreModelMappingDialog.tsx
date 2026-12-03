@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import { Button, Dialog } from "@neuro/ui";
 import { ChevronDown, Plus, X } from "lucide-react";
 import type { AccountGroupDraftRow } from "./accountGroupDraft";
@@ -31,24 +32,101 @@ function ModelCombobox(props: {
   options: readonly string[];
   placeholder: string;
   ariaLabel: string;
+  chevronLabel: string;
   disabled: boolean;
   onChange: (next: string) => void;
 }) {
-  const { value, options, placeholder, ariaLabel, disabled, onChange } = props;
+  const { value, options, placeholder, ariaLabel, chevronLabel, disabled, onChange } = props;
+  const anchorRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const portalRef = useRef<HTMLDivElement>(null);
+  const suppressFocusResetRef = useRef(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
+  const [portalStyle, setPortalStyle] = useState<CSSProperties | null>(null);
 
   const filtered = useMemo(() => {
     const q = showAll ? "" : value.trim().toLowerCase();
     const matches = q
       ? options.filter((item) => item.toLowerCase().includes(q))
       : options;
-    return matches.slice(0, 24);
+    return matches.slice(0, 64);
   }, [options, showAll, value]);
 
+  const syncPosition = useCallback(() => {
+    const el = anchorRef.current;
+    if (!el || typeof document === "undefined") return;
+    const host = (el.closest('[role="dialog"]') as HTMLElement | null) ?? document.body;
+    setPortalHost(host);
+    const rect = el.getBoundingClientRect();
+    const hostRect = host === document.body ? null : host.getBoundingClientRect();
+    const viewportHeight = window.innerHeight || 720;
+    const spaceBelow = viewportHeight - rect.bottom - 12;
+    const spaceAbove = rect.top - 12;
+    const flipUp = spaceBelow < 180 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(120, Math.min(240, flipUp ? spaceAbove : spaceBelow));
+    const width = Math.max(rect.width, 180);
+    const originLeft = hostRect ? hostRect.left + host.clientLeft : 0;
+    const originTop = hostRect ? hostRect.top + host.clientTop : 0;
+    const originBottom = hostRect ? hostRect.bottom - host.clientTop : viewportHeight;
+    setPortalStyle(
+      flipUp
+        ? {
+            position: hostRect ? "absolute" : "fixed",
+            left: rect.left - originLeft,
+            width,
+            bottom: originBottom - rect.top + 4,
+            maxHeight,
+          }
+        : {
+            position: hostRect ? "absolute" : "fixed",
+            left: rect.left - originLeft,
+            width,
+            top: rect.bottom - originTop + 4,
+            maxHeight,
+          },
+    );
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!menuOpen || filtered.length === 0) return;
+    syncPosition();
+    const handleResize = () => syncPosition();
+    const handleScroll = (event: Event) => {
+      if (portalRef.current && event.target === portalRef.current) return;
+      syncPosition();
+    };
+    window.addEventListener("resize", handleResize);
+    window.addEventListener("scroll", handleScroll, true);
+    return () => {
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", handleScroll, true);
+    };
+  }, [filtered.length, menuOpen, syncPosition]);
+
+  useEffect(() => {
+    if (!menuOpen || typeof document === "undefined") return;
+    const handleOutside = (event: Event) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (anchorRef.current?.contains(target) || portalRef.current?.contains(target)) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handleOutside, true);
+    document.addEventListener("focusin", handleOutside, true);
+    return () => {
+      document.removeEventListener("pointerdown", handleOutside, true);
+      document.removeEventListener("focusin", handleOutside, true);
+    };
+  }, [menuOpen]);
+
   return (
-    <div className="nt-ep-premap-combo">
+    <div ref={anchorRef} className="nt-ep-premap-combo">
       <input
+        ref={inputRef}
         type="text"
         className="nt-ep-premap-input"
         value={value}
@@ -56,7 +134,11 @@ function ModelCombobox(props: {
         aria-label={ariaLabel}
         disabled={disabled}
         onFocus={() => {
-          setShowAll(false);
+          if (suppressFocusResetRef.current) {
+            suppressFocusResetRef.current = false;
+          } else {
+            setShowAll(false);
+          }
           setMenuOpen(true);
         }}
         onChange={(e) => {
@@ -65,49 +147,70 @@ function ModelCombobox(props: {
           setMenuOpen(true);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Escape") {
+          if (e.key === "Escape" && menuOpen) {
+            e.preventDefault();
+            e.stopPropagation();
+            setMenuOpen(false);
+          } else if (e.key === "Tab") {
             setMenuOpen(false);
           }
-        }}
-        onBlur={() => {
-          window.setTimeout(() => setMenuOpen(false), 120);
         }}
       />
       <button
         type="button"
         tabIndex={-1}
         className="nt-ep-premap-chevron"
+        aria-label={chevronLabel}
         disabled={disabled || options.length === 0}
-        aria-hidden="true"
         onMouseDown={(e) => {
           e.preventDefault();
           if (disabled || options.length === 0) return;
           setShowAll(true);
-          setMenuOpen((prev) => !prev);
+          setMenuOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              suppressFocusResetRef.current = true;
+              inputRef.current?.focus();
+            }
+            return next;
+          });
         }}
       >
-        <ChevronDown size={13} />
+        <ChevronDown size={13} aria-hidden="true" />
       </button>
-      {menuOpen && filtered.length > 0 ? (
-        <div className="nt-ep-premap-menu" role="listbox">
-          {filtered.map((option) => (
-            <button
-              key={option}
-              type="button"
-              role="option"
-              aria-selected={option === value}
-              className="nt-ep-premap-option"
-              onMouseDown={(e) => {
-                e.preventDefault();
-                onChange(option);
-                setMenuOpen(false);
-              }}
+      {menuOpen && filtered.length > 0 && portalStyle && portalHost
+        ? createPortal(
+            <div
+              ref={portalRef}
+              className="nt-ep-premap-menu-portal"
+              role="listbox"
+              aria-label={chevronLabel}
+              style={portalStyle}
+              onWheel={(e) => e.stopPropagation()}
+              onTouchMove={(e) => e.stopPropagation()}
             >
-              {option}
-            </button>
-          ))}
-        </div>
-      ) : null}
+              {filtered.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  role="option"
+                  aria-selected={option === value}
+                  className="nt-ep-premap-option"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                  }}
+                  onClick={() => {
+                    onChange(option);
+                    setMenuOpen(false);
+                  }}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>,
+            portalHost,
+          )
+        : null}
     </div>
   );
 }
@@ -167,7 +270,6 @@ export function EntitlementPreModelMappingControl({
     );
     setError(null);
     setStatusText("");
-    // Reset only when opening or switching entitlement pools.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, groupDraft.id]);
 
@@ -264,7 +366,10 @@ export function EntitlementPreModelMappingControl({
         className="nt-ep-dialog nt-ep-premap-dialog"
       >
         <div style={{ display: "grid", gap: 12 }}>
-          <div className="nt-ep-premap-rows">
+          <div
+            className="nt-ep-premap-rows"
+            data-scrollable={rows.length > 6 ? "true" : undefined}
+          >
             {rows.map((row, idx) => (
               <div key={row.id} className="nt-ep-premap-row">
                 <ModelCombobox
@@ -272,6 +377,7 @@ export function EntitlementPreModelMappingControl({
                   options={mergedOptions}
                   placeholder={t("源模型", "Source model")}
                   ariaLabel={t(`源模型 ${idx + 1}`, `Source model ${idx + 1}`)}
+                  chevronLabel={t(`展开源模型 ${idx + 1}`, `Expand source models ${idx + 1}`)}
                   disabled={locked}
                   onChange={(value) => {
                     setError(null);
@@ -289,6 +395,7 @@ export function EntitlementPreModelMappingControl({
                   options={mergedOptions}
                   placeholder={t("目标模型", "Target model")}
                   ariaLabel={t(`目标模型 ${idx + 1}`, `Target model ${idx + 1}`)}
+                  chevronLabel={t(`展开目标模型 ${idx + 1}`, `Expand target models ${idx + 1}`)}
                   disabled={locked}
                   onChange={(value) => {
                     setError(null);

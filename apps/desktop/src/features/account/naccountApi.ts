@@ -2,8 +2,8 @@ import { z } from "zod";
 import { createGatewayApiClient } from "../../api/client";
 import type { GatewayHostAdapter } from "../../platform/types";
 
-export const NACCOUNT_ISSUER = "https://naccount-auth.aiaimimi.com";
-export const DEFAULT_ACCOUNT_CENTER_URL = "https://naccount-auth.aiaimimi.com/account";
+export const NACCOUNT_ISSUER = "https://auth.aiaimimi.com";
+export const DEFAULT_ACCOUNT_CENTER_URL = "https://account.aiaimimi.com/";
 
 export type NAccountAction = "status" | "start" | "refresh" | "logout";
 

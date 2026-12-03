@@ -1,4 +1,4 @@
-/* Minimal secondary modal and toolbar button styles for Entitlement Pre-Model Mapping. */
+/* Minimal secondary modal and Portal dropdown styles for Entitlement Pre-Model Mapping. */
 .nt-ep-premap-trigger {
   display: inline-flex;
   align-items: center;
@@ -44,16 +44,20 @@
   color: var(--n-muted);
 }
 
-.nt-ep-premap-dialog {
+.n-dialog.nt-ep-premap-dialog {
   width: min(560px, 94vw);
+  overflow: visible;
 }
 
 .nt-ep-premap-rows {
   display: grid;
   gap: 8px;
+  padding: 2px 1px;
+}
+
+.nt-ep-premap-rows[data-scrollable="true"] {
   max-height: min(360px, 52vh);
   overflow-y: auto;
-  padding: 2px 1px;
 }
 
 .nt-ep-premap-row {
@@ -117,29 +121,31 @@
   color: var(--n-text);
 }
 
-.nt-ep-premap-menu {
+/* Rendered onto the Dialog surface so Radix RemoveScroll/FocusScope allow wheel + scrollbar drag
+   while `.n-dialog.nt-ep-premap-dialog { overflow: visible }` lets it float freely outside dialog bounds. */
+.nt-ep-premap-menu-portal {
   position: absolute;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
-  z-index: 40;
-  max-height: 176px;
+  z-index: 9999;
+  max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
   padding: 4px;
   border: 1px solid var(--n-line);
   border-radius: 7px;
-  background: var(--n-panel);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  background: var(--n-panel, #14171a);
+  color: var(--n-text, #eef2f5);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 .nt-ep-premap-option {
   display: block;
   width: 100%;
-  padding: 5px 8px;
+  padding: 6px 8px;
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--n-text);
+  color: inherit;
   font-family: var(--nt-font-mono);
   font-size: 12px;
   text-align: left;
@@ -150,7 +156,7 @@
 }
 
 .nt-ep-premap-option:hover {
-  background: var(--n-surface);
+  background: var(--n-surface, rgba(255, 255, 255, 0.08));
 }
 
 .nt-ep-premap-del {

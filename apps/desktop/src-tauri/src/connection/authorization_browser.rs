@@ -42,12 +42,14 @@ fn allowed(url: &Url) -> bool {
                 | (Some("dimagent.cn" | "dimagent.com"), "/oauth/authorize")
                 | (Some("agents.lumalabs.ai"), "/mcp/oauth/authorize")
                 | (
-                    Some("naccount-auth.aiaimimi.com"),
-                    "/oauth2/v1/authorize" | "/login" | "/account",
+                    Some("auth.aiaimimi.com"),
+                    "/oauth2/v1/authorize" | "/login" | "/account" | "/oauth2/v1/logout",
                 )
+                | (Some("account.aiaimimi.com"), "/")
                 | (Some("freebuff.com"), _)
                 | (Some("portal.nousresearch.com"), _)
         )
+        && (url.host_str() != Some("account.aiaimimi.com") || url.query().is_none())
         && (url.host_str() != Some("portal.nousresearch.com") || url.as_str().len() <= 4096)
         && url.port_or_known_default() == Some(443)
         && url.username().is_empty()

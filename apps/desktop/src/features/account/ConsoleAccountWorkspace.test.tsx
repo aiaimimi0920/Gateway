@@ -15,7 +15,7 @@ describe("Gateway NAccount rail and Account workspace", () => {
   it("renders signed-out rail item under Settings, starts PKCE login, displays signed-in avatar/email, opens Account Center, and signs out", async () => {
     const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
     const requestId = "A".repeat(43);
-    const authUrl = `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?client_id=70a97d9c068bA2C9073128f9DDfd525e5B13A58a84B08A3d95ed8A8bd492d405&state=${requestId}`;
+    const authUrl = `https://auth.aiaimimi.com/login?client_id=70a97d9c068bA2C9073128f9DDfd525e5B13A58a84B08A3d95ed8A8bd492d405&state=${requestId}`;
     let state: "signed_out" | "pending" | "signed_in" = "signed_out";
 
     server.use(
@@ -35,7 +35,7 @@ describe("Gateway NAccount rail and Account workspace", () => {
             status: "signed_out",
             configured: true,
             remoteRevoked: true,
-            accountCenterUrl: "https://naccount-auth.aiaimimi.com/account",
+            accountCenterUrl: "https://account.aiaimimi.com/",
           });
         }
         if (state === "pending") {
@@ -52,13 +52,13 @@ describe("Gateway NAccount rail and Account workspace", () => {
             name: "vmjcv666@gmail.com",
             email: "vmjcv666@gmail.com",
             avatarUrl: "",
-            accountCenterUrl: "https://naccount-auth.aiaimimi.com/account",
+            accountCenterUrl: "https://account.aiaimimi.com/",
           });
         }
         return HttpResponse.json({
           status: "signed_out",
           configured: true,
-          accountCenterUrl: "https://naccount-auth.aiaimimi.com/account",
+          accountCenterUrl: "https://account.aiaimimi.com/",
         });
       }),
     );
@@ -96,7 +96,7 @@ describe("Gateway NAccount rail and Account workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "账号中心 ↗" }));
     expect(openSpy).toHaveBeenLastCalledWith(
-      "https://naccount-auth.aiaimimi.com/account",
+      "https://account.aiaimimi.com/",
       "_blank",
       "noopener,noreferrer",
     );
@@ -108,22 +108,24 @@ describe("Gateway NAccount rail and Account workspace", () => {
     openSpy.mockRestore();
   });
 
-  it("rejects untrusted or tampered pending authorization URLs", () => {
+  it("rejects untrusted, legacy-domain, or tampered pending authorization URLs", () => {
     const id = "B".repeat(43);
     expect(
       parseNAccountView({
         status: "pending",
         requestId: id,
-        authorizationUrl: `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?state=${id}`,
+        authorizationUrl: `https://auth.aiaimimi.com/login?state=${id}`,
       }).status,
     ).toBe("pending");
 
     for (const bad of [
       `https://evil.example/oauth2/v1/authorize?state=${id}`,
-      `https://naccount-auth.aiaimimi.com/other?state=${id}`,
-      `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?state=wrong`,
-      `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?state=${id}&state=${id}`,
-      `https://naccount-auth.aiaimimi.com/oauth2/v1/authorize?state=${id}#leak`,
+      `https://naccount-auth.aiaimimi.com/login?state=${id}`,
+      `https://account.aiaimimi.com/login?state=${id}`,
+      `https://auth.aiaimimi.com/other?state=${id}`,
+      `https://auth.aiaimimi.com/oauth2/v1/authorize?state=wrong`,
+      `https://auth.aiaimimi.com/oauth2/v1/authorize?state=${id}&state=${id}`,
+      `https://auth.aiaimimi.com/oauth2/v1/authorize?state=${id}#leak`,
     ]) {
       expect(() =>
         parseNAccountView({ status: "pending", requestId: id, authorizationUrl: bad }),
