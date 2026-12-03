@@ -16,6 +16,9 @@ pub(super) const AUDIT_INDEXES: &str =
      CREATE INDEX IF NOT EXISTS audit_retention_age ON request_audits(julianday(created)) WHERE status != 'running';
      CREATE INDEX IF NOT EXISTS audit_diagnostic_age ON request_audits(julianday(created))
        WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL;
+     CREATE INDEX IF NOT EXISTS audit_completed_trace_age ON request_audits(julianday(created))
+       WHERE status = 'completed' AND json_type(payload,'$.routeTrace.selectedCandidate') IS NOT NULL
+         AND json_type(payload,'$.routeTrace.lumaReconciliation') IS NULL;
      CREATE INDEX IF NOT EXISTS audit_luma_pending ON request_audits(created) WHERE json_extract(payload, '$.routeTrace.lumaReconciliation.state') = 'pending';
      CREATE INDEX IF NOT EXISTS credential_model_states_updated ON credential_model_states(updated DESC);
      CREATE INDEX IF NOT EXISTS refill_tasks_expiry_lease ON refill_tasks(expires, lease_until);";
@@ -75,6 +78,34 @@ impl LocalRuntime {
               WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL
               AND julianday(created) < julianday('now','-7 days') ORDER BY julianday(created) LIMIT 200)")
             .execute(&mut *tx).await.map_err(storage_error)?;
+        // Compact aged completed routeTrace blobs while preserving $.routeTrace.realCredentialRef
+        // so SQLite rollup triggers (local_audit_rollups) see zero key/count delta.
+        sqlx::query(
+            "UPDATE request_audits
+             SET payload = json_set(
+                 payload,
+                 '$.routeTrace',
+                 json_patch(
+                     json('{}'),
+                     json_object(
+                         'realCredentialRef', json_extract(payload, '$.routeTrace.realCredentialRef'),
+                         'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel')
+                     )
+                 )
+             )
+             WHERE id IN (
+                 SELECT id FROM request_audits
+                 WHERE status = 'completed'
+                   AND json_type(payload,'$.routeTrace.selectedCandidate') IS NOT NULL
+                   AND json_type(payload,'$.routeTrace.lumaReconciliation') IS NULL
+                   AND julianday(created) < julianday('now','-7 days')
+                 ORDER BY julianday(created)
+                 LIMIT 300
+             )",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(storage_error)?;
         let free: i64 = sqlx::query_scalar("PRAGMA freelist_count")
             .fetch_one(&mut *tx)
             .await

@@ -8,6 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[path = "prefix_affinity.rs"]
+mod prefix_affinity;
+
 const PG_ROUTING_ORDER_TTL: Duration = Duration::from_secs(60);
 const PG_ROUTING_ORDER_CAPACITY: usize = 4_096;
 const COOLING_SWEEP_INTERVAL_MS: u64 = 5_000;
@@ -68,7 +71,9 @@ fn compute_session_scope_hex(identity: &AuthenticatedSession, session: &str) -> 
 pub(crate) fn session_scope(ctx: &PipelineContext) -> Option<String> {
     // These labels were bounded and disambiguated at the HTTP trust boundary.
     // A request ID is not a conversation; never use x-client-request-id here.
-    let session = [
+    let identity = ctx.session.as_ref()?;
+    let implicit_fallback;
+    let session = if let Some(explicit) = [
         "session-id",
         "session_id",
         "x-http-session-id",
@@ -77,12 +82,15 @@ pub(crate) fn session_scope(ctx: &PipelineContext) -> Option<String> {
     ]
     .iter()
     .find_map(|name| ctx.client_session_hints.get(*name).map(String::as_str))
-    .or(ctx.canonical_req.explicit_session_key.as_deref())?
-    .trim();
-    if session.is_empty() {
-        return None;
-    }
-    let identity = ctx.session.as_ref()?;
+    .or(ctx.canonical_req.explicit_session_key.as_deref())
+    .map(str::trim)
+    .filter(|value| !value.is_empty())
+    {
+        explicit
+    } else {
+        implicit_fallback = prefix_affinity::implicit_session_token(&ctx.canonical_req)?;
+        implicit_fallback.as_str()
+    };
     let mut tag_hasher = std::collections::hash_map::DefaultHasher::new();
     (
         identity.tenant_id.as_str(),

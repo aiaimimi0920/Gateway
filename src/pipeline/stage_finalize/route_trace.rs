@@ -22,7 +22,7 @@ pub(super) fn build_route_trace_from_ctx(
             )
         });
 
-    json!({
+    let raw = json!({
         "requestedProtocolFamily": protocol_family_name(ctx),
         "preMappedFromModel": ctx.pre_mapped_from_model.clone(),
         "debugForcedUpstreamProtocolFamily": ctx.forced_upstream_protocol,
@@ -63,7 +63,12 @@ pub(super) fn build_route_trace_from_ctx(
         "failureClass": failure_classification.as_ref().map(|value| value.class_name()),
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
-    })
+    });
+    if error.is_none() && ctx.selected_provider_id.is_some() {
+        compact_completed_route_trace(raw)
+    } else {
+        raw
+    }
 }
 
 pub(super) fn build_route_trace_from_snapshot(
@@ -72,7 +77,7 @@ pub(super) fn build_route_trace_from_snapshot(
 ) -> Value {
     let failure_classification = error_summary
         .map(|summary| classify_provider_failure(None, Some("stream_failed"), Some(summary)));
-    json!({
+    let raw = json!({
         "requestedProtocolFamily": snapshot.protocol_family.clone(),
         "preMappedFromModel": snapshot.pre_mapped_from_model.clone(),
         "endpointKind": snapshot.endpoint_kind.clone(),
@@ -108,7 +113,40 @@ pub(super) fn build_route_trace_from_snapshot(
         "failureClass": failure_classification.as_ref().map(|value| value.class_name()),
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
-    })
+    });
+    if error_summary.is_none() && snapshot.provider_account_id.is_some() {
+        compact_completed_route_trace(raw)
+    } else {
+        raw
+    }
+}
+
+fn compact_completed_route_trace(mut trace: Value) -> Value {
+    let Some(obj) = trace.as_object_mut() else {
+        return trace;
+    };
+    if let Some(Value::Array(items)) = obj.remove("rejectedCandidates") {
+        let mut disabled_count = 0usize;
+        let mut kept = Vec::new();
+        for item in items {
+            if item.get("reason").and_then(Value::as_str) == Some("account_disabled") {
+                disabled_count += 1;
+            } else {
+                kept.push(item);
+            }
+        }
+        if !kept.is_empty() {
+            obj.insert("rejectedCandidates".to_owned(), Value::Array(kept));
+        }
+        if disabled_count > 0 {
+            obj.insert("disabledCandidateCount".to_owned(), json!(disabled_count));
+        }
+    }
+    if let Some(Value::Object(selected)) = obj.get_mut("selectedCandidate") {
+        selected.retain(|_, v| !v.is_null());
+    }
+    obj.retain(|_, v| !v.is_null());
+    trace
 }
 
 fn build_selected_candidate_trace_from_ctx(ctx: &PipelineContext) -> Option<Value> {

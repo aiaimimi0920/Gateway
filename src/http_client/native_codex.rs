@@ -37,10 +37,14 @@ fn build(timeout: Duration, websocket: bool, session: bool, codex_tls12: bool) -
         // reqwest enables it by default. Keep this choice local to WS.
         builder.http1_only().tcp_nodelay(false)
     } else {
-        // Evict idle pooled sockets before Cloudflare/relays silently half-close them (~30-60s).
+        // Evict idle pooled sockets (15s) and probe TCP liveness (10s) before relays/CDNs
+        // silently half-close idle connections (~20-60s). Note: never call `http2_keep_alive_*`
+        // on `reqwest::ClientBuilder` because reqwest 0.12 implicitly enables `http2_prior_knowledge`
+        // and breaks HTTP/1.1 relays.
         builder
-            .pool_idle_timeout(Duration::from_secs(20))
-            .tcp_keepalive(Duration::from_secs(15))
+            .pool_idle_timeout(Duration::from_secs(15))
+            .pool_max_idle_per_host(8)
+            .tcp_keepalive(Duration::from_secs(10))
     };
     // Codex 0.155.1 locks native-tls 0.2.14: its Windows Schannel backend
     // offers at most TLS 1.2. Reproduce that ceiling only for official Codex/ChatGPT

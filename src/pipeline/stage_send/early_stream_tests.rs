@@ -182,3 +182,39 @@ async fn pre_output_sse_group_capability_refusal_classifies_as_provider_fallback
     assert!(error.should_fallback());
     assert!(crate::error::is_explicit_admission_rejection(&error));
 }
+
+#[tokio::test]
+async fn pre_output_ttft_timeout_drops_hung_stream_and_triggers_provider_fallback() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    struct DropCounter(Arc<AtomicUsize>);
+    impl Drop for DropCounter {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let drops = Arc::new(AtomicUsize::new(0));
+    let guard = DropCounter(Arc::clone(&drops));
+    let hung: ByteStream = Box::pin(futures::stream::unfold(Some(guard), |guard| async move {
+        let _keep = guard;
+        std::future::pending::<
+            Option<(
+                Result<Bytes, StreamError<rquest::Error>>,
+                Option<DropCounter>,
+            )>,
+        >()
+        .await
+    }));
+
+    let Err(error) = check_with_ttft_failover(hung, Some(Duration::from_millis(25))).await else {
+        panic!("expected pre-handoff TTFT timeout error");
+    };
+    assert_eq!(drops.load(Ordering::SeqCst), 1);
+    assert_eq!(error.code.as_deref(), Some("upstream_stream_ttft_timeout"));
+    assert_eq!(error.http_status, Some(504));
+    assert!(!error.retryable);
+    assert!(error.should_fallback());
+}

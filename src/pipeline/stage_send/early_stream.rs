@@ -5,6 +5,58 @@ use bytes::Bytes;
 use futures::StreamExt;
 
 const PREFIX_LIMIT: usize = 64 * 1024;
+const DEFAULT_TTFT_FAILOVER_SECS: u64 = 18;
+
+fn configured_ttft_failover_secs() -> u64 {
+    static SECS: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *SECS.get_or_init(|| {
+        std::env::var("GATEWAY_STREAM_FIRST_BYTE_FAILOVER_SECS")
+            .ok()
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+            .map(|secs| if secs == 0 { 0 } else { secs.clamp(3, 120) })
+            .unwrap_or(DEFAULT_TTFT_FAILOVER_SECS)
+    })
+}
+
+pub(super) fn ttft_failover_timeout_for(
+    ctx: &crate::pipeline::PipelineContext,
+) -> Option<std::time::Duration> {
+    if ctx.candidates.len() <= 1
+        || ctx.canonical_req.reasoning.is_some()
+        || !crate::pipeline::request_budget::replay_safe(&ctx.canonical_req)
+    {
+        return None;
+    }
+    let secs = configured_ttft_failover_secs();
+    (secs > 0).then(|| std::time::Duration::from_secs(secs))
+}
+
+pub(super) async fn check_with_ttft_failover(
+    stream: ByteStream,
+    failover_timeout: Option<std::time::Duration>,
+) -> Result<ByteStream, GatewayError> {
+    let Some(limit) = failover_timeout else {
+        return check(stream).await;
+    };
+    match tokio::time::timeout(limit, check(stream)).await {
+        Ok(result) => result,
+        Err(_) => {
+            let mut error = GatewayError::server_error(format!(
+                "Upstream stream produced no output within {}s before handoff",
+                limit.as_secs().max(1)
+            ))
+            .with_code("upstream_stream_ttft_timeout");
+            error.http_status = Some(504);
+            error.retryable = false;
+            error.fallback_hint = crate::error::FallbackHint::FallbackProvider {
+                reason:
+                    "Upstream stream stalled before first output; switching to fallback candidate."
+                        .into(),
+            };
+            Err(error)
+        }
+    }
+}
 
 pub(super) async fn check(mut stream: ByteStream) -> Result<ByteStream, GatewayError> {
     let mut prefix = Vec::new();

@@ -319,7 +319,12 @@ pub(super) async fn normalize(
         && candidate.payload.canonical_adapter() == "openai_compatible"
         && is_conversation_endpoint(ctx.canonical_req.endpoint_kind)
     {
-        match early_stream::check(byte_stream).await {
+        match early_stream::check_with_ttft_failover(
+            byte_stream,
+            early_stream::ttft_failover_timeout_for(ctx),
+        )
+        .await
+        {
             Ok(stream) => stream,
             Err(error) => {
                 attempt.provider_attempt_gate.observe_error(&error);

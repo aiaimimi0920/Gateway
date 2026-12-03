@@ -345,9 +345,6 @@ async fn run_candidates(
         crate::protocol::commandcode::zdr::apply(&mut ctx.request_headers, &mut effective_payload)?;
         let retry_policy = retry_policy_for_request(&ctx.canonical_req, &effective_payload);
 
-        let original_tools = ctx.canonical_req.tools.clone();
-        let original_tool_choice = ctx.canonical_req.tool_choice.clone();
-
         // ── XML tool injection for models without native tool support ────
         let text_only_tool_bridge =
             use_text_only_tool_bridge(&ctx.canonical_req, &effective_payload, &model);
@@ -357,6 +354,17 @@ async fn run_candidates(
             .iter()
             .any(|message| !message.tool_calls.is_empty() || message.role == MessageRole::Tool);
         let tools_were_injected = !ctx.canonical_req.tools.is_empty() && text_only_tool_bridge;
+        // Streaming native-tool paths never activate XML tool detection (`detect_tools == false`),
+        // so elide deep-cloning 50-120 KB of tool JSON Schemas on every streaming candidate.
+        let (original_tools, original_tool_choice) =
+            if !ctx.canonical_req.stream || tools_were_injected {
+                (
+                    ctx.canonical_req.tools.clone(),
+                    ctx.canonical_req.tool_choice.clone(),
+                )
+            } else {
+                (Vec::new(), None)
+            };
 
         // Compact has no generation/tool-bridge equivalent. Reject incompatible
         // candidates before admission rather than accidentally creating a response.

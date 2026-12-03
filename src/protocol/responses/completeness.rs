@@ -38,8 +38,7 @@ impl<E> CompletionStream<E> {
         frame: crate::protocol::sse_parse::SseFrame,
     ) -> Result<(), ProtocolStreamError> {
         self.completion
-            .observe(&frame)
-            .map(|_| ())
+            .observe_streaming(&frame)
             .map_err(|error| error.protocol())
     }
 

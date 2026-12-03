@@ -31,11 +31,16 @@ impl HopBudget {
         };
         let hop = candidate.model_fallback_hop;
         self.origin = Some((hop, error.clone()));
-        if crate::error::is_provider_capability_unsupported(error)
-            && has_later_alternative_provider(ctx, candidates, candidate_index)
-        {
-            self.capability_rejected_providers
-                .insert((hop, candidate.provider_account_id.clone()));
+        if crate::error::is_provider_capability_unsupported(error) {
+            crate::routing::capability_memo::remember(
+                &candidate.provider_account_id,
+                candidate_model_key(ctx, candidate),
+                &ctx.canonical_req,
+            );
+            if has_later_alternative_provider(ctx, candidates, candidate_index) {
+                self.capability_rejected_providers
+                    .insert((hop, candidate.provider_account_id.clone()));
+            }
         }
     }
 
@@ -52,6 +57,14 @@ impl HopBudget {
                     .provider_identities
                     .same(id, &candidate.provider_account_id)
         }) {
+            return Ok(false);
+        }
+        if crate::routing::capability_memo::is_rejected(
+            &candidate.provider_account_id,
+            candidate_model_key(ctx, candidate),
+            &ctx.canonical_req,
+        ) && has_later_unmemorized_candidate(ctx, candidates, index, self)
+        {
             return Ok(false);
         }
         if let Some((origin, error)) = &self.origin {
@@ -72,6 +85,28 @@ impl HopBudget {
     }
 }
 
+fn candidate_model_key<'a>(
+    ctx: &'a PipelineContext,
+    candidate: &'a crate::routing::candidate::RouteCandidate,
+) -> &'a str {
+    candidate
+        .upstream_model
+        .as_deref()
+        .filter(|value| !value.is_empty())
+        .or(ctx.canonical_req.requested_model.as_deref())
+        .unwrap_or_default()
+}
+
+fn candidate_send_authorized(
+    ctx: &PipelineContext,
+    cand: &crate::routing::candidate::RouteCandidate,
+) -> bool {
+    ctx.provider_allowed_for_send(&cand.provider_account_id)
+        && (!ctx.crosses_fallback_boundary(&cand.provider_account_id)
+            || ctx.provider_explicitly_allowed_for_send(&cand.provider_account_id)
+            || ctx.fallback_provider_authorized(&cand.provider_account_id))
+}
+
 fn has_later_alternative_provider(
     ctx: &PipelineContext,
     candidates: &[crate::routing::candidate::RouteCandidate],
@@ -85,11 +120,30 @@ fn has_later_alternative_provider(
             || !ctx
                 .provider_identities
                 .same(&cand.provider_account_id, &origin.provider_account_id);
-        different_target
-            && ctx.provider_allowed_for_send(&cand.provider_account_id)
-            && (!ctx.crosses_fallback_boundary(&cand.provider_account_id)
-                || ctx.provider_explicitly_allowed_for_send(&cand.provider_account_id)
-                || ctx.fallback_provider_authorized(&cand.provider_account_id))
+        different_target && candidate_send_authorized(ctx, cand)
+    })
+}
+
+fn has_later_unmemorized_candidate(
+    ctx: &PipelineContext,
+    candidates: &[crate::routing::candidate::RouteCandidate],
+    candidate_index: usize,
+    hop_budget: &HopBudget,
+) -> bool {
+    candidates[candidate_index + 1..].iter().any(|cand| {
+        candidate_send_authorized(ctx, cand)
+            && !hop_budget
+                .capability_rejected_providers
+                .iter()
+                .any(|(hop, id)| {
+                    *hop == cand.model_fallback_hop
+                        && ctx.provider_identities.same(id, &cand.provider_account_id)
+                })
+            && !crate::routing::capability_memo::is_rejected(
+                &cand.provider_account_id,
+                candidate_model_key(ctx, cand),
+                &ctx.canonical_req,
+            )
     })
 }
 
