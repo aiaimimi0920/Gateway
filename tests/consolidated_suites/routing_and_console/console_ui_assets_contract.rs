@@ -170,6 +170,50 @@ async fn ui_client_route_falls_back_to_index_html() {
 }
 
 #[tokio::test]
+async fn brotli_negotiates_immutable_bytes_but_never_the_html_shell() {
+    let app = test_app();
+    let fetch = |path: String, encoding: &'static str| {
+        app.clone().oneshot(
+            Request::get(path)
+                .header(header::ACCEPT_ENCODING, encoding)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    let index = fetch("/ui/index.html".into(), "br").await.unwrap();
+    assert!(!index.headers().contains_key(header::CONTENT_ENCODING));
+    assert_eq!(index.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(index
+        .headers()
+        .contains_key(header::CONTENT_SECURITY_POLICY));
+    let path = first_static_asset_path(&response_text(index).await);
+    let compressed = gateway_embedded_ui::brotli_asset(path.strip_prefix("/ui/").unwrap()).unwrap();
+    for (encoding, br) in [
+        ("gzip, Br;q=0.075", true),
+        ("*", true),
+        ("*;q=1, br;q=0", false),
+        ("br;q=bogus", false),
+        ("gzip", false),
+    ] {
+        let response = fetch(path.clone(), encoding).await.unwrap();
+        assert_eq!(response.headers()[header::VARY], "Accept-Encoding");
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_ENCODING)
+                .map(|h| h.to_str().unwrap()),
+            br.then_some("br")
+        );
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        if br {
+            assert_eq!(bytes.as_ref(), compressed);
+        } else {
+            assert!(bytes.len() > compressed.len());
+        }
+    }
+}
+
+#[tokio::test]
 async fn ui_missing_static_asset_returns_not_found() {
     let response = test_app()
         .oneshot(

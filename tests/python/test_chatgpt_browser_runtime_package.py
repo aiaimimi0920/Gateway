@@ -29,6 +29,11 @@ class ChatgptBrowserRuntimePackageTests(GatewayPackageFixture):
             root = pathlib.Path(directory)
             source = root / "source"
             package = self.browser_fixture(source)
+            omitted = ["foo.d.ts", "foo.d.mts", "foo.d.cts", "foo.map", "tsconfig.base.json",
+                       ".npmignore", ".eslintrc", ".eslintrc.json", "README.md", "CHANGELOG", "HISTORY.txt", "foo.tsbuildinfo"]
+            kept = ["LICENSE.map", "NOTICE", "README.js", "data.wasm", "module.node"]
+            for name in omitted + kept:
+                (package / name).write_bytes(b"fixture")
             result = self._run_packager(source, root / "release")
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             destination = root / "release/contract-v1"
@@ -37,6 +42,10 @@ class ChatgptBrowserRuntimePackageTests(GatewayPackageFixture):
             self.assertFalse((destination / "scripts/node_modules/should-not-ship.txt").exists())
             manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
             records = {entry["path"]: entry for entry in manifest["supportFiles"]}
+            for name in omitted + kept:
+                key = "scripts/node_modules/playwright-core/" + name
+                self.assertEqual((destination / key).exists(), name in kept)
+                self.assertEqual(key in records, name in kept)
             digest = hashlib.sha256((destination / relative).read_bytes()).hexdigest()
             self.assertEqual(records[relative]["sha256"], digest)
             self.assertIn(digest + "  " + relative, (destination / "checksums.sha256").read_text(encoding="ascii"))

@@ -60,6 +60,17 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
 
   const [routeConfig, setRouteConfigState] = useState<ConsoleRouteConfigResponse | null>(null);
   const publication = useRef(0);
+  const flight = useRef<{ epoch: number; promise: Promise<ConsoleRouteConfigResponse> } | null>(null);
+  const readRouteConfig = useCallback(() => {
+    if (!managementToken) throw new Error("Missing management session");
+    const epoch = publication.current;
+    if (flight.current?.epoch === epoch) return flight.current.promise;
+    const promise = api.getRouteConfig(managementToken).finally(() => {
+      if (flight.current?.promise === promise) flight.current = null;
+    });
+    flight.current = { epoch, promise };
+    return promise;
+  }, [api, managementToken]);
   const setRouteConfig: Dispatch<SetStateAction<ConsoleRouteConfigResponse | null>> = useCallback(value => {
     publication.current += 1;
     setRouteConfigState(value);
@@ -105,7 +116,7 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
 
   const [error, setError] = useState<string | null>(null);
 
-  const refresh = useCallback((): Promise<void> => {
+  const refreshWhen = useCallback((mayPublish?: () => boolean): Promise<void> => {
     if (!mounted.current) return Promise.resolve();
     if (!managementToken) {
       setError(
@@ -218,7 +229,7 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
           nextRequestAuditSummary,
           nextCredentialModelStates,
         ] = await Promise.all([
-          api.getRouteConfig(managementToken),
+          readRouteConfig(),
           accountGroupSummaryPromise,
           providerCredentialInventoryPromise,
           credentialPoolAutomationPromise,
@@ -232,7 +243,7 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
           return;
         }
         // A GET started before a successful commit must not restore its older revision.
-        if (startedPublication === publication.current) setRouteConfigState({ ...nextRouteConfig });
+        if (startedPublication === publication.current && (!mayPublish || mayPublish())) setRouteConfig({ ...nextRouteConfig });
         setAccountGroupSummary(nextAccountGroupSummary.summary);
         setAccountGroupSummaryError(nextAccountGroupSummary.error);
         setProviderCredentialInventory(nextProviderCredentialInventory.response);
@@ -263,8 +274,10 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
         }
       }
     });
-  }, [api, invalidateCredentialProbes, managementToken]);
+  }, [api, invalidateCredentialProbes, managementToken, readRouteConfig, setRouteConfig]);
 
+  // Keep the manual/no-argument handler safe to pass directly to UI callbacks.
+  const refresh = useCallback(() => refreshWhen(), [refreshWhen]);
   return {
     routeConfig,
     accountGroupSummary,
@@ -286,5 +299,7 @@ export function useConsoleRouteData({ api, managementToken, t, invalidateCredent
     setCredentialPoolAutomation,
     setError,
     refresh,
+    readRouteConfig,
+    refreshWhen,
   };
 }

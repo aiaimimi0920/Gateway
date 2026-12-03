@@ -178,13 +178,19 @@ pub(crate) async fn claim(
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let ttl = interval.clamp(1, 10_080) as i64 * 60;
     if let Some(local) = &state.local_runtime {
+        // The read pool never competes for the writer on an idle sweep. A miss
+        // is only a hint: the conditional UPSERT still arbitrates competing claims.
+        let next: Option<i64> =
+            sqlx::query_scalar("SELECT next FROM credential_test_slots WHERE id = ?")
+                .bind(&id)
+                .fetch_optional(&local.read_pool)
+                .await
+                .map_err(crate::local_runtime::storage_error)?;
+        if next.is_some_and(|next| next > now) {
+            return Ok(false);
+        }
         let result = sqlx::query("INSERT INTO credential_test_slots(id,next) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET next=excluded.next WHERE credential_test_slots.next<=?")
             .bind(id).bind(now + ttl).bind(now).execute(&local.pool).await.map_err(crate::local_runtime::storage_error)?;
-        sqlx::query("DELETE FROM credential_test_slots WHERE next < ?")
-            .bind(now - RETENTION)
-            .execute(&local.pool)
-            .await
-            .map_err(crate::local_runtime::storage_error)?;
         Ok(result.rows_affected() == 1)
     } else {
         let mut connection = state
@@ -203,4 +209,15 @@ pub(crate) async fn claim(
             .map_err(|_| GatewayError::server_error("Cannot claim test schedule"))?;
         Ok(value.is_some())
     }
+}
+
+pub(crate) async fn prune_expired_slots(state: &AppState) -> Result<(), GatewayError> {
+    if let Some(local) = &state.local_runtime {
+        sqlx::query("DELETE FROM credential_test_slots WHERE next < ?")
+            .bind(time::OffsetDateTime::now_utc().unix_timestamp() - RETENTION)
+            .execute(&local.pool)
+            .await
+            .map_err(crate::local_runtime::storage_error)?;
+    }
+    Ok(())
 }

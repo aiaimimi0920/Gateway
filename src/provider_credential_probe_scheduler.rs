@@ -90,6 +90,9 @@ pub async fn sweep_scheduled_provider_credentials_once(
             continue;
         }
         summary.due_count += 1;
+        if summary.due_count == 1 {
+            crate::provider_runtime::test_store::prune_expired_slots(state).await?;
+        }
         let policy = if let Some(id) = scheduled.plan_id.as_deref() {
             snapshot
                 .named_test_plan(&scheduled.target.provider_id, id)

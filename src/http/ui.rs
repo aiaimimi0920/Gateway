@@ -2,7 +2,7 @@ use axum::body::{Body, Bytes};
 use axum::extract::Path;
 use axum::http::{
     header::{self, CACHE_CONTROL, CONTENT_SECURITY_POLICY},
-    HeaderValue, Response, StatusCode,
+    HeaderMap, HeaderValue, Response, StatusCode,
 };
 use axum::response::{IntoResponse, Redirect};
 use gateway_embedded_ui::get_asset;
@@ -23,11 +23,11 @@ pub async fn serve_ui_index() -> Response<Body> {
     serve_index()
 }
 
-pub async fn serve_ui_path(Path(path): Path<String>) -> Response<Body> {
+pub async fn serve_ui_path(Path(path): Path<String>, headers: HeaderMap) -> Response<Body> {
     let Some(normalized) = normalize_requested_path(&path) else {
         return not_found();
     };
-    if let Some(response) = serve_exact_asset(&normalized) {
+    if let Some(response) = serve_embedded_asset(&normalized, accepts_brotli(&headers)) {
         return response;
     }
     if normalized.starts_with("static/") || last_segment_has_dot(&normalized) {
@@ -37,20 +37,66 @@ pub async fn serve_ui_path(Path(path): Path<String>) -> Response<Body> {
 }
 
 fn serve_index() -> Response<Body> {
-    serve_embedded_asset(INDEX_PATH, true).unwrap_or_else(not_found)
+    serve_embedded_asset(INDEX_PATH, false).unwrap_or_else(not_found)
 }
 
-fn serve_exact_asset(path: &str) -> Option<Response<Body>> {
-    serve_embedded_asset(path, path == INDEX_PATH)
+fn accepts_brotli(headers: &HeaderMap) -> bool {
+    let mut wildcard = false;
+    for item in headers
+        .get_all(header::ACCEPT_ENCODING)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+    {
+        let mut fields = item.split(';').map(str::trim);
+        let coding = fields.next().unwrap_or_default();
+        let allowed = match fields.next() {
+            None => true,
+            Some(parameter) => {
+                parameter.split_once('=').is_some_and(|(key, value)| {
+                    let value = value.trim();
+                    let (whole, fraction) = value.split_once('.').unwrap_or((value, ""));
+                    key.trim().eq_ignore_ascii_case("q")
+                        && fraction.len() <= 3
+                        && fraction.bytes().all(|b| b.is_ascii_digit())
+                        && ((whole == "1" && fraction.bytes().all(|b| b == b'0'))
+                            || (whole == "0" && fraction.bytes().any(|b| b != b'0')))
+                }) && fields.next().is_none()
+            }
+        };
+        if coding.eq_ignore_ascii_case("br") {
+            return allowed;
+        }
+        if coding == "*" {
+            wildcard = allowed;
+        }
+    }
+    wildcard
 }
 
-fn serve_embedded_asset(path: &str, html_shell: bool) -> Option<Response<Body>> {
-    let asset = get_asset(path)?;
-    let bytes = match asset {
-        std::borrow::Cow::Borrowed(static_slice) => Bytes::from_static(static_slice),
-        std::borrow::Cow::Owned(vec) => Bytes::from(vec),
+fn serve_embedded_asset(path: &str, accepts_br: bool) -> Option<Response<Body>> {
+    let html_shell = path == INDEX_PATH;
+    let variant = gateway_embedded_ui::brotli_asset(path);
+    let encoded = variant.filter(|_| accepts_br);
+    let bytes = if let Some(bytes) = encoded {
+        Bytes::from_static(bytes)
+    } else {
+        match get_asset(path)? {
+            std::borrow::Cow::Borrowed(static_slice) => Bytes::from_static(static_slice),
+            std::borrow::Cow::Owned(vec) => Bytes::from(vec),
+        }
     };
     let mut response = Response::new(Body::from(bytes));
+    if variant.is_some() {
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept-Encoding"));
+    }
+    if encoded.is_some() {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+    }
     *response.status_mut() = StatusCode::OK;
 
     let content_type = if html_shell {

@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 include!(concat!(env!("OUT_DIR"), "/gateway_embedded_ui.rs"));
+include!(concat!(env!("OUT_DIR"), "/gateway_brotli.rs"));
 
 /// Look up an embedded web console asset by normalized relative path.
 pub fn get_asset(path: &str) -> Option<Cow<'static, [u8]>> {

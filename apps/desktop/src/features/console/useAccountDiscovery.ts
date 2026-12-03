@@ -5,7 +5,6 @@ import { pushAppToast } from "../../components/AppToast";
 import { applyAccountDiscovery, discoveryResponseSchema, accountModelsResponseSchema, supportsAccountDiscovery, type DiscoveryInput } from "./accountDiscovery";
 import { isRecord, parseRouteDocument } from "./routeDocument";
 import type { ConsoleRouteDocument } from "../../api/contracts";
-import { useBackgroundDiscoverySync } from "./useBackgroundDiscoverySync";
 import { applyChatgptCatalog, chatgptCatalogResponseSchema, isChatgptCatalogProvider, type ChatgptCatalogInput } from "./chatgptModelCatalog";
 import { nvidiaCatalogResponseSchema, type NvidiaCatalogInput } from "./nvidiaModelCatalog";
 import { applyOfficialCatalog, catalogProviderKind, catalogMatchesProvider, officialCatalogResponseSchema, type CatalogInput } from "./officialModelCatalog";
@@ -14,7 +13,6 @@ import { requireCloudflareBase } from "./cloudflareWorkersAi";
 
 type Options = {
   editorBusy?: boolean;
-  background?: Omit<NonNullable<Parameters<typeof useBackgroundDiscoverySync>[0]>, "editorText" | "managementToken">;
   client: GatewayApiClient; managementToken: string | null; secretGrant: string | null;
   editorText: string; revision?: string; draftDirty: boolean;
   replaceEditorDocument(document: ConsoleRouteDocument, sync?: boolean): void;
@@ -28,9 +26,6 @@ export function useAccountDiscovery(options: Options) {
   const pending = useRef<AbortController | null>(null);
   const [discoveryBusy, setBusy] = useState(false);
   const editorLocked = !!options.editorBusy || discoveryBusy;
-  useBackgroundDiscoverySync(options.background ? { ...options.background,
-    editorText: options.editorText, managementToken: options.managementToken,
-    blocked: editorLocked || options.background.blocked } : null);
   // Renewal changes the grant string, not the session's authority. Actual access loss still cancels I/O.
   const hasSecretAccess = !!options.secretGrant;
   useEffect(() => () => { pending.current?.abort(staleDiscovery()); pending.current = null; setBusy(false); },

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Dialog, Notice, Switch } from "@neuro/ui";
 import { z } from "zod";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
-import { isDocumentHidden, subscribeDocumentVisible } from "../../utils/documentVisibility";
+import { pollWhileVisible } from "../../utils/documentVisibility";
 import { SettingRow } from "./SettingsControls";
 import { projectUrl, releasesUrl } from "./aboutRelease";
 
@@ -66,15 +66,10 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
         reading = false;
       }
     };
-    void poll();
-    const timer = setInterval(() => {
-      if (!isDocumentHidden()) void poll();
-    }, 4000);
-    const unsubscribeVisible = subscribeDocumentVisible(() => void poll());
+    const stop = pollWhileVisible(() => void poll(), 4000);
     return () => {
       alive.current = false;
-      clearInterval(timer);
-      unsubscribeVisible();
+      stop();
     };
   }, []);
 

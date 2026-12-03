@@ -107,6 +107,8 @@
 }
 
 li.nt-card-models__row {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 26px;
   border-bottom: 1px solid color-mix(in srgb, var(--nt-border) 45%, transparent);
 }
 

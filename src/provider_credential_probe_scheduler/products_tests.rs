@@ -20,6 +20,44 @@ mod support;
 use fixture::{document, native, Fixture};
 
 #[test]
+fn test_store_idle_named_slot_needs_no_writer_and_due_claim_has_one_winner() {
+    fixture::run(slot_contention);
+}
+
+async fn slot_contention() {
+    let peer = peer::Peer::new("chat", false, false, 200).await;
+    let root = std::env::temp_dir().join(format!("test-store-idle-{}", uuid::Uuid::new_v4()));
+    let fixture = Fixture::new(&peer, &root, document(true)).await;
+    let state = fixture.state();
+    let claim = |plan| test_store::claim(state, "cmd", "cmd-active", 1, plan);
+    let (a, b) = tokio::join!(claim(Some("named")), claim(Some("named")));
+    assert_ne!(a.unwrap(), b.unwrap());
+    assert!(claim(None).await.unwrap(), "default slot is independent");
+    let local = state.local_runtime.as_ref().unwrap();
+    let mut writer = local.pool.begin().await.unwrap();
+    sqlx::query("UPDATE credential_test_slots SET next=next")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let skipped = tokio::time::timeout(Duration::from_secs(2), claim(Some("named")))
+        .await
+        .expect("idle read must finish with SQLite writer held")
+        .unwrap();
+    assert!(!skipped);
+    writer.rollback().await.unwrap();
+    sqlx::query("UPDATE credential_test_slots SET next=?")
+        .bind(time::OffsetDateTime::now_utc().unix_timestamp())
+        .execute(&local.pool)
+        .await
+        .unwrap();
+    assert!(claim(Some("named")).await.unwrap(), "due at equality");
+    local.read_pool.close().await;
+    local.pool.close().await;
+    drop(fixture);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn commandcode_sap_scheduler_real_ticks_persist_independent_plans_and_restart_slots() {
     fixture::run(real_ticks);
 }

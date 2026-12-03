@@ -21,10 +21,12 @@ import { useAccountGroupEditor } from "./useAccountGroupEditor";
 import { useConsoleRouteDraft } from "./useConsoleRouteDraft";
 import { useConsoleRouteData } from "./useConsoleRouteData";
 import { useConsoleEventSync } from "./useConsoleEventSync";
+import { hasPendingDiscovery, useBackgroundDiscoverySync } from "./useBackgroundDiscoverySync";
+import { isDocumentVisible } from "../../utils/documentVisibility";
 import { useGeminiManualAddSession } from "./useGeminiManualAddSession";
 import { type AccountMembershipFilter, type AccountEnabledFilter } from "./routeAccountCatalog";
 import { accountGroupDraftRowsFromDocument } from "./accountGroupDraft";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createGatewayApiClient } from "../../api/client";
 import { createConsoleApi, type ConsoleApi } from "../../api/console";
 import { useAccessData } from "./useAccessData";
@@ -143,6 +145,8 @@ export function useConsoleController(
     setCredentialPoolAutomation,
     setError,
     refresh,
+    readRouteConfig,
+    refreshWhen,
   } = useConsoleRouteData({ api, managementToken, t, invalidateCredentialProbes });
 
   const hasSecretAccess = Boolean(session.session?.secretAccessGranted);
@@ -404,13 +408,20 @@ export function useConsoleController(
     editorText, revision: routeConfig?.routeConfig.revision.id, draftDirty,
     replaceEditorDocument, requestSecretAccess: () => setSecretDialogOpen(true), setError,
     editorBusy: busy || actionBusy !== null || credentialPoolActions.credentialArchivePurgeBusy !== null || !routeConfig?.routeConfig.mutationSupported,
-    background: { api, routeConfig, setRouteConfig, blocked: draftDirty || !!credentialDialogState || providerCatalogDialogOpen },
   });
-  useConsoleEventSync({
+  const blocked = editorLocked || draftDirty || actionBusy !== null || Boolean(credentialDialogState) || providerCatalogDialogOpen;
+  const editor = useRef({ editorText, blocked: false });
+  // The full refresh sets its own busy flag; only independent edits/actions veto publication.
+  editor.current = { editorText, blocked: draftDirty || accountDiscovery.discoveryBusy || actionBusy !== null || !!credentialDialogState || providerCatalogDialogOpen };
+  const connected = useConsoleEventSync({
     api, managementToken, activeWorkspace,
-    blocked: editorLocked || draftDirty || actionBusy !== null || Boolean(credentialDialogState) || providerCatalogDialogOpen,
-    refreshRouteData: refresh, refreshOperations: operations.refresh, refreshAccess: access.refresh,
+    discoveryPending: hasPendingDiscovery(routeConfig),
+    blocked,
+    refreshRouteData: () => refreshWhen(() => isDocumentVisible() && !document.querySelector('[role="dialog"]') &&
+      !editor.current.blocked && editor.current.editorText === editorText),
+    refreshOperations: operations.refresh, refreshAccess: access.refresh,
   });
+  useBackgroundDiscoverySync({ api, managementToken, routeConfig, editorText, blocked, connected, setRouteConfig, readRouteConfig });
   const { autosavePending, retrySave } = useConsoleDraftPersistence({
     managementToken, routeConfig, secretGrant: session.secretGrant?.grant ?? null, editorLocked,
     selectedGroupIdInvalid: groupSelection.selectedGroupIdInvalid,

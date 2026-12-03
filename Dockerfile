@@ -24,6 +24,7 @@ COPY apps/desktop ./apps/desktop
 RUN GATEWAY_WEB_PRUNE_LIVE=1 npm run build:web --prefix apps/desktop
 
 FROM rust:1.98.0-bookworm AS builder
+COPY --from=ui-builder /usr/local/bin/node /usr/local/bin/node
 
 WORKDIR /app
 

@@ -58,6 +58,12 @@ if (stagedPublish) {
 
 export default defineConfig({
   plugins,
+  performance: isWeb ? {
+    chunkSplit: {
+      strategy: "split-by-size", minSize: 32_000, maxSize: 220_000,
+      forceSplitting: { "vendor-react": /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/ },
+    },
+  } : undefined,
   source: {
     entry: {
       index: isWeb ? "./src/main.tsx" : "./src/main-tauri.tsx",
