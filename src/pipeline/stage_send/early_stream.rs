@@ -20,10 +20,16 @@ fn configured_ttft_failover_secs() -> u64 {
 
 pub(super) fn ttft_failover_timeout_for(
     ctx: &crate::pipeline::PipelineContext,
+    candidate_index: usize,
 ) -> Option<std::time::Duration> {
-    if ctx.candidates.len() <= 1
-        || ctx.canonical_req.reasoning.is_some()
+    if ctx.canonical_req.reasoning.is_some()
         || !crate::pipeline::request_budget::replay_safe(&ctx.canonical_req)
+        || ctx.request_budget.remaining_attempts() == 0
+        || !ctx
+            .candidates
+            .iter()
+            .skip(candidate_index + 1)
+            .any(|candidate| super::model_fallback::candidate_send_authorized(ctx, candidate))
     {
         return None;
     }

@@ -57,10 +57,8 @@ export function OperationsWorkspace({
   const patchFilters = (patch: Partial<OperationsRequestFilterDraft>) => {
     onRequestFiltersChange({ ...requestFilters, ...patch });
   };
-  const sortedRequests = useMemo(
-    () => ({
-      ...requests,
-      data:
+  const sortedRequestData = useMemo(
+    () =>
         requests.data === null
           ? null
           : selectOperationsRows(
@@ -68,8 +66,7 @@ export function OperationsWorkspace({
               { ...listView, sort: listView.sort === "default" ? "newest" : listView.sort },
               requestRowMetadata,
             ),
-    }),
-    [listView, requests],
+    [listView, requests.data],
   );
 
   return (
@@ -81,7 +78,7 @@ export function OperationsWorkspace({
             t={t}
             operatorSummary={operatorSummary}
             editorLocked={editorLocked}
-            requests={sortedRequests}
+            requests={{ ...requests, data: sortedRequestData }}
             requestSummary={requestSummary}
             usageSummary={usageSummary}
             promptCache={promptCache}

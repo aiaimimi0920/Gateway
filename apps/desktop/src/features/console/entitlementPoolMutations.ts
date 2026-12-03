@@ -85,7 +85,7 @@ export function serializeAccountGroupDraftRow(
   const disabledPids = uniqueStrings(row.disabledProviderIds ?? []);
   const disabledCids = uniqueStrings(row.disabledCredentialIds ?? []);
   const disabledModels = uniqueStrings(row.disabledModels ?? []);
-  const serializedPreModelMappings: Record<string, string> = {};
+  const serializedPreModelMappings: Record<string, string> = Object.create(null);
   for (const [rawSource, rawTarget] of Object.entries(row.preModelMappings ?? {})) {
     const source = rawSource.trim();
     const target = typeof rawTarget === "string" ? rawTarget.trim() : "";
@@ -341,7 +341,7 @@ export function reducePreModelMappingInGroup(
   row: AccountGroupDraftRow,
   patch: { mappings?: Record<string, string>; enabled?: boolean },
 ): AccountGroupDraftRow {
-  const nextMappings: Record<string, string> = {};
+  const nextMappings: Record<string, string> = Object.create(null);
   const rawMappings = patch.mappings ?? row.preModelMappings ?? {};
   for (const [rawSource, rawTarget] of Object.entries(rawMappings)) {
     const source = rawSource.trim();

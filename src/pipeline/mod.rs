@@ -91,6 +91,8 @@ pub struct PipelineContext {
     pub request_budget: request_budget::RequestBudget,
     /// Exact IDs explicitly named by trusted route/projection owners, not auto discovery.
     pub explicit_fallback_provider_ids: Vec<String>,
+    /// YAML route authority bound to the target model's fallback hop, numbered from 1.
+    pub model_fallback_provider_ids: Vec<Vec<String>>,
     /// Replaceable local-key authority, separate from the route owner's grants.
     local_key_fallback_provider_ids: Vec<String>,
     // A local quota or capability rejection is not a send or a grant to switch providers.
@@ -265,6 +267,7 @@ impl PipelineContext {
             started_at: Instant::now(),
             request_budget,
             explicit_fallback_provider_ids: Vec::new(),
+            model_fallback_provider_ids: Vec::new(),
             local_key_fallback_provider_ids: Vec::new(),
             unsent_fallback_origin: None,
             provider_identities: Default::default(),

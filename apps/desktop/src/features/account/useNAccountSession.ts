@@ -53,26 +53,32 @@ export function useNAccountSession() {
     }
     setBusy(true);
     setError("");
+    let loadedStatus = false;
     try {
       const current = await api.act(managementToken, "status");
       if (generation.current !== seq) return;
       setView(current);
+      loadedStatus = true;
       if (current.status === "signed_in") {
         const refreshed = await api.act(managementToken, "refresh");
         if (generation.current === seq) {
           setView(refreshed);
         }
       }
-    } catch {
+    } catch (failure) {
       if (generation.current === seq) {
-        setView(null);
+        if (loadedStatus) {
+          setError(formatNAccountError(failure, t));
+        } else {
+          setView(null);
+        }
       }
     } finally {
       if (generation.current === seq) {
         setBusy(false);
       }
     }
-  }, [api, managementToken, online]);
+  }, [api, managementToken, online, t]);
 
   useEffect(() => {
     void hydrate();
@@ -99,19 +105,29 @@ export function useNAccountSession() {
     if (busy || !online || !managementToken || view?.status !== "pending" || error) {
       return;
     }
-    const timer = window.setTimeout(() => {
-      const seq = ++generation.current;
-      void api
-        .act(managementToken, "status")
-        .then((next) => {
-          if (generation.current === seq) {
-            setView(next);
-          }
-        })
-        .catch(() => undefined);
-    }, 2000);
-    return () => window.clearTimeout(timer);
-  }, [api, busy, error, managementToken, online, view]);
+    const seq = generation.current;
+    let active = true;
+    let timer: number;
+    const schedule = () => {
+      timer = window.setTimeout(async () => {
+        if (!active || generation.current !== seq) return;
+        try {
+          const next = await api.act(managementToken, "status");
+          if (!active || generation.current !== seq) return;
+          setView(next);
+          if (next.status !== "pending") return;
+        } catch {
+          if (!active || generation.current !== seq) return;
+        }
+        schedule();
+      }, 2000);
+    };
+    schedule();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [api, busy, error, managementToken, online, view?.status]);
 
   const openExternal = useCallback(
     (url: string) => {

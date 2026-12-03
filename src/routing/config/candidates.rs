@@ -12,6 +12,8 @@ pub struct CandidateResolution {
     pub candidates: Vec<RouteCandidate>,
     /// None means automatic discovery; Some(empty) means only disabled rules matched.
     pub explicit_provider_ids: Option<Vec<String>>,
+    /// Explicit route grants for model fallback hops; index 0 is hop 1.
+    pub model_fallback_provider_ids: Vec<Vec<String>>,
     pub rejected_candidates: Vec<RejectedCandidate>,
 }
 
@@ -96,6 +98,7 @@ pub(super) fn resolve_candidates_filtered_with_rotation(
         return CandidateResolution {
             candidates: Vec::new(),
             explicit_provider_ids: Some(Vec::new()),
+            model_fallback_provider_ids: Vec::new(),
             rejected_candidates: Vec::new(),
         };
     }
@@ -290,6 +293,7 @@ pub(super) fn resolve_candidates_filtered_with_rotation(
     CandidateResolution {
         candidates,
         explicit_provider_ids,
+        model_fallback_provider_ids: Vec::new(),
         rejected_candidates,
     }
 }

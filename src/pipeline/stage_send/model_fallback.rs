@@ -15,10 +15,40 @@ use serde_json::Value;
 #[derive(Default)]
 pub(super) struct HopBudget {
     origin: Option<(u8, GatewayError)>,
+    skip_through_hop: Option<u8>,
     capability_rejected_providers: std::collections::HashSet<(u8, String)>,
 }
 
 impl HopBudget {
+    pub(super) fn advance_or_abort_attempt(
+        &mut self,
+        ctx: &PipelineContext,
+        candidates: &[crate::routing::candidate::RouteCandidate],
+        candidate_index: usize,
+        sent: bool,
+        err: AttemptError,
+    ) -> Result<GatewayError, GatewayError> {
+        let error = match err {
+            AttemptError::Next(error) => error,
+            AttemptError::Stop(error)
+                if sent
+                    && error.request_budget_stop_reason().is_none()
+                    && error.http_status == Some(404)
+                    && error.code.as_deref() == Some("model_not_found")
+                    && next_fallback_hop_after(candidates, candidate_index).is_some() =>
+            {
+                self.skip_through_hop = Some(candidates[candidate_index].model_fallback_hop);
+                error
+            }
+            AttemptError::Stop(error) => return Err(error),
+        };
+        if sent {
+            ctx.request_budget.allow_rejected_candidate_fallback(&error);
+            self.record(ctx, candidates, candidate_index, &error);
+        }
+        Ok(error)
+    }
+
     pub(super) fn record(
         &mut self,
         ctx: &PipelineContext,
@@ -46,11 +76,17 @@ impl HopBudget {
 
     pub(super) fn enter(
         &self,
-        ctx: &PipelineContext,
+        ctx: &mut PipelineContext,
         candidates: &[crate::routing::candidate::RouteCandidate],
         index: usize,
     ) -> Result<bool, GatewayError> {
         let candidate = &candidates[index];
+        if self
+            .skip_through_hop
+            .is_some_and(|hop| candidate.model_fallback_hop <= hop)
+        {
+            return Ok(false);
+        }
         if self.capability_rejected_providers.iter().any(|(hop, id)| {
             *hop == candidate.model_fallback_hop
                 && ctx
@@ -65,6 +101,10 @@ impl HopBudget {
             &ctx.canonical_req,
         ) && has_later_unmemorized_candidate(ctx, candidates, index, self)
         {
+            // A learned refusal is not authorization to choose a different account.
+            if ctx.unsent_fallback_origin.is_none() {
+                ctx.unsent_fallback_origin = Some(candidate.provider_account_id.clone());
+            }
             return Ok(false);
         }
         if let Some((origin, error)) = &self.origin {
@@ -97,14 +137,33 @@ fn candidate_model_key<'a>(
         .unwrap_or_default()
 }
 
-fn candidate_send_authorized(
+pub(super) fn candidate_send_authorized(
     ctx: &PipelineContext,
     cand: &crate::routing::candidate::RouteCandidate,
 ) -> bool {
     ctx.provider_allowed_for_send(&cand.provider_account_id)
         && (!ctx.crosses_fallback_boundary(&cand.provider_account_id)
             || ctx.provider_explicitly_allowed_for_send(&cand.provider_account_id)
-            || ctx.fallback_provider_authorized(&cand.provider_account_id))
+            || ctx.fallback_provider_authorized_in_hop(
+                &cand.provider_account_id,
+                cand.model_fallback_hop,
+            ))
+}
+
+fn substitute_send_authorized(
+    ctx: &PipelineContext,
+    origin: &crate::routing::candidate::RouteCandidate,
+    target: &crate::routing::candidate::RouteCandidate,
+) -> bool {
+    candidate_send_authorized(ctx, target)
+        && (ctx
+            .provider_identities
+            .same(&origin.provider_account_id, &target.provider_account_id)
+            || ctx.provider_explicitly_allowed_for_send(&target.provider_account_id)
+            || ctx.fallback_provider_authorized_in_hop(
+                &target.provider_account_id,
+                target.model_fallback_hop,
+            ))
 }
 
 fn has_later_alternative_provider(
@@ -131,7 +190,7 @@ fn has_later_unmemorized_candidate(
     hop_budget: &HopBudget,
 ) -> bool {
     candidates[candidate_index + 1..].iter().any(|cand| {
-        candidate_send_authorized(ctx, cand)
+        substitute_send_authorized(ctx, &candidates[candidate_index], cand)
             && !hop_budget
                 .capability_rejected_providers
                 .iter()
@@ -156,41 +215,6 @@ fn next_fallback_hop_after(
         .iter()
         .map(|cand| cand.model_fallback_hop)
         .find(|&hop| hop > current_hop)
-}
-
-pub(super) fn should_try_next_or_fallback_hop(
-    error: &GatewayError,
-    has_later_fallback_hop: bool,
-) -> bool {
-    if should_try_next_candidate(error) {
-        return true;
-    }
-    has_later_fallback_hop
-        && error.request_budget_stop_reason().is_none()
-        && (error.kind == crate::error::ErrorKind::ModelNotFound || error.http_status == Some(404))
-}
-
-pub(super) fn advance_or_abort_attempt(
-    ctx: &PipelineContext,
-    candidates: &[crate::routing::candidate::RouteCandidate],
-    candidate_index: usize,
-    sent: bool,
-    err: AttemptError,
-) -> Result<GatewayError, GatewayError> {
-    let error = match err {
-        AttemptError::Next(error) => error,
-        AttemptError::Stop(error)
-            if next_fallback_hop_after(candidates, candidate_index).is_some()
-                && should_try_next_or_fallback_hop(&error, true) =>
-        {
-            error
-        }
-        AttemptError::Stop(error) => return Err(error),
-    };
-    if sent {
-        ctx.request_budget.allow_rejected_candidate_fallback(&error);
-    }
-    Ok(error)
 }
 
 pub(super) fn resolve_exhausted_candidates_error(

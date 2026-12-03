@@ -1,9 +1,7 @@
 //! Management-authenticated NAccount session controls and loopback OAuth2 callback.
 use super::{console_request_context, json_with_no_store, required_console_management_token};
 use crate::{
-    error::GatewayError,
-    http::{extractors::OptionalBearerToken, lan_sharing::is_local_device},
-    naccount::callback_html,
+    error::GatewayError, http::extractors::OptionalBearerToken, naccount::callback_html,
     state::AppState,
 };
 use axum::{
@@ -41,7 +39,7 @@ pub async fn get_callback(
     peer: Option<ConnectInfo<SocketAddr>>,
     OriginalUri(uri): OriginalUri,
 ) -> Response {
-    if peer.is_some_and(|addr| !is_local_device(addr.0)) {
+    if !callback_peer_is_loopback(peer.map(|addr| addr.0)) {
         return (
             StatusCode::FORBIDDEN,
             "OAuth callback requires local loopback peer",
@@ -76,4 +74,30 @@ pub async fn get_callback(
         .headers_mut()
         .insert("referrer-policy", HeaderValue::from_static("no-referrer"));
     response
+}
+
+fn callback_peer_is_loopback(peer: Option<SocketAddr>) -> bool {
+    peer.is_some_and(|addr| addr.ip().to_canonical().is_loopback())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn naccount_callback_requires_a_verified_loopback_peer() {
+        assert!(!callback_peer_is_loopback(None));
+        for (addr, allowed) in [
+            ("127.0.0.1:4200", true),
+            ("[::1]:4200", true),
+            ("[::ffff:127.0.0.1]:4200", true),
+            ("192.168.1.1:4200", false),
+            ("[::]:4200", false),
+        ] {
+            assert_eq!(
+                callback_peer_is_loopback(Some(addr.parse().unwrap())),
+                allowed
+            );
+        }
+    }
 }

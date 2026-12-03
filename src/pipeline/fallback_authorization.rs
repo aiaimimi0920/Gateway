@@ -10,8 +10,20 @@ impl PipelineContext {
                 .is_some_and(|origin| !self.provider_identities.same(origin, provider))
     }
 
+    #[cfg(test)]
     pub(super) fn fallback_provider_authorized(&self, provider: &str) -> bool {
-        self.explicit_fallback_provider_ids
+        self.fallback_provider_authorized_in_hop(provider, 0)
+    }
+
+    pub(super) fn fallback_provider_authorized_in_hop(&self, provider: &str, hop: u8) -> bool {
+        let route_grants: &[String] = match hop {
+            0 => &self.explicit_fallback_provider_ids,
+            hop => self
+                .model_fallback_provider_ids
+                .get(usize::from(hop - 1))
+                .map_or(&[], Vec::as_slice),
+        };
+        route_grants
             .iter()
             .chain(&self.local_key_fallback_provider_ids)
             .any(|id| self.provider_identities.same(id, provider))

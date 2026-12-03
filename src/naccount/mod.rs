@@ -35,6 +35,7 @@ const METADATA_CACHE_TTL: Duration = Duration::from_secs(600);
 #[derive(Debug, Default)]
 pub struct NAccountRuntime {
     inner: Mutex<RuntimeInner>,
+    callback_stop: crate::state::GatewayShutdownHandle,
     metadata_cache: parking_lot::Mutex<Option<(String, Instant, DiscoveryMetadata)>>,
     jwks_cache: parking_lot::Mutex<Option<(String, Instant, Value)>>,
     issuer_override: parking_lot::RwLock<Option<String>>,
@@ -98,11 +99,7 @@ impl NAccountRuntime {
     }
 
     pub fn close(&self) {
-        if let Ok(mut guard) = self.inner.try_lock() {
-            if let Some(handle) = guard.fallback_listener.take() {
-                handle.abort();
-            }
-        }
+        self.callback_stop.request("gateway drain");
     }
 
     async fn resolve_discovery(&self, issuer: &str) -> Result<DiscoveryMetadata, GatewayError> {
@@ -178,6 +175,9 @@ impl NAccountRuntime {
         match action {
             "status" => Ok(public_view(&issuer, inner.current.as_ref())),
             "start" => {
+                if self.callback_stop.is_requested() {
+                    return Err(GatewayError::service_unavailable("Gateway is draining"));
+                }
                 if inner
                     .current
                     .as_ref()
@@ -209,13 +209,9 @@ impl NAccountRuntime {
                             })?;
                     let runtime = Arc::clone(self);
                     let app_state = Arc::clone(state);
-                    inner.fallback_listener = Some(tokio::spawn(async move {
-                        let _ = tokio::time::timeout(
-                            Duration::from_secs(PENDING_TTL_SECS),
-                            serve_fallback_callback(listener, runtime, app_state),
-                        )
-                        .await;
-                    }));
+                    inner.fallback_listener = Some(tokio::spawn(serve_fallback_callback(
+                        listener, runtime, app_state,
+                    )));
                     callback_uri(FALLBACK_CALLBACK_PORT)
                 };
                 let record = NAccountRecord {
@@ -239,8 +235,8 @@ impl NAccountRuntime {
                     return Ok(public_view(&issuer, Some(&record)));
                 }
                 if record.refresh_token.is_empty() || record.issuer != issuer {
+                    save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None)?;
                     inner.current = None;
-                    save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                     return Ok(public_view(&issuer, None));
                 }
                 let discovery = match self.resolve_discovery(&issuer).await {
@@ -259,8 +255,12 @@ impl NAccountRuntime {
                 let token = match token_res {
                     Ok(val) => val,
                     Err(err) if matches!(err.http_status, Some(400 | 401)) => {
+                        save_sealed_disk(
+                            &state.config.console,
+                            state.local_runtime.as_ref(),
+                            None,
+                        )?;
                         inner.current = None;
-                        save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                         return Ok(public_view(&issuer, None));
                     }
                     Err(_) => return Ok(public_view(&issuer, Some(&record))),
@@ -281,12 +281,12 @@ impl NAccountRuntime {
                     {
                         Ok(verified) => Some(verified),
                         Err(_) => {
-                            inner.current = None;
                             save_sealed_disk(
                                 &state.config.console,
                                 state.local_runtime.as_ref(),
                                 None,
-                            );
+                            )?;
+                            inner.current = None;
                             return Ok(public_view(&issuer, None));
                         }
                     }
@@ -294,17 +294,20 @@ impl NAccountRuntime {
                     None
                 };
                 let access = token["access_token"].as_str().unwrap_or_default();
-                let profile = match transport::fetch_profile(&discovery.userinfo_endpoint, access)
-                    .await
-                {
-                    Ok(val) => val,
-                    Err(err) if err.http_status == Some(401) => {
-                        inner.current = None;
-                        save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
-                        return Ok(public_view(&issuer, None));
-                    }
-                    Err(err) => return Err(err),
-                };
+                let profile =
+                    match transport::fetch_profile(&discovery.userinfo_endpoint, access).await {
+                        Ok(val) => val,
+                        Err(err) if err.http_status == Some(401) => {
+                            save_sealed_disk(
+                                &state.config.console,
+                                state.local_runtime.as_ref(),
+                                None,
+                            )?;
+                            inner.current = None;
+                            return Ok(public_view(&issuer, None));
+                        }
+                        Err(err) => return Err(err),
+                    };
                 apply_tokens_and_profile(
                     &issuer,
                     &mut record,
@@ -316,17 +319,17 @@ impl NAccountRuntime {
                     &state.config.console,
                     state.local_runtime.as_ref(),
                     Some(&record),
-                );
+                )?;
                 let out = public_view(&issuer, Some(&record));
                 inner.current = Some(record);
                 Ok(out)
             }
             "logout" => {
+                save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None)?;
                 if let Some(handle) = inner.fallback_listener.take() {
                     handle.abort();
                 }
                 let prev = inner.current.take();
-                save_sealed_disk(&state.config.console, state.local_runtime.as_ref(), None);
                 let revoked = match prev {
                     Some(rec) if !rec.refresh_token.is_empty() && rec.issuer == issuer => {
                         match self.resolve_discovery(&issuer).await {
@@ -434,7 +437,7 @@ impl NAccountRuntime {
             &state.config.console,
             state.local_runtime.as_ref(),
             Some(&pending),
-        );
+        )?;
         inner.current = Some(pending);
         Ok(())
     }

@@ -83,13 +83,18 @@ pub async fn list_request_audits_page(
     offset: usize,
 ) -> Result<(Vec<GatewayRequestAuditView>, u64), GatewayError> {
     let (created_from, created_to) = parse_request_audit_created_range(filters)?;
+    let mut snapshot = pool.begin().await.map_err(map_db_error)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *snapshot)
+        .await
+        .map_err(map_db_error)?;
 
     let mut count_builder =
         QueryBuilder::<Postgres>::new("select count(*) from gateway_request_audits where 1 = 1");
     push_request_audit_filters(&mut count_builder, filters, created_from, created_to);
     let total: i64 = count_builder
         .build_query_scalar()
-        .fetch_one(pool)
+        .fetch_one(&mut *snapshot)
         .await
         .map_err(map_db_error)?;
 
@@ -118,9 +123,10 @@ pub async fn list_request_audits_page(
 
     let rows = builder
         .build_query_as::<GatewayRequestAuditRow>()
-        .fetch_all(pool)
+        .fetch_all(&mut *snapshot)
         .await
         .map_err(map_db_error)?;
+    snapshot.commit().await.map_err(map_db_error)?;
 
     Ok((
         rows.into_iter().map(to_request_audit_view).collect(),

@@ -174,7 +174,10 @@ async fn run_candidates(
         }
         if ctx.crosses_fallback_boundary(&candidate.provider_account_id)
             && !ctx.provider_explicitly_allowed_for_send(&candidate.provider_account_id)
-            && !ctx.fallback_provider_authorized(&candidate.provider_account_id)
+            && !ctx.fallback_provider_authorized_in_hop(
+                &candidate.provider_account_id,
+                candidate.model_fallback_hop,
+            )
         {
             rejected_fallback = true;
             continue;
@@ -516,16 +519,13 @@ async fn run_candidates(
             }
             Err(err) => {
                 let sent = ctx.route_attempt_count() > before.0;
-                let error = model_fallback::advance_or_abort_attempt(
+                let error = hop_budget.advance_or_abort_attempt(
                     ctx,
                     &candidates,
                     candidate_index,
                     sent,
                     err,
                 )?;
-                if sent {
-                    hop_budget.record(ctx, &candidates, candidate_index, &error);
-                }
                 last_error = Some(error);
             }
         }

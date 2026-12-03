@@ -505,18 +505,18 @@ struct FakeRedisState {
     active_revision: Option<RouteConfigRedisRevision>,
 }
 
-struct TestDirectory {
+pub(super) struct TestDirectory {
     path: PathBuf,
 }
 
 impl TestDirectory {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let path = std::env::temp_dir().join(format!("gateway-{label}-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&path).unwrap();
         Self { path }
     }
 
-    fn path(&self) -> &Path {
+    pub(super) fn path(&self) -> &Path {
         &self.path
     }
 }

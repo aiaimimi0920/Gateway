@@ -90,4 +90,35 @@ describe("useConsoleEventSync", () => {
     hook.unmount();
     expect(refreshRouteData).not.toHaveBeenCalled();
   });
+
+  it("catches up when the dialog blocks publication of an already-started refresh", async () => {
+    vi.useFakeTimers();
+    let streamOptions!: ConsoleEventStreamOptions;
+    const api = {
+      subscribeToConsoleEvents: async (_token: string, options: ConsoleEventStreamOptions) => {
+        streamOptions = options;
+      },
+    } as unknown as ConsoleApi;
+    const refresh = vi.fn(async (_onPublicationDeferred: () => void) => {});
+    renderHook(() => useConsoleEventSync({
+      api, managementToken: "token", activeWorkspace: "accounts",
+      blocked: false, refreshRouteData: refresh,
+    }));
+    act(() => streamOptions.onEvent({ id: "1", kind: "config", timestamp: "now", data: {} }));
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    try {
+      act(() => refresh.mock.calls[0][0]());
+      await act(() => vi.advanceTimersByTimeAsync(300));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    } finally {
+      dialog.remove();
+    }
+    await act(() => vi.advanceTimersByTimeAsync(300));
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
 });

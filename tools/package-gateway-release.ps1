@@ -247,6 +247,15 @@ $manifestsSource = Join-Path $gatewayRoot "manifests"
 $scriptsSource = Join-Path $gatewayRoot "scripts"
 $deploySource = Join-Path $gatewayRoot "deploy"
 $toolsSource = Join-Path $gatewayRoot "tools"
+# Preserve the deploy guide's local references without shipping the repository's docs tree.
+$documentationPayload = @(
+    "docs/key-cash-billing.md",
+    "docs/provider-accio-db-refresh.md",
+    "docs/providers/commandcode-server-probe-audit-contract.md"
+)
+if ($layout.DesktopUi) {
+    $documentationPayload += "docs/licenses/loom-tray-MIT.txt"
+}
 $deployPayloadRelativePaths = @(
     ".env.example",
     "README.md",
@@ -391,6 +400,13 @@ try {
             -PackageRoot $staging `
             -Path $deployDestination `
             -Kind "docker-deploy"))
+    }
+    foreach ($relativePath in $documentationPayload) {
+        $document = Copy-PayloadFile `
+            -Source (Join-Path $gatewayRoot $relativePath) `
+            -PackageRoot $staging `
+            -DestinationRelativePath $relativePath
+        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $document -Kind "documentation"))
     }
 
     Copy-FilteredTree `

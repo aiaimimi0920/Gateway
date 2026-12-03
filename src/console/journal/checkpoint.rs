@@ -50,6 +50,25 @@ impl TransactionJournal {
         entries: &[JournalEntry],
         resume: bool,
     ) -> Result<(), PersistenceError> {
+        self.checkpoint_inner(guard, entries, resume, None)
+    }
+
+    pub(super) fn checkpoint_before_prepare(
+        &self,
+        guard: &WriterLockGuard,
+        entries: &[JournalEntry],
+        new_revision: &str,
+    ) -> Result<(), PersistenceError> {
+        self.checkpoint_inner(guard, entries, false, Some(new_revision))
+    }
+
+    fn checkpoint_inner(
+        &self,
+        guard: &WriterLockGuard,
+        entries: &[JournalEntry],
+        resume: bool,
+        pending_revision: Option<&str>,
+    ) -> Result<(), PersistenceError> {
         self.persistence.ensure_guard(guard)?;
         let root = self.persistence.state_root();
         let marker = root.join(INTENT);
@@ -136,6 +155,8 @@ impl TransactionJournal {
         let historical = latest
             .values()
             .flat_map(|e| std::iter::once(e.new_revision.as_str()).chain(e.old_revision.as_deref()))
+            // The archive was staged before Prepared is appended to the journal.
+            .chain(pending_revision)
             .collect();
         self.persistence.import_legacy_pins(guard, &historical)?;
         let mut protected: BTreeSet<_> = keep
@@ -144,6 +165,7 @@ impl TransactionJournal {
             .collect();
         let active = self.persistence.local_active_revision()?;
         protected.extend(active.as_deref());
+        protected.extend(pending_revision);
         // A terminal commit's parent is ancestry, not a rollback dependency.
         // Aborted saves instead leave the previous authority in place.
         protected.extend(keep.iter().filter_map(|id| {

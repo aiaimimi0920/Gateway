@@ -11,7 +11,7 @@ export type ConsoleEventSyncOptions = {
   activeWorkspace: ConsoleWorkspaceId;
   blocked: boolean;
   discoveryPending?: boolean;
-  refreshRouteData: () => Promise<void>;
+  refreshRouteData: (onPublicationDeferred: () => void) => Promise<void>;
   refreshOperations?: () => void;
   refreshAccess?: () => void;
 };
@@ -77,7 +77,10 @@ export function useConsoleEventSync(options: ConsoleEventSyncOptions) {
       }
       deferredWhileEditing = false;
       deferredWhileHidden = false;
-      void latest.refreshRouteData();
+      void latest.refreshRouteData(() => {
+        // The visibility/edit fence can close while the GET is in flight.
+        if (!controller.signal.aborted) scheduleSync();
+      });
       if (latest.activeWorkspace === "operations") {
         latest.refreshOperations?.();
       } else if (latest.activeWorkspace === "access") {

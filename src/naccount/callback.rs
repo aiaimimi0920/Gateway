@@ -85,6 +85,22 @@ pub(super) async fn serve_fallback_callback(
     runtime: Arc<NAccountRuntime>,
     state: Arc<crate::state::AppState>,
 ) {
+    // Drain must release the listener even while another action owns `inner`.
+    tokio::select! {
+        biased;
+        _ = runtime.callback_stop.wait() => {}
+        _ = tokio::time::timeout(
+            Duration::from_secs(PENDING_TTL_SECS),
+            accept_callbacks(listener, &runtime, &state),
+        ) => {}
+    }
+}
+
+async fn accept_callbacks(
+    listener: tokio::net::TcpListener,
+    runtime: &NAccountRuntime,
+    state: &crate::state::AppState,
+) {
     loop {
         let Ok((mut stream, peer)) = listener.accept().await else {
             return;
@@ -116,7 +132,7 @@ pub(super) async fn serve_fallback_callback(
             .and_then(|rest| rest.split_whitespace().next())
             .unwrap_or("");
         let (ok, finished) = match target.strip_prefix("/v1/naccount/callback?") {
-            Some(query) => match runtime.finish_callback(&state, query, true).await {
+            Some(query) => match runtime.finish_callback(state, query, true).await {
                 Ok(()) => (true, true),
                 Err(error) => (
                     false,

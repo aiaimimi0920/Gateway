@@ -1,10 +1,11 @@
 import hashlib
 import json
 import pathlib
+import re
 import tempfile
 import unittest
 
-from gateway_package_fixture import GATEWAY_ROOT, GatewayPackageFixture
+from gateway_package_fixture import GATEWAY_ROOT, PACKAGE_DOCUMENTATION, GatewayPackageFixture
 
 
 class GatewayPackageLayoutContractTests(GatewayPackageFixture):
@@ -127,9 +128,16 @@ class GatewayPackageLayoutContractTests(GatewayPackageFixture):
                 if relative.startswith("deploy/postgres/initdb/"):
                     self.assertIn(relative, support_paths)
             self.assertIn("scripts/invoke-gateway-live-provider-canary.ps1", support_paths)
-            self.assertFalse((destination / "docs").exists())
-            self.assertNotIn("docs", manifest["layout"])
-            self.assertFalse(any(path.startswith("docs/") for path in support_paths))
+            self.assertEqual(
+                {path for path in support_paths if path.startswith("docs/")},
+                set(PACKAGE_DOCUMENTATION),
+            )
+            deploy_guide = (destination / "deploy/README.md").read_text(encoding="utf-8")
+            for path in re.findall(r"\(\.\./(docs/[^)]+)\)", deploy_guide):
+                self.assertIn(path, support_paths)
+                self.assertTrue((destination / path).is_file(), path)
+            for path in PACKAGE_DOCUMENTATION:
+                self.assertEqual(support_records[path]["kind"], "documentation")
             self.assertIn("tools/smoke-gateway-packaged-runtime.ps1", support_paths)
             self.assertNotIn("tools/run-gateway-line-evidence.ps1", support_paths)
             self.assertFalse((destination / "tools/run-gateway-line-evidence.ps1").exists())

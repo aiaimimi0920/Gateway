@@ -47,6 +47,21 @@ it("does not pretend unavailable backend settings were loaded", async () => {
   expect(screen.getByRole("combobox", { name: "代理模式" })).toBeDisabled();
 });
 
+it("round-trips an existing bracketed HTTPS IPv6 proxy", async () => {
+  api.load.mockResolvedValue({ ...initial, mode: "custom", url: "https://[::1]:7890/" });
+  api.test.mockResolvedValue({ ok: true, latencyMs: 12 });
+  renderWithProviders(<GatewayProxySettings />);
+  const protocol = await screen.findByRole("combobox", { name: "代理协议" });
+  expect(protocol).toHaveValue("https");
+  expect(screen.queryByRole("option", { name: "socks5://" })).not.toBeInTheDocument();
+  expect(screen.getByRole("textbox", { name: "代理主机" })).toHaveValue("[::1]");
+  expect(screen.getByRole("textbox", { name: "代理端口" })).toHaveValue("7890");
+  await userEvent.click(screen.getByRole("button", { name: "测试" }));
+  expect(api.test).toHaveBeenCalledWith(
+    "test-management", { mode: "custom", url: "https://[::1]:7890" }, expect.any(AbortSignal),
+  );
+});
+
 it("auto-saves non-custom proxy mode changes and cancels a pending request on unmount", async () => {
   const pending = deferred<typeof initial>();
   api.save.mockReturnValue(pending.promise);

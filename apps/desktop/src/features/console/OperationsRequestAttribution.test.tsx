@@ -259,6 +259,27 @@ it("keeps jumped pages addressable without filling the intervening gap", async (
   expect(load.mock.calls).toEqual([[75,25],[25,25]]);
 });
 
+it("does not re-request a failed remote page when head data is unchanged", async () => {
+  const data = Array.from({ length: 25 }, (_, i) => operationsRequestFixture(`head-${i}`));
+  const load = vi.fn().mockResolvedValue(null);
+  const props = operationsWorkspaceFixture({
+    requests: { data, loading: false, error: null },
+    requestsTotalCount: 100,
+    onLoadRequestRange: load,
+  });
+  const workspace = (requests: typeof props.requests) => (
+    <NeuroProvider><OperationsWorkspace {...props} requests={requests} /></NeuroProvider>
+  );
+  const view = render(workspace(props.requests));
+  await userEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  view.rerender(workspace({ data, loading: false, error: "Remote page unavailable" }));
+  view.rerender(workspace({ data, loading: true, error: null }));
+  expect(load).toHaveBeenCalledTimes(1);
+  view.rerender(workspace({ data: [...data], loading: false, error: null }));
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+});
+
 it("locks the outer console stage at default desktop resolutions so only the inner request table scrolls", () => {
   const css = readFileSync(
     resolve(process.cwd(), "src/features/console/OperationsWorkspace.css"),

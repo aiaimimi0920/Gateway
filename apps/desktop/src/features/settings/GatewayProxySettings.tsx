@@ -6,15 +6,16 @@ import { useManagementSession } from "../../session/useManagementSession";
 import { gatewayProxyApi, type ProxyPolicy, type ProxySnapshot } from "./gatewayProxyApi";
 import { SettingRow } from "./SettingsControls";
 
-type ProxyEndpointDraft = { proto: "http" | "https" | "socks5"; host: string; port: string };
+type ProxyEndpointDraft = { proto: "http" | "https"; host: string; port: string };
+const PROXY_ADDRESS = /^(?:(https?):\/\/)?(\[[^\]\s]+\]|[^/:?#@\s[\]]+)(?::(\d{1,5}))?\/?$/i;
 
 function parseProxyDraft(url: string): ProxyEndpointDraft {
   const trimmed = url.trim();
   if (!trimmed) return { proto: "http", host: "", port: "" };
-  const match = trimmed.match(/^(?:(https?|socks5):\/\/)?([^/:?#]+)(?::(\d{0,5}))?\/?$/i);
+  const match = trimmed.match(PROXY_ADDRESS);
   if (match) {
     const scheme = match[1]?.toLowerCase();
-    const proto = scheme === "https" || scheme === "socks5" ? scheme : "http";
+    const proto = scheme === "https" ? "https" : "http";
     return { proto, host: match[2] ?? "", port: match[3] ?? "" };
   }
   return { proto: "http", host: trimmed, port: "" };
@@ -28,10 +29,17 @@ function buildProxyUrl(draft: ProxyEndpointDraft): string {
 }
 
 function validProxyDraft(draft: ProxyEndpointDraft): boolean {
-  if (!draft.host.trim()) return false;
-  if (!draft.port.trim()) return true;
-  const num = Number(draft.port);
-  return /^\d{1,5}$/.test(draft.port) && num >= 1 && num <= 65535;
+  const port = draft.port.trim();
+  if (port && (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)) return false;
+  const raw = buildProxyUrl(draft);
+  const match = raw.match(PROXY_ADDRESS);
+  if (!match || match[2] !== draft.host.trim()) return false;
+  try {
+    const url = new URL(raw);
+    return Boolean(url.hostname) && url.pathname === "/" && !url.search && !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 /** Controls the selected backend's egress using Loom's dropdown + seamless endpoint capsule. */
@@ -180,7 +188,6 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
             >
               <option value="http">http://</option>
               <option value="https">https://</option>
-              <option value="socks5">socks5://</option>
             </select>
             <input
               className="nt-ep-host"
@@ -193,14 +200,14 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
               disabled={disabled}
               onPaste={(event) => {
                 const text = event.clipboardData.getData("text").trim();
-                const pasted = text.match(/^(?:(https?|socks5):\/\/)?([^/:?#]+)(?::(\d{1,5}))?\/?$/i);
+                const pasted = text.match(PROXY_ADDRESS);
                 if (pasted) {
                   event.preventDefault();
                   const scheme = pasted[1]?.toLowerCase();
                   setError(false);
                   setLatency(null);
                   setEndpoint({
-                    proto: scheme === "https" || scheme === "socks5" ? scheme : endpoint.proto,
+                    proto: scheme === "https" ? "https" : scheme === "http" ? "http" : endpoint.proto,
                     host: pasted[2],
                     port: pasted[3] ?? endpoint.port,
                   });
@@ -210,23 +217,23 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
                 const raw = event.target.value;
                 setError(false);
                 setLatency(null);
-                const schemeOnly = raw.match(/^(https?|socks5):\/\/$/i);
+                const schemeOnly = raw.match(/^(https?):\/\/$/i);
                 if (schemeOnly) {
                   const scheme = schemeOnly[1].toLowerCase();
-                  setEndpoint({ ...endpoint, proto: scheme === "https" || scheme === "socks5" ? scheme : "http", host: "" });
+                  setEndpoint({ ...endpoint, proto: scheme === "https" ? "https" : "http", host: "" });
                   return;
                 }
-                const full = raw.trim().match(/^(https?|socks5):\/\/([^/:?#]+)(?::(\d{1,5}))?\/?$/i);
-                if (full) {
+                const full = raw.trim().match(PROXY_ADDRESS);
+                if (full?.[1]) {
                   const scheme = full[1].toLowerCase();
                   setEndpoint({
-                    proto: scheme === "https" || scheme === "socks5" ? scheme : "http",
+                    proto: scheme === "https" ? "https" : "http",
                     host: full[2],
                     port: full[3] ?? endpoint.port,
                   });
                   return;
                 }
-                if (raw.endsWith(":") && !/^(?:https?|socks5):$/i.test(raw)) {
+                if (raw.endsWith(":") && !/^https?:$/i.test(raw) && (!raw.startsWith("[") || raw.endsWith("]:"))) {
                   setEndpoint({ ...endpoint, host: raw.slice(0, -1) });
                   proxyPortRef.current?.focus();
                   return;

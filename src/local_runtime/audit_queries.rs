@@ -158,6 +158,8 @@ impl LocalRuntime {
         let (from, to) = validate_range(filters)?;
         let limit = filters.limit.unwrap_or(200).clamp(1, 1000);
         let clamped_offset = offset.min(MAX_AUDIT_OFFSET);
+        // A concurrent audit insert or retention pass must not change the page's total.
+        let mut snapshot = self.read_pool.begin().await.map_err(storage_error)?;
 
         let mut query =
             QueryBuilder::<Sqlite>::new("SELECT payload FROM request_audits WHERE 1 = 1");
@@ -169,29 +171,30 @@ impl LocalRuntime {
             .push_bind(clamped_offset as i64);
         let payloads: Vec<String> = query
             .build_query_scalar()
-            .fetch_all(&self.read_pool)
+            .fetch_all(&mut *snapshot)
             .await
             .map_err(storage_error)?;
+
+        // Skip the full COUNT(*) scan when page 0 already fits strictly below LIMIT.
+        let total = if clamped_offset == 0 && payloads.len() < limit {
+            payloads.len() as u64
+        } else {
+            let mut count_query =
+                QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM request_audits WHERE 1 = 1");
+            push_audit_filters(&mut count_query, filters, from, to);
+            let count: i64 = count_query
+                .build_query_scalar()
+                .fetch_one(&mut *snapshot)
+                .await
+                .map_err(storage_error)?;
+            count as u64
+        };
+        snapshot.commit().await.map_err(storage_error)?;
         let rows = payloads
             .iter()
             .map(|payload| decode(payload))
             .collect::<Result<Vec<_>, _>>()?;
-
-        // Skip the full COUNT(*) scan when page 0 already fits strictly below LIMIT.
-        if clamped_offset == 0 && rows.len() < limit {
-            let total = rows.len() as u64;
-            return Ok((rows, total));
-        }
-
-        let mut count_query =
-            QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM request_audits WHERE 1 = 1");
-        push_audit_filters(&mut count_query, filters, from, to);
-        let total: i64 = count_query
-            .build_query_scalar()
-            .fetch_one(&self.read_pool)
-            .await
-            .map_err(storage_error)?;
-        Ok((rows, u64::try_from(total.max(0)).unwrap_or(0)))
+        Ok((rows, total))
     }
 }
 
