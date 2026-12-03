@@ -276,7 +276,7 @@ impl LocalRuntime {
             .push_bind(filters.limit.unwrap_or(200).clamp(1, 1000) as i64);
         let rows: Vec<String> = query
             .build_query_scalar()
-            .fetch_all(&self.pool)
+            .fetch_all(&self.read_pool)
             .await
             .map_err(storage_error)?;
         rows.iter().map(|payload| decode(payload)).collect()

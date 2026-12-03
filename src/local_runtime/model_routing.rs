@@ -12,7 +12,7 @@ impl LocalRuntime {
         if candidates.is_empty() {
             return Ok(());
         }
-        let mut tx = self.pool.begin().await.map_err(super::storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(super::storage_error)?;
         let mut resolved_accounts: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut state_ids = Vec::with_capacity(candidates.len());

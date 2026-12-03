@@ -17,7 +17,7 @@ pub(crate) async fn pool_availability(
     let (available, observed): (i64, i64) = if enabled == 0 {
         (0, 0)
     } else if let Some(local) = &state.local_runtime {
-        local_counts(&local.pool, &provider.id, &refs).await?
+        local_counts(&local.read_pool, &provider.id, &refs).await?
     } else if let Some(pool) = &state.pg_pool {
         sqlx::query_as(r#"
 SELECT COUNT(*) FILTER (WHERE has_active AND NOT has_failure), COUNT(*) FROM (

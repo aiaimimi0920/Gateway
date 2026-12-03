@@ -65,7 +65,7 @@ pub(super) async fn load(
         sqlx::query_scalar("SELECT payload FROM refill_tasks WHERE id = ? AND expires > ?")
             .bind(id)
             .bind(now())
-            .fetch_optional(&db.pool)
+            .fetch_optional(&db.read_pool)
             .await
             .map_err(storage_error)?;
     payload.as_deref().map(decode).transpose()
@@ -80,7 +80,7 @@ pub(super) async fn outstanding(
     )
     .bind(provider)
     .bind(now())
-    .fetch_optional(&db.pool)
+    .fetch_optional(&db.read_pool)
     .await
     .map_err(storage_error)?;
     payload.as_deref().map(decode).transpose()
@@ -94,7 +94,7 @@ pub(super) async fn pending(db: &LocalRuntime, limit: usize) -> Result<Vec<Strin
     .bind(now())
     .bind(now())
     .bind(limit as i64)
-    .fetch_all(&db.pool)
+    .fetch_all(&db.read_pool)
     .await
     .map_err(storage_error)
 }
@@ -117,7 +117,7 @@ pub(super) async fn list(
     .bind(state.as_ref().and_then(serde_json::Value::as_str))
     .bind(state.as_ref().and_then(serde_json::Value::as_str))
     .bind(limit as i64)
-    .fetch_all(&db.pool)
+    .fetch_all(&db.read_pool)
     .await
     .map_err(storage_error)?;
     payloads
@@ -163,7 +163,7 @@ pub(super) async fn require(db: &LocalRuntime, id: &str, token: &str) -> Result<
     .bind(token)
     .bind(now())
     .bind(now())
-    .fetch_one(&db.pool)
+    .fetch_one(&db.read_pool)
     .await
     .map_err(storage_error)?;
     if valid == 1 {

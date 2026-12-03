@@ -114,7 +114,7 @@ impl LocalRuntime {
         &self,
         id: &str,
     ) -> Result<Option<crate::routing::smart::Order>, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         ensure_active(&key)?;
         let order = restrictions(key.metadata.as_ref())?.routing_order;
@@ -136,7 +136,7 @@ impl LocalRuntime {
         routes: &crate::routing::config::RouteConfigStore,
         admit: &(dyn Fn(&str, &str, &str) -> bool + Sync),
     ) -> Result<Vec<crate::routing::config::ModelInfo>, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         ensure_active(&key)?;
         let mut policy = restrictions(key.metadata.as_ref())?;
@@ -177,7 +177,7 @@ impl LocalRuntime {
         let payload: Option<(String, bool)> =
             sqlx::query_as("SELECT payload,EXISTS(SELECT 1 FROM local_access_key_secrets s WHERE s.key_id=k.id) FROM local_access_keys k WHERE token_hash = ?")
                 .bind(digest(token))
-                .fetch_optional(&self.pool)
+                .fetch_optional(&self.read_pool)
                 .await
                 .map_err(storage_error)?;
         let Some((payload, has_secret)) = payload else {
@@ -258,7 +258,7 @@ impl LocalRuntime {
         model: Option<&str>,
         candidates: &mut Vec<RouteCandidate>,
     ) -> Result<(Option<Vec<String>>, Option<serde_json::Value>), GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         ensure_active(&key)?;
         let mut policy = restrictions(key.metadata.as_ref())?;

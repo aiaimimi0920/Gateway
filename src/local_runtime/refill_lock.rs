@@ -12,7 +12,7 @@ impl LocalRuntime {
         )
         .bind(now)
         .bind(now)
-        .fetch_all(&self.pool)
+        .fetch_all(&self.read_pool)
         .await
         .map_err(super::storage_error)?;
         for id in ids {

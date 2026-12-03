@@ -34,6 +34,47 @@ pub(super) async fn setup() -> (std::path::PathBuf, LocalRuntime) {
 }
 
 #[tokio::test]
+async fn zero_deduction_admission_does_not_wait_for_a_writer_or_touch_updated_at() {
+    let (root, db) = setup().await;
+    let key = db.save_access_key(None, input()).await.unwrap();
+    let before = db.access_balance(&key.id).await.unwrap().unwrap();
+    let writer = db.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    let store = crate::access_balance::AccessBalanceStore::Sqlite(&db);
+    let decision = tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        store.reserve(&key.id, 42),
+    )
+    .await
+    .expect("unlimited admission waited for write connection")
+    .unwrap();
+    assert!(decision.allowed);
+    assert_eq!(decision.pre_deduct_amount, 0);
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        store.refund(&key.id, 0).await.unwrap();
+        store.settle(&key.id, 0, 42).await.unwrap();
+    })
+    .await
+    .expect("zero-delta finalize waited for write connection");
+    writer.rollback().await.unwrap();
+    assert_eq!(
+        db.access_balance(&key.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .updated_at,
+        before.updated_at
+    );
+    assert!(
+        sqlx::query("UPDATE local_balance_accounts SET payload=payload WHERE 0")
+            .execute(&db.read_pool)
+            .await
+            .is_err()
+    );
+    db.close().await;
+    crate::local_runtime::test_support::remove_test_root(&root).await;
+}
+
+#[tokio::test]
 async fn local_keys_responses_scope_only_admits_exact_lifecycle_methods() {
     let (root, db) = setup().await;
     let mut input = input();

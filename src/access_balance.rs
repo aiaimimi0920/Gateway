@@ -72,6 +72,11 @@ impl<'a> AccessBalanceStore<'a> {
         id: &str,
         estimate: u64,
     ) -> Result<AccessBalanceDecision, GatewayError> {
+        if let Self::Sqlite(local) = self {
+            if let Some(decision) = local.readonly_reserve(id, estimate).await? {
+                return Ok(decision);
+            }
+        }
         self.mutate(id, Mutation::Reserve, |current| {
             let mut balance = current.ok_or_else(uninitialized)?;
             let decision = policy::reserve(&mut balance, estimate)?;
@@ -83,7 +88,7 @@ impl<'a> AccessBalanceStore<'a> {
 
     pub async fn refund(&self, id: &str, reserved: u64) -> Result<(), GatewayError> {
         if reserved == 0 {
-            return Ok(());
+            return self.validate_zero_finalize(id).await;
         }
         self.mutate(id, Mutation::Finalize, |current| {
             let mut balance = current.ok_or_else(uninitialized)?;
@@ -95,7 +100,7 @@ impl<'a> AccessBalanceStore<'a> {
 
     pub async fn settle(&self, id: &str, reserved: u64, actual: u64) -> Result<(), GatewayError> {
         if reserved == 0 {
-            return Ok(());
+            return self.validate_zero_finalize(id).await;
         }
         self.mutate(id, Mutation::Finalize, |current| {
             let mut balance = current.ok_or_else(uninitialized)?;
@@ -103,6 +108,20 @@ impl<'a> AccessBalanceStore<'a> {
             Ok((balance, (), -1))
         })
         .await
+    }
+
+    // No reservation to consume. A real nonzero hold must instead settle under the
+    // writer even after the issuing key is revoked, rotated or deleted.
+    async fn validate_zero_finalize(&self, id: &str) -> Result<(), GatewayError> {
+        if let Self::Sqlite(local) = self {
+            if let Some(decision) = local.readonly_reserve(id, 0).await? {
+                if !decision.allowed {
+                    return Err(GatewayError::quota_exceeded("Access balance is not active")
+                        .with_code(decision.reason.as_deref().unwrap_or("balance_not_allowed")));
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn mutate<T, F>(

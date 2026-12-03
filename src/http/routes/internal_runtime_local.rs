@@ -9,7 +9,10 @@ pub(super) async fn probe(
     let (sqlite, objects) = tokio::join!(
         bounded_readiness_outcome_at(deadline, async {
             ReadinessProbeOutcome {
-                ready: sqlx::query("SELECT 1").execute(&runtime.pool).await.is_ok(),
+                ready: sqlx::query("SELECT 1")
+                    .execute(&runtime.read_pool)
+                    .await
+                    .is_ok(),
                 timed_out: false,
             }
         }),

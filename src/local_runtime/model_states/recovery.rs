@@ -10,7 +10,7 @@ impl LocalRuntime {
         mut identity: RecordCredentialModelSuccessInput,
     ) -> Result<ModelHealthSnapshot, GatewayError> {
         // Pin the alias and row read to one SQLite snapshot, including rename races.
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         identity.provider_account_id =
             super::super::model_identity::resolve(&mut tx, &identity.provider_account_id).await?;
         let version: Option<String> =

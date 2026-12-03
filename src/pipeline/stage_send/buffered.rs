@@ -222,6 +222,11 @@ pub(super) async fn send(
 
         match result {
             Ok(mut json_resp) => {
+                crate::pipeline::perf::record(
+                    crate::pipeline::perf::Stage::Content,
+                    ctx.started_at,
+                );
+                crate::pipeline::perf::record(crate::pipeline::perf::Stage::Eof, ctx.started_at);
                 let declaration =
                     crate::protocol::model_declaration::ModelDeclaration::from_body(&json_resp);
                 model_observation::buffered(ctx, candidate, &model, declaration.as_ref());
@@ -412,6 +417,8 @@ pub(super) async fn send(
 
     match result {
         Ok(mut canonical_resp) => {
+            crate::pipeline::perf::record(crate::pipeline::perf::Stage::Content, ctx.started_at);
+            crate::pipeline::perf::record(crate::pipeline::perf::Stage::Eof, ctx.started_at);
             model_observation::buffered(
                 ctx,
                 candidate,

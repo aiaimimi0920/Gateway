@@ -404,8 +404,10 @@ impl UpstreamClient {
 
         let pending =
             self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?;
-        let response =
-            crate::upstream::kiro_oauth_runtime::receive_response(payload, pending.send().await)?;
+        let response = crate::upstream::kiro_oauth_runtime::receive_response(
+            payload,
+            crate::pipeline::perf::receive(pending.send()).await,
+        )?;
 
         if !response.status().is_success() {
             return Err(crate::upstream::response_error::classify_response_error(

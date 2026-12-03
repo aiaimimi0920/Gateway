@@ -1,6 +1,33 @@
 //! Recheck hard admission before reservation and again through the attempt gate before send.
 use super::*;
 
+pub(super) async fn acquire(
+    ctx: &PipelineContext,
+    state: &Arc<AppState>,
+    candidate: &crate::routing::candidate::RouteCandidate,
+    controller: &Arc<crate::concurrency::aimd::AimdController>,
+) -> Result<crate::concurrency::aimd::ConcurrencyPermit, GatewayError> {
+    let _timer = crate::pipeline::perf::span(crate::pipeline::perf::Stage::Permit);
+    let account = recovery_wait::cancellable(
+        ctx.caller_cancel.clone(),
+        ctx.request_budget.clone(),
+        state,
+        state
+            .lifecycle
+            .account_concurrency
+            .acquire(state, candidate),
+    )
+    .await??;
+    let permit = recovery_wait::cancellable(
+        ctx.caller_cancel.clone(),
+        ctx.request_budget.clone(),
+        state,
+        controller.acquire(),
+    )
+    .await?;
+    Ok(permit.with_optional_guard(account))
+}
+
 pub(super) fn record_rejection(
     ctx: &mut PipelineContext,
     candidate: &crate::routing::candidate::RouteCandidate,
@@ -107,6 +134,7 @@ pub(super) async fn record_running(
     model: &str,
 ) {
     // OAuth and quota preparation may still reject. Publish the exact identity
+    let _timer = crate::pipeline::perf::span(crate::pipeline::perf::Stage::Audit);
     // through actual-attempt finalization, not a persistent zero-send attribution.
     if crate::protocol::sap_aicore::owns_payload(payload)
         || stage_rate_limit::quota_send::guarded(payload)

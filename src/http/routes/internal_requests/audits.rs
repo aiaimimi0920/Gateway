@@ -364,7 +364,7 @@ async fn load_settled_cash_costs(
         separated.push_unseparated(")");
         let Ok(records) = builder
             .build_query_as::<(String, String)>()
-            .fetch_all(&local.pool)
+            .fetch_all(&local.read_pool)
             .await
         else {
             return std::collections::HashMap::new();

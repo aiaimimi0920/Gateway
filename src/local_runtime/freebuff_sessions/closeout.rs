@@ -36,7 +36,7 @@ impl SessionRecovery {
             // Check the local preimage before the irreversible request, without holding a writer tx.
             let current: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_freebuff_session_claims WHERE binding=? AND attempt_id=? AND sealed=?)")
                 .bind(&self.binding).bind(self.claim.attempt_id()).bind(&self.sealed)
-                .fetch_one(&self.runtime.pool).await.map_err(storage_error)?;
+                .fetch_one(&self.runtime.read_pool).await.map_err(storage_error)?;
             if !current {return Err(changed());}
             let reply = requests.end(&self.claim, budget).await.map_err(end_error)?;
             let receipt = SessionEndReceipt::parse(reply, &self.claim).map_err(end_error)?;
@@ -104,7 +104,7 @@ impl LocalRuntime {
         let binding = binding(provider, credential);
         let attempt = attempt.to_string();
         let row: Option<(String, String)> = sqlx::query_as("SELECT CASE WHEN length(claim_sealed)<=8192 THEN claim_sealed ELSE '' END, CASE WHEN length(receipt_sealed)<=8192 THEN receipt_sealed ELSE '' END FROM local_freebuff_session_closeouts WHERE binding=? AND attempt_id=?")
-            .bind(&binding).bind(&attempt).fetch_optional(&self.pool).await.map_err(storage_error)?;
+            .bind(&binding).bind(&attempt).fetch_optional(&self.read_pool).await.map_err(storage_error)?;
         let Some((claim_sealed, receipt_sealed)) = row else {
             return Ok(None);
         };

@@ -32,6 +32,7 @@ mod cpa_scope;
 mod cursor_remote_identity;
 mod fallback_authorization;
 mod lifecycle;
+pub(crate) mod perf;
 pub mod request_budget;
 mod route_health_cache;
 mod runtime_storage;

@@ -24,6 +24,32 @@ fn assert_capacity(controller: &Arc<AimdController>) {
     drop(permits);
 }
 
+#[tokio::test]
+async fn queued_waiters_cannot_borrow_shrinking_capacity() {
+    let c = controller();
+    let mut held: Vec<_> = (0..16).map(|_| c.try_acquire().unwrap()).collect();
+    let mut first = Box::pin(c.acquire());
+    let mut second = Box::pin(c.acquire());
+    assert!(futures::poll!(&mut first).is_pending());
+    assert!(futures::poll!(&mut second).is_pending());
+    c.on_failure(FailureKind::RateLimited);
+    for remaining in (8..16).rev() {
+        drop(held.pop().unwrap());
+        assert_eq!(c.snapshot().active_count, remaining);
+        assert!(futures::poll!(&mut first).is_pending());
+    }
+    drop(held.pop().unwrap());
+    let acquired = futures::poll!(&mut first);
+    assert!(acquired.is_ready());
+    assert!(futures::poll!(&mut second).is_pending());
+    c.on_success();
+    let next = futures::poll!(&mut second);
+    assert!(next.is_ready());
+    drop((next, acquired, held));
+    assert_eq!(c.snapshot().current_limit, 9);
+    assert_capacity(&c);
+}
+
 #[test]
 fn simultaneous_failures_and_mixed_feedback_preserve_actual_capacity() {
     for mixed in [false, true] {

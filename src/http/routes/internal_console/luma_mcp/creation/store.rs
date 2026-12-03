@@ -185,7 +185,7 @@ pub(super) async fn load(
 }
 async fn read_local(local: &LocalRuntime, id: &str) -> Result<Task, GatewayError> {
     let raw: Option<String> = sqlx::query_scalar("SELECT json_extract(payload, '$.routeTrace.lumaMcpCreation') FROM request_audits WHERE id = ?")
-        .bind(id).fetch_optional(&local.pool).await.map_err(storage)?;
+        .bind(id).fetch_optional(&local.read_pool).await.map_err(storage)?;
     serde_json::from_str(&raw.ok_or_else(invalid)?).map_err(|_| invalid())
 }
 

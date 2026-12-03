@@ -211,7 +211,7 @@ impl LocalRuntime {
         enabled()?;
         let binding = binding(provider, credential);
         let guard = lock::acquire(self, &binding).await?;
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let row = load(
             &mut tx,
             &self.secret_seal,

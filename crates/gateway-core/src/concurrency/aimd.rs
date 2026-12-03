@@ -267,10 +267,15 @@ impl AimdController {
 
     /// Called by `ConcurrencyPermit` on drop to decrement the active count
     /// and reconcile any pending withheld permits.
-    pub fn on_permit_dropped(&self) {
+    fn return_permit(&self, permit: OwnedSemaphorePermit) {
+        let mut pool = self.withheld.lock();
         self.active_count.fetch_sub(1, Ordering::Relaxed);
-        // A slot just became free — try to absorb it if still pending.
-        self.reconcile_withheld();
+        if pool.pending > 0 {
+            pool.pending -= 1;
+            pool.held.push(permit);
+        } else {
+            drop(permit);
+        }
     }
 }
 
@@ -317,12 +322,8 @@ impl Drop for ConcurrencyPermit {
         while let Some(guard) = self.attached_guards.pop() {
             drop(guard);
         }
-        // Release the semaphore permit first so the slot becomes available.
-        drop(self._permit.take());
-        // Then notify the controller (may absorb the permit into withheld pool
-        // via reconcile_withheld, but the drop above already happened, so the
-        // semaphore count is incremented before reconcile runs).
-        self.controller.on_permit_dropped();
+        // Never publish capacity earmarked for a shrink to the FIFO wait queue.
+        self.controller.return_permit(self._permit.take().unwrap());
     }
 }
 

@@ -21,6 +21,13 @@ use crate::{
 /// No authentication required (same as /healthz).
 pub async fn handle_metrics(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mut output = global_gateway_metrics().render_prometheus();
+    crate::pipeline::perf::render(&mut output);
+    if crate::pipeline::perf::enabled() {
+        output.push_str(&format!(
+            "gateway_perf_recovery_slots {}\n",
+            state.lifecycle.request_waiters.retained_slots()
+        ));
+    }
 
     // -- AIMD concurrency metrics per provider --------------------------------
     let snapshots = state.concurrency_registry.snapshot_all();

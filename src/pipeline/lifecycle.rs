@@ -44,7 +44,10 @@ pub(super) async fn run(
     mut ctx: PipelineContext,
     state: &Arc<AppState>,
 ) -> Result<PipelineOutput, GatewayError> {
-    if let Err(error) = stage_auth::run(&mut ctx, state).await {
+    let auth = super::perf::span(super::perf::Stage::Auth);
+    let authenticated = stage_auth::run(&mut ctx, state).await;
+    drop(auth);
+    if let Err(error) = authenticated {
         stage_finalize::run_failure(&error, &ctx, state).await;
         return Err(error);
     }
@@ -69,7 +72,14 @@ pub(super) async fn run(
     }
     let state = owner.state.clone();
     // No spawn here: dropping the caller must drop the actual HTTP/body/generation owner first.
-    let output = Box::pin(cpa_scope::send(owner.ctx.as_mut().unwrap(), &state)).await;
+    let ctx = owner.ctx.as_mut().unwrap();
+    let start = ctx.started_at;
+    let sending = Box::pin(cpa_scope::send(ctx, &state));
+    let output = if super::perf::enabled() {
+        super::perf::ORIGIN.scope(start, sending).await
+    } else {
+        sending.await
+    };
     // No await may separate an SSE output from handoff, or stream and Owner could both refund.
     owner.finish(output).await
 }
@@ -139,6 +149,7 @@ impl Owner {
         let stage_fut = async {
             match stage {
                 Stage::Audit => {
+                    let _timer = super::perf::span(super::perf::Stage::Audit);
                     stage_finalize::begin_request_audit(ctx, &state).await;
                     Ok(())
                 }
@@ -230,6 +241,7 @@ impl Owner {
         tokio::spawn(async move {
             #[cfg(test)]
             hooks.terminal().await;
+            let _timer = super::perf::span(super::perf::Stage::Finalize);
             let result = match result {
                 Ok(PipelineOutput::Json(body)) => {
                     stage_finalize::run(Some(&body), &ctx, &state).await;
