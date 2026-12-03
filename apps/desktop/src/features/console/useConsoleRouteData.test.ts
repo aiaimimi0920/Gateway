@@ -19,6 +19,21 @@ function setup() {
   return { api, invalidate, ...hook };
 }
 
+it("shares the fallback and event route read, but rechecks draft safety at publication", async () => {
+  const h = setup();
+  const snapshot = await h.api.getRouteConfig("fixture");
+  const pending = deferred();
+  vi.mocked(h.api.getRouteConfig).mockClear().mockReturnValueOnce(pending.promise);
+  let allowed = true;
+  const fallback = h.result.current.readRouteConfig();
+  let event!: Promise<void>;
+  await act(async () => { event = h.result.current.refreshWhen(() => allowed); await Promise.resolve(); });
+  expect(h.api.getRouteConfig).toHaveBeenCalledTimes(1);
+  allowed = false;
+  await act(async () => { pending.resolve(snapshot); await Promise.all([event, fallback]); });
+  expect(h.result.current.routeConfig).toBeNull();
+});
+
 it("does not publish an old route snapshot after logout", async () => {
   const h = setup();
   const snapshot = await h.api.getRouteConfig("fixture");

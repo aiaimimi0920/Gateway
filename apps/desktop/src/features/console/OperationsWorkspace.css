@@ -275,6 +275,7 @@
 .nt-operations .nt-operations-table--requests :is(th, td) { padding: 4px 8px; }
 .nt-operations .nt-operations-table--requests thead th { height: 29px; background: var(--n-panel); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .nt-operations .nt-operations-table--requests td { height: 31px; }
+.nt-request-ledger-row .nt-request-cell-truncate { content-visibility: auto; contain-intrinsic-block-size: auto 1.4em; }
 .nt-operations .nt-operations-table--requests :is(th, td).nt-request-cell-num { text-align: right; font-variant-numeric: tabular-nums; }
 .nt-operations .nt-operations-table--requests :is(th, td).nt-request-cell-status { text-align: right; padding-right: 14px; }
 @container (max-width: 680px) { .nt-operations .nt-operations-table--requests .n-table { min-width: 680px; } }

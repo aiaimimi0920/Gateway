@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { ConsoleApi } from "../../api/console";
 import type { ConsoleRouteConfigResponse } from "../../api/contracts";
 import { useBackgroundDiscoverySync } from "./useBackgroundDiscoverySync";
+import { useConsoleEventSync } from "./useConsoleEventSync";
+import type { ConsoleEventStreamOptions } from "../../api/console";
 import { useProviderCatalogEditor } from "./useProviderCatalogEditor";
 import { useCredentialDialogEditor } from "./useCredentialDialogEditor";
 
@@ -85,11 +87,10 @@ it("refreshes immediately when subscribeToConsoleEvents emits a console event an
   const result = config("complete");
   const getRouteConfig = vi.fn().mockResolvedValue(result);
   const setRouteConfig = vi.fn();
-  let onEvent!: (event: { id: string; kind: string; timestamp: string; data: Record<string, unknown> }) => void;
-  let streamSignal: AbortSignal | undefined;
-  const subscribeToConsoleEvents = vi.fn(async (_token: string, options: { onEvent: typeof onEvent; signal?: AbortSignal }) => {
-    onEvent = options.onEvent;
-    streamSignal = options.signal;
+  let stream!: ConsoleEventStreamOptions;
+  const subscribeToConsoleEvents = vi.fn((_token: string, options: ConsoleEventStreamOptions) => {
+    stream = options;
+    return new Promise<void>(resolve => options.signal?.addEventListener("abort", () => resolve()));
   });
   const props = {
     api: { getRouteConfig, subscribeToConsoleEvents } as unknown as ConsoleApi,
@@ -99,17 +100,28 @@ it("refreshes immediately when subscribeToConsoleEvents emits a console event an
     blocked: false,
     setRouteConfig,
   };
-  const hook = renderHook(() => useBackgroundDiscoverySync(props));
+  const hook = renderHook(() => {
+    const connected = useConsoleEventSync({ ...props, discoveryPending: true, activeWorkspace: "accounts",
+      refreshRouteData: async () => setRouteConfig(await getRouteConfig()) });
+    useBackgroundDiscoverySync({ ...props, connected });
+  });
   expect(subscribeToConsoleEvents).toHaveBeenCalledTimes(1);
+  act(() => stream.onOpen?.());
   await act(async () => {
-    onEvent({ id: "1", kind: "heartbeat", timestamp: "2026-11-26T00:00:00Z", data: {} });
+    stream.onEvent({ id: "1", kind: "heartbeat", timestamp: "2026-11-26T00:00:00Z", data: {} });
+    await vi.advanceTimersByTimeAsync(6000);
   });
-  expect(getRouteConfig).not.toHaveBeenCalled();
+  expect(getRouteConfig).toHaveBeenCalledTimes(1); // first open closes the fetch/subscribe race
   await act(async () => {
-    onEvent({ id: "2", kind: "route_config.updated", timestamp: "2026-11-26T00:00:01Z", data: {} });
+    stream.onEvent({ id: "2", kind: "route_config.updated", timestamp: "2026-11-26T00:00:01Z", data: {} });
+    await vi.advanceTimersByTimeAsync(250);
   });
-  expect(getRouteConfig).toHaveBeenCalledTimes(1);
+  expect(getRouteConfig).toHaveBeenCalledTimes(2);
   expect(setRouteConfig).toHaveBeenCalledWith(result);
+  act(() => stream.onError?.(new Error("offline")));
+  await act(() => vi.advanceTimersByTimeAsync(3000));
+  expect(getRouteConfig).toHaveBeenCalledTimes(3);
+  expect(subscribeToConsoleEvents).toHaveBeenCalledTimes(1);
   hook.unmount();
-  expect(streamSignal?.aborted).toBe(true);
+  expect(stream.signal?.aborted).toBe(true);
 });

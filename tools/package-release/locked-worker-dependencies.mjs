@@ -77,6 +77,14 @@ async function productionGraph(source, packages, roots) {
   return selected;
 }
 
+function isNonRuntimeFile(name) {
+  if (/^(license|notice)/i.test(name)) return false;
+  if (/^(?:\.npmignore$|\.eslintrc|tsconfig.*\.json$)/i.test(name)) return true;
+  if (/(?:\.d\.(?:ts|mts|cts)|\.map|\.tsbuildinfo)$/i.test(name)) return true;
+  // Don't discard a runtime module merely because its name begins with README.
+  return /^(?:changelog|history|readme)/i.test(name) && !/\.(?:js|mjs|cjs|json|wasm|node)$/i.test(name);
+}
+
 async function copyPackage(source, destination, budget, depth = 0) {
   assert.ok(depth < 128 && ++budget.entries <= 200_000, "worker runtime tree exceeds package limits");
   const info = await lstat(source);
@@ -91,6 +99,13 @@ async function copyPackage(source, destination, budget, depth = 0) {
     }
   } else {
     assert.ok(info.isFile(), "worker runtime contains a non-regular file");
+    // Reject links/special entries before filtering. Keep runtime lookalikes
+    // (e.g. README.js) and license/notice files regardless of their suffix.
+    if (isNonRuntimeFile(path.basename(source))) {
+      budget.prunedFiles++;
+      budget.prunedBytes += info.size;
+      return;
+    }
     await copyFile(source, destination, constants.COPYFILE_EXCL);
   }
 }
@@ -112,7 +127,7 @@ export async function packageLockedWorkerDependencies(source, destination) {
     assert.equal(lock.packages[`node_modules/${name}`]?.version, version, "worker production roots must be exact locked versions");
   }
   const graph = await productionGraph(source, lock.packages, manifest);
-  const budget = { entries: 0 };
+  const budget = { entries: 0, prunedFiles: 0, prunedBytes: 0 };
   for (const [key, installedPath] of graph) {
     await ownedPath(destination, path.posix.dirname(key), true);
     await mkdir(path.dirname(path.join(destination, key)), { recursive: true });
@@ -121,6 +136,6 @@ export async function packageLockedWorkerDependencies(source, destination) {
     await ownedPath(destination, path.posix.dirname(key));
     await copyPackage(installedPath, path.join(destination, key), budget);
   }
-  process.stdout.write(`[gateway-package] copied ${graph.size} locked production worker packages\n`);
+  process.stdout.write(`[gateway-package] copied ${graph.size} locked production worker packages; pruned ${budget.prunedFiles} files (${budget.prunedBytes} bytes)\n`);
   return true;
 }

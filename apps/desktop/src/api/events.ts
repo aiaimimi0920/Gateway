@@ -21,6 +21,7 @@ export type ConsoleEventSubscription = {
   onEvent: (event: ConsoleEvent) => void;
   signal?: AbortSignal;
   onError?: (error: unknown) => void;
+  onOpen?: () => void;
   onAuthenticationFailure?: (status: 401 | 403) => void;
 };
 
@@ -80,6 +81,7 @@ export function subscribeToConsoleEvents(
       if (response.ok) {
         const contentType = response.headers.get("content-type") ?? "";
         if (contentType.toLowerCase().startsWith("text/event-stream")) {
+          subscription.onOpen?.();
           return;
         }
         throw new GatewayResponseValidationError("/events/stream", [

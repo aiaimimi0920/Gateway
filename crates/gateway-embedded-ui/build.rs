@@ -149,6 +149,31 @@ fn main() {
     }
     write_embedded_ui_source(&out_dir, &snapshot_root)
         .unwrap_or_else(|err| panic!("failed to configure embedded web UI snapshot: {err}"));
+    // A new Cargo build-dependency edge would change the frozen workspace lock.
+    // Use the web toolchain's built-in encoder, not a runtime codec or npm install.
+    let compressor = manifest_dir.join("compress-snapshot.mjs");
+    println!("cargo:rerun-if-changed={}", compressor.display());
+    let compressed = out_dir.join("gateway-web-ui-br-snapshot");
+    let result = Command::new("node")
+        .arg(compressor)
+        .arg(&snapshot_root)
+        .arg(&compressed)
+        .output()
+        .expect("start Brotli snapshot encoder");
+    assert!(
+        result.status.success(),
+        "Brotli encoder: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let keys: Vec<String> = serde_json::from_slice(&result.stdout).expect("Brotli asset list");
+    let mut lookup =
+        String::from("pub fn brotli_asset(path: &str) -> Option<&'static [u8]> { match path {\n");
+    for key in keys {
+        let file = compressed.join(format!("{key}.br"));
+        lookup.push_str(&format!("{key:?} => Some(include_bytes!({file:?})),\n"));
+    }
+    lookup.push_str("_ => None } }\n");
+    fs::write(out_dir.join("gateway_brotli.rs"), lookup).expect("write Brotli asset lookup");
     println!(
         "{}",
         snapshot_rustc_env_directive(&snapshot_root)
