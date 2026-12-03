@@ -47,7 +47,10 @@ export function requestOrigin(row: ConsoleRequestAudit): RequestOrigin {
     });
   const providerId = text(selected.providerAccountId) ?? row.providerAccountId;
   const provider =
-    text(selected.providerLabel) ?? text(selected.label) ?? providerId;
+    text(selected.providerLabel) ??
+    text(selected.label) ??
+    text(trace.providerLabel) ??
+    providerId;
   const attemptCount =
     typeof trace.routeAttemptCount === "number" &&
     Number.isFinite(trace.routeAttemptCount)

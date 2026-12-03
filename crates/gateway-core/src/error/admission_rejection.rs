@@ -7,6 +7,8 @@ pub fn is_account_balance_rejection(status: u16, message: &str) -> bool {
     // Amounts and the optional request-id suffix vary between requests.
     matches!(status, 402 | 403)
         && (message.eq_ignore_ascii_case("Insufficient account balance")
+            || message.eq_ignore_ascii_case("insufficient dedicated balance for this group")
+            || message.eq_ignore_ascii_case("insufficient balance for this group")
             || message
                 .strip_prefix("预扣费额度失败")
                 .is_some_and(|details| {
@@ -60,6 +62,26 @@ mod tests {
         let error = super::super::classify_upstream_error(403, IP_BLOCK, None);
         assert_eq!(error.message, IP_BLOCK);
         assert!(is_explicit_admission_rejection(&error));
+    }
+
+    #[test]
+    fn group_dedicated_balance_403_and_cloudflare_52x_classify_for_fallback() {
+        let balance_err = super::super::classify_upstream_error(
+            403,
+            r#"{"error":{"message":"insufficient dedicated balance for this group","type":"new_api_error"}}"#,
+            Some("xingchi-api"),
+        );
+        assert_eq!(balance_err.kind, super::super::ErrorKind::InsufficientQuota);
+        assert!(!balance_err.retryable);
+        assert!(balance_err.should_fallback());
+        assert!(is_explicit_admission_rejection(&balance_err));
+
+        for status in 520..=524 {
+            let cf_err =
+                super::super::classify_upstream_error(status, "error code: 524", Some("relay"));
+            assert_eq!(cf_err.kind, super::super::ErrorKind::ServerError);
+            assert!(cf_err.should_fallback());
+        }
     }
 }
 

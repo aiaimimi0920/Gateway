@@ -9,7 +9,7 @@ pub(super) fn kind_from_http_status(status: u16) -> Option<ErrorKind> {
         401 | 403 => Some(ErrorKind::Authentication),
         404 => Some(ErrorKind::ModelNotFound),
         429 => Some(ErrorKind::RateLimit),
-        500 | 502 | 503 => Some(ErrorKind::ServerError),
+        500 | 502 | 503 | 520..=524 => Some(ErrorKind::ServerError),
         504 => Some(ErrorKind::Timeout),
         _ => None,
     }

@@ -112,6 +112,40 @@ impl Completion {
         Ok(Some(payload))
     }
 
+    /// Zero-DOM-allocation streaming fast path for `CompletionStream`.
+    /// Validates full JSON syntax on every SSE frame while materializing a heap
+    /// `serde_json::Value` only on terminal or error frames.
+    pub(super) fn observe_streaming(&mut self, frame: &SseFrame) -> Result<(), CompletionError> {
+        if frame.data.is_empty() {
+            return Ok(());
+        }
+        if frame.data == "[DONE]" {
+            return self.finish();
+        }
+        let probe = probe_stream_frame(&frame.data)?;
+        let payload_type = probe.kind.as_deref();
+        let event_type = frame
+            .event_name
+            .as_deref()
+            .or(payload_type)
+            .unwrap_or_default();
+        if frame.event_name.is_some() && payload_type.is_some_and(|kind| kind != event_type) {
+            return Err(CompletionError::InvalidEvent);
+        }
+        if matches!(
+            event_type,
+            "error"
+                | "response.failed"
+                | "response.cancelled"
+                | "response.completed"
+                | "response.incomplete"
+        ) || probe.has_non_null_error
+        {
+            return self.observe(frame).map(|_| ());
+        }
+        Ok(())
+    }
+
     pub(super) fn finish(&self) -> Result<(), CompletionError> {
         if self.completed {
             Ok(())
@@ -158,4 +192,234 @@ fn upstream_failure(payload: &Value) -> CompletionError {
         ) => "Responses upstream stream failed (content_filter).",
         _ => "Responses upstream stream failed before completion.",
     })
+}
+
+struct StreamFrameProbe<'a> {
+    kind: Option<std::borrow::Cow<'a, str>>,
+    has_non_null_error: bool,
+}
+
+enum OptionalStringField<'a> {
+    Str(std::borrow::Cow<'a, str>),
+    NonString,
+}
+
+impl<'de> serde::Deserialize<'de> for OptionalStringField<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = OptionalStringField<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_borrowed_str<E: serde::de::Error>(
+                self,
+                v: &'de str,
+            ) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::Str(std::borrow::Cow::Borrowed(v)))
+            }
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::Str(std::borrow::Cow::Owned(
+                    v.to_owned(),
+                )))
+            }
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::Str(std::borrow::Cow::Owned(v)))
+            }
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(OptionalStringField::NonString)
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(OptionalStringField::NonString)
+            }
+        }
+        deserializer.deserialize_any(V)
+    }
+}
+
+struct NonNullJsonFlag(bool);
+
+impl<'de> serde::Deserialize<'de> for NonNullJsonFlag {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let opt = Option::<serde::de::IgnoredAny>::deserialize(deserializer)?;
+        Ok(NonNullJsonFlag(opt.is_some()))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for StreamFrameProbe<'de> {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ProbeVisitor;
+        impl<'de> serde::de::Visitor<'de> for ProbeVisitor {
+            type Value = StreamFrameProbe<'de>;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("any valid JSON frame")
+            }
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_none<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(StreamFrameProbe {
+                    kind: None,
+                    has_non_null_error: false,
+                })
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut kind = None;
+                let mut has_non_null_error = false;
+                while let Some(key) = map.next_key::<std::borrow::Cow<'de, str>>()? {
+                    match key.as_ref() {
+                        "type" => {
+                            kind = match map.next_value::<OptionalStringField<'de>>()? {
+                                OptionalStringField::Str(s) => Some(s),
+                                OptionalStringField::NonString => None,
+                            };
+                        }
+                        "error" => {
+                            has_non_null_error = map.next_value::<NonNullJsonFlag>()?.0;
+                        }
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(StreamFrameProbe {
+                    kind,
+                    has_non_null_error,
+                })
+            }
+        }
+        deserializer.deserialize_any(ProbeVisitor)
+    }
+}
+
+fn probe_stream_frame(raw: &str) -> Result<StreamFrameProbe<'_>, CompletionError> {
+    serde_json::from_str::<StreamFrameProbe<'_>>(raw).map_err(|_| CompletionError::InvalidEvent)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn observe_streaming_matches_full_value_semantics_on_delta_conflict_and_terminal_frames() {
+        let mut completion = Completion::default();
+        let delta = SseFrame {
+            event_name: Some("response.output_text.delta".to_owned()),
+            data: r#"{"type":"response.output_text.delta","delta":"hello","error":null}"#
+                .to_owned(),
+        };
+        assert!(completion.observe_streaming(&delta).is_ok());
+        assert!(completion.finish().is_err());
+
+        let conflict = SseFrame {
+            event_name: Some("response.output_text.delta".to_owned()),
+            data: r#"{"type":"response.completed","response":{"status":"completed"}}"#.to_owned(),
+        };
+        assert!(matches!(
+            completion.observe_streaming(&conflict),
+            Err(CompletionError::InvalidEvent)
+        ));
+
+        let malformed = SseFrame {
+            event_name: None,
+            data: r#"{"type":"response.output_text.delta","delta":"unterminated"#.to_owned(),
+        };
+        assert!(matches!(
+            completion.observe_streaming(&malformed),
+            Err(CompletionError::InvalidEvent)
+        ));
+
+        let embedded_err = SseFrame {
+            event_name: Some("response.in_progress".to_owned()),
+            data: r#"{"type":"response.in_progress","error":{"code":"rate_limit_exceeded"}}"#
+                .to_owned(),
+        };
+        assert!(matches!(
+            completion.observe_streaming(&embedded_err),
+            Err(CompletionError::Upstream(_))
+        ));
+
+        let done_event = SseFrame {
+            event_name: Some("response.completed".to_owned()),
+            data: r#"{"type":"response.completed","response":{"id":"r1","status":"completed"}}"#
+                .to_owned(),
+        };
+        assert!(completion.observe_streaming(&done_event).is_ok());
+        assert!(completion.finish().is_ok());
+    }
 }

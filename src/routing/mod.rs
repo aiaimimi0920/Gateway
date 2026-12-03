@@ -1,6 +1,7 @@
 pub(crate) mod admission;
 pub(crate) mod call_flow;
 pub mod candidate;
+pub(crate) mod capability_memo;
 pub mod config;
 pub mod credential_routing;
 pub mod latency;

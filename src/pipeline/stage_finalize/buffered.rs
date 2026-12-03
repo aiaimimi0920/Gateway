@@ -135,6 +135,11 @@ async fn finalize_json(body: &Value, ctx: &PipelineContext, state: &Arc<AppState
         .unwrap_or(ctx.quota_pre_deducted_tokens);
     settle_pre_deducted_quota(ctx, state, actual_total_tokens).await;
 
+    let implicit_scope = if ctx.canonical_req.explicit_session_key.is_none() {
+        crate::pipeline::stage_route::smart::session_scope(ctx)
+    } else {
+        None
+    };
     affinity::SuccessAffinity {
         provider: ctx.selected_provider_id.as_deref(),
         model: ctx
@@ -142,7 +147,11 @@ async fn finalize_json(body: &Value, ctx: &PipelineContext, state: &Arc<AppState
             .requested_model
             .as_deref()
             .or(ctx.resolved_model.as_deref()),
-        session: ctx.canonical_req.explicit_session_key.as_deref(),
+        session: ctx
+            .canonical_req
+            .explicit_session_key
+            .as_deref()
+            .or(implicit_scope.as_deref()),
         user: ctx.neuro_user_id.as_deref().or(session.user_id.as_deref()),
         access_key: ctx.requesting_access_key_id.as_deref(),
         source_key: ctx.source_access_key_id.as_deref(),

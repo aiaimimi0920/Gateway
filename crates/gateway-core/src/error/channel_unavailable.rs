@@ -5,7 +5,7 @@ pub fn is_channel_unavailable(error: &GatewayError) -> bool {
     let Some(status) = error.http_status else {
         return false;
     };
-    if !matches!(status, 400 | 404 | 500 | 502 | 503) {
+    if !matches!(status, 400 | 403 | 404 | 500 | 502 | 503) {
         return false;
     }
     let code = error.code.as_deref();
@@ -22,10 +22,12 @@ pub fn is_channel_unavailable(error: &GatewayError) -> bool {
         return false;
     }
     let message = strip_channel_decorations(&error.message);
-    if let Some(model) = message
-        .strip_prefix("Model \"")
-        .and_then(|v| v.strip_suffix("\" is not available for this group"))
-    {
+    if let Some(model) = message.strip_prefix("Model \"").and_then(|v| {
+        v.strip_suffix("\" is not available for this group")
+            .or_else(|| {
+                v.strip_suffix("\" is not supported by any configured account in this group")
+            })
+    }) {
         return !model.trim().is_empty();
     }
     is_transient_distributor_unavailable(status, code, Some(message))
@@ -118,6 +120,7 @@ mod tests {
             (503, "model_not_found", "分组 default 下模型 deepseek-v4.1-flash 无可用渠道（distributor）"),
             (500, "get_channel_failed", "分组 auto 下模型 deepseek-v4.1-flash 的可用渠道不存在（retry） (request id: fixture)"),
             (400, "model_not_available", "Model \"gpt-5.4\" is not available for this group"),
+            (403, "model_not_available", "Model \"gpt-5.4\" is not supported by any configured account in this group"),
             (503, "channel_not_found", "当前分组 default 下对于模型 gpt-5.4 无可用渠道 (request id: fixture)"),
         ] {
             let body = serde_json::json!({"error": {"code": code, "message": message}});

@@ -82,3 +82,99 @@ async fn bounded_slimming_preserves_payload_and_rollup_and_reclaims_pages() {
     db.close().await;
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn slims_aged_completed_route_traces_without_perturbing_audit_rollups() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = LocalRuntime::open(&root).await.unwrap();
+    let rich_completed = serde_json::json!({
+        "providerAccountId": "managed-openai",
+        "resolvedModel": "gpt-5.4",
+        "requestedModel": "gpt-6.1-sol",
+        "promptTokens": 120,
+        "completionTokens": 40,
+        "totalTokens": 160,
+        "status": "completed",
+        "routeTrace": {
+            "realCredentialRef": "cred-primary",
+            "rejectedCandidates": [{"providerAccountId": "off", "reason": "account_disabled"}],
+            "selectedCandidate": {
+                "providerAccountId": "managed-openai",
+                "providerLabel": "Managed OpenAI",
+                "realCredentialRef": "cred-primary"
+            }
+        }
+    });
+    let luma_pending = serde_json::json!({
+        "providerAccountId": "luma",
+        "resolvedModel": "ray-2",
+        "status": "completed",
+        "routeTrace": {
+            "realCredentialRef": "cred-luma",
+            "lumaReconciliation": {"state": "pending"},
+            "selectedCandidate": {"providerAccountId": "luma"}
+        }
+    });
+    for (id, payload, age, status) in [
+        ("old-completed", &rich_completed, "-9 days", "completed"),
+        ("fresh-completed", &rich_completed, "-2 days", "completed"),
+        ("old-failed", &rich_completed, "-9 days", "failed"),
+        ("old-luma", &luma_pending, "-9 days", "completed"),
+    ] {
+        sqlx::query("INSERT INTO request_audits VALUES (?, ?, datetime('now', ?), ?, ?)")
+            .bind(id)
+            .bind(payload.to_string())
+            .bind(age)
+            .bind(status)
+            .bind(&db.owner)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    const ROLLUP_SNAP: &str = "SELECT json_group_array(json_array(raw_provider_id,credential_ref,model,request_count,success_count,total_tokens))
+        FROM (SELECT * FROM local_audit_rollups ORDER BY raw_provider_id, credential_ref, model)";
+    let rollups_before: String = sqlx::query_scalar(ROLLUP_SNAP)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+
+    db.maintain().await.unwrap();
+
+    let rollups_after: String = sqlx::query_scalar(ROLLUP_SNAP)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(rollups_before, rollups_after);
+
+    let slimmed_raw: String =
+        sqlx::query_scalar("SELECT payload FROM request_audits WHERE id = 'old-completed'")
+            .fetch_one(&db.pool)
+            .await
+            .unwrap();
+    let slimmed: serde_json::Value = serde_json::from_str(&slimmed_raw).unwrap();
+    assert_eq!(
+        slimmed["routeTrace"],
+        serde_json::json!({
+            "realCredentialRef": "cred-primary",
+            "providerLabel": "Managed OpenAI"
+        })
+    );
+
+    for untouched_id in ["fresh-completed", "old-failed", "old-luma"] {
+        let has_selected: Option<String> = sqlx::query_scalar(
+            "SELECT json_type(payload, '$.routeTrace.selectedCandidate') FROM request_audits WHERE id = ?",
+        )
+        .bind(untouched_id)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            has_selected.as_deref(),
+            Some("object"),
+            "{untouched_id} must retain full routeTrace"
+        );
+    }
+
+    db.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
