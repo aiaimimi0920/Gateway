@@ -256,7 +256,21 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
     expect(screen.getByRole("table", { name: "Available models", hidden: true })).toBeInTheDocument();
 
     await user.type(within(dialog).getByRole("textbox", { name: "Source model 1" }), "gpt-4o-mini");
-    await user.type(within(dialog).getByRole("textbox", { name: "Target model 1" }), "gpt-6.1-sol");
+    fireEvent.mouseDown(within(dialog).getByRole("button", { name: "Expand target models 1" }));
+    const portalListbox = screen.getByRole("listbox", { name: "Expand target models 1" });
+    expect(portalListbox.parentElement).toBe(dialog);
+
+    // Must remain inside Radix Dialog's RemoveScroll shard so wheel + scrollbar drag work natively.
+    const wheelEvent = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 120 });
+    portalListbox.dispatchEvent(wheelEvent);
+    expect(wheelEvent.defaultPrevented).toBe(false);
+
+    // Dragging the listbox scrollbar thumb (pointerDown on listbox + input blur) must not close it.
+    fireEvent.pointerDown(portalListbox);
+    fireEvent.blur(within(dialog).getByRole("textbox", { name: "Target model 1" }));
+    expect(screen.getByRole("listbox", { name: "Expand target models 1" })).toBeVisible();
+
+    await user.click(within(portalListbox).getByRole("option", { name: "gpt-6.1-sol" }));
 
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     expect(props.onUpdatePreModelMappingInGroup).toHaveBeenCalledWith("row-premium", {
