@@ -6,6 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::process::Command;
 
+#[path = "gemini_canvas_image_encoder_native.rs"]
+mod native;
+
+const TARGET_REENCODE_BYTES: usize = 127_467;
+
 pub(crate) struct GeminiCanvasImageEncoding {
     pub(crate) bytes: Option<Vec<u8>>,
     pub(crate) metadata: Option<Value>,
@@ -17,7 +22,21 @@ pub(crate) async fn reencode_gemini_canvas_image_edit_input(
 ) -> GeminiCanvasImageEncoding {
     let mut encoded_bytes = None;
     let mut browser_reencode_meta = None;
-    if source_bytes.len() > MAX_SOURCE_BYTES {
+    if source_bytes.is_empty() || source_bytes.len() > MAX_SOURCE_BYTES {
+        return GeminiCanvasImageEncoding {
+            bytes: None,
+            metadata: None,
+        };
+    }
+    if std::env::var_os("GEMINI_CANVAS_IMAGE_ENCODER_FORCE_BROWSER").is_none() {
+        if let Some((bytes, meta)) =
+            native::encode_closest_jpeg(source_bytes, TARGET_REENCODE_BYTES).await
+        {
+            return GeminiCanvasImageEncoding {
+                bytes: Some(bytes),
+                metadata: Some(meta),
+            };
+        }
         return GeminiCanvasImageEncoding {
             bytes: None,
             metadata: None,

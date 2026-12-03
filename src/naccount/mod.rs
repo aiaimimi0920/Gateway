@@ -198,17 +198,15 @@ impl NAccountRuntime {
                 let redirect_uri = if state.config.port == PRIMARY_CALLBACK_PORT {
                     callback_uri(PRIMARY_CALLBACK_PORT)
                 } else {
-                    let listener = tokio::net::TcpListener::bind((
-                        "127.0.0.1",
-                        FALLBACK_CALLBACK_PORT,
-                    ))
-                    .await
-                    .map_err(|_| {
-                        GatewayError::conflict(
+                    let listener =
+                        tokio::net::TcpListener::bind(("127.0.0.1", FALLBACK_CALLBACK_PORT))
+                            .await
+                            .map_err(|_| {
+                                GatewayError::conflict(
                             "Fallback NAccount callback port 127.0.0.1:14285 is unavailable",
                         )
                         .with_code("naccount_callback_port_required")
-                    })?;
+                            })?;
                     let runtime = Arc::clone(self);
                     let app_state = Arc::clone(state);
                     inner.fallback_listener = Some(tokio::spawn(async move {
