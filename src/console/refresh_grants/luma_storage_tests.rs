@@ -35,6 +35,17 @@ async fn luma_grant_storage_reopen_preserves_single_claim_and_blocks_changed_mat
         }
     };
     assert_eq!(first.phase(), GrantPhase::Sending);
+    let id = original.metadata().id();
+    assert!(store.gc_revision_pinned(id).unwrap());
+    // Simulate a pre-checkpoint grant that only has its original durable evidence.
+    std::fs::remove_file(store.state_root().join("archive-pins").join(id)).unwrap();
+    store
+        .import_legacy_pins(
+            &store.try_writer_lock().unwrap(),
+            &std::collections::BTreeSet::from([id]),
+        )
+        .unwrap();
+    assert!(store.gc_revision_pinned(id).unwrap());
     assert!(first.replay_for(&request).is_none());
     let locator = GrantLocator::from_record(&first).unwrap();
     drop(store);

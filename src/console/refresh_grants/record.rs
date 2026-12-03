@@ -75,6 +75,9 @@ pub enum GrantReservation {
 }
 
 impl GrantRecord {
+    pub(crate) fn source_revision(&self) -> &str {
+        &self.revision
+    }
     pub(crate) fn identity_digest(&self) -> Result<String, PersistenceError> {
         use sha2::{Digest, Sha256};
         self.validate()?;

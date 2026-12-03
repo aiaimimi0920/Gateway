@@ -3,6 +3,8 @@ use super::{storage_error, LocalRuntime};
 use crate::{error::GatewayError, state::AppState};
 use std::{sync::Arc, time::Duration};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+#[cfg(test)]
+mod storage_tests;
 
 // Keep the predicates and age expression aligned with the partial indexes;
 // this work runs under the SQLite writer lock even when there is nothing to clean up.
@@ -12,6 +14,8 @@ pub(super) const AUDIT_INDEXES: &str =
      CREATE INDEX IF NOT EXISTS audit_provider_created ON request_audits(json_extract(payload, '$.providerAccountId'), created DESC, id DESC) WHERE json_extract(payload, '$.providerAccountId') IS NOT NULL;
      CREATE INDEX IF NOT EXISTS audit_running_owner ON request_audits(owner) WHERE status = 'running';
      CREATE INDEX IF NOT EXISTS audit_retention_age ON request_audits(julianday(created)) WHERE status != 'running';
+     CREATE INDEX IF NOT EXISTS audit_diagnostic_age ON request_audits(julianday(created))
+       WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL;
      CREATE INDEX IF NOT EXISTS audit_luma_pending ON request_audits(created) WHERE json_extract(payload, '$.routeTrace.lumaReconciliation.state') = 'pending';
      CREATE INDEX IF NOT EXISTS credential_model_states_updated ON credential_model_states(updated DESC);
      CREATE INDEX IF NOT EXISTS refill_tasks_expiry_lease ON refill_tasks(expires, lease_until);";
@@ -66,6 +70,21 @@ impl LocalRuntime {
             .execute(&mut *tx)
             .await
             .map_err(storage_error)?;
+        sqlx::query("UPDATE request_audits SET payload=json_remove(payload,'$.analysisProfile')
+            WHERE id IN (SELECT id FROM request_audits
+              WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL
+              AND julianday(created) < julianday('now','-7 days') ORDER BY julianday(created) LIMIT 200)")
+            .execute(&mut *tx).await.map_err(storage_error)?;
+        let free: i64 = sqlx::query_scalar("PRAGMA freelist_count")
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(storage_error)?;
+        if free > 0 {
+            sqlx::query("PRAGMA incremental_vacuum(64)")
+                .execute(&mut *tx)
+                .await
+                .map_err(storage_error)?;
+        }
         tx.commit().await.map_err(storage_error)?;
         self.prune_refill_tasks().await
     }

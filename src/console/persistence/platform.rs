@@ -99,7 +99,7 @@ impl AtomicReplaceBackend for PlatformAtomicReplaceBackend {
 }
 
 #[cfg(windows)]
-fn windows_path(path: &Path) -> io::Result<Vec<u16>> {
+pub(super) fn windows_path(path: &Path) -> io::Result<Vec<u16>> {
     use std::os::windows::ffi::OsStrExt;
 
     let raw = path.as_os_str().encode_wide().collect::<Vec<_>>();

@@ -5,6 +5,11 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::Executor;
 use std::path::Path;
 
+const DROP_ROLLUP_TRIGGERS: &str =
+    "DROP TRIGGER IF EXISTS audit_rollups_ai; DROP TRIGGER IF EXISTS audit_rollups_ad;
+    DROP TRIGGER IF EXISTS audit_rollups_au; DROP TRIGGER IF EXISTS audit_rollups_route;
+    DROP TRIGGER IF EXISTS audit_rollups_delta;";
+
 impl LocalRuntime {
     pub(crate) fn seal_backup_destination(&self, bytes: &[u8]) -> Result<String, String> {
         self.secret_seal
@@ -38,12 +43,9 @@ impl LocalRuntime {
             // Only the private copy is modified. Rebuild derived totals once for survivors
             // instead of running delta/last-request maintenance for every excluded row.
             let mut tx = pool.begin().await?;
-            tx.as_mut().execute(sqlx::raw_sql(
-                "DROP TRIGGER IF EXISTS audit_rollups_ai; DROP TRIGGER IF EXISTS audit_rollups_ad;
-                DROP TRIGGER IF EXISTS audit_rollups_au; DROP TRIGGER IF EXISTS audit_rollups_route;
-                DROP TRIGGER IF EXISTS audit_rollups_delta;",
-            ))
-            .await?;
+            tx.as_mut()
+                .execute(sqlx::raw_sql(DROP_ROLLUP_TRIGGERS))
+                .await?;
             // Retain running requests and monetary/idempotency journals, never repeat uncertain charges.
             sqlx::query("DELETE FROM request_audits WHERE status != 'running'")
                 .execute(&mut *tx)
@@ -54,6 +56,11 @@ impl LocalRuntime {
                 .boxed()
                 .await?;
             super::audit_rollups::initialize(&mut tx).boxed().await?;
+            // Backup admission forbids executable schema. Export the rebuilt data,
+            // not its triggers; trusted startup recreates them after restore.
+            tx.as_mut()
+                .execute(sqlx::raw_sql(DROP_ROLLUP_TRIGGERS))
+                .await?;
             tx.commit().await?;
             // Scrub free pages so excluded history is not recoverable from the backup file.
             sqlx::query("VACUUM").execute(&pool).boxed().await?;
