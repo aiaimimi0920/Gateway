@@ -96,6 +96,8 @@ export function withDefaultAccountGroup(
     disabledCredentialIds: [],
     disabledModels: [],
     modelRules: {},
+    preModelMappingEnabled: false,
+    preModelMappings: {},
     ...existing,
     providerCredentialIds: [...members],
   };

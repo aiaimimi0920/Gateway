@@ -6,68 +6,25 @@ import { withDefaultAccountGroup } from "./defaultAccountGroup";
 import { modelSelectionSchema, selectedModels } from "./credentialModelSelection";
 import { filterVercelAccountModels } from "./vercelFreeCatalog";
 
-import type { AccountGroupModelRule } from "./accountCatalogTypes";
+import type {
+  AccountEnabledFilter,
+  AccountGroupModelRule,
+  AccountMembershipFilter,
+  RouteAccountCatalog,
+  RouteAccountGroup,
+  RouteManagedAccount,
+  RouteProviderBucket,
+} from "./accountCatalogTypes";
 
-export type { AccountGroupModelRule };
-
-export type RouteAccountGroup = {
-  id: string;
-  name: string;
-  description: string | null;
-  billingMultiplier: number;
-  enabled: boolean;
-  notes: string | null;
-  providerCredentialIds: string[];
-  providerIds?: string[];
-  excludedCredentialIds?: string[];
-  disabledProviderIds?: string[];
-  disabledCredentialIds?: string[];
-  disabledModels?: string[];
-  modelRules?: Record<string, AccountGroupModelRule>;
+export type {
+  AccountEnabledFilter,
+  AccountGroupModelRule,
+  AccountMembershipFilter,
+  RouteAccountCatalog,
+  RouteAccountGroup,
+  RouteManagedAccount,
+  RouteProviderBucket,
 };
-
-export type RouteManagedAccount = {
-  id: string;
-  displayName: string;
-  vendorKey: string;
-  vendorName: string;
-  providerId: string;
-  providerLabel: string;
-  providerPreset: string | null;
-  authMode?: string | null;
-  baseUrl: string | null;
-  hostLabel: string | null;
-  mode: "credential" | "provider-default";
-  enabled: boolean;
-  supportedModels: string[];
-  groupIds: string[];
-  groupNames: string[];
-};
-
-export type RouteProviderBucket = {
-  key: string;
-  label: string;
-  vendorKey: string;
-  accountCount: number;
-  providers: Array<{
-    id: string;
-    label: string;
-    preset: string | null;
-    baseUrl: string | null;
-    accounts: RouteManagedAccount[];
-  }>;
-};
-
-export type RouteAccountCatalog = {
-  groups: RouteAccountGroup[];
-  accounts: RouteManagedAccount[];
-  providerBuckets: RouteProviderBucket[];
-  ungroupedCount: number;
-};
-
-export type AccountMembershipFilter = "all" | "grouped" | "ungrouped";
-
-export type AccountEnabledFilter = "all" | "enabled" | "disabled";
 
 export function providerDefaultAccountId(providerId: string): string {
   return `${providerId}::default`;
@@ -148,6 +105,19 @@ function readModelRules(value: unknown): Record<string, AccountGroupModelRule> {
   return rules;
 }
 
+function readPreModelMappings(value: unknown): Record<string, string> {
+  if (!isRecord(value)) return {};
+  const mappings: Record<string, string> = {};
+  for (const [rawSource, rawTarget] of Object.entries(value)) {
+    const source = rawSource.trim();
+    const target = typeof rawTarget === "string" ? rawTarget.trim() : "";
+    if (source && target && source !== target) {
+      mappings[source] = target;
+    }
+  }
+  return mappings;
+}
+
 export function routeAccountGroupsFromDocument(document: ConsoleRouteDocument): RouteAccountGroup[] {
   const groupsValue = (document as Record<string, unknown>).account_groups;
   return withDefaultAccountGroup(document, (Array.isArray(groupsValue) ? groupsValue : [])
@@ -183,6 +153,8 @@ export function routeAccountGroupsFromDocument(document: ConsoleRouteDocument): 
         disabledCredentialIds: readStringArray(entry.disabled_credential_ids),
         disabledModels: readStringArray(entry.disabled_models),
         modelRules: readModelRules(entry.model_rules),
+        preModelMappingEnabled: entry.pre_model_mapping_enabled === true,
+        preModelMappings: readPreModelMappings(entry.pre_model_mappings),
       };
     })
     .filter((entry): entry is RouteAccountGroup => entry !== null));

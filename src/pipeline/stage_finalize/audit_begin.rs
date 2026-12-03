@@ -148,6 +148,7 @@ fn snapshot_request_audit_inner(
         protocol_family: protocol_family_name(ctx),
         endpoint_kind: endpoint_kind_name(ctx),
         requested_model: ctx.canonical_req.requested_model.clone(),
+        pre_mapped_from_model: ctx.pre_mapped_from_model.clone(),
         request_payload: if include_archive_payload {
             build_archive_request_payload_from_ctx(ctx)
         } else {

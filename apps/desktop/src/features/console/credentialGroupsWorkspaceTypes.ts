@@ -34,6 +34,7 @@ export type CredentialGroupsWorkspaceProps = {
   draftRows?: AccountGroupDraftRow[];
   pilotSections?: readonly AccountsLedgerPilotSection[];
   accountCatalog?: RouteAccountCatalog;
+  modelPoolOptions?: readonly string[];
   poolView?: ProviderPoolView;
   selectedGroupRowId: string | null;
   selectedGroup: AccountGroupDraftLike | null;
@@ -98,5 +99,9 @@ export type CredentialGroupsWorkspaceProps = {
     rowId: string,
     model: string,
     patch: { toggleProviderIds?: readonly string[]; toggleAccountId?: string; reset?: boolean },
+  ) => void;
+  onUpdatePreModelMappingInGroup?: (
+    rowId: string,
+    patch: { mappings?: Record<string, string>; enabled?: boolean },
   ) => void;
 };

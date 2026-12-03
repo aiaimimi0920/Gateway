@@ -81,6 +81,7 @@ pub(super) async fn run_request(
     ctx.requesting_access_key_id = session.access_key_id.clone();
     ctx.session = Some(session);
     populate_credential_routing(ctx);
+    super::pre_model_mapping::apply(ctx, state).await?;
     Ok(())
 }
 

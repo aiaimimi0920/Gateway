@@ -329,6 +329,69 @@ impl RouteAccountGroupConstraint {
 }
 
 impl RouteConfigSnapshot {
+    /// Resolve a single-pass pre-route model replacement for the active entitlement pool(s).
+    ///
+    /// Only pools with `enabled != Some(false)` and `pre_model_mapping_enabled == true`
+    /// participate. Replacement runs at most once (never recursively).
+    pub fn resolve_pre_mapped_model(
+        &self,
+        requested_group_id: Option<&str>,
+        key_group_ids: Option<&[String]>,
+        model: &str,
+    ) -> Option<String> {
+        let raw_model = model.trim();
+        if raw_model.is_empty() {
+            return None;
+        }
+        let lookup_in = |group: &AccountGroupYaml| -> Option<String> {
+            if !group.enabled.unwrap_or(true) || !group.pre_model_mapping_enabled {
+                return None;
+            }
+            let target = group
+                .pre_model_mappings
+                .get(raw_model)
+                .or_else(|| {
+                    group
+                        .pre_model_mappings
+                        .iter()
+                        .find_map(|(k, v)| (k.trim() == raw_model).then_some(v))
+                })?
+                .trim();
+            (!target.is_empty() && target != raw_model).then(|| target.to_owned())
+        };
+
+        let groups = self.effective_account_groups();
+        if let Some(explicit_id) = requested_group_id
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+        {
+            if key_group_ids.is_some_and(|ids| !ids.iter().any(|id| id.trim() == explicit_id)) {
+                return None;
+            }
+            return groups
+                .iter()
+                .find(|g| g.id.trim() == explicit_id)
+                .and_then(lookup_in);
+        }
+        if let Some(bound_ids) = key_group_ids {
+            for bound_id in bound_ids {
+                let id = bound_id.trim();
+                if let Some(mapped) = groups
+                    .iter()
+                    .find(|g| g.id.trim() == id)
+                    .and_then(lookup_in)
+                {
+                    return Some(mapped);
+                }
+            }
+            return None;
+        }
+        groups
+            .iter()
+            .find(|g| g.id.trim() == "default")
+            .and_then(lookup_in)
+    }
+
     pub fn access_key_group_constraint(&self, group_ids: &[String]) -> RouteAccountGroupConstraint {
         let selected: HashSet<&str> = group_ids.iter().map(String::as_str).collect();
         let lookup = build_account_provider_lookup(self.compiled());

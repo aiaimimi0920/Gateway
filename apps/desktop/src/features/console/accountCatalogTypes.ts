@@ -17,6 +17,8 @@ export type RouteAccountGroup = {
   disabledCredentialIds?: string[];
   disabledModels?: string[];
   modelRules?: Record<string, AccountGroupModelRule>;
+  preModelMappingEnabled?: boolean;
+  preModelMappings?: Record<string, string>;
 };
 
 export type RouteManagedAccount = {

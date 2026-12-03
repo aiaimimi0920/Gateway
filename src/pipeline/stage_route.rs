@@ -69,6 +69,7 @@ async fn run_inner(
 ) -> Result<(), GatewayError> {
     ctx.explicit_fallback_provider_ids.clear();
     ctx.local_key_fallback_provider_ids.clear();
+    super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
     use crate::protocol::{mimo, opencode};
