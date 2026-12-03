@@ -248,17 +248,14 @@ impl<'de> serde::Deserialize<'de> for OptionalStringField<'de> {
                 self,
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                while seq.next_element::<NonNullJsonFlag>()?.is_some() {}
                 Ok(OptionalStringField::NonString)
             }
             fn visit_map<A: serde::de::MapAccess<'de>>(
                 self,
                 mut map: A,
             ) -> Result<Self::Value, A::Error> {
-                while map
-                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
-                    .is_some()
-                {}
+                consume_object(&mut map)?;
                 Ok(OptionalStringField::NonString)
             }
         }
@@ -270,9 +267,55 @@ struct NonNullJsonFlag(bool);
 
 impl<'de> serde::Deserialize<'de> for NonNullJsonFlag {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let opt = Option::<serde::de::IgnoredAny>::deserialize(deserializer)?;
-        Ok(NonNullJsonFlag(opt.is_some()))
+        // IgnoredAny skips checks (e.g. Unicode escapes and number range) that Value
+        // performs. Visit each value without materializing a DOM.
+        struct Validate;
+        impl<'de> serde::de::Visitor<'de> for Validate {
+            type Value = NonNullJsonFlag;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a valid JSON value")
+            }
+            fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_u64<E: serde::de::Error>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_f64<E: serde::de::Error>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_str<E: serde::de::Error>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_unit<E: serde::de::Error>(self) -> Result<Self::Value, E> {
+                Ok(NonNullJsonFlag(false))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                while seq.next_element::<NonNullJsonFlag>()?.is_some() {}
+                Ok(NonNullJsonFlag(true))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Self::Value, A::Error> {
+                consume_object(&mut map)?;
+                Ok(NonNullJsonFlag(true))
+            }
+        }
+        deserializer.deserialize_any(Validate)
     }
+}
+
+fn consume_object<'de, A: serde::de::MapAccess<'de>>(map: &mut A) -> Result<(), A::Error> {
+    while map.next_entry::<String, NonNullJsonFlag>()?.is_some() {}
+    Ok(())
 }
 
 impl<'de> serde::Deserialize<'de> for StreamFrameProbe<'de> {
@@ -329,7 +372,7 @@ impl<'de> serde::Deserialize<'de> for StreamFrameProbe<'de> {
                 self,
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
-                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                while seq.next_element::<NonNullJsonFlag>()?.is_some() {}
                 Ok(StreamFrameProbe {
                     kind: None,
                     has_non_null_error: false,
@@ -353,7 +396,7 @@ impl<'de> serde::Deserialize<'de> for StreamFrameProbe<'de> {
                             has_non_null_error = map.next_value::<NonNullJsonFlag>()?.0;
                         }
                         _ => {
-                            map.next_value::<serde::de::IgnoredAny>()?;
+                            map.next_value::<NonNullJsonFlag>()?;
                         }
                     }
                 }
@@ -421,5 +464,33 @@ mod tests {
         };
         assert!(completion.observe_streaming(&done_event).is_ok());
         assert!(completion.finish().is_ok());
+    }
+
+    #[test]
+    fn streaming_and_buffered_validate_nested_json_values_equally() {
+        for (raw, valid) in [
+            (
+                r#"{"type":"response.output_text.delta","metadata":{"labels":["\ud83d\ude00",42]}}"#,
+                true,
+            ),
+            (
+                r#"{"type":"response.output_text.delta","metadata":{"labels":["\ud800"]}}"#,
+                false,
+            ),
+            (
+                r#"{"type":"response.output_text.delta","metadata":{"labels":[1e1000]}}"#,
+                false,
+            ),
+        ] {
+            let frame = SseFrame {
+                event_name: None,
+                data: raw.to_owned(),
+            };
+            assert_eq!(Completion::default().observe(&frame).is_ok(), valid);
+            assert_eq!(
+                Completion::default().observe_streaming(&frame).is_ok(),
+                valid
+            );
+        }
     }
 }

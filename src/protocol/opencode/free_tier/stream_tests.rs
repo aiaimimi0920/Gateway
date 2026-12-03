@@ -78,6 +78,20 @@ async fn chat_tool_name_is_restored_across_chunks() {
 }
 
 #[tokio::test]
+async fn stream_leading_bom_is_preserved_when_restoring_tool_name() {
+    let mut tail = vec![UTF8_BOM[2]];
+    tail.extend_from_slice(chat_frame(&alias_of("lookup_weather")).as_bytes());
+    let out = collect(restore(
+        boxed(vec![UTF8_BOM[..2].to_vec(), tail]),
+        Wire::Chat,
+        chat_table(),
+    ))
+    .await;
+    let text = std::str::from_utf8(out.strip_prefix(UTF8_BOM).unwrap()).unwrap();
+    assert!(text.contains("\"name\":\"lookup_weather\"") && text.ends_with("\n\n"));
+}
+
+#[tokio::test]
 async fn non_tool_frame_and_done_marker_are_byte_identical() {
     let input = b"event: message\ndata: {\"choices\":[]}\n\ndata: [DONE]\n\n".to_vec();
     let out = collect(restore(

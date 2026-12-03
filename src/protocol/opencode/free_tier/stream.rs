@@ -12,6 +12,7 @@ use tool_guard::ToolGuard;
 
 type BoxByteStream<E> = Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>;
 const MAX_FRAME_BYTES: usize = 16 * 1024 * 1024;
+const UTF8_BOM: &[u8] = b"\xef\xbb\xbf";
 
 pub(crate) fn restore<E: From<ProtocolStreamError> + Send + 'static>(
     inner: BoxByteStream<E>,
@@ -27,6 +28,7 @@ pub(crate) fn restore<E: From<ProtocolStreamError> + Send + 'static>(
         frame: Vec::new(),
         held: Vec::new(),
         line: Line::Empty,
+        first_frame: true,
         done: false,
     })
 }
@@ -68,9 +70,16 @@ fn finish(
     wire: Wire,
     aliases: &ToolRenames,
     tools: &mut ToolGuard,
+    first_frame: bool,
 ) -> Result<Bytes, ()> {
+    // The SSE decoder ignores only the stream-leading encoding signature.
+    let bom_len = if first_frame && frame.starts_with(UTF8_BOM) {
+        UTF8_BOM.len()
+    } else {
+        0
+    };
     let mut data = Vec::new();
-    for line in frame.split_inclusive(|&b| b == b'\n') {
+    for line in frame[bom_len..].split_inclusive(|&b| b == b'\n') {
         if let Some(range) = data_range(line) {
             data.extend_from_slice(&line[range]);
             data.push(b'\n');
@@ -91,8 +100,8 @@ fn finish(
     let encoded = serde_json::to_vec(&json).map_err(|_| ())?;
     // One rewritten data line absorbs all original data lines; retain other SSE fields.
     let mut encoded = Some(encoded);
-    let mut out = Vec::new();
-    for line in frame.split_inclusive(|&b| b == b'\n') {
+    let mut out = frame[..bom_len].to_vec();
+    for line in frame[bom_len..].split_inclusive(|&b| b == b'\n') {
         if let Some(range) = data_range(line) {
             if let Some(bytes) = encoded.take() {
                 out.extend_from_slice(b"data: ");
@@ -116,6 +125,7 @@ struct Scanner<E> {
     // Hold id-only/name-fragment events until every referenced tool name is authorized.
     held: Vec<u8>,
     line: Line,
+    first_frame: bool,
     done: bool,
 }
 
@@ -184,6 +194,7 @@ impl<E: From<ProtocolStreamError>> Stream for Scanner<E> {
                     s.wire,
                     &s.aliases,
                     &mut s.tools,
+                    std::mem::replace(&mut s.first_frame, false),
                 );
                 return Poll::Ready(Some(match result {
                     Ok(bytes) => {

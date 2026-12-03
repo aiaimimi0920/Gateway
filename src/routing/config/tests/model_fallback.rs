@@ -123,7 +123,7 @@ account_groups:
     let store = make_store_from_yaml(yaml);
     let snapshot = store.snapshot();
 
-    // 1. Primary + fallback hop order and explicit cross-provider fallback grant
+    // 1. Automatic discovery can select a target but cannot grant cross-account replay.
     let res = snapshot.resolve_candidates_with_constraint(Some("gpt-6.1-sol"), None);
     assert_eq!(res.candidates.len(), 2);
     assert_eq!(res.candidates[0].provider_account_id, "p-sol");
@@ -137,9 +137,9 @@ account_groups:
     assert_eq!(res.candidates[1].model_fallback_hop, 1);
     let explicit = res
         .explicit_provider_ids
-        .expect("fallback chain grants explicit providers");
-    assert!(explicit.contains(&"p-sol".to_string()));
-    assert!(explicit.contains(&"p-54".to_string()));
+        .expect("only the primary rule names an account");
+    assert_eq!(explicit, ["p-sol"]);
+    assert!(res.model_fallback_provider_ids[0].is_empty());
 
     // 2. Virtual fallback-only model resolves and appears in /v1/models
     let virtual_cands = snapshot.resolve_candidates(Some("gpt-virtual"));

@@ -9,6 +9,12 @@ from powershell_test_utils import powershell_environment, powershell_executable
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 GATEWAY_ROOT = REPO_ROOT
+PACKAGE_DOCUMENTATION = (
+    "docs/key-cash-billing.md",
+    "docs/provider-accio-db-refresh.md",
+    "docs/providers/commandcode-server-probe-audit-contract.md",
+    "docs/licenses/loom-tray-MIT.txt",
+)
 PACKAGER = GATEWAY_ROOT / "tools" / "package-gateway-release.ps1"
 RUNTIME_SMOKE = GATEWAY_ROOT / "tools" / "smoke-gateway-packaged-runtime.ps1"
 UI_SMOKE = GATEWAY_ROOT / "tools" / "smoke-gateway-ui-release.ps1"
@@ -43,7 +49,7 @@ class GatewayPackageFixture(unittest.TestCase):
             "docs/progress/MASTER.md": b"C:/Users/Public/internal-progress\n",
             "docs/superpowers/specs/design.md": b"C:/Users/Public/internal-spec\n",
             "deploy/.env.example": b"IMAGE_TAG=latest\n",
-            "deploy/README.md": b"# Docker deployment\n",
+            "deploy/README.md": (GATEWAY_ROOT / "deploy/README.md").read_bytes(),
             "deploy/docker-compose.local.yml": b"services: {}\n",
             "deploy/docker-compose.yml": b"services: {}\n",
             "deploy/docker-deploy.sh": b"#!/usr/bin/env bash\n",
@@ -60,6 +66,8 @@ class GatewayPackageFixture(unittest.TestCase):
         # Packaging must carry the same initialization schema as a source deployment.
         for schema in (GATEWAY_ROOT / "deploy/postgres/initdb").glob("*.sql"):
             files[f"deploy/postgres/initdb/{schema.name}"] = schema.read_bytes()
+        for path in PACKAGE_DOCUMENTATION:
+            files[path] = (GATEWAY_ROOT / path).read_bytes()
         for relative, content in files.items():
             path = root / pathlib.PurePosixPath(relative)
             path.parent.mkdir(parents=True, exist_ok=True)

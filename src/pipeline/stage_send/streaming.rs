@@ -175,6 +175,7 @@ pub(super) async fn send(
                 ctx,
                 state,
                 candidate,
+                candidate_index,
                 stream_response,
                 stream_started_at,
                 attempt,

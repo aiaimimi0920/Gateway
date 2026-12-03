@@ -52,6 +52,15 @@ export function rewriteModelReferences(
         id !== model ? [id] : nextModel ? [nextModel] : [],
       ))];
     }
+    // The source is the caller's model name, not a reference to the renamed pool.
+    const mappings = group.pre_model_mappings;
+    if (isRecord(mappings)) {
+      for (const [source, target] of Object.entries(mappings)) {
+        if (typeof target !== "string" || target.trim() !== model) continue;
+        if (!nextModel || source === nextModel) delete mappings[source];
+        else mappings[source] = nextModel;
+      }
+    }
     const rules = group.model_rules;
     if (!isRecord(rules) || !Object.hasOwn(rules, model)) continue;
     const previous = rules[model];

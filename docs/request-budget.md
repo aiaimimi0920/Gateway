@@ -119,6 +119,10 @@ policy 和协议过滤仍执行；access catalog 的余额、reservation、候�
 保持原 owner，不增加新的计费系统。YAML 只有实际被路由阶段解析时才提供授权，
 不能用同名但未使用的配置给 DB 候选授权。
 
+`fallback_model` 选择备用模型，不授权该模型自动发现的账号。已发送后若跨账号，
+备用模型仍须有适用的明确账号授权；YAML 模型规则提供的账号授权只对命中它的 hop
+生效。没有主候选的虚拟模型仍可将备用模型的候选作为首次选择。
+
 无匹配规则的 supported-model/all-provider 自动发现、最终 candidates 列表、品牌、
 profile、adapter、URL、模型名称、priority/weight 都 **不是** 跨账户授权来源。
 空或全 blank 的 DB 名单保留首次 selection 的“无约束”语义，但不批准跨账户 replay。

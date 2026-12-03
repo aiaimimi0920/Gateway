@@ -387,46 +387,126 @@ fn capability_refusal_advances_tool_conversation_and_skips_same_provider_sibling
     let candidates = vec![c1.clone(), c2.clone(), c3];
 
     let mut hop_budget = model_fallback::HopBudget::default();
-    assert!(hop_budget.enter(&ctx, &candidates, 0).unwrap());
+    assert!(hop_budget.enter(&mut ctx, &candidates, 0).unwrap());
     ctx.request_budget.begin_attempt().unwrap();
     ctx.attempted_provider_ids
         .lock()
         .push("custom-api-2".into());
     assert_eq!(ctx.request_budget.remaining_attempts(), 0);
 
-    let advanced = model_fallback::advance_or_abort_attempt(
-        &ctx,
-        &candidates,
-        0,
-        true,
-        AttemptError::Next(error),
-    )
-    .unwrap();
-    hop_budget.record(&ctx, &candidates, 0, &advanced);
-
+    let advanced = hop_budget
+        .advance_or_abort_attempt(&ctx, &candidates, 0, true, AttemptError::Next(error))
+        .unwrap();
     assert_eq!(ctx.request_budget.remaining_attempts(), 1);
     assert!(
-        !hop_budget.enter(&ctx, &candidates, 1).unwrap(),
+        !hop_budget.enter(&mut ctx, &candidates, 1).unwrap(),
         "sibling credential on custom-api-2 should be skipped when bitwiseplus-api is eligible"
     );
     assert!(
-        hop_budget.enter(&ctx, &candidates, 2).unwrap(),
+        hop_budget.enter(&mut ctx, &candidates, 2).unwrap(),
         "bitwiseplus-api should receive the granted fallback slot"
     );
 
     // Single-provider pool retains sibling credentials in case another key belongs to an enabled group.
     let single_pool = vec![c1, c2];
-    let single_ctx = crate::pipeline::PipelineContext::new(req, None);
+    let mut single_ctx = crate::pipeline::PipelineContext::new(req, None);
     single_ctx.request_budget.begin_attempt().unwrap();
-    let advanced_single = model_fallback::advance_or_abort_attempt(
-        &single_ctx,
-        &single_pool,
-        0,
-        true,
-        AttemptError::Next(advanced),
-    )
-    .unwrap();
     let mut single_hop = model_fallback::HopBudget::default();
-    single_hop.record(&single_ctx, &single_pool, 0, &advanced_single);
-    assert!(single_hop.enter(&single_ctx, &single_pool, 1).unwrap());
+    single_hop
+        .advance_or_abort_attempt(
+            &single_ctx,
+            &single_pool,
+            0,
+            true,
+            AttemptError::Next(advanced),
+        )
+        .unwrap();
+    assert!(single_hop.enter(&mut single_ctx, &single_pool, 1).unwrap());
+}
+
+#[test]
+fn model_fallback_only_promotes_structured_sent_model_not_found_to_next_hop() {
+    let mut ctx = crate::pipeline::PipelineContext::new(
+        make_req(ProtocolFamily::OpenAi, EndpointKind::ChatCompletions),
+        None,
+    );
+    let primary = make_candidate("openai_compatible");
+    let mut fallback = primary.clone();
+    fallback.model_fallback_hop = 1;
+    let candidates = [primary.clone(), primary, fallback];
+    let mut hops = model_fallback::HopBudget::default();
+    ctx.request_budget.begin_attempt().unwrap();
+    let plain = classify_upstream_error(404, "Not Found", Some("fixture"));
+    let structured = classify_upstream_error(
+        404,
+        r#"{"error":{"code":"model_not_found","message":"Model not found"}}"#,
+        Some("fixture"),
+    );
+    assert!(hops
+        .advance_or_abort_attempt(&ctx, &candidates, 0, true, AttemptError::Stop(plain))
+        .is_err());
+    assert!(hops
+        .advance_or_abort_attempt(
+            &ctx,
+            &candidates,
+            0,
+            false,
+            AttemptError::Stop(structured.clone()),
+        )
+        .is_err());
+    hops.advance_or_abort_attempt(&ctx, &candidates, 0, true, AttemptError::Stop(structured))
+        .unwrap();
+    assert!(!hops.enter(&mut ctx, &candidates, 1).unwrap());
+    assert!(hops.enter(&mut ctx, &candidates, 2).unwrap());
+}
+
+#[test]
+fn model_fallback_account_grant_does_not_leak_between_hops() {
+    let mut ctx = crate::pipeline::PipelineContext::new(
+        make_req(ProtocolFamily::OpenAi, EndpointKind::ChatCompletions),
+        None,
+    );
+    ctx.attempted_provider_ids.lock().push("primary".into());
+    ctx.model_fallback_provider_ids = vec![vec![], vec!["backup".into()]];
+    let mut candidate = make_candidate("openai_compatible");
+    candidate.provider_account_id = "backup".into();
+    for (hop, allowed) in [(0, false), (1, false), (2, true)] {
+        candidate.model_fallback_hop = hop;
+        assert_eq!(
+            model_fallback::candidate_send_authorized(&ctx, &candidate),
+            allowed
+        );
+    }
+}
+
+#[test]
+fn capability_memo_skips_to_an_explicitly_authorized_provider() {
+    let mut req = make_req(ProtocolFamily::OpenAi, EndpointKind::Responses);
+    req.requested_model = Some("memo-authorization-regression".into());
+    req.tools.push(CanonicalTool {
+        tool_type: "image_generation".into(),
+        name: None,
+        description: None,
+        input_schema: None,
+        raw: HashMap::new(),
+    });
+    let mut ctx = crate::pipeline::PipelineContext::new(req, None);
+    let mut first = make_candidate("openai_compatible");
+    first.provider_account_id = "memo-primary".into();
+    first.upstream_model = ctx.canonical_req.requested_model.clone();
+    let mut next = first.clone();
+    next.provider_account_id = "memo-explicit".into();
+    crate::routing::capability_memo::remember(
+        &first.provider_account_id,
+        first.upstream_model.as_deref().unwrap(),
+        &ctx.canonical_req,
+    );
+    let candidates = [first, next];
+    let hops = model_fallback::HopBudget::default();
+    assert!(hops.enter(&mut ctx, &candidates, 0).unwrap());
+    ctx.explicit_fallback_provider_ids
+        .push("memo-explicit".into());
+    assert!(!hops.enter(&mut ctx, &candidates, 0).unwrap());
+    assert_eq!(ctx.unsent_fallback_origin.as_deref(), Some("memo-primary"));
+    assert!(hops.enter(&mut ctx, &candidates, 1).unwrap());
 }

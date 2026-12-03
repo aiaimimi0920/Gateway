@@ -193,13 +193,17 @@ pub(super) async fn encode_closest_jpeg(
     if source_bytes.is_empty() || source_bytes.len() > MAX_SOURCE_BYTES {
         return None;
     }
-    let _permit = tokio::time::timeout(Duration::from_secs(45), NATIVE_ENCODE_SLOTS.acquire())
+    let permit = tokio::time::timeout(Duration::from_secs(45), NATIVE_ENCODE_SLOTS.acquire())
         .await
         .ok()?
         .ok()?;
     let owned = source_bytes.to_vec();
-    tokio::task::spawn_blocking(move || encode_closest_jpeg_sync(&owned, target_bytes))
-        .await
-        .ok()
-        .flatten()
+    tokio::task::spawn_blocking(move || {
+        // Cancellation drops the join waiter, not an already-running blocking task.
+        let _permit = permit;
+        encode_closest_jpeg_sync(&owned, target_bytes)
+    })
+    .await
+    .ok()
+    .flatten()
 }

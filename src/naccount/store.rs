@@ -213,53 +213,63 @@ pub(super) fn load_sealed_disk(
     if !env.sealed {
         return None;
     }
-    let plain = match local.open_naccount(&env.ciphertext) {
-        Ok(plain) => plain,
-        Err(()) => {
-            let _ = std::fs::remove_file(&path);
-            return None;
-        }
-    };
+    let plain = local.open_naccount(&env.ciphertext).ok()?;
     let record: NAccountRecord = serde_json::from_slice(&plain).ok()?;
     if record.access_token.is_empty() || record.issuer != expected_issuer {
-        let _ = std::fs::remove_file(&path);
         return None;
     }
     Some(record)
+}
+
+fn persistence_error() -> GatewayError {
+    GatewayError::service_unavailable("Could not update the local NAccount session")
+        .with_code("naccount_session_storage_unavailable")
 }
 
 pub(super) fn save_sealed_disk(
     config: &ConsoleConfig,
     local: Option<&LocalRuntime>,
     record: Option<&NAccountRecord>,
-) {
+) -> Result<(), GatewayError> {
     let Some(local) = local else {
-        return;
+        return Ok(());
     };
-    let Ok(store) = RouteConfigPersistence::new(&config.state_dir, &config.routes_file) else {
-        return;
-    };
-    let Ok(guard) = store.try_writer_lock() else {
-        return;
-    };
+    let store = RouteConfigPersistence::new(&config.state_dir, &config.routes_file)
+        .map_err(|_| persistence_error())?;
+    let guard = store.try_writer_lock().map_err(|_| persistence_error())?;
     let path = store.state_root().join(SESSION_FILE);
-    match record.filter(|r| !r.access_token.is_empty()) {
-        Some(record) => {
-            if let Ok(plain) = serde_json::to_vec(record) {
-                if let Ok(ciphertext) = local.seal_naccount(&plain) {
-                    let _ = store.atomic_write_json_locked(
-                        &guard,
-                        &path,
-                        &SealedEnvelope {
-                            sealed: true,
-                            ciphertext,
-                        },
-                    );
-                }
-            }
-        }
+    let envelope = match record {
+        Some(record) => Some(SealedEnvelope {
+            sealed: true,
+            ciphertext: local
+                .seal_naccount(&encode_session(record)?)
+                .map_err(|()| persistence_error())?,
+        }),
         None => {
-            let _ = std::fs::remove_file(path);
+            store
+                .validate_optional_managed_file(&path)
+                .map_err(|_| persistence_error())?;
+            if !path.try_exists().map_err(|_| persistence_error())? {
+                return Ok(());
+            }
+            // Atomically replace the old credentials with a durable signed-out marker.
+            None
         }
+    };
+    store
+        .atomic_write_json_locked(&guard, &path, &envelope)
+        .map_err(|_| persistence_error())
+}
+
+fn encode_session(record: &NAccountRecord) -> Result<Vec<u8>, GatewayError> {
+    let mut bytes = serde_json::to_vec(record).map_err(|_| persistence_error())?;
+    if bytes.len() > crate::local_runtime::NACCOUNT_SESSION_MAX_BYTES
+        && !record.avatar_url.is_empty()
+    {
+        // Avatar display is optional; it must not crowd the credentials out of the envelope.
+        let mut compact = record.clone();
+        compact.avatar_url.clear();
+        bytes = serde_json::to_vec(&compact).map_err(|_| persistence_error())?;
     }
+    Ok(bytes)
 }

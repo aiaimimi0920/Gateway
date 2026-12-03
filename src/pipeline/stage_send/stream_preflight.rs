@@ -8,6 +8,7 @@ pub(super) async fn normalize(
     ctx: &PipelineContext,
     state: &Arc<AppState>,
     candidate: &crate::routing::candidate::RouteCandidate,
+    candidate_index: usize,
     stream_response: UpstreamStreamingResponse,
     stream_started_at: Instant,
     attempt: PreparedAttempt,
@@ -321,7 +322,7 @@ pub(super) async fn normalize(
     {
         match early_stream::check_with_ttft_failover(
             byte_stream,
-            early_stream::ttft_failover_timeout_for(ctx),
+            early_stream::ttft_failover_timeout_for(ctx, candidate_index),
         )
         .await
         {

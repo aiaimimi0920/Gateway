@@ -223,14 +223,16 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                 if super::idle_reaper::hidden(app) {
                     return;
                 }
-                if !window.is_visible().unwrap_or(false) && window.show().is_err() {
-                    app.state::<ConnectionState>()
-                        .console_ready
-                        .store(false, Ordering::Release);
-                    show_recovery(app);
-                    return;
+                if !window.is_visible().unwrap_or(false) {
+                    if window.show().is_err() {
+                        app.state::<ConnectionState>()
+                            .console_ready
+                            .store(false, Ordering::Release);
+                        show_recovery(app);
+                        return;
+                    }
+                    let _ = window.set_focus();
                 }
-                let _ = window.set_focus();
                 if let Some(settings) = app.get_webview_window("main") {
                     let _ = settings.destroy();
                 }

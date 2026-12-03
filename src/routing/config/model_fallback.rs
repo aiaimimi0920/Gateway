@@ -131,23 +131,7 @@ pub(super) fn resolve_candidates_with_model_fallback(
 
     let mut all_candidates = std::mem::take(&mut hop0.candidates);
     let mut rejected_candidates = std::mem::take(&mut hop0.rejected_candidates);
-    let mut explicit_ids = Vec::<String>::new();
-    let mut explicit_seen = HashSet::<String>::new();
-    let mut push_explicit = |id: &str| {
-        if explicit_seen.insert(id.to_owned()) {
-            explicit_ids.push(id.to_owned());
-        }
-    };
-    if let Some(ids) = &hop0.explicit_provider_ids {
-        for id in ids {
-            push_explicit(id);
-        }
-    }
-    for cand in &all_candidates {
-        push_explicit(&cand.provider_account_id);
-    }
-
-    let mut traversed_any_hop = false;
+    let mut model_fallback_provider_ids = Vec::new();
 
     for hop in 1..=MAX_MODEL_FALLBACK_HOPS {
         let next_alias = resolve_alias_inner(guard, next_target);
@@ -165,7 +149,6 @@ pub(super) fn resolve_candidates_with_model_fallback(
             break;
         }
 
-        traversed_any_hop = true;
         let hop_allowed_cow =
             constraint.and_then(|c| c.allowed_accounts_for_model(guard, Some(next_target)));
         let hop_allowed = hop_allowed_cow.as_deref().or(fallback_allowed_ids);
@@ -179,17 +162,13 @@ pub(super) fn resolve_candidates_with_model_fallback(
             None,
             rotate_first,
         );
-        if let Some(ids) = &hop_res.explicit_provider_ids {
-            for id in ids {
-                push_explicit(id);
-            }
-        }
+        // A model name selects a target, but does not name or authorize any account.
+        model_fallback_provider_ids.push(hop_res.explicit_provider_ids.unwrap_or_default());
         for mut cand in hop_res.candidates {
             cand.model_fallback_hop = hop as u8;
             if cand.model_alias.is_none() {
                 cand.model_alias = Some(requested_raw.to_owned());
             }
-            push_explicit(&cand.provider_account_id);
             all_candidates.push(cand);
         }
         rejected_candidates.extend(hop_res.rejected_candidates);
@@ -206,11 +185,8 @@ pub(super) fn resolve_candidates_with_model_fallback(
 
     CandidateResolution {
         candidates: all_candidates,
-        explicit_provider_ids: if traversed_any_hop {
-            Some(explicit_ids)
-        } else {
-            hop0.explicit_provider_ids
-        },
+        explicit_provider_ids: hop0.explicit_provider_ids,
+        model_fallback_provider_ids,
         rejected_candidates,
     }
 }

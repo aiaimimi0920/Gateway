@@ -417,8 +417,12 @@ export function useConsoleController(
     api, managementToken, activeWorkspace,
     discoveryPending: hasPendingDiscovery(routeConfig),
     blocked,
-    refreshRouteData: () => refreshWhen(() => isDocumentVisible() && !document.querySelector('[role="dialog"]') &&
-      !editor.current.blocked && editor.current.editorText === editorText),
+    refreshRouteData: (onPublicationDeferred) => refreshWhen(() => {
+      const publish = isDocumentVisible() && !document.querySelector('[role="dialog"]') &&
+        !editor.current.blocked && editor.current.editorText === editorText;
+      if (!publish) onPublicationDeferred();
+      return publish;
+    }),
     refreshOperations: operations.refresh, refreshAccess: access.refresh,
   });
   useBackgroundDiscoverySync({ api, managementToken, routeConfig, editorText, blocked, connected, setRouteConfig, readRouteConfig });

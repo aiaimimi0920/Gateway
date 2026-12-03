@@ -376,6 +376,7 @@ export function useOperationsData({
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    setRequestPageLoading(false);
     setPanels((current) => markLoading(current, PANEL_KEYS));
     void loadAll(generation, filters);
   }, [active, filters, loadAll, managementToken]);
@@ -386,6 +387,7 @@ export function useOperationsData({
     }
     const generation = generationRef.current + 1;
     generationRef.current = generation;
+    setRequestPageLoading(false);
     setPanels((current) => markLoading(current, PANEL_KEYS));
     void loadAll(generation, filters);
   }, [filters, loadAll, managementToken]);

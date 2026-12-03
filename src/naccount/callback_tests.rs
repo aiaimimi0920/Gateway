@@ -15,6 +15,65 @@ use tokio::net::TcpListener;
 #[path = "../../tests/console_contract_support/mod.rs"]
 mod support;
 
+#[tokio::test]
+async fn fallback_listener_stops_while_session_lock_is_busy() {
+    let fixture = support::ConsoleStateFixture::new(
+        serde_json::from_value(json!({"providers": []})).unwrap(),
+        false,
+    );
+    let runtime = &fixture.state.lifecycle.naccount;
+    let _locked = runtime.inner.lock().await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let task = tokio::spawn(serve_fallback_callback(
+        listener,
+        runtime.clone(),
+        fixture.state.clone(),
+    ));
+    runtime.close();
+    tokio::time::timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn local_session_save_reports_writer_contention_and_can_clear_durably() {
+    use crate::console::RouteConfigPersistence;
+
+    let temp = support::TestDirectory::new("naccount-session");
+    let fixture = support::ConsoleStateFixture::new(
+        serde_json::from_value(json!({"providers": []})).unwrap(),
+        false,
+    );
+    let mut config = fixture.state.config.console.clone();
+    config.routes_file = temp.path().join("routes.yaml");
+    config.state_dir = temp.path().join("console");
+    std::fs::write(&config.routes_file, "providers: []\n").unwrap();
+    let local = LocalRuntime::open(temp.path()).await.unwrap();
+    let record = NAccountRecord {
+        issuer: ISSUER.to_owned(),
+        access_token: "local-test-token".to_owned(),
+        avatar_url: format!("data:image/png;base64,{}", "A".repeat(40_000)),
+        ..Default::default()
+    };
+    save_sealed_disk(&config, Some(&local), Some(&record)).unwrap();
+    let restored = load_sealed_disk(ISSUER, &config, Some(&local)).unwrap();
+    assert_eq!(restored.access_token, record.access_token);
+    assert!(restored.avatar_url.is_empty());
+
+    let persistence = RouteConfigPersistence::new(&config.state_dir, &config.routes_file).unwrap();
+    let guard = persistence.try_writer_lock().unwrap();
+    let error = save_sealed_disk(&config, Some(&local), None).unwrap_err();
+    assert_eq!(
+        error.code.as_deref(),
+        Some("naccount_session_storage_unavailable")
+    );
+    drop(guard);
+    save_sealed_disk(&config, Some(&local), None).unwrap();
+    assert!(load_sealed_disk(ISSUER, &config, Some(&local)).is_none());
+    local.close().await;
+}
+
 const TEST_RSA_PKCS8_B64: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQCujEBspJYkaota5ybnTfOcmb7ApUpxZph7OVVPw9RDkBzqBsQXC14w50V/FKPkQEsJyeYO1Ucsq6nFTWJ6lsqHVJsAwsq8W+7EdmlFIub/om+3lmrD9S8QEnZX6r569yR0FhAcmfU1aw9X3t24zGQKGQPpuVqhYrgR42h/mFcCrQl6ZgTwp1YbDRZtGvZ1/2I2G2TWWLmsj1T41X95Lda88iH/72QXAy03YURqFAVb3tzKj6Gb/IhV+6sN9SE6lhh+AKvc82XV1ozta0U8lYzbBO+GcjifrV4xgoj5y2NjcPsXeilbyF5pEGDqqU++RsDe4toNiTwyQqUaMbN5BtS/AgMBAAECggEAAVEomUlCosK1C3oMBpnFeUyFrnFw1ts10lQz6xaortvTBAcKCrx4uPi9wwA2Xl4H0uqVlE4Sq+kdrlHvqMojfBLs2nwdyH8PFadpEu74/DvPCP0XECR09vOUtgQc7NOZkFCsTXLx8TW+F2UkmiTcqmDW8TgHUYlrpyLmonPVUD1XzbFwM4RCFL3s84aWyO9f3kO+/OvpqPutdUKjs8PvUhzb2eeWLtn5NtDxoqwz0Qh5YmadsTl1abvyoZr2+NA9iwt0HnwE8Xd2otKDwAD7fJopjWtDdwsz8E3VoyecQtQkzTWizz0siKWGdAgojcU1AM7SvCHLnpTTsOvjlN62dQKBgQDmthrMYx6LUUPrmw+2SF07epYm0iv+4fJ4BfpgNea7jw6dk7jdlJtO5jfvJJPPkxvNDyic9oYpH9ByQmf9jI5atRohjHPH2O78SZN7T9XKErfa1WyaD/+PcbQp5C983T2jjnK/rkfm1MB6FuBgwllV8hAqTtw5Rkk+03ODRR19UwKBgQDBriqpLL8ZelD2TLd7cRwrlB3U1mj/suIBenEDnYtls+Dyjid3hz4o+VSV7EhN/nOjVvgu68ptFuuddZB24ndg+EVz06mWfRURqCpS2HBMtEruFMYAw57NtdQYrvoqHWqq9cbzML73ivaMM4AnMNsoIn6J+e+p8S3N8g7ydoqxZQKBgQDXZd/BQS1sPxQdrWjO8+LvvDThy8m9rzBUtKgdGVXxeM/ZeOjZH3yc/j3srQa/fwYuvl9ZpKR/Uq+nba5vP8JMl9bsyZfzVutRalQihdgBUNaMnkRF1nfwceUWU2+usVRyFnW11j5VGf8WPbOBQxJrNpO3HGdppeCOopavUWEF9wKBgBiOMWBziOL9DAi+H0EqTQ0FYWbbrEJG9rqDQJLZxZOmY6288ioIXowpWF0NsPkaeqTJ4Ptp76c3EbZL8n3wJnyH3Z5axpSK1UIA1STdxhcjgKCAx73PD3I7TGG4xYTTZ/O253trwbp2xt1tpiDR4+dJwEtUAdvE9S64Msbw2pK1AoGAHXLmmxT00MXWMKUKQFVQY+IOiJmJQOzRIMazq+9SoBGQbnC4k7xWmeMGh27cSPdECi/XsD7agllg3oLhazhN4Cr3np+NufCnq/ZauLfPhrhnapumdeVCBJ1eN5fyBbYvUG+A+9Yy583ot297sJNlLC6a6DSJnBFLGfyZI/iMbSs=";
 const TEST_RSA_N: &str = "roxAbKSWJGqLWucm503znJm-wKVKcWaYezlVT8PUQ5Ac6gbEFwteMOdFfxSj5EBLCcnmDtVHLKupxU1iepbKh1SbAMLKvFvuxHZpRSLm_6Jvt5Zqw_UvEBJ2V-q-evckdBYQHJn1NWsPV97duMxkChkD6blaoWK4EeNof5hXAq0JemYE8KdWGw0WbRr2df9iNhtk1li5rI9U-NV_eS3WvPIh_-9kFwMtN2FEahQFW97cyo-hm_yIVfurDfUhOpYYfgCr3PNl1daM7WtFPJWM2wTvhnI4n61eMYKI-ctjY3D7F3opW8heaRBg6qlPvkbA3uLaDYk8MkKlGjGzeQbUvw";
 const TEST_RSA_E: &str = "AQAB";

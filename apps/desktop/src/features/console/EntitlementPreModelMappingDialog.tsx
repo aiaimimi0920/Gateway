@@ -274,7 +274,7 @@ export function EntitlementPreModelMappingControl({
   }, [open, groupDraft.id]);
 
   const validateRows = (): Record<string, string> | null => {
-    const cleaned: Record<string, string> = {};
+    const cleaned: Record<string, string> = Object.create(null);
     const seen = new Set<string>();
     for (let i = 0; i < rows.length; i += 1) {
       const src = rows[i].source.trim();

@@ -3,6 +3,18 @@ import type { ConsoleRouteDocument } from "../../api/contracts";
 import { buildModelFallbackEdges, detectModelFallbackCycle } from "./modelFallbackChain";
 import { rewriteModelReferences } from "./modelRouteDraft";
 
+it("rewrites pre-route mapping targets without renaming caller-facing sources", () => {
+  const group = {
+    id: "default",
+    pre_model_mappings: { external: "old", new: "old", old: "other" },
+  };
+  const document = { providers: [], aliases: {}, model_routes: [], account_groups: [group] };
+  rewriteModelReferences(document, "old", "new");
+  expect(group.pre_model_mappings).toEqual({ external: "new", old: "other" });
+  rewriteModelReferences(document, "new", null);
+  expect(group.pre_model_mappings).toEqual({ old: "other" });
+});
+
 describe("model reference renaming", () => {
   it("keeps both old and destination entitlement restrictions when renaming", () => {
     const group = { disabled_models: ["old", "new"], model_rules: {

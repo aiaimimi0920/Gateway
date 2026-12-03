@@ -364,7 +364,7 @@ impl TransactionJournal {
             && entries.len().saturating_add(4) >= self.max_records
             && record.phase() == TransactionPhase::Prepared
         {
-            self.checkpoint(guard, &entries, false)?;
+            self.checkpoint_before_prepare(guard, &entries, record.new_revision())?;
             entries = self.load_entries_inner(true)?;
         }
         if entries.len() >= self.max_records {
@@ -392,15 +392,27 @@ impl TransactionJournal {
             TransactionPhase::Committed | TransactionPhase::Aborted
         ) {
             entries.push(JournalEntry::from_record(record));
-            if let Some(leaf) = record.same_dir_backup_leaf() {
-                // A backup reservation can still belong to another pending transaction.
-                if !entries.iter().any(|e| {
-                    e.tx_id() != record.tx_id() && e.same_dir_backup_leaf.as_deref() == Some(leaf)
-                }) {
-                    self.persistence.remove_settled_backup(leaf)?;
+            let maintenance = (|| {
+                if let Some(leaf) = record.same_dir_backup_leaf() {
+                    // A backup reservation can still belong to another pending transaction.
+                    if !entries.iter().any(|e| {
+                        e.tx_id() != record.tx_id()
+                            && e.same_dir_backup_leaf.as_deref() == Some(leaf)
+                    }) {
+                        self.persistence.remove_settled_backup(leaf)?;
+                    }
                 }
+                self.checkpoint(guard, &entries, false)
+            })();
+            if let Err(error) = maintenance {
+                // The terminal record is already durable. Keep its result truthful and
+                // fence future writes until startup recovery verifies the journal.
+                self.persistence.mark_degraded("console_recovery_required");
+                tracing::warn!(
+                    code = error.code(),
+                    "Post-commit journal cleanup requires recovery"
+                );
             }
-            self.checkpoint(guard, &entries, false)?;
         }
         Ok(())
     }

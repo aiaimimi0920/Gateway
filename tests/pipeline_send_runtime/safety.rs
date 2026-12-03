@@ -268,7 +268,8 @@ async fn custom_fallback_model_advances_after_primary_exhaustion_and_returns_req
             {"id":"p54-upstream","base_url":success.base_url,"api_key":"send-test-token","supported_models":["gpt-5.4"]}
         ],
         "model_routes":[
-            {"pattern":"gpt-6.1-sol","provider_ids":["sol-upstream"],"priority":20,"fallback_model":"gpt-5.4"}
+            {"pattern":"gpt-6.1-sol","provider_ids":["sol-upstream"],"priority":20,"fallback_model":"gpt-5.4"},
+            {"pattern":"gpt-5.4","provider_ids":["p54-upstream"],"priority":20}
         ]
     }))
     .unwrap();
@@ -294,6 +295,7 @@ async fn custom_fallback_model_advances_after_primary_exhaustion_and_returns_req
     ctx.request_budget =
         neuro_gateway::pipeline::request_budget::RequestBudget::for_request(&ctx.canonical_req);
     ctx.explicit_fallback_provider_ids = resolution.explicit_provider_ids.unwrap();
+    ctx.model_fallback_provider_ids = resolution.model_fallback_provider_ids;
 
     let PipelineOutput::Json(body) = timeout(DEADLINE, stage_send::run(&mut ctx, &fixture.state))
         .await
