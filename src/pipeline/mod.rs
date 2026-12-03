@@ -33,6 +33,7 @@ mod cursor_remote_identity;
 mod fallback_authorization;
 mod lifecycle;
 pub(crate) mod perf;
+pub(crate) mod pre_model_mapping;
 pub mod request_budget;
 mod route_health_cache;
 mod runtime_storage;
@@ -233,6 +234,10 @@ pub struct PipelineContext {
     /// Trusted account-group selector consumed only by Gateway routing.
     /// This must never be copied into `request_headers` or sent upstream.
     pub account_group_id: Option<String>,
+    /// Whether entitlement-pool pre-model mapping has already been evaluated for this request.
+    pub(crate) pre_model_mapping_checked: bool,
+    /// Original caller-supplied model ID when rewritten by entitlement-pool pre-model mapping.
+    pub pre_mapped_from_model: Option<String>,
 
     // ── Request metadata (populated by route handlers) ────────────────────
     /// Query parameters extracted from the request URI.
@@ -320,6 +325,8 @@ impl PipelineContext {
             credential_source: CredentialSource::default(),
             neuro_user_id: None,
             account_group_id: None,
+            pre_model_mapping_checked: false,
+            pre_mapped_from_model: None,
             query_params: HashMap::new(),
             request_headers: HashMap::new(),
             native_wire: None,

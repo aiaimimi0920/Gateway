@@ -137,6 +137,71 @@ pub(super) fn validate_account_groups(
                 diagnostics,
             );
         }
+
+        validate_pre_model_mappings(
+            &group.pre_model_mappings,
+            &format!("{group_path}/pre_model_mappings"),
+            diagnostics,
+        );
+    }
+}
+
+fn valid_mapping_model_name(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 256
+        && !value.contains('*')
+        && !value
+            .chars()
+            .any(|ch| ch.is_control() || ch.is_whitespace())
+}
+
+fn validate_pre_model_mappings(
+    mappings: &std::collections::BTreeMap<String, String>,
+    base_path: &str,
+    diagnostics: &mut RouteConfigDiagnostics,
+) {
+    if mappings.len() > 256 {
+        diagnostics.push_error(
+            "account_group_pre_model_mapping_limit",
+            base_path.to_owned(),
+            "account group supports at most 256 pre-model mappings",
+        );
+    }
+    let mut seen_sources = HashSet::<&str>::new();
+    for (raw_source, raw_target) in mappings {
+        let entry_path = format!("{base_path}/{}", encode_pointer_segment(raw_source));
+        let source = raw_source.trim();
+        let target = raw_target.trim();
+        if !valid_mapping_model_name(source) {
+            diagnostics.push_error(
+                "account_group_pre_model_mapping_source_invalid",
+                entry_path.clone(),
+                "pre-model mapping source must be 1-256 non-whitespace characters without wildcards",
+            );
+            continue;
+        }
+        if !seen_sources.insert(source) {
+            diagnostics.push_error(
+                "account_group_pre_model_mapping_duplicate",
+                entry_path.clone(),
+                format!("pre-model mapping source '{source}' is duplicated"),
+            );
+        }
+        if !valid_mapping_model_name(target) {
+            diagnostics.push_error(
+                "account_group_pre_model_mapping_target_invalid",
+                entry_path,
+                "pre-model mapping target must be 1-256 non-whitespace characters without wildcards",
+            );
+            continue;
+        }
+        if source == target {
+            diagnostics.push_error(
+                "account_group_pre_model_mapping_self",
+                entry_path,
+                format!("pre-model mapping source '{source}' must not map to itself"),
+            );
+        }
     }
 }
 

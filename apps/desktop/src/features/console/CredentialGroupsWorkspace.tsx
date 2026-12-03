@@ -13,6 +13,7 @@ import { EntitlementResourcesTable } from "./EntitlementResourcesTable";
 import { EntitlementModelsTable } from "./EntitlementModelsTable";
 import { EntitlementAddCredentialsDialog } from "./EntitlementAddCredentialsDialog";
 import { EntitlementModelRuleDialog } from "./EntitlementModelRuleDialog";
+import { EntitlementPreModelMappingControl } from "./EntitlementPreModelMappingDialog";
 import "./EntitlementPoolWorkspace.css";
 
 export type { CredentialGroupsWorkspaceProps, EntitlementAccountCardBridge } from "./credentialGroupsWorkspaceTypes";
@@ -242,6 +243,19 @@ export function CredentialGroupsWorkspace(props: CredentialGroupsWorkspaceProps)
             </div>
 
             <div className="nt-ep-toolbar__right">
+              <EntitlementPreModelMappingControl
+                visible={view === "models"}
+                poolName={activePool.name}
+                locked={editorLocked}
+                groupDraft={activeDraft}
+                poolModelOptions={activePool.models.map((item) => item.model)}
+                modelPoolOptions={props.modelPoolOptions}
+                t={t}
+                onUpdate={(patch) =>
+                  props.onUpdatePreModelMappingInGroup?.(activePool.rowId, patch)
+                }
+              />
+
               <div className="nt-ep-mult">
                 <span>{t("倍率", "Rate")}</span>
                 {editingMult ? (

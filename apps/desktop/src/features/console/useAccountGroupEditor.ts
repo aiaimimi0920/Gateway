@@ -17,6 +17,7 @@ import {
   reduceModelEnabledInGroup,
   reduceModelRuleInGroup,
   reducePoolEnabledInGroup,
+  reducePreModelMappingInGroup,
   reduceRemoveAccountFromGroup,
   reduceRemovePoolFromGroup,
   reduceSingleAccountSelectionToggle,
@@ -228,6 +229,14 @@ export function useAccountGroupEditor({
     [mutateRow],
   );
 
+  const updateGroupPreModelMapping = useCallback(
+    (
+      rowId: string,
+      patch: { mappings?: Record<string, string>; enabled?: boolean },
+    ) => mutateRow(rowId, (row) => reducePreModelMappingInGroup(row, patch)),
+    [mutateRow],
+  );
+
   const setAccountRoutingGroup = useCallback(
     (providerCredentialId: string, groupId: string) => {
       const normalizedGroupId = groupId.trim();
@@ -305,6 +314,7 @@ export function useAccountGroupEditor({
     removeGroupAccount,
     toggleGroupModelEnabled,
     updateGroupModelRule,
+    updateGroupPreModelMapping,
     setAccountRoutingGroup,
     removeAccountGroupRow,
   };

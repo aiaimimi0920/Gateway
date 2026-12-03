@@ -85,6 +85,14 @@ export function serializeAccountGroupDraftRow(
   const disabledPids = uniqueStrings(row.disabledProviderIds ?? []);
   const disabledCids = uniqueStrings(row.disabledCredentialIds ?? []);
   const disabledModels = uniqueStrings(row.disabledModels ?? []);
+  const serializedPreModelMappings: Record<string, string> = {};
+  for (const [rawSource, rawTarget] of Object.entries(row.preModelMappings ?? {})) {
+    const source = rawSource.trim();
+    const target = typeof rawTarget === "string" ? rawTarget.trim() : "";
+    if (source && target && source !== target) {
+      serializedPreModelMappings[source] = target;
+    }
+  }
 
   return {
     id: row.groupId.trim(),
@@ -100,6 +108,10 @@ export function serializeAccountGroupDraftRow(
     ...(disabledCids.length > 0 ? { disabled_credential_ids: disabledCids } : {}),
     ...(disabledModels.length > 0 ? { disabled_models: disabledModels } : {}),
     ...(Object.keys(serializedModelRules).length > 0 ? { model_rules: serializedModelRules } : {}),
+    ...(row.preModelMappingEnabled ? { pre_model_mapping_enabled: true } : {}),
+    ...(Object.keys(serializedPreModelMappings).length > 0
+      ? { pre_model_mappings: serializedPreModelMappings }
+      : {}),
   };
 }
 
@@ -323,4 +335,24 @@ export function reduceModelRuleInGroup(
     nextRules[model] = { disabledProviderIds, disabledCredentialIds };
   }
   return { ...row, modelRules: nextRules };
+}
+
+export function reducePreModelMappingInGroup(
+  row: AccountGroupDraftRow,
+  patch: { mappings?: Record<string, string>; enabled?: boolean },
+): AccountGroupDraftRow {
+  const nextMappings: Record<string, string> = {};
+  const rawMappings = patch.mappings ?? row.preModelMappings ?? {};
+  for (const [rawSource, rawTarget] of Object.entries(rawMappings)) {
+    const source = rawSource.trim();
+    const target = rawTarget.trim();
+    if (source && target && source !== target) {
+      nextMappings[source] = target;
+    }
+  }
+  return {
+    ...row,
+    preModelMappings: nextMappings,
+    preModelMappingEnabled: patch.enabled ?? row.preModelMappingEnabled,
+  };
 }

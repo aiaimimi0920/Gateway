@@ -57,6 +57,7 @@ export function ConsoleRouteWorkspace({
     removeGroupAccount,
     toggleGroupModelEnabled,
     updateGroupModelRule,
+    updateGroupPreModelMapping,
     autosavePending,
     closePilotActionDialog,
     credentialArchivePurgeBusy,
@@ -367,6 +368,7 @@ export function ConsoleRouteWorkspace({
           draftRows={accountGroupDraftRows}
           pilotSections={unfilteredAccountPilotSections}
           accountCatalog={displayedAccountCatalog}
+          modelPoolOptions={modelPoolModelNames}
           poolView={groupPoolView}
           selectedGroupRowId={effectiveSelectedAccountGroupRowId}
           selectedGroup={selectedAccountGroupDraft}
@@ -394,6 +396,7 @@ export function ConsoleRouteWorkspace({
           onRemoveAccountFromGroup={removeGroupAccount}
           onToggleModelEnabledInGroup={toggleGroupModelEnabled}
           onUpdateModelRuleInGroup={updateGroupModelRule}
+          onUpdatePreModelMappingInGroup={updateGroupPreModelMapping}
         />
         {groupAccountRemovalDialog}
       </>

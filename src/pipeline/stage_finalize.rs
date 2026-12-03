@@ -142,6 +142,7 @@ pub struct RequestAuditFinalizeSnapshot {
     pub protocol_family: String,
     pub endpoint_kind: String,
     pub requested_model: Option<String>,
+    pub pre_mapped_from_model: Option<String>,
     pub request_payload: Value,
     pub response_id: Option<String>,
     pub client_has_cache_control: bool,

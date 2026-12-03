@@ -18,6 +18,8 @@ export type AccountGroupDraftRow = {
   disabledCredentialIds: string[];
   disabledModels: string[];
   modelRules: Record<string, AccountGroupModelRule>;
+  preModelMappingEnabled: boolean;
+  preModelMappings: Record<string, string>;
 };
 
 export type AccountGroupCreateValue = Omit<
@@ -30,6 +32,8 @@ export type AccountGroupCreateValue = Omit<
   | "disabledCredentialIds"
   | "disabledModels"
   | "modelRules"
+  | "preModelMappingEnabled"
+  | "preModelMappings"
 > & {
   providerCredentialIds?: string[];
   providerIds?: string[];
@@ -80,6 +84,8 @@ export function createAccountGroupDraftRow(
     disabledCredentialIds: overrides.disabledCredentialIds ?? [],
     disabledModels: overrides.disabledModels ?? [],
     modelRules: overrides.modelRules ?? {},
+    preModelMappingEnabled: overrides.preModelMappingEnabled ?? false,
+    preModelMappings: overrides.preModelMappings ?? {},
   };
 }
 
@@ -116,6 +122,8 @@ export function accountGroupDraftRowsFromDocument(
       disabledCredentialIds: group.disabledCredentialIds ?? [],
       disabledModels: group.disabledModels ?? [],
       modelRules: group.modelRules ?? {},
+      preModelMappingEnabled: group.preModelMappingEnabled ?? false,
+      preModelMappings: group.preModelMappings ?? {},
     }),
   );
 }
@@ -150,7 +158,9 @@ export function accountGroupDraftHasInput(row: AccountGroupDraftInputLike): bool
     (row.disabledProviderIds?.length ?? 0) > 0 ||
     (row.disabledCredentialIds?.length ?? 0) > 0 ||
     (row.disabledModels?.length ?? 0) > 0 ||
-    Object.keys(row.modelRules ?? {}).length > 0
+    Object.keys(row.modelRules ?? {}).length > 0 ||
+    Boolean(row.preModelMappingEnabled) ||
+    Object.keys(row.preModelMappings ?? {}).length > 0
   );
 }
 

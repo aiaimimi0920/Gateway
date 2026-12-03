@@ -24,6 +24,7 @@ pub(super) fn build_route_trace_from_ctx(
 
     json!({
         "requestedProtocolFamily": protocol_family_name(ctx),
+        "preMappedFromModel": ctx.pre_mapped_from_model.clone(),
         "debugForcedUpstreamProtocolFamily": ctx.forced_upstream_protocol,
         "endpointKind": endpoint_kind_name(ctx),
         "routeAttemptCount": ctx.route_attempt_count(),
@@ -73,6 +74,7 @@ pub(super) fn build_route_trace_from_snapshot(
         .map(|summary| classify_provider_failure(None, Some("stream_failed"), Some(summary)));
     json!({
         "requestedProtocolFamily": snapshot.protocol_family.clone(),
+        "preMappedFromModel": snapshot.pre_mapped_from_model.clone(),
         "endpointKind": snapshot.endpoint_kind.clone(),
         "routeAttemptCount": snapshot.route_attempt_count,
         "routeRevision": snapshot.route_revision,

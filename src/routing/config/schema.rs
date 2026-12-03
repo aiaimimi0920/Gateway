@@ -106,6 +106,12 @@ pub struct AccountGroupYaml {
     /// Per-model pool/account exclusions within this entitlement pool.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub model_rules: BTreeMap<String, AccountGroupModelRuleYaml>,
+    /// Whether pre-route 1-to-1 model replacement is active for keys in this entitlement pool.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pre_model_mapping_enabled: bool,
+    /// Pre-route 1-to-1 model replacement rules (`source_model -> target_model`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pre_model_mappings: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

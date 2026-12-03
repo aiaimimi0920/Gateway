@@ -90,6 +90,7 @@ function buildProps(overrides: Partial<CredentialGroupsWorkspaceProps> = {}): Cr
     onRemoveAccountFromGroup: vi.fn(),
     onToggleModelEnabledInGroup: vi.fn(),
     onUpdateModelRuleInGroup: vi.fn(),
+    onUpdatePreModelMappingInGroup: vi.fn(),
     ...overrides,
   };
 }
@@ -238,5 +239,37 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
     expect(props.onUpdateModelRuleInGroup).toHaveBeenCalledWith("row-premium", "claude-opus-4-1", {
       reset: true,
     });
+  });
+
+  it("opens floating pre-model mapping dialog in Models view and separates Save from Enable", async () => {
+    const user = userEvent.setup();
+    const props = buildProps({ modelPoolOptions: ["gpt-6.1-sol"] });
+    render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
+
+    expect(screen.queryByRole("button", { name: /Pre-model mapping/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Models/ }));
+    expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /Pre-model mapping/i }));
+    const dialog = screen.getByRole("dialog", { name: /Pre-model mapping · Premium/i });
+    expect(screen.getByRole("table", { name: "Available models", hidden: true })).toBeInTheDocument();
+
+    await user.type(within(dialog).getByRole("textbox", { name: "Source model 1" }), "gpt-4o-mini");
+    await user.type(within(dialog).getByRole("textbox", { name: "Target model 1" }), "gpt-6.1-sol");
+
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(props.onUpdatePreModelMappingInGroup).toHaveBeenCalledWith("row-premium", {
+      mappings: { "gpt-4o-mini": "gpt-6.1-sol" },
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Enable" }));
+    expect(props.onUpdatePreModelMappingInGroup).toHaveBeenCalledWith("row-premium", {
+      mappings: { "gpt-4o-mini": "gpt-6.1-sol" },
+      enabled: true,
+    });
+
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
   });
 });
