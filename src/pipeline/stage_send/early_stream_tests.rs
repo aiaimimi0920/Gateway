@@ -166,3 +166,19 @@ async fn mid_preflight_cancellation_drops_underlying_stream_immediately() {
     }
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn pre_output_sse_group_capability_refusal_classifies_as_provider_fallback() {
+    let frame = Bytes::from_static(
+        b"event: error\ndata: {\"error\":{\"message\":\"Image generation is not enabled for this group\",\"type\":\"permission_error\"}}\n\n",
+    );
+    let Err(error) = check(source(vec![frame])).await else {
+        panic!("expected pre-output capability rejection");
+    };
+    assert_eq!(
+        error.code.as_deref(),
+        Some("provider_capability_unsupported")
+    );
+    assert!(error.should_fallback());
+    assert!(crate::error::is_explicit_admission_rejection(&error));
+}

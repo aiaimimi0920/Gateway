@@ -119,6 +119,11 @@ fn inspect_frame(frame: crate::protocol::sse_parse::SseFrame) -> FrameDecision {
         if matches!(code, "" | "channel_not_found" | "model_not_available")
             || crate::error::is_account_balance_rejection(403, message)
             || crate::error::is_model_pricing_failure(502, Some(code), Some(message))
+            || crate::error::is_provider_capability_rejection(
+                403,
+                (!code.is_empty()).then_some(code),
+                message,
+            )
         {
             return FrameDecision::Reject(classify(message, code));
         }
@@ -183,14 +188,20 @@ fn classify(message: &str, code: &str) -> GatewayError {
     let model_missing = code == "model_not_found";
     let balance_rejected = crate::error::is_account_balance_rejection(403, message);
     let pricing_rejected = crate::error::is_model_pricing_failure(502, Some(code), Some(message));
+    let capability_rejected = crate::error::is_provider_capability_rejection(
+        403,
+        (!code.is_empty()).then_some(code),
+        message,
+    );
     let preserved = model_missing
         || pricing_rejected
+        || capability_rejected
         || matches!(
             code,
             "get_channel_failed" | "channel_not_found" | "model_not_available"
         );
     let wire_code = if preserved {
-        Some(code)
+        (!code.is_empty()).then_some(code)
     } else if code.is_empty() {
         None
     } else {
@@ -203,6 +214,8 @@ fn classify(message: &str, code: &str) -> GatewayError {
             404
         } else if balance_rejected {
             402
+        } else if capability_rejected {
+            403
         } else {
             502
         },

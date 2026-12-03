@@ -42,6 +42,7 @@ pub(crate) fn failure_delay(error: &GatewayError) -> Option<u64> {
         || crate::upstream::cloudflare_neuron_guard::local_denial(error)
         || error.request_budget_stop_reason().is_some()
         || error.kind == ErrorKind::ModelCapacity
+        || crate::error::is_provider_capability_unsupported(error)
         || matches!(
             error.code.as_deref(),
             Some(
@@ -52,6 +53,7 @@ pub(crate) fn failure_delay(error: &GatewayError) -> Option<u64> {
                     | "gateway_network_unstable"
                     | "site_health_route_restricted"
                     | "capacity_backoff_registry_full"
+                    | "provider_capability_unsupported"
             )
         )
         || matches!(
@@ -123,5 +125,19 @@ mod tests {
             super::super::Outcome::ProviderUnavailable(0)
         ));
         assert_eq!(failure_delay(&error), Some(0));
+    }
+
+    #[test]
+    fn provider_capability_refusal_is_neutral_to_model_circuit_breakers() {
+        let error = crate::error::classify_upstream_error(
+            403,
+            r#"{"error":{"message":"Image generation is not enabled for this group","type":"permission_error"}}"#,
+            Some("custom-api-2"),
+        );
+        assert!(matches!(
+            failure_outcome(&error),
+            super::super::Outcome::Neutral
+        ));
+        assert_eq!(failure_delay(&error), None);
     }
 }

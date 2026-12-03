@@ -111,6 +111,15 @@ pub fn classify_upstream_error(
         return error;
     }
 
+    if let Some(error) = super::capability_rejection::classify(
+        status,
+        code.as_deref(),
+        raw_message.as_deref().unwrap_or(body),
+        provider_name,
+    ) {
+        return error;
+    }
+
     if super::is_provider_ip_block_rejection(status, raw_message.as_deref().unwrap_or(body)) {
         return GatewayError {
             kind: ErrorKind::ServiceUnavailable,
@@ -261,19 +270,61 @@ pub fn classify_native_network_error(err: reqwest::Error, provider: &str) -> Gat
 // Body parsing helpers
 // ---------------------------------------------------------------------------
 
+/// Parse an error JSON envelope even when an upstream relay appends trailing SSE frames
+/// (e.g. `{"error":{...}}event: response.failed\ndata: {...}`) or emits SSE error lines.
+fn parse_error_json(body: &str) -> Option<serde_json::Value> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        return Some(value);
+    }
+    let trimmed = body.trim_start();
+    if trimmed.starts_with('{') {
+        if let Some(Ok(value)) = serde_json::Deserializer::from_str(trimmed)
+            .into_iter::<serde_json::Value>()
+            .next()
+        {
+            if value.is_object() {
+                return Some(value);
+            }
+        }
+    }
+    if trimmed.starts_with("event:") || trimmed.starts_with("data:") {
+        for line in trimmed.lines().take(16) {
+            if let Some(data) = line.trim_start().strip_prefix("data:") {
+                let payload = data.trim();
+                if payload.starts_with('{') {
+                    if let Ok(value) = serde_json::from_str::<serde_json::Value>(payload) {
+                        if value.get("error").is_some()
+                            || value.pointer("/response/error").is_some()
+                            || value.get("message").is_some()
+                        {
+                            return Some(value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Try to extract a human-readable message from a JSON response body.
 ///
-/// Handles the two most common shapes:
+/// Handles the most common shapes:
 /// - `{ "error": { "message": "..." } }` (OpenAI-compatible)
+/// - `{ "response": { "error": { "message": "..." } } }` (OpenAI Responses `response.failed`)
 /// - `{ "message": "..." }`
 fn extract_message_from_body(body: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let v = parse_error_json(body)?;
 
-    // Nested error.message first (OpenAI / Anthropic style).
+    // Nested error.message first (OpenAI / Anthropic / Responses style).
     if let Some(msg) = v
         .get("error")
         .and_then(|e| e.get("message"))
         .and_then(|m| m.as_str())
+        .or_else(|| {
+            v.pointer("/response/error/message")
+                .and_then(|m| m.as_str())
+        })
     {
         let trimmed = msg.trim();
         if !trimmed.is_empty() {
@@ -310,7 +361,7 @@ fn extract_message_from_body(body: &str) -> Option<String> {
 
 /// Try to extract an error code from a JSON response body.
 fn extract_code_from_body(body: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let v = parse_error_json(body)?;
 
     for key in &["code", "error_code", "errorCode"] {
         // Top-level.
@@ -320,11 +371,16 @@ fn extract_code_from_body(body: &str) -> Option<String> {
                 return Some(trimmed.to_string());
             }
         }
-        // Nested inside `error` object.
+        // Nested inside `error` or `response.error` object.
         if let Some(code) = v
             .get("error")
             .and_then(|e| e.get(key))
             .and_then(|c| c.as_str())
+            .or_else(|| {
+                v.pointer("/response/error")
+                    .and_then(|e| e.get(key))
+                    .and_then(|c| c.as_str())
+            })
         {
             let trimmed = code.trim();
             if !trimmed.is_empty() {

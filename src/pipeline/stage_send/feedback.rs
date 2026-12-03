@@ -41,6 +41,7 @@ pub(super) fn should_record_provider_failure(error: &GatewayError) -> bool {
         && !crate::upstream::cloudflare_neuron_guard::local_denial(error)
         && error.request_budget_stop_reason().is_none()
         && error.kind != crate::error::ErrorKind::ModelCapacity
+        && !crate::error::is_provider_capability_unsupported(error)
         && !matches!(
             error.code.as_deref(),
             Some(
@@ -48,6 +49,7 @@ pub(super) fn should_record_provider_failure(error: &GatewayError) -> bool {
                     | "upstream_credential_unavailable"
                     | "gateway_network_unstable"
                     | "capacity_backoff_registry_full"
+                    | "provider_capability_unsupported"
             )
         )
 }
