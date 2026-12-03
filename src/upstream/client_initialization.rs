@@ -3,6 +3,103 @@ mod debug;
 
 use super::{Duration, Emulation, PgPool, RedisPool, RequestTimeBrowserPolicy, UpstreamClient};
 use rquest::IntoEmulation;
+use std::sync::{Arc, OnceLock};
+
+/// Lazily initializes specialized TLS/HTTP client pools on first route hit so idle
+/// startups do not allocate duplicate certificate stores or HTTP/2 keepalive loops.
+pub struct LazyClient<C> {
+    cell: Arc<OnceLock<C>>,
+    init: fn(Duration) -> C,
+    timeout: Duration,
+}
+
+impl<C> LazyClient<C> {
+    pub(crate) fn new(timeout: Duration, init: fn(Duration) -> C) -> Self {
+        Self {
+            cell: Arc::new(OnceLock::new()),
+            init,
+            timeout,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_initialized(&self) -> bool {
+        self.cell.get().is_some()
+    }
+}
+
+impl<C> Clone for LazyClient<C> {
+    fn clone(&self) -> Self {
+        Self {
+            cell: Arc::clone(&self.cell),
+            init: self.init,
+            timeout: self.timeout,
+        }
+    }
+}
+
+impl<C> std::ops::Deref for LazyClient<C> {
+    type Target = C;
+
+    fn deref(&self) -> &Self::Target {
+        self.cell.get_or_init(|| (self.init)(self.timeout))
+    }
+}
+
+impl<C> std::borrow::Borrow<C> for LazyClient<C> {
+    fn borrow(&self) -> &C {
+        self
+    }
+}
+
+impl<C> From<C> for LazyClient<C> {
+    fn from(value: C) -> Self {
+        let cell = OnceLock::new();
+        let _ = cell.set(value);
+        Self {
+            cell: Arc::new(cell),
+            init: |_| unreachable!("pre-initialized LazyClient"),
+            timeout: Duration::ZERO,
+        }
+    }
+}
+
+fn build_plain_http(timeout: Duration) -> rquest::Client {
+    let connect_timeout = timeout.min(Duration::from_secs(15));
+    let plain_h2 = rquest::http2::Http2Options::builder()
+        .keep_alive_interval(Duration::from_secs(15))
+        .keep_alive_timeout(Duration::from_secs(10))
+        .keep_alive_while_idle(true)
+        .build();
+    let plain_http = crate::http_client::builder()
+        .http2_options(plain_h2)
+        .tcp_nodelay(true)
+        .tcp_keepalive(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(25))
+        .connect_timeout(connect_timeout)
+        .read_timeout(timeout)
+        .build()
+        .expect("failed to build plain rquest client");
+    plain_http
+}
+
+fn build_lobsterai_http(timeout: Duration) -> rquest::Client {
+    let connect_timeout = timeout.min(Duration::from_secs(15));
+    let plain_h2 = rquest::http2::Http2Options::builder()
+        .keep_alive_interval(Duration::from_secs(15))
+        .keep_alive_timeout(Duration::from_secs(10))
+        .keep_alive_while_idle(true)
+        .build();
+    crate::http_client::builder()
+        .http2_options(plain_h2)
+        .tcp_nodelay(true)
+        .tcp_keepalive(Duration::from_secs(15))
+        .pool_idle_timeout(Duration::from_secs(25))
+        .connect_timeout(connect_timeout)
+        .retry(rquest::retry::Policy::never())
+        .build()
+        .expect("failed to build LobsterAI client")
+}
 
 impl UpstreamClient {
     /// Create a new client with the given request timeout.
@@ -28,11 +125,6 @@ impl UpstreamClient {
             h2.keep_alive_timeout = Duration::from_secs(10);
             h2.keep_alive_while_idle = true;
         }
-        let plain_h2 = rquest::http2::Http2Options::builder()
-            .keep_alive_interval(Duration::from_secs(15))
-            .keep_alive_timeout(Duration::from_secs(10))
-            .keep_alive_while_idle(true)
-            .build();
         let http = crate::http_client::builder()
             .emulation(chrome)
             .tcp_nodelay(true)
@@ -42,15 +134,6 @@ impl UpstreamClient {
             .read_timeout(timeout)
             .build()
             .expect("failed to build rquest client");
-        let plain_http = crate::http_client::builder()
-            .http2_options(plain_h2.clone())
-            .tcp_nodelay(true)
-            .tcp_keepalive(Duration::from_secs(15))
-            .pool_idle_timeout(Duration::from_secs(25))
-            .connect_timeout(connect_timeout)
-            .read_timeout(timeout)
-            .build()
-            .expect("failed to build plain rquest client");
         let browser_executor_base_url = std::env::var("GATEWAY_BROWSER_EXECUTOR_BASE_URL")
             .ok()
             .map(|value| value.trim().trim_end_matches('/').to_string())
@@ -64,23 +147,15 @@ impl UpstreamClient {
         Self {
             cloudflare_neurons: Default::default(),
             luma_web_sessions: Default::default(),
-            lobsterai_http: crate::http_client::builder()
-                .http2_options(plain_h2)
-                .tcp_nodelay(true)
-                .tcp_keepalive(Duration::from_secs(15))
-                .pool_idle_timeout(Duration::from_secs(25))
-                .connect_timeout(connect_timeout)
-                .retry(rquest::retry::Policy::never())
-                .build()
-                .expect("failed to build LobsterAI client"),
+            lobsterai_http: LazyClient::new(timeout, build_lobsterai_http),
             fallback_native_http: Default::default(),
             wait_http: Default::default(),
             sensenova_fixture_http: None,
             commandcode_fixture_http: None,
             http,
-            plain_http,
-            native_claude_http: crate::http_client::native_claude_client(timeout),
-            native_http: crate::http_client::native_codex_client(timeout),
+            plain_http: LazyClient::new(timeout, build_plain_http),
+            native_claude_http: LazyClient::new(timeout, crate::http_client::native_claude_client),
+            native_http: LazyClient::new(timeout, crate::http_client::native_codex_client),
             native_sessions: Default::default(),
             freebuff: std::sync::Arc::new(crate::protocol::freebuff::RunRuntime::default()),
             sap_aicore: std::sync::Arc::new(

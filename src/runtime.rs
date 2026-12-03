@@ -363,7 +363,11 @@ pub async fn shutdown_signal(state: Arc<AppState>) {
 
     #[cfg(not(unix))]
     {
-        let ctrl_c = tokio::signal::ctrl_c();
+        let ctrl_c = async {
+            if tokio::signal::ctrl_c().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        };
         let internal_shutdown = state.shutdown.wait();
         tokio::select! {
             _ = ctrl_c => {

@@ -21,12 +21,17 @@ class GatewayHttpClientProfilesTests(unittest.TestCase):
         plain = builder(upstream, "plain_http")
         ready = builder(splitter, "ready_client")
         proxy = builder(splitter, "proxy_client")
-        for configured, expected in ((http, ["Emulation::Chrome136"]), (plain, []),
-                                     (ready, ["Emulation::Chrome131"]),
-                                     (proxy, ["Emulation::Chrome131"])):
+        self.assertIn("let mut chrome = Emulation::Chrome136.into_emulation();", upstream)
+        self.assertIn("plain_http: LazyClient::new(timeout, build_plain_http)", upstream)
+        for configured, expected in ((http, ["chrome"]), (plain, []), (ready, []), (proxy, [])):
             self.assertEqual(re.findall(r"\.emulation\((.*?)\)", configured), expected)
-        for bounded in (http, plain, ready):
-            self.assertIn(".timeout(", bounded)
+        for stream in (http, plain):
+            self.assertIn(".read_timeout(timeout)", stream)
+            self.assertIn(".connect_timeout(connect_timeout)", stream)
+            self.assertNotIn(".timeout(", stream)
+        for internal in (ready, proxy):
+            self.assertIn(".no_proxy()", internal)
+        self.assertIn(".timeout(", ready)
         # 流式反向代理不能继承 readiness 的短整体超时。
         self.assertNotIn(".timeout(", proxy)
 
@@ -40,11 +45,13 @@ class GatewayHttpClientProfilesTests(unittest.TestCase):
     def test_contract_rejects_profile_and_stream_timeout_regressions(self):
         upstream, splitter = self.owners()
         mutants = (
-            (upstream.replace(".emulation(Emulation::Chrome136)", ""), splitter),
+            (upstream.replace(".emulation(chrome)", ""), splitter),
             (upstream.replace("Chrome136", "Chrome131"), splitter),
             (re.sub(rf"(let plain_http = {CONSTRUCTOR})",
                     r"\1.emulation(Emulation::Chrome136)", upstream), splitter),
-            (upstream, splitter.replace("Chrome131", "Chrome136")),
+            (upstream.replace(".read_timeout(timeout)", ".timeout(timeout)"), splitter),
+            (upstream.replace("timeout, build_plain_http", "timeout, build_lobsterai_http"), splitter),
+            (upstream, splitter.replace(".no_proxy()", ".emulation(Emulation::Chrome136)")),
             (upstream, re.sub(rf"(let proxy_client = {CONSTRUCTOR})",
                              r"\1.timeout(Duration::from_secs(1))", splitter)),
         )

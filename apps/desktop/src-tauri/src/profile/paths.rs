@@ -90,10 +90,16 @@ pub fn resolve_gateway_sidecar_path_from(package_directory: &Path) -> PathBuf {
         package_directory.join("bin").join("gateway"),
     ];
 
-    let target_profiles = if cfg!(debug_assertions) {
-        ["debug", "release"]
+    let is_devtest_dir = package_directory
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.eq_ignore_ascii_case("devtest"));
+    let target_profiles = if is_devtest_dir {
+        ["devtest", "release", "debug"]
+    } else if cfg!(debug_assertions) {
+        ["debug", "devtest", "release"]
     } else {
-        ["release", "debug"]
+        ["release", "devtest", "debug"]
     };
     for ancestor in package_directory.ancestors().take(8) {
         let is_gateway_root = ancestor

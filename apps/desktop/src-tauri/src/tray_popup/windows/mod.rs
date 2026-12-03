@@ -16,12 +16,12 @@ use windows_sys::Win32::{Foundation::POINT, UI::WindowsAndMessaging::GetForegrou
 pub fn show(app: &AppHandle, point: PhysicalPosition<f64>) -> Result<(), String> {
     // Called off the Tauri event loop; do not activate any window to query state.
     let foreground = unsafe { GetForegroundWindow() };
-    let english = match tauri::async_runtime::block_on(tray_appearance(app.clone())) {
-        Ok((english, _)) => english,
+    let (english, light) = match tauri::async_runtime::block_on(tray_appearance(app.clone())) {
+        Ok(appearance) => appearance,
         Err(e) => {
             // Opening/quit must still work when the console itself is unavailable.
             eprintln!("Gateway tray locale unavailable: {e}");
-            false
+            super::super::connection::idle_reaper::cached_appearance(app)
         }
     };
     let startup = tray_startup(app.clone(), None).unwrap_or_else(|e| {
@@ -43,6 +43,7 @@ pub fn show(app: &AppHandle, point: PhysicalPosition<f64>) -> Result<(), String>
         },
         (monitor.scale_factor() * 96.).round() as u32,
         foreground,
+        light,
     )?;
     let action = match action {
         None => return Ok(()),

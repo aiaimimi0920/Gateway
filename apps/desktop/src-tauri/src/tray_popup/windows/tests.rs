@@ -32,6 +32,7 @@ fn popup_and_hover_cascade_leave_foreground_unchanged() {
             POINT { x: 100, y: 210 },
             96,
             foreground as _,
+            true,
         )
     });
     let find = |other: usize| {

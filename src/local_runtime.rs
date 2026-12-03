@@ -52,7 +52,8 @@ impl LocalRuntime {
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(10));
         let pool = SqlitePoolOptions::new()
-            .max_connections(8)
+            .max_connections(4)
+            .idle_timeout(Some(Duration::from_secs(120)))
             .acquire_timeout(Duration::from_secs(10))
             .connect_with(options)
             .await?;

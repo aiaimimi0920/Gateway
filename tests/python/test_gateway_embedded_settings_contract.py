@@ -37,7 +37,10 @@ class GatewayEmbeddedSettingsContractTests(unittest.TestCase):
         self.assertIn('get_window("gateway-console")', source)
         self.assertIn('.add_child(builder, bounds.position, bounds.size)', source)
         self.assertIn('WebviewUrl::App("index.html".into())', source)
-        self.assertIn("url.origin() == trusted.origin()", source)
+        for component in ("scheme", "host", "port"):
+            self.assertIn(f"url.{component}() == trusted.{component}()", source)
+        self.assertIn("url.username().is_empty()", source)
+        self.assertIn("url.password().is_none()", source)
         self.assertIn("NewWindowResponse::Deny", source)
         self.assertNotIn("WebviewWindowBuilder", source)
         self.assertIn("queue.push(request)", source)

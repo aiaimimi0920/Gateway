@@ -2,6 +2,7 @@
 param(
     [ValidateSet("api", "web", "desktop")][string]$Edition = "desktop",
     [ValidateRange(1, 32)][int]$Jobs = [Math]::Max(1, [Math]::Min(6, [Environment]::ProcessorCount)),
+    [switch]$Isolated,
     [switch]$DryRun
 )
 # Separate Cargo profiles preserve release artifacts and let Cargo own safe reuse.
@@ -26,32 +27,39 @@ function Get-RelativeUnixPath([string]$BasePath, [string]$Path) {
     if (-not $full.StartsWith($base, [StringComparison]::OrdinalIgnoreCase)) { throw "Path outside source root: $full" }
     return $full.Substring($base.Length).Replace('\', '/')
 }
-function Get-DesktopFrontendDigest([string]$DesktopRoot) {
+function Get-DesktopFrontendDigest([string]$DesktopRoot, [string]$IsolatedFlag) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
-    $sb = [System.Text.StringBuilder]::new()
-    foreach ($rel in @("package.json", "package-lock.json", "rsbuild.config.ts", "tsconfig.json")) {
-        $fp = Join-Path $DesktopRoot $rel
-        if (Test-Path -LiteralPath $fp) {
-            $it = Get-Item -LiteralPath $fp
-            [void]$sb.AppendLine("$rel|$($it.Length)|$($it.LastWriteTimeUtc.Ticks)")
-        }
-    }
-    foreach ($dir in @("public", "src", "tools")) {
-        $dp = Join-Path $DesktopRoot $dir
-        if (Test-Path -LiteralPath $dp) {
-            foreach ($f in (Get-ChildItem -LiteralPath $dp -Recurse -File | Sort-Object FullName)) {
-                [void]$sb.AppendLine("$($f.FullName.Substring($DesktopRoot.Length))|$($f.Length)|$($f.LastWriteTimeUtc.Ticks)")
+    try {
+        $sb = [System.Text.StringBuilder]::new()
+        [void]$sb.AppendLine("isolated=$IsolatedFlag")
+        foreach ($rel in @("package.json", "package-lock.json", "rsbuild.config.ts", "tsconfig.json")) {
+            $fp = Join-Path $DesktopRoot $rel
+            if (Test-Path -LiteralPath $fp) {
+                [void]$sb.AppendLine("$rel|$(Get-FastFileSha256Hex -LiteralPath $fp)")
             }
         }
+        foreach ($dir in @("public", "src", "tools")) {
+            $dp = Join-Path $DesktopRoot $dir
+            if (Test-Path -LiteralPath $dp) {
+                foreach ($f in (Get-ChildItem -LiteralPath $dp -Recurse -File | Sort-Object FullName)) {
+                    [void]$sb.AppendLine("$($f.FullName.Substring($DesktopRoot.Length))|$(Get-FastFileSha256Hex -LiteralPath $f.FullName)")
+                }
+            }
+        }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString())
+        return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
     }
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes($sb.ToString())
-    return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant()
 }
+$isolatedFlag = if ($Isolated) { "1" } else { "0" }
+$dataDirectory = if ($Isolated) { ".ng-devtest-4300" } else { ".ng" }
+$loginRequired = -not $Isolated
 $layout = Get-GatewayEditionLayout -Root $root -Edition $Edition -BuildKind devtest
 $cargo = @("build", "--locked", "--profile", "devtest", "--bin", "gateway", "--jobs", "$Jobs", "--target-dir", "target")
 if ($Edition -eq "api") { $cargo += @("--no-default-features", "--features", "runtime-defaults") }
 if ($DryRun) {
-    "buildKind=devtest edition=$Edition jobs=$Jobs incremental=1 lto=false opt-level=1 apiPort=4200 isolatedData=.ng-devtest-4300"
+    "buildKind=devtest edition=$Edition jobs=$Jobs incremental=1 lto=false opt-level=1 apiPort=4200 dataRoot=$dataDirectory managementLoginRequired=$($loginRequired.ToString().ToLowerInvariant())"
     if ($layout.WebUi) { "npm run build:web --prefix apps/desktop" }
     "cargo $($cargo -join ' ')"
     if ($layout.DesktopUi) {
@@ -67,7 +75,8 @@ function Invoke-Step([string]$Command, [string[]]$Arguments) {
     if ($LASTEXITCODE -ne 0) { throw "devtest command failed ($LASTEXITCODE): $Command" }
 }
 $settings = @{
-    GATEWAY_DEVTEST_ISOLATED = "1"
+    GATEWAY_BUILD_KIND = "devtest"
+    GATEWAY_DEVTEST_ISOLATED = $isolatedFlag
     CARGO_BUILD_JOBS = "$Jobs"
     CARGO_INCREMENTAL = "1"
     GATEWAY_PREBUILT_WEB_UI = $(if ($layout.WebUi) { "1" } else { "0" })
@@ -85,16 +94,17 @@ try {
     $uiDigest = $null
     if ($layout.WebUi -or $layout.DesktopUi) {
         if (-not (Test-Path "$root/apps/desktop/node_modules")) { throw "Install the locked desktop dependencies first." }
-        $uiDigest = Get-DesktopFrontendDigest -DesktopRoot "$root/apps/desktop"
+        $uiDigest = Get-DesktopFrontendDigest -DesktopRoot "$root/apps/desktop" -IsolatedFlag $isolatedFlag
         New-Item -ItemType Directory -Path "$root/target" -Force | Out-Null
     }
     if ($layout.WebUi) {
+        $webReady = "$root/apps/desktop/dist/.gateway-web-ready"
         $webStamp = "$root/target/.devtest-web-ui.digest"
-        if ((Test-Path "$root/apps/desktop/dist/.gateway-web-ready") -and (Test-Path $webStamp) -and ((Get-Content $webStamp -Raw).Trim() -eq $uiDigest)) {
+        if ((Test-Path -LiteralPath $webReady) -and (Test-Path -LiteralPath $webStamp) -and ((Get-Content -LiteralPath $webStamp -Raw).Trim() -eq "$uiDigest|$(Get-FastFileSha256Hex -LiteralPath $webReady)")) {
             Write-Host "[gateway-devtest] reusing unchanged web UI bundle ($($uiDigest.Substring(0, 12)))"
         } else {
             Invoke-Step "npm" @("run", "build:web", "--prefix", "apps/desktop")
-            [IO.File]::WriteAllText($webStamp, $uiDigest, [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText($webStamp, "$uiDigest|$(Get-FastFileSha256Hex -LiteralPath $webReady)", [Text.UTF8Encoding]::new($false))
         }
     }
     Invoke-Step "cargo" $cargo
@@ -103,12 +113,13 @@ try {
         if ($tauri.build.beforeBuildCommand -ne "npm run build:tauri" -or $tauri.build.frontendDist -ne "../dist/tauri") {
             throw "Tauri asset contract changed; update devtest builder before proceeding."
         }
+        $tauriIndex = "$root/apps/desktop/dist/tauri/index.html"
         $tauriStamp = "$root/target/.devtest-tauri-ui.digest"
-        if ((Test-Path "$root/apps/desktop/dist/tauri/index.html") -and (Test-Path $tauriStamp) -and ((Get-Content $tauriStamp -Raw).Trim() -eq $uiDigest)) {
+        if ((Test-Path -LiteralPath $tauriIndex) -and (Test-Path -LiteralPath $tauriStamp) -and ((Get-Content -LiteralPath $tauriStamp -Raw).Trim() -eq "$uiDigest|$(Get-FastFileSha256Hex -LiteralPath $tauriIndex)")) {
             Write-Host "[gateway-devtest] reusing unchanged tauri UI bundle ($($uiDigest.Substring(0, 12)))"
         } else {
             Invoke-Step "npm" @("run", "build:tauri", "--prefix", "apps/desktop")
-            [IO.File]::WriteAllText($tauriStamp, $uiDigest, [Text.UTF8Encoding]::new($false))
+            [IO.File]::WriteAllText($tauriStamp, "$uiDigest|$(Get-FastFileSha256Hex -LiteralPath $tauriIndex)", [Text.UTF8Encoding]::new($false))
         }
         Invoke-Step "cargo" @("build", "--locked", "--profile", "devtest", "--manifest-path", "apps/desktop/src-tauri/Cargo.toml", "--features", "tauri/custom-protocol", "--jobs", "$Jobs", "--target-dir", "apps/desktop/src-tauri/target")
     }
@@ -127,8 +138,8 @@ try {
         capabilities = @{ managementUi = $layout.WebUi; desktopUi = $layout.DesktopUi }
         builtAt = [DateTimeOffset]::UtcNow.ToString("o")
         sourceTreeFingerprint = $after.fingerprint; sourceTreeDirty = $after.dirty; sourceTree = $after
-        buildSettings = @{ profile = "devtest"; jobs = $Jobs; incremental = $true; lto = $false; optLevel = 1; defaultApiPort = 4200; isolatedDataDirectory = ".ng-devtest-4300" }
-        managementLoginRequired = $false
+        buildSettings = @{ profile = "devtest"; jobs = $Jobs; incremental = $true; lto = $false; optLevel = 1; defaultApiPort = 4200; dataDirectory = $dataDirectory; isolated = [bool]$Isolated }
+        managementLoginRequired = $loginRequired
         artifactReuse = "Cargo fingerprint/incremental cache; no unchecked binary reuse"
         artifacts = $records
     }

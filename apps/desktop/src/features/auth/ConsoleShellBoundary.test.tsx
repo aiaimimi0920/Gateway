@@ -75,6 +75,16 @@ describe("ConsoleShellBoundary", () => {
     expect(screen.getByRole("tab", { name: "网络" })).toHaveAttribute("aria-selected", "true");
   });
 
+  it("consumes Settings requested before the rebuilt console mounted", () => {
+    window.__gatewayPendingSettings = "network";
+    renderWithProviders(
+      <ConsoleShellBoundary renderAuthenticated={() => null} />,
+      { phase: "error", session: null, managementToken: null, error: "Backend unavailable" },
+    );
+    expect(screen.getByRole("tab", { name: "网络" })).toHaveAttribute("aria-selected", "true");
+    expect(window.__gatewayPendingSettings).toBeUndefined();
+  });
+
   it("preserves the chosen workspace when transitioning from unauthenticated to authenticated", async () => {
     const user = userEvent.setup();
     const login = vi.fn().mockResolvedValue(undefined);

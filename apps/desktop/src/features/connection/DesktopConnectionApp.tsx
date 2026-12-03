@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { Settings } from "lucide-react";
 import { useEffect, useState } from "react";
 import { TabPanel, TabsRoot } from "@neuro/ui";
@@ -15,20 +14,19 @@ import { NativeAboutSettings } from "../settings/NativeAboutSettings";
 /** Native operations live only in this trusted local window, not server-rendered content. */
 export function DesktopConnectionApp() {
   const { t } = useUiLocale();
-  const connection = useDesktopConnection();
+  const connection = useDesktopConnection(!window.__GATEWAY_RECOVERY__);
   const preferences = useDesktopPreferences();
   const [category, setCategory] = useState<SettingsCategory>("backend");
   const [collapsed, setCollapsed] = useState(false);
   const [aboutLocked, setAboutLocked] = useState(false);
   useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void listen<string>("gateway-settings-category", event => {
-      if (nativeSettingsCategories.includes(event.payload as SettingsCategory)) setCategory(event.payload as SettingsCategory);
-    }).then(stop => { if (disposed) stop(); else unlisten = stop; }).catch(() => {
-      // Event delivery is optional in browser development; the local tabs still work.
-    });
-    return () => { disposed = true; unlisten?.(); };
+    const accept = () => {
+      const requested = window.__gatewayRecoveryCategory as SettingsCategory;
+      if (nativeSettingsCategories.includes(requested)) setCategory(requested);
+    };
+    window.addEventListener("gateway-settings-category", accept);
+    accept();
+    return () => window.removeEventListener("gateway-settings-category", accept);
   }, []);
   const current = connection.address ? new URL(connection.address).origin : "";
   return <TabsRoot className="nt-settings-navigation-root" value={category} onValueChange={next => { if (!connection.busy && !preferences.pending && !aboutLocked) setCategory(next as SettingsCategory); }}><AppShell productName="Gateway" navLabel="Gateway local settings" navItems={[]}

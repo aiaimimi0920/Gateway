@@ -169,6 +169,7 @@ function Copy-FilteredTree {
         }
 
         if ($item.Name -like "*.pyc" -or
+            $item.Name -like "tmp-*" -or
             $item.Name -match '(?i)(\.(test|spec)\.[^.]+$|^\.gemini-canvas-browser-pool-testable-|\.(log|tmp|bak|swp)$)' -or
             $item.Name -eq ".DS_Store" -or
             $excludedFileNamesLower -contains $item.Name.ToLowerInvariant()) {

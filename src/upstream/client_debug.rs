@@ -44,4 +44,17 @@ mod tests {
             );
         }
     }
+
+    #[tokio::test]
+    async fn specialized_http_pools_remain_uninitialized_until_first_use() {
+        let client = UpstreamClient::new(9);
+        let cloned = client.clone();
+        assert!(!cloned.plain_http.is_initialized());
+        assert!(!cloned.lobsterai_http.is_initialized());
+        assert!(!cloned.native_claude_http.is_initialized());
+        assert!(!cloned.native_http.is_initialized());
+        let _ = &*cloned.plain_http;
+        assert!(client.plain_http.is_initialized());
+        assert!(!client.lobsterai_http.is_initialized());
+    }
 }

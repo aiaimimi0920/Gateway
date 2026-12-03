@@ -63,6 +63,7 @@ pub fn run() {
         .manage(GatewayDesktopState::default())
         .manage(updates::Updates::default())
         .manage(connection::ConnectionState::default())
+        .manage(connection::idle_reaper::IdleReaper::default())
         .manage(connection::panel::PanelState::default())
         .manage(desktop_settings::SettingsState::default())
         .manage(sleep_prevention::SleepPrevention::default())
@@ -156,8 +157,13 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("error while building Gateway UI desktop")
-        .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
+        .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested { api, code, .. } => {
+                if code.is_none() && connection::idle_reaper::should_prevent_implicit_exit(app) {
+                    api.prevent_exit();
+                }
+            }
+            tauri::RunEvent::Exit => {
                 updates::stop(app);
                 use tauri::Manager;
                 app.state::<sleep_prevention::SleepPrevention>().stop();
@@ -165,5 +171,6 @@ pub fn run() {
                     .stop();
                 let _ = stop_gateway_sidecar(app.state::<GatewayDesktopState>());
             }
+            _ => {}
         });
 }

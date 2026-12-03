@@ -39,9 +39,6 @@ class GatewayPackageLayoutContractTests(GatewayPackageFixture):
                 "scripts/worker.mjs",
                 "scripts/package.json",
                 "scripts/invoke-gateway-live-provider-canary.ps1",
-                "docs/provider-inventory.json",
-                "docs/operations-manual.md",
-                "docs/evidence/README.md",
                 "deploy/.env.example",
                 "deploy/README.md",
                 "deploy/docker-compose.local.yml",
@@ -130,12 +127,9 @@ class GatewayPackageLayoutContractTests(GatewayPackageFixture):
                 if relative.startswith("deploy/postgres/initdb/"):
                     self.assertIn(relative, support_paths)
             self.assertIn("scripts/invoke-gateway-live-provider-canary.ps1", support_paths)
-            self.assertIn("docs/provider-inventory.json", support_paths)
-            self.assertIn("docs/evidence/README.md", support_paths)
-            self.assertNotIn("docs/evidence/history.json", support_paths)
-            self.assertFalse((destination / "docs/evidence/history.json").exists())
-            for internal_directory in ("analysis", "plan", "progress", "superpowers"):
-                self.assertFalse((destination / "docs" / internal_directory).exists())
+            self.assertFalse((destination / "docs").exists())
+            self.assertNotIn("docs", manifest["layout"])
+            self.assertFalse(any(path.startswith("docs/") for path in support_paths))
             self.assertIn("tools/smoke-gateway-packaged-runtime.ps1", support_paths)
             self.assertNotIn("tools/run-gateway-line-evidence.ps1", support_paths)
             self.assertFalse((destination / "tools/run-gateway-line-evidence.ps1").exists())

@@ -32,6 +32,9 @@ debug = 0
 opt-level = 3
 
 [profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
 strip = "symbols"
 
 [profile.release.build-override]

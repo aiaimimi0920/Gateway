@@ -5,10 +5,11 @@ mod local_installation;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const DEFAULT_TOKIO_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
-const DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+const DEFAULT_TOKIO_WORKER_STACK_BYTES: usize = 4 * 1024 * 1024;
+const DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES: usize = 3 * 1024 * 1024;
 const MIN_TOKIO_WORKER_STACK_BYTES: usize = 2 * 1024 * 1024;
 const DEFAULT_TOKIO_MAX_BLOCKING_THREADS: usize = 64;
+const DESKTOP_MANAGED_TOKIO_MAX_BLOCKING_THREADS: usize = 16;
 
 fn maybe_handle_meta_cli() -> bool {
     let mut args = std::env::args();
@@ -52,6 +53,7 @@ Meta options:
     }
 }
 
+#[cfg(test)]
 fn parse_tokio_worker_stack_bytes(raw: Option<&str>) -> Result<usize, String> {
     parse_tokio_worker_stack_bytes_for_mode(raw, false)
 }
@@ -102,9 +104,22 @@ fn resolve_tokio_worker_threads(
     Ok(None)
 }
 
+#[cfg(test)]
 fn resolve_tokio_max_blocking_threads(raw: Option<&str>) -> Result<usize, String> {
+    resolve_tokio_max_blocking_threads_for_mode(raw, false)
+}
+
+fn resolve_tokio_max_blocking_threads_for_mode(
+    raw: Option<&str>,
+    desktop_managed: bool,
+) -> Result<usize, String> {
+    let default_threads = if desktop_managed {
+        DESKTOP_MANAGED_TOKIO_MAX_BLOCKING_THREADS
+    } else {
+        DEFAULT_TOKIO_MAX_BLOCKING_THREADS
+    };
     let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
-        return Ok(DEFAULT_TOKIO_MAX_BLOCKING_THREADS);
+        return Ok(default_threads);
     };
     let parsed = raw
         .parse::<usize>()
@@ -193,17 +208,23 @@ fn main() -> anyhow::Result<()> {
             }
         }
     };
-    let max_blocking_threads = match resolve_tokio_max_blocking_threads(
+    let default_blocking_threads = if desktop_managed {
+        DESKTOP_MANAGED_TOKIO_MAX_BLOCKING_THREADS
+    } else {
+        DEFAULT_TOKIO_MAX_BLOCKING_THREADS
+    };
+    let max_blocking_threads = match resolve_tokio_max_blocking_threads_for_mode(
         std::env::var("GATEWAY_TOKIO_MAX_BLOCKING_THREADS")
             .ok()
             .as_deref(),
+        desktop_managed,
     ) {
         Ok(limit) => limit,
         Err(error) => {
             eprintln!(
-                "Invalid GATEWAY_TOKIO_MAX_BLOCKING_THREADS override ({error}); falling back to {DEFAULT_TOKIO_MAX_BLOCKING_THREADS}."
+                "Invalid GATEWAY_TOKIO_MAX_BLOCKING_THREADS override ({error}); falling back to {default_blocking_threads}."
             );
-            DEFAULT_TOKIO_MAX_BLOCKING_THREADS
+            default_blocking_threads
         }
     };
     let mut builder = tokio::runtime::Builder::new_multi_thread();
@@ -222,8 +243,9 @@ fn main() -> anyhow::Result<()> {
 mod tests {
     use super::{
         parse_tokio_worker_stack_bytes, parse_tokio_worker_stack_bytes_for_mode,
-        resolve_tokio_max_blocking_threads, resolve_tokio_worker_threads,
-        DEFAULT_TOKIO_MAX_BLOCKING_THREADS, DEFAULT_TOKIO_WORKER_STACK_BYTES,
+        resolve_tokio_max_blocking_threads, resolve_tokio_max_blocking_threads_for_mode,
+        resolve_tokio_worker_threads, DEFAULT_TOKIO_MAX_BLOCKING_THREADS,
+        DEFAULT_TOKIO_WORKER_STACK_BYTES, DESKTOP_MANAGED_TOKIO_MAX_BLOCKING_THREADS,
         DESKTOP_MANAGED_TOKIO_WORKER_STACK_BYTES, MIN_TOKIO_WORKER_STACK_BYTES,
     };
 
@@ -257,6 +279,11 @@ mod tests {
         assert_eq!(
             resolve_tokio_max_blocking_threads(None).expect("default max blocking"),
             DEFAULT_TOKIO_MAX_BLOCKING_THREADS
+        );
+        assert_eq!(
+            resolve_tokio_max_blocking_threads_for_mode(None, true)
+                .expect("desktop-managed max blocking"),
+            DESKTOP_MANAGED_TOKIO_MAX_BLOCKING_THREADS
         );
     }
 

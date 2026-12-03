@@ -23,7 +23,7 @@ class GatewayStartupWindowContractTests(unittest.TestCase):
         self.assertIn("PageLoadEvent::Finished", callback)
         self.assertIn("payload.url().origin().ascii_serialization()", callback)
         self.assertLess(callback.index("if !allowed"), callback.index("window.show()"))
-        self.assertLess(callback.index("window.show()"), callback.index("settings.hide()"))
+        self.assertLess(callback.index("window.show()"), callback.index("settings.destroy()"))
         self.assertIn("!window.is_visible()", callback)
 
     def test_reconnect_hides_console_before_navigation_without_early_show(self):
@@ -44,7 +44,7 @@ class GatewayStartupWindowContractTests(unittest.TestCase):
         connect = source.split("pub async fn connect_gateway", 1)[1].split("fn connect(", 1)[0]
         for handler in (load, connect):
             self.assertIn("if result.is_err()", handler)
-            self.assertIn("window::show_settings", handler)
+            self.assertIn("window::show_recovery", handler)
         self.assertIn("require_settings_window(&window)?", connect)
 
     def test_closing_recovery_exits_when_console_has_not_become_visible(self):

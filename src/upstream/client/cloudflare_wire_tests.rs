@@ -79,7 +79,7 @@ async fn cloudflare_new_flow_chat_sse_responses_embeddings_use_selected_account_
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let mut client = UpstreamClient::new(3);
     client.http = rquest::Client::builder().no_proxy().build().unwrap();
-    client.plain_http = client.http.clone();
+    client.plain_http = client.http.clone().into();
     let payload = payload();
     let extra = std::collections::HashMap::from([
         ("authorization".into(), "Bearer foreign".into()),

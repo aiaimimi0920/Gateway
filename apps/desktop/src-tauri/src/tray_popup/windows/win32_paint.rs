@@ -240,6 +240,7 @@ pub(super) unsafe fn paint_panel_window(
     font: &OwnedFont,
     items: &[TrayMenuItem],
     focused: Option<usize>,
+    light: bool,
 ) {
     let mut paint = PaintGuard(hwnd, std::mem::zeroed());
     let target_dc = BeginPaint(hwnd, &mut paint.1);
@@ -274,6 +275,7 @@ pub(super) unsafe fn paint_panel_window(
         font,
         items,
         focused,
+        light,
     );
     let _ = BitBlt(target_dc, 0, 0, width, height, buffer.mem_dc, 0, 0, SRCCOPY);
 }
@@ -287,6 +289,7 @@ unsafe fn paint_panel_surface(
     font: &OwnedFont,
     items: &[TrayMenuItem],
     focused: Option<usize>,
+    light: bool,
 ) {
     let full = PixelRect {
         left: 0,
@@ -294,8 +297,16 @@ unsafe fn paint_panel_surface(
         right: width,
         bottom: height,
     };
-    fill_solid(dc, full, COLOR_PANEL_BG);
-    frame_solid(dc, full, COLOR_PANEL_BORDER);
+    fill_solid(dc, full, if light { 0x00f3_faf8 } else { COLOR_PANEL_BG });
+    frame_solid(
+        dc,
+        full,
+        if light {
+            0x00c5_cdc8
+        } else {
+            COLOR_PANEL_BORDER
+        },
+    );
     SetBkMode(dc, TRANSPARENT as i32);
     SelectObject(dc, font.raw());
 
@@ -319,7 +330,11 @@ unsafe fn paint_panel_surface(
                 right: (width - 1).max(1.min(width)),
                 bottom: row_rect.bottom.min((height - 1).max(row_rect.top.max(1))),
             };
-            fill_solid(dc, hover_rect, COLOR_ROW_HOVER);
+            fill_solid(
+                dc,
+                hover_rect,
+                if light { 0x00df_e9e3 } else { COLOR_ROW_HOVER },
+            );
             let marker = PixelRect {
                 left: 0,
                 top: row_rect.top,
@@ -331,9 +346,17 @@ unsafe fn paint_panel_surface(
         SetTextColor(
             dc,
             if item.enabled {
-                COLOR_TEXT
+                if light {
+                    0x0018_120e
+                } else {
+                    COLOR_TEXT
+                }
             } else {
-                COLOR_MUTED
+                if light {
+                    0x0052_5954
+                } else {
+                    COLOR_MUTED
+                }
             },
         );
         let cols = row_columns(row_rect, dpi);

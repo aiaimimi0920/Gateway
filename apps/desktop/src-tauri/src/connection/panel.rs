@@ -167,11 +167,7 @@ fn show(app: &AppHandle, layout: Layout) -> Result<(), String> {
     }
     let context = context(app, &layout, revision)?;
     let script = format!("Object.defineProperty(window,'__GATEWAY_EMBEDDED_SETTINGS__',{{value:Object.freeze({context})}});if(document.documentElement)document.documentElement.dataset.ntTheme={:?};", layout.theme);
-    let trusted = app
-        .get_webview("main")
-        .ok_or("Local assets unavailable")?
-        .url()
-        .map_err(|e| e.to_string())?;
+    let trusted = super::idle_reaper::local_app_url(app);
     let builder = WebviewBuilder::new(LABEL, WebviewUrl::App("index.html".into()))
         .data_directory(crate::paths::gateway_app_dir()?.join("webview"))
         .initialization_script(script)
@@ -182,7 +178,11 @@ fn show(app: &AppHandle, layout: Layout) -> Result<(), String> {
         })
         // No remote document or popup can inherit this view's native capability.
         .on_navigation(move |url| {
-            url.origin() == trusted.origin()
+            url.scheme() == trusted.scheme()
+                && url.host() == trusted.host()
+                && url.port() == trusted.port()
+                && url.username().is_empty()
+                && url.password().is_none()
                 && matches!(url.path(), "/" | "/index.html")
                 && url.query().is_none()
                 && url.fragment().is_none()

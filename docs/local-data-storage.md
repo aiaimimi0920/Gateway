@@ -22,9 +22,10 @@ the existing `<data-root>/objects` default remains isolated; routes and state al
 stay under the selected local data root. Selecting an existing object root is an
 intentional sharing boundary, not a fully isolated object store.
 
-The daily devtest builder opts into a separate compile-time default:
-`home/.ng-devtest-4300`, ignoring executable-adjacent `.ng` unless an explicit
-absolute override is supplied. Normal/release binaries retain the rules above.
+Default daily devtest builds retain the exact rules above so hand-tested binaries
+open the same `.ng` installation as formal release builds. Only explicit `-Isolated`
+devtest builds (`GATEWAY_DEVTEST_ISOLATED=1`) switch the fallback default to
+`home/.ng-devtest-4300` and ignore executable-adjacent `.ng`.
 See [devtest-build.md](devtest-build.md) for port, override and isolation boundaries.
 
 ## Layout
@@ -129,8 +130,9 @@ The local queue does not expose a Redis wire protocol or Redis stream.
 Request audits and model health are recorded for buffered and streaming calls. Cost
 reports use the same price resolution as server mode and keep unpriced costs null.
 Price edits persist in SQLite. Request history has a 90-day retention window; cleanup
-runs in batches of at most 500 rows. Instance heartbeats run every 10 seconds and
-orphaned running requests become cancelled after a 120-second stale threshold.
+runs in batches of at most 500 rows. Instance heartbeats run every 60 seconds and
+the same minute tick prunes up to one batch and cancels orphaned running requests
+whose owner heartbeat is more than 300 seconds old.
 Graceful shutdown drains HTTP requests before retiring the instance and closing SQLite.
 Back up SQLite with its online backup API or stop every Gateway using the data root
 before copying it; copying only runtime.sqlite3 while WAL writers run is unsafe.

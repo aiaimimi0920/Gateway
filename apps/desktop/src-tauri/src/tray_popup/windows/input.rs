@@ -48,8 +48,9 @@ pub(crate) fn track(
     anchor: POINT,
     dpi: u32,
     foreground: HWND,
+    light: bool,
 ) -> Result<Option<TrayAction>, String> {
-    let menu = TrayPopupSession::open(items, anchor, dpi)?;
+    let menu = TrayPopupSession::open(items, anchor, dpi, light)?;
     let _watch = Watch::new(menu.root.hwnd)?;
     let mut button = None;
     while menu.check_health() && unsafe { GetForegroundWindow() } == foreground {

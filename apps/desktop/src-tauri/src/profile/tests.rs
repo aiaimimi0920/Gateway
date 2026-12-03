@@ -86,3 +86,33 @@ fn dev_layout_resolves_headless_binary_from_gateway_target() {
             .expect("Gateway ancestor"),
     );
 }
+
+#[test]
+fn devtest_layout_prefers_devtest_headless_binary_over_stale_release() {
+    let gateway_root = temporary_package_dir().join("Gateway");
+    let package_directory = gateway_root
+        .join("apps")
+        .join("desktop")
+        .join("src-tauri")
+        .join("target")
+        .join("devtest");
+    let bin_name = if cfg!(windows) {
+        "gateway.exe"
+    } else {
+        "gateway"
+    };
+    let devtest_target = gateway_root.join("target").join("devtest");
+    let release_target = gateway_root.join("target").join("release");
+    fs::create_dir_all(&package_directory).expect("create devtest UI target directory");
+    fs::create_dir_all(&devtest_target).expect("create devtest target directory");
+    fs::create_dir_all(&release_target).expect("create release target directory");
+    let expected = devtest_target.join(bin_name);
+    fs::write(&expected, b"devtest-fixture").expect("write devtest binary");
+    fs::write(release_target.join(bin_name), b"stale-release").expect("write stale release binary");
+
+    assert_eq!(
+        resolve_gateway_sidecar_path_from(&package_directory),
+        expected
+    );
+    let _ = fs::remove_dir_all(gateway_root.parent().expect("temp root"));
+}

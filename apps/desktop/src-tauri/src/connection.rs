@@ -1,6 +1,7 @@
 pub(crate) mod authorization_browser;
 pub mod chrome;
 pub(crate) mod headless;
+pub(crate) mod idle_reaper;
 mod local;
 pub(crate) mod panel;
 mod panel_request;
@@ -47,6 +48,7 @@ pub async fn connect_gateway(
 ) -> Result<String, String> {
     require_settings_window(&window)?;
     let recovery_window = window.label() == "main";
+    idle_reaper::cancel(&app);
     let fallback = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || connect(&app, settings))
         .await
@@ -118,6 +120,11 @@ fn connect(app: &AppHandle, settings: ConnectionSettings) -> Result<String, Stri
     Ok(address)
 }
 
+pub(crate) fn reconnect_saved(app: &AppHandle) -> Result<String, String> {
+    let settings = settings::load(&gateway_app_dir()?.join("connection.json"))?;
+    connect(app, settings)
+}
+
 // A remote server is not part of the update transaction; only local settings must start.
 pub(crate) fn acknowledge_external_update() -> Result<(), String> {
     let root = gateway_app_dir()?;
@@ -130,7 +137,13 @@ pub(crate) fn acknowledge_external_update() -> Result<(), String> {
 pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if window.label() == crate::tray_popup::LABEL {
         if matches!(event, tauri::WindowEvent::Focused(false)) {
-            let _ = window.hide();
+            if window.app_handle().get_window("main").is_none()
+                && window.app_handle().get_window("gateway-console").is_none()
+            {
+                let _ = window.destroy();
+            } else {
+                let _ = window.hide();
+            }
         }
         // Closing the transient menu must never run the application's exit policy.
         return;
@@ -138,7 +151,17 @@ pub fn handle_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
         if crate::desktop_settings::minimize_to_tray(window.app_handle()) {
             api.prevent_close();
-            let _ = window.hide();
+            if window.hide().is_ok()
+                && !["gateway-console", "main"].iter().any(|label| {
+                    *label != window.label()
+                        && window
+                            .app_handle()
+                            .get_window(label)
+                            .is_some_and(|other| other.is_visible().unwrap_or(true))
+                })
+            {
+                idle_reaper::schedule_tray_hide(window.app_handle());
+            }
             return;
         }
         if window.label() == "gateway-console" {
