@@ -33,7 +33,7 @@ pub fn gateway_runtime_dir() -> Result<PathBuf, String> {
 // WebView2 never rejects environment creation with E_INVALIDARG (`0x80070057`).
 #[cfg(windows)]
 pub const WEBVIEW_BROWSER_ARGS: &str =
-    "--disable-features=Translate,MediaRouter,DialMediaRouteProvider";
+    "--disable-features=Translate,MediaRouter,DialMediaRouteProvider,SpareRendererForSitePerProcess";
 
 pub fn gateway_log_dir() -> Result<PathBuf, String> {
     ensure_dir(gateway_app_dir()?.join("logs"))

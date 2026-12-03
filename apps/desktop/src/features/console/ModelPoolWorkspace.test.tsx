@@ -160,3 +160,59 @@ it("supports double-click inline model rename and honors editorLocked across all
   expect(screen.getByRole("button", { name: "Restore inherited order" })).toBeDisabled();
   expect(screen.getByRole("combobox", { name: `${model} fallback model` })).toBeDisabled();
 });
+
+it("reorders channels via pointer drag on the front grip handle without HTML5 drag-drop blockade", async () => {
+  const models = [
+    modelCard("gpt-6.1-sol", {
+      chain: [
+        {
+          providerId: "first",
+          providerLabel: "First provider",
+          accountCount: 1,
+          enabledAccountCount: 1,
+          accountIds: ["a1"],
+          detached: false,
+          metrics: null,
+        },
+        {
+          providerId: "second",
+          providerLabel: "Second provider",
+          accountCount: 1,
+          enabledAccountCount: 1,
+          accountIds: ["a2"],
+          detached: false,
+          metrics: null,
+        },
+        {
+          providerId: "third",
+          providerLabel: "Third provider",
+          accountCount: 1,
+          enabledAccountCount: 1,
+          accountIds: ["a3"],
+          detached: false,
+          metrics: null,
+        },
+      ],
+    }),
+  ];
+  const { user, props, container } = renderWorkspace({ models });
+  await user.click(screen.getByRole("button", { name: "gpt-6.1-sol" }));
+
+  const firstGrip = screen.getByRole("button", { name: "Drag First provider to reorder" });
+  const thirdRow = container.querySelector('tr[data-mp-provider="third"]') as HTMLElement;
+  expect(thirdRow).toBeTruthy();
+  expect(thirdRow).not.toHaveAttribute("draggable");
+
+  const originalElementFromPoint = document.elementFromPoint;
+  document.elementFromPoint = vi.fn(() => thirdRow);
+  try {
+    fireEvent.pointerDown(firstGrip, { button: 0, clientX: 24, clientY: 100, pointerId: 1 });
+    fireEvent.pointerMove(firstGrip, { clientX: 24, clientY: 160, pointerId: 1 });
+    expect(thirdRow).toHaveClass("is-drag-over", "is-drag-over-after");
+    fireEvent.pointerUp(firstGrip, { clientX: 24, clientY: 160, pointerId: 1 });
+  } finally {
+    document.elementFromPoint = originalElementFromPoint;
+  }
+
+  expect(props.onMoveProvider).toHaveBeenCalledExactlyOnceWith("gpt-6.1-sol", "first", 2);
+});

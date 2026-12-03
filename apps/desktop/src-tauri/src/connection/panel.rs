@@ -9,6 +9,7 @@ pub const LABEL: &str = "gateway-local-settings";
 pub enum Request {
     Show(Layout),
     Hide,
+    ReapHidden(u64),
     Close,
 }
 #[derive(Default)]
@@ -20,14 +21,24 @@ struct Queue {
     visible: bool,
     revision: u64,
     ready: Option<u64>,
+    hide_seq: u64,
 }
 impl Queue {
     fn push(&mut self, request: Request) {
-        if matches!(request, Request::Close) {
-            self.close_pending = true;
-            self.pending = None;
-        } else {
-            self.pending = Some(request);
+        match request {
+            Request::Close => {
+                self.close_pending = true;
+                self.pending = None;
+            }
+            Request::ReapHidden(seq) => {
+                // Never overwrite an incoming Show/Hide or a pending Close barrier.
+                if !self.visible && self.hide_seq == seq && self.pending.is_none() {
+                    self.pending = Some(Request::ReapHidden(seq));
+                }
+            }
+            other => {
+                self.pending = Some(other);
+            }
         }
     }
     fn take(&mut self) -> Option<Request> {
@@ -37,6 +48,9 @@ impl Queue {
         } else {
             self.pending.take()
         }
+    }
+    fn should_reap(&self, seq: u64) -> bool {
+        !self.visible && self.hide_seq == seq && self.pending.is_none() && !self.close_pending
     }
     fn may_reveal(&self, revision: u64) -> bool {
         self.visible
@@ -80,6 +94,7 @@ pub fn enqueue(app: &AppHandle, request: Request) {
         let result = match request {
             Request::Show(layout) => show(&app, layout),
             Request::Hide => hide(&app),
+            Request::ReapHidden(seq) => reap_hidden(&app, seq),
             Request::Close => close(&app),
         };
         if result.is_err() {
@@ -99,7 +114,7 @@ fn notify(app: &AppHandle, script: &str) {
 }
 
 fn close(app: &AppHandle) -> Result<(), String> {
-    hide(app)?;
+    hide_inner(app, false)?;
     if let Some(view) = app.get_webview(LABEL) {
         view.close().map_err(|error| error.to_string())?;
     }
@@ -110,15 +125,44 @@ fn close(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-// Keep at most one hidden local view for tab switches; actual document navigation closes it.
-fn hide(app: &AppHandle) -> Result<(), String> {
-    app.state::<PanelState>()
+fn reap_hidden(app: &AppHandle, seq: u64) -> Result<(), String> {
+    let should_close = app
+        .state::<PanelState>()
         .0
         .lock()
         .map_err(|_| "Settings lock poisoned")?
-        .visible = false;
+        .should_reap(seq);
+    if should_close {
+        close(app)?;
+    }
+    Ok(())
+}
+
+const HIDE_REAP_DELAY_MS: u64 = 800;
+
+fn hide(app: &AppHandle) -> Result<(), String> {
+    hide_inner(app, true)
+}
+
+// Reap the hidden local view shortly after leaving settings so sub-tab switches stay
+// instant while normal console browsing retains only the active console WebView2.
+fn hide_inner(app: &AppHandle, schedule_reap: bool) -> Result<(), String> {
+    let seq = {
+        let state = app.state::<PanelState>();
+        let mut queue = state.0.lock().map_err(|_| "Settings lock poisoned")?;
+        queue.visible = false;
+        queue.hide_seq = queue.hide_seq.wrapping_add(1);
+        queue.hide_seq
+    };
     if let Some(view) = app.get_webview(LABEL) {
         view.hide().map_err(|e| e.to_string())?;
+        if schedule_reap {
+            let handle = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(HIDE_REAP_DELAY_MS));
+                enqueue(&handle, Request::ReapHidden(seq));
+            });
+        }
     }
     notify(
         app,
@@ -150,6 +194,7 @@ fn show(app: &AppHandle, layout: Layout) -> Result<(), String> {
             queue.ready = None;
         }
         queue.visible = true;
+        queue.hide_seq = queue.hide_seq.wrapping_add(1);
         queue.active = Some(layout.clone());
         (same, queue.revision)
     };
@@ -292,6 +337,25 @@ mod tests {
         assert!(matches!(queue.take(), Some(Request::Close)));
         assert!(matches!(queue.take(), Some(Request::Hide)));
         assert!(queue.take().is_none());
+    }
+    #[test]
+    fn reap_hidden_only_fires_when_still_hidden_at_matching_sequence() {
+        let mut queue = Queue {
+            visible: false,
+            hide_seq: 5,
+            ..Queue::default()
+        };
+        assert!(queue.should_reap(5));
+        assert!(!queue.should_reap(4));
+        queue.push(Request::ReapHidden(5));
+        assert!(matches!(queue.take(), Some(Request::ReapHidden(5))));
+        queue.visible = true;
+        queue.push(Request::ReapHidden(5));
+        assert!(queue.take().is_none());
+        queue.visible = false;
+        queue.push(Request::Hide);
+        queue.push(Request::ReapHidden(5));
+        assert!(matches!(queue.take(), Some(Request::Hide)));
     }
     #[test]
     fn readiness_never_reopens_hidden_stale_or_pending_content() {

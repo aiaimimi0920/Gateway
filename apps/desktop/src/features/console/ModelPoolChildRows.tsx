@@ -1,5 +1,5 @@
 import { GripVertical, Trash2, X } from "lucide-react";
-import { useState, type DragEvent, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
   buildFallbackModelOptions,
@@ -28,9 +28,18 @@ export function ModelPoolChildRows({
   onRemoveProvider,
   onUpdateFallback,
 }: ModelPoolChildRowsProps) {
+  const dragRef = useRef<{
+    id: string;
+    fromIndex: number;
+    signature: string;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const [dragSourceId, setDragSourceId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
 
+  const signature = card.chain.map((link) => link.providerId).join("\u0000");
+  const canReorder = !editorLocked && card.chain.length > 1;
   const fallbackOptions = buildFallbackModelOptions(allModels, card.model, aliases);
   const fallbackTarget = card.fallbackModel
     ? allModels.find((item) => item.model === card.fallbackModel) ?? null
@@ -39,12 +48,89 @@ export function ModelPoolChildRows({
     Boolean(onRemoveProvider) &&
     (card.chain.length > 1 || (card.chain.length === 1 && Boolean(card.fallbackModel)));
 
+  const cancelDrag = () => {
+    dragRef.current = null;
+    setDragSourceId(null);
+    setDragOverId(null);
+  };
+
+  const resolveTargetProvider = (clientX: number, clientY: number): string | null => {
+    if (typeof document.elementFromPoint !== "function") {
+      return null;
+    }
+    const row = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("tr[data-mp-provider]");
+    if (!row || row.dataset.mpModel !== card.model) {
+      return null;
+    }
+    return row.dataset.mpProvider ?? null;
+  };
+
+  const handleGripPointerDown = (
+    event: PointerEvent<HTMLButtonElement>,
+    providerId: string,
+    index: number,
+  ) => {
+    if (!canReorder || event.button !== 0) {
+      return;
+    }
+    dragRef.current = {
+      id: providerId,
+      fromIndex: index,
+      signature,
+      startY: event.clientY,
+      moved: false,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const handleGripPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current;
+    if (!current) {
+      return;
+    }
+    if (!current.moved && Math.abs(event.clientY - current.startY) < 4) {
+      return;
+    }
+    if (!current.moved) {
+      current.moved = true;
+      setDragSourceId(current.id);
+    }
+    setDragOverId(resolveTargetProvider(event.clientX, event.clientY));
+  };
+
+  const handleGripPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = dragRef.current;
+    const hitProvider = resolveTargetProvider(event.clientX, event.clientY) ?? dragOverId;
+    const toIndex = hitProvider
+      ? card.chain.findIndex((item) => item.providerId === hitProvider)
+      : -1;
+    cancelDrag();
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (
+      canReorder &&
+      current?.moved &&
+      current.signature === signature &&
+      toIndex >= 0 &&
+      card.chain[toIndex]?.providerId !== current.id
+    ) {
+      onMoveProvider(card.model, current.id, toIndex);
+    }
+  };
+
   const handleGripKeyDown = (
     event: KeyboardEvent<HTMLButtonElement>,
     providerId: string,
     index: number,
   ) => {
-    if (editorLocked) {
+    if (event.key === "Escape") {
+      cancelDrag();
+      return;
+    }
+    if (!canReorder) {
       return;
     }
     if (event.key === "ArrowUp" && index > 0) {
@@ -56,50 +142,29 @@ export function ModelPoolChildRows({
     }
   };
 
-  const handleDrop = (event: DragEvent<HTMLTableRowElement>, targetIndex: number) => {
-    event.preventDefault();
-    setDragOverId(null);
-    if (editorLocked || !dragSourceId) {
-      return;
-    }
-    setDragSourceId(null);
-    onMoveProvider(card.model, dragSourceId, targetIndex);
-  };
-
   const fallbackActive = fallbackTarget?.enabledAccountCount ?? 0;
   const fallbackTotal = fallbackTarget?.accountCount ?? 0;
+  const dragFromIndex = dragSourceId
+    ? card.chain.findIndex((item) => item.providerId === dragSourceId)
+    : -1;
 
   return (
     <>
       {card.chain.map((link, index) => {
         const childDim = !card.enabled || link.enabledAccountCount === 0 ? "nt-ep-dim" : "";
+        const isDragging = dragSourceId === link.providerId;
         const isDragOver = dragOverId === link.providerId && dragSourceId !== link.providerId;
+        const dragOverClass = isDragOver
+          ? dragFromIndex >= 0 && dragFromIndex < index
+            ? " is-drag-over is-drag-over-after"
+            : " is-drag-over is-drag-over-before"
+          : "";
         return (
           <tr
             key={`${card.model}:channel:${link.providerId}`}
-            className={`nt-mp-child-row${isDragOver ? " is-drag-over" : ""}`}
-            draggable={!editorLocked}
-            onDragStart={() => {
-              if (!editorLocked) {
-                setDragSourceId(link.providerId);
-              }
-            }}
-            onDragOver={(event) => {
-              if (!editorLocked && dragSourceId && dragSourceId !== link.providerId) {
-                event.preventDefault();
-                setDragOverId(link.providerId);
-              }
-            }}
-            onDragLeave={() => {
-              if (dragOverId === link.providerId) {
-                setDragOverId(null);
-              }
-            }}
-            onDragEnd={() => {
-              setDragSourceId(null);
-              setDragOverId(null);
-            }}
-            onDrop={(event) => handleDrop(event, index)}
+            data-mp-model={card.model}
+            data-mp-provider={link.providerId}
+            className={`nt-mp-child-row${isDragging ? " is-dragging" : ""}${dragOverClass}`}
           >
             <td className={childDim}>
               <div className="nt-ep-child-name">
@@ -109,12 +174,17 @@ export function ModelPoolChildRows({
                 <button
                   type="button"
                   className="nt-mp-grip-btn"
-                  disabled={editorLocked}
+                  disabled={!canReorder}
                   aria-label={t(
                     `拖动调整 ${link.providerLabel} 顺序`,
                     `Drag ${link.providerLabel} to reorder`,
                   )}
                   title={t("拖动或按上下方向键调整顺序", "Drag or use Up/Down keys to reorder")}
+                  onPointerDown={(event) => handleGripPointerDown(event, link.providerId, index)}
+                  onPointerMove={handleGripPointerMove}
+                  onPointerUp={handleGripPointerUp}
+                  onPointerCancel={cancelDrag}
+                  onLostPointerCapture={cancelDrag}
                   onKeyDown={(event) => handleGripKeyDown(event, link.providerId, index)}
                 >
                   <GripVertical size={13} aria-hidden="true" />
