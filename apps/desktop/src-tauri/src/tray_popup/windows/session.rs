@@ -16,10 +16,15 @@ struct TrayPopupSession {
 }
 
 impl TrayPopupSession {
-    fn open(items: Vec<TrayMenuItem>, anchor: POINT, dpi: u32) -> Result<Self, String> {
+    fn open(
+        items: Vec<TrayMenuItem>,
+        anchor: POINT,
+        dpi: u32,
+        light: bool,
+    ) -> Result<Self, String> {
         let owner = std::ptr::null_mut();
         let work = monitor_work_area(anchor.x, anchor.y)?;
-        let root = create_popup_page(owner, dpi, items, None, |w, h| {
+        let root = create_popup_page(owner, dpi, items, None, light, |w, h| {
             place_tray_root_popup(anchor.x, anchor.y, w, h, work)
         })?;
         Ok(Self {
@@ -74,9 +79,14 @@ impl TrayPopupSession {
             bottom: self.root.bounds.top + (root_index as i32 + 1) * self.root.state.row_height,
         };
         let work = monitor_work_area(parent_row.left, parent_row.top)?;
-        let sub = create_popup_page(self.owner, self.dpi, children, Some(root_index), |w, h| {
-            place_submenu_popup(parent_row, w, h, work)
-        })?;
+        let sub = create_popup_page(
+            self.owner,
+            self.dpi,
+            children,
+            Some(root_index),
+            self.root.state.light,
+            |w, h| place_submenu_popup(parent_row, w, h, work),
+        )?;
         *self.submenu.borrow_mut() = Some(sub);
         Ok(())
     }

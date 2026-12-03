@@ -101,7 +101,7 @@ class GatewayHttpClientCutoverContractTests(unittest.TestCase):
             if file == "provider_runtime/http_probe.rs":
                 # Local no-proxy test clients are not production default clients.
                 text = text.split("#[cfg(test)]", 1)[0]
-            self.assertNotRegex(text, r"Client::(?:builder|new)\(")
+            self.assertNotRegex(text, r"\bClient::(?:builder|new)\(")
             self.assertEqual(len(re.findall(r"crate::http_client::(?:builder|client)\(", text)), count)
 
     def test_freebuff_login_uses_proxy_factory_and_explicitly_disables_retries(self):

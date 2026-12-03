@@ -245,7 +245,6 @@ $buildProvenanceSource = $layout.ProvenancePath
 
 $manifestsSource = Join-Path $gatewayRoot "manifests"
 $scriptsSource = Join-Path $gatewayRoot "scripts"
-$docsSource = Join-Path $gatewayRoot "docs"
 $deploySource = Join-Path $gatewayRoot "deploy"
 $toolsSource = Join-Path $gatewayRoot "tools"
 $deployPayloadRelativePaths = @(
@@ -273,7 +272,7 @@ $deployPayloadRelativePaths = @(
     "postgres\initdb\011-gateway-sap-response-recovery.sql",
     "postgres\initdb\012-gateway-sap-probe-evidence.sql"
 )
-foreach ($requiredDirectory in @($manifestsSource, $scriptsSource, $docsSource, $deploySource, $toolsSource)) {
+foreach ($requiredDirectory in @($manifestsSource, $scriptsSource, $deploySource, $toolsSource)) {
     if (-not (Test-Path -LiteralPath $requiredDirectory -PathType Container)) {
         throw "Required Gateway support directory is missing: $requiredDirectory"
     }
@@ -383,16 +382,6 @@ try {
         $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $scriptFile.FullName -Kind "script"))
     }
 
-    Copy-FilteredTree `
-        -Source $docsSource `
-        -Destination (Join-Path $staging "docs") `
-        -ExcludeEvidenceJson `
-        -ExcludedRootDirectories @("analysis", "plan", "progress", "superpowers")
-    $documentationFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "docs") -Recurse -File | Sort-Object FullName)
-    foreach ($documentationFile in $documentationFiles) {
-        $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $documentationFile.FullName -Kind "documentation"))
-    }
-
     foreach ($deployRelativePath in $deployPayloadRelativePaths) {
         $deployDestination = Copy-PayloadFile `
             -Source (Join-Path $deploySource $deployRelativePath) `
@@ -447,7 +436,6 @@ try {
             routes = @($routePaths)
             manifests = "manifests/"
             scripts = "scripts/"
-            docs = "docs/"
             deploy = "deploy/"
             tools = "tools/"
         }

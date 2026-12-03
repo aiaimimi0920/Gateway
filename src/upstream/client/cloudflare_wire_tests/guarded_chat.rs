@@ -58,7 +58,7 @@ impl Peer {
         let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         let mut client = UpstreamClient::new(3);
         client.http = rquest::Client::builder().no_proxy().build().unwrap();
-        client.plain_http = client.http.clone();
+        client.plain_http = client.http.clone().into();
         Self {
             calls,
             port,

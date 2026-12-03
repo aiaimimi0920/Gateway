@@ -29,6 +29,7 @@ use windows_sys::Win32::{
 static TRAY_CLASS_ATOM: OnceLock<Result<u16, String>> = OnceLock::new();
 
 pub(super) struct PanelState {
+    pub light: bool,
     pub dpi: u32,
     pub row_height: i32,
     pub font: OwnedFont,
@@ -119,6 +120,7 @@ unsafe extern "system" fn tray_panel_wndproc(
                     &state.font,
                     &state.items,
                     state.focused.get(),
+                    state.light,
                 );
                 0
             }
@@ -157,6 +159,7 @@ pub(super) fn create_popup_page(
     dpi: u32,
     items: Vec<TrayMenuItem>,
     parent_index: Option<usize>,
+    light: bool,
     place: impl FnOnce(i32, i32) -> PixelRect,
 ) -> Result<PopupPage, String> {
     ensure_tray_window_class()?;
@@ -167,6 +170,7 @@ pub(super) fn create_popup_page(
     let desired_h = (items.len() as i32 * row_height).max(row_height);
     let bounds = place(desired_w, desired_h);
     let state = Box::new(PanelState {
+        light,
         dpi,
         row_height,
         font,

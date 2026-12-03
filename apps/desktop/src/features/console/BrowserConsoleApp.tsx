@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { listenForTraySettings } from "../../platform/trayIntents";
 import { Notice } from "@neuro/ui";
 import { DEFAULT_OPERATIONS_LIST_VIEW } from "./operationsListView";
 import { AccessKeyHeaderProvider, AccessKeyHeaderSlot } from "./AccessKeyHeader";
@@ -127,8 +128,7 @@ function BrowserConsoleContent({
         settingsNav?.setCategory(detail as SettingsCategory);
       }
     };
-    window.addEventListener("gateway:open-settings", handleOpenSettings);
-    return () => window.removeEventListener("gateway:open-settings", handleOpenSettings);
+    return listenForTraySettings(handleOpenSettings);
   }, [setActiveWorkspace, settingsNav]);
 
   return (

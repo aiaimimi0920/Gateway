@@ -47,7 +47,7 @@ pub(crate) struct Check {
 
 impl Check {
     pub(crate) fn for_plan(
-        http: &Client,
+        http: &impl std::borrow::Borrow<Client>,
         payload: &ProviderAccountPayload,
         plan: &RequestPlan,
     ) -> Result<Option<Self>, GatewayError> {
@@ -79,7 +79,7 @@ impl Check {
             Some((Sha256::digest(key.as_bytes()).into(), bearer))
         };
         Ok(Some(Self {
-            http: http.clone(),
+            http: http.borrow().clone(),
             model: model.into(),
             metered,
         }))

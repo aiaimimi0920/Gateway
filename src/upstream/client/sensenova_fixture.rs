@@ -41,8 +41,8 @@ pub(crate) fn load_isolated_with_root(
         return Ok(None);
     }
     ensure!(
-        gateway_local_data::devtest::isolated_build(),
-        "{name} fixture requires an isolated devtest binary"
+        gateway_local_data::devtest::devtest_build(),
+        "{name} fixture requires a devtest binary"
     );
     let (Some(proxy), Some(root)) = (proxy, root) else {
         bail!("{name} fixture requires both proxy and CA settings");

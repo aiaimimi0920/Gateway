@@ -36,10 +36,17 @@ class GatewayDevtestTests(GatewayPackageFixture):
             self.assertIn("--jobs 6", result.stdout)
             self.assertIn("--profile devtest", result.stdout)
             self.assertIn("apiPort=4200", result.stdout)
-            self.assertIn("isolatedData=.ng-devtest-4300", result.stdout)
+            self.assertIn("dataRoot=.ng", result.stdout)
+            self.assertIn("managementLoginRequired=true", result.stdout)
             self.assertEqual("build:web" in result.stdout, edition != "api")
             self.assertEqual("tauri/custom-protocol" in result.stdout, edition == "desktop")
             self.assertNotIn("--release", result.stdout)
+
+        isolated = self.run_ps("-File", REPO_ROOT / "tools/package-gateway-devtest.ps1",
+                               "-DryRun", "-Edition", "desktop", "-Jobs", "6", "-Isolated")
+        self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
+        self.assertIn("dataRoot=.ng-devtest-4300", isolated.stdout)
+        self.assertIn("managementLoginRequired=false", isolated.stdout)
 
     def write_devtest_receipt(self, source, kind="devtest"):
         relative = "target/devtest-editions/web/gateway.exe"
@@ -132,4 +139,6 @@ function rtk {{
                     self.assertEqual(receipt["buildKind"], "devtest")
                     self.assertEqual(receipt["buildSettings"]["jobs"], 2)
                     self.assertEqual(receipt["buildSettings"]["defaultApiPort"], 4200)
-                    self.assertEqual(receipt["buildSettings"]["isolatedDataDirectory"], ".ng-devtest-4300")
+                    self.assertEqual(receipt["buildSettings"]["dataDirectory"], ".ng")
+                    self.assertFalse(receipt["buildSettings"]["isolated"])
+                    self.assertTrue(receipt["managementLoginRequired"])

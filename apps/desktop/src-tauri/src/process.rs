@@ -144,8 +144,18 @@ pub(crate) fn start_profile(
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
+        // DETACHED_PROCESS avoids allocating an attached conhost.exe (~9 MiB) while
+        // preserving redirected log file handles and HTTP drain shutdown.
+        const DETACHED_PROCESS: u32 = 0x00000008;
+        // Legacy splitter profiles still use a console signal for graceful shutdown.
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        command.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(
+            if profile.runtime_role == crate::profile::GatewayRuntimeRole::Splitter {
+                CREATE_NO_WINDOW
+            } else {
+                DETACHED_PROCESS
+            },
+        );
     }
 
     let mut child = command

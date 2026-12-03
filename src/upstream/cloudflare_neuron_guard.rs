@@ -46,7 +46,7 @@ impl Check {
 
     pub(crate) fn for_payload(
         guard: &Arc<Guard>,
-        http: &rquest::Client,
+        http: &impl std::borrow::Borrow<rquest::Client>,
         payload: &crate::routing::candidate::ProviderAccountPayload,
     ) -> Result<Option<Self>, GatewayError> {
         if !cf::owns_payload(payload) {
@@ -55,7 +55,7 @@ impl Check {
         let endpoint = cf::Endpoint::parse(&payload.base_url).ok_or_else(cf::invalid)?;
         Ok(Some(Self {
             guard: guard.clone(),
-            http: http.clone(),
+            http: http.borrow().clone(),
             account: endpoint.account_id().into(),
             token: payload.api_key.clone(),
             #[cfg(test)]

@@ -306,7 +306,7 @@ impl UpstreamClient {
                         .client_for_profile(self.timeout, session, codex_tls12)
                         .0
                 } else {
-                    self.native_http.clone()
+                    (*self.native_http).clone()
                 };
                 (client, None)
             });

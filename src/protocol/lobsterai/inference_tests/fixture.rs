@@ -81,7 +81,7 @@ impl Fixture {
         Arc::get_mut(&mut state)
             .unwrap()
             .upstream_client
-            .lobsterai_http = http;
+            .lobsterai_http = http.into();
         ready(&state, origin).await;
         let (status,text) = request(&state,"/v1/internal/gateway/access/keys",support::MANAGEMENT_TOKEN,
             json!({"ownerType":"user","ownerId":"fixture","resolvedProjectId":"local","resolvedTenantId":"local",
@@ -108,7 +108,7 @@ impl Fixture {
     }
     pub async fn restart(self, origin: String) -> Self {
         let config = self.state.config.clone();
-        let http = self.state.upstream_client.lobsterai_http.clone();
+        let http = (*self.state.upstream_client.lobsterai_http).clone();
         let id = self.id.clone();
         let token = self.token.clone();
         // 关闭旧 owner 后从原文件重建，不重写路由、Key、结果或到期槽。
@@ -121,7 +121,7 @@ impl Fixture {
         Arc::get_mut(&mut state)
             .unwrap()
             .upstream_client
-            .lobsterai_http = http;
+            .lobsterai_http = http.into();
         ready(&state, origin).await;
         Self { state, id, token }
     }

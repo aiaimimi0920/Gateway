@@ -39,10 +39,26 @@ pub fn wait_for_console(url: &Url, local: bool) -> Result<(), String> {
 }
 
 pub fn show_recovery(app: &AppHandle) {
+    if super::idle_reaper::hidden(app) {
+        return;
+    }
+    let category = super::idle_reaper::take_category(app);
     if let Some(window) = app.get_webview_window("main") {
+        if let Some(category) = category {
+            deliver_recovery_category(&window, &category);
+        }
         let _ = window.show();
         let _ = window.set_focus();
+        return;
     }
+    let handle = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(window) = super::idle_reaper::build_recovery_window(&handle, category.as_deref())
+        {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    });
 }
 
 fn console_settings_category(category: &str) -> Option<&'static str> {
@@ -54,7 +70,14 @@ fn console_settings_category(category: &str) -> Option<&'static str> {
     }
 }
 
-fn open_console_settings(app: &AppHandle, category: Option<&str>) -> bool {
+pub(crate) fn console_is_ready(app: &AppHandle) -> bool {
+    app.state::<ConnectionState>()
+        .console_ready
+        .load(Ordering::Acquire)
+}
+
+pub(crate) fn open_console_settings(app: &AppHandle, category: Option<&str>) -> bool {
+    super::idle_reaper::cancel(app);
     if !app
         .state::<ConnectionState>()
         .console_ready
@@ -79,16 +102,13 @@ fn open_console_settings(app: &AppHandle, category: Option<&str>) -> bool {
     let detail = category
         .and_then(console_settings_category)
         .map_or_else(|| "null".to_string(), |name| format!("{name:?}"));
-    let _ = webview.eval(format!(
-        "window.dispatchEvent(new CustomEvent('gateway:open-settings',{{detail:{detail}}}))"
-    ));
-    true
+    webview.eval(format!(
+        "window.__gatewayPendingSettings={detail};window.dispatchEvent(new CustomEvent('gateway:open-settings',{{detail:{detail}}}))"
+    )).is_ok()
 }
 
 pub fn show_settings(app: &AppHandle) {
-    if !open_console_settings(app, None) {
-        show_recovery(app);
-    }
+    show_category(app, "");
 }
 
 pub fn show_category(app: &AppHandle, category: &str) {
@@ -96,9 +116,19 @@ pub fn show_category(app: &AppHandle, category: &str) {
         return;
     }
     // The caller uses a fixed allowlist; no server input is evaluated or passed to IPC.
-    use tauri::Emitter;
-    let _ = app.emit_to("main", "gateway-settings-category", category);
-    show_recovery(app);
+    if let Some(window) = app.get_webview_window("main") {
+        deliver_recovery_category(&window, category);
+        show_recovery(app);
+    } else if app.get_window("gateway-console").is_some() && !console_is_ready(app) {
+        super::idle_reaper::queue_category(app, category);
+    } else {
+        super::idle_reaper::reopen_from_tray(app.clone(), Some(category.to_string()));
+    }
+}
+
+pub(super) fn deliver_recovery_category(window: &tauri::WebviewWindow, category: &str) {
+    let category = serde_json::json!(category);
+    let _ = window.eval(format!("window.__gatewayRecoveryCategory={category};window.dispatchEvent(new Event('gateway-settings-category'))"));
 }
 
 fn is_current_console(current: &Url, requested: &Url) -> bool {
@@ -125,11 +155,14 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                 .url()
                 .is_ok_and(|current| is_current_console(&current, &url))
         {
-            window.show().map_err(|error| error.to_string())?;
-            window.unminimize().map_err(|error| error.to_string())?;
-            let _ = window.set_focus();
+            if !super::idle_reaper::hidden(app) {
+                window.show().map_err(|error| error.to_string())?;
+                window.unminimize().map_err(|error| error.to_string())?;
+                let _ = window.set_focus();
+            }
             if let Some(settings) = app.get_webview_window("main") {
                 let _ = settings.hide();
+                let _ = settings.destroy();
             }
             return Ok(());
         }
@@ -187,19 +220,21 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                 app.state::<ConnectionState>()
                     .console_ready
                     .store(true, Ordering::Release);
-                if !window.is_visible().unwrap_or(false) {
-                    if window.show().is_ok() {
-                        let _ = window.set_focus();
-                        if let Some(settings) = app.get_webview_window("main") {
-                            let _ = settings.hide();
-                        }
-                    } else {
-                        app.state::<ConnectionState>()
-                            .console_ready
-                            .store(false, Ordering::Release);
-                        show_recovery(app);
-                    }
+                if super::idle_reaper::hidden(app) {
+                    return;
                 }
+                if !window.is_visible().unwrap_or(false) && window.show().is_err() {
+                    app.state::<ConnectionState>()
+                        .console_ready
+                        .store(false, Ordering::Release);
+                    show_recovery(app);
+                    return;
+                }
+                let _ = window.set_focus();
+                if let Some(settings) = app.get_webview_window("main") {
+                    let _ = settings.destroy();
+                }
+                super::idle_reaper::on_console_ready(app);
             })
             .menu(menu)
             .on_new_window(move |url, _| {

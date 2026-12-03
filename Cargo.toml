@@ -286,9 +286,32 @@ tokio = { version = "1", features = ["test-util"] }
 
 [profile.release]
 lto = "thin"
-opt-level = 3
+opt-level = "s"
 codegen-units = 1
 strip = "symbols"
+
+[profile.release.package.argon2]
+opt-level = 3
+[profile.release.package.brotli]
+opt-level = 3
+[profile.release.package.crc32fast]
+opt-level = 3
+[profile.release.package.flate2]
+opt-level = 3
+[profile.release.package.miniz_oxide]
+opt-level = 3
+[profile.release.package.png]
+opt-level = 3
+[profile.release.package.ring]
+opt-level = 3
+[profile.release.package.rustls]
+opt-level = 3
+[profile.release.package.sha1]
+opt-level = 3
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.sha3]
+opt-level = 3
 
 [profile.release.build-override]
 opt-level = 3

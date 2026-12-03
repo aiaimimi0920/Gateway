@@ -117,7 +117,7 @@ impl UpstreamClient {
             url.set_query(Some(&merged));
         }
         // Pin only the measured reference identity; unknown versions retain plain transport.
-        let client = if reference_identity {
+        let client: &rquest::Client = if reference_identity {
             &self.native_claude_http
         } else {
             &self.plain_http

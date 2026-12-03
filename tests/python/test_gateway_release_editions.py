@@ -73,6 +73,7 @@ class GatewayReleaseEditionsTests(GatewayPackageFixture):
             forbidden = (
                 "scripts/tests/.gemini-canvas-browser-pool-testable-fixture.mjs",
                 "scripts/nested/tests/test.mjs", "scripts/worker.test.mjs",
+                "scripts/tmp-scratch-probe.mjs",
                 "scripts/undefined/screenshot.png", "scripts/artifacts/report.json",
             )
             for name in forbidden:

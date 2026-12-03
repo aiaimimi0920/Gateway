@@ -4,13 +4,17 @@ use tauri::{
 };
 
 pub fn restore(app: &AppHandle) {
+    crate::connection::idle_reaper::cancel(app);
     let window = app
         .get_window("gateway-console")
+        .filter(|_| crate::connection::window::console_is_ready(app))
         .or_else(|| app.get_window("main"));
     if let Some(window) = window {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+    } else {
+        crate::connection::idle_reaper::reopen_from_tray(app.clone(), None);
     }
 }
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {

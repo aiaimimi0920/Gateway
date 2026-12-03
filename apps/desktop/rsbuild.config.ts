@@ -60,7 +60,7 @@ export default defineConfig({
   plugins,
   source: {
     entry: {
-      index: "./src/main.tsx",
+      index: isWeb ? "./src/main.tsx" : "./src/main-tauri.tsx",
     },
     define: {
       __GATEWAY_UI_TARGET__: JSON.stringify(target),

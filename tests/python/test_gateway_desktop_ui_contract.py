@@ -60,7 +60,7 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
         self.assertIn("@tauri-apps/api", deps)
         self.assertEqual(deps.get("react"), "19.2.7")
         self.assertEqual(deps.get("react-dom"), "19.2.7")
-        self.assertEqual(deps.get("react-router"), "8.3.0")
+        self.assertEqual(deps.get("react-router"), "8.5.3")
         self.assertNotIn("react-router-dom", deps)
         self.assertEqual(package.get("engines", {}).get("node"), ">=22.22.0")
         self.assertIn("@rsbuild/core", dev_deps)

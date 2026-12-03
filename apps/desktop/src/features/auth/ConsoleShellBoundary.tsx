@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Notice, Panel } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import { listenForTraySettings } from "../../platform/trayIntents";
 import { useManagementSession } from "../../session/useManagementSession";
 import {
   buildConsoleNavigation,
@@ -49,8 +50,7 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
         settingsNav?.setCategory(detail as SettingsCategory);
       }
     };
-    window.addEventListener("gateway:open-settings", handleOpenSettings);
-    return () => window.removeEventListener("gateway:open-settings", handleOpenSettings);
+    return listenForTraySettings(handleOpenSettings);
   }, [session.phase, settingsNav]);
 
   if (session.phase === "authenticated") {

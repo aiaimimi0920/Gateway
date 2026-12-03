@@ -68,18 +68,36 @@ pub fn show(app: &AppHandle, point: PhysicalPosition<f64>) -> Result<(), String>
 
 #[tauri::command]
 pub async fn tray_appearance(app: AppHandle) -> Result<(bool, bool), String> {
-    let view = app
+    let Some(view) = app
         .get_webview("gateway-console")
         .or_else(|| app.get_webview("main"))
-        .ok_or("No Gateway window")?;
+    else {
+        return Ok(crate::connection::idle_reaper::cached_appearance(&app));
+    };
     // Import two presentation bits only. Never interpolate server-controlled text into the menu.
     let (tx, rx) = std::sync::mpsc::sync_channel(1);
-    view.eval_with_callback("[document.documentElement.lang === 'en-US', document.documentElement.dataset.ntTheme === 'light']", move |s| { let _ = tx.try_send(s); }).map_err(|e| e.to_string())?;
+    if view
+        .eval_with_callback(
+            "[document.documentElement.lang === 'en-US', document.documentElement.dataset.ntTheme === 'light']",
+            move |s| {
+                let _ = tx.try_send(s);
+            },
+        )
+        .is_err()
+    {
+        return Ok(crate::connection::idle_reaper::cached_appearance(&app));
+    }
+    let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let json = rx
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .map_err(|e| e.to_string())?;
-        serde_json::from_str(&json).map_err(|e| e.to_string())
+        match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+            Ok(json) => {
+                let parsed: (bool, bool) =
+                    serde_json::from_str(&json).map_err(|e| e.to_string())?;
+                crate::connection::idle_reaper::update_cached_appearance(&handle, parsed);
+                Ok(parsed)
+            }
+            Err(_) => Ok(crate::connection::idle_reaper::cached_appearance(&handle)),
+        }
     })
     .await
     .map_err(|e| e.to_string())?
@@ -122,19 +140,31 @@ pub fn tray_action(app: AppHandle, action: Action) -> Result<(), String> {
         win.hide().map_err(|e| e.to_string())?;
     }
     match action {
-        Action::Open => crate::desktop_tray::restore(&app),
-        Action::Settings => crate::connection::window::show_settings(&app),
+        Action::Open | Action::Settings => {
+            // Serialize Win32 popup actions with idle destruction on the event loop.
+            let handle = app.clone();
+            app.run_on_main_thread(move || {
+                if matches!(action, Action::Open) {
+                    crate::desktop_tray::restore(&handle)
+                } else {
+                    crate::connection::window::show_settings(&handle)
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        }
         Action::Exit => app.exit(0),
         Action::Dismiss => (),
         Action::English | Action::Chinese => {
-            let locale = if matches!(action, Action::English) {
-                "en-US"
-            } else {
-                "zh-CN"
-            };
+            let english = matches!(action, Action::English);
+            let locale = if english { "en-US" } else { "zh-CN" };
+            crate::connection::idle_reaper::set_pending_locale(&app, english);
             for label in ["main", "gateway-console", crate::connection::panel::LABEL] {
                 if let Some(view) = app.get_webview(label) {
-                    view.eval(format!("window.dispatchEvent(new CustomEvent('gateway:tray-locale',{{detail:'{locale}'}}))")).map_err(|e| e.to_string())?;
+                    view.eval(crate::connection::idle_reaper::locale_script(locale))
+                        .map_err(|e| e.to_string())?;
+                    if label == "gateway-console" {
+                        crate::connection::idle_reaper::clear_pending_locale(&app);
+                    }
                 }
             }
         }

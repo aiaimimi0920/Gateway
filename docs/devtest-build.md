@@ -9,7 +9,7 @@
 rtk proxy powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/package-gateway-devtest.ps1 -Jobs 6
 ```
 
-默认生成桌面版，输出到 `C:/Users/Public/nas_home/AI/GameEditor/Neuro/release/Gateway/gateway-devtest-<时间>`。
+默认生成桌面版，输出到仓库统一发布目录 `release/Gateway/gateway-devtest-<时间>`（可通过 `-ReleaseRoot` 显式覆盖）。
 临时打包位于 `C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-devtest-packages`。
 已存在的版本目录会报错，不覆盖、不自动停止运行实例、不携带 `.ng`。
 
@@ -36,37 +36,23 @@ npm run check:effective-lines:fast --prefix scripts
 默认并发 `min(6, 逻辑处理器数)`，当未显式指定 `-Jobs` 且检测到本机其他仓库 `rustc` 并发或可用物理内存低于 6GB 时自动降至 3；可用 `-Jobs 1..32` 显式覆盖。
 Cargo 的 jobs 控制 crate 任务并发，不等于同一 crate 的代码生成并发。
 
-## 手测端口与数据隔离
+## 应用行为一致性与可选沙盒隔离
 
-快速手测入口在编译时为后端、桌面壳和前端统一设置
-`GATEWAY_DEVTEST_ISOLATED=1`。这不是依靠启动脚本临时改环境的端口补丁：
+默认快速手测入口仅切换编译提速参数（`--profile devtest`、`GATEWAY_BUILD_KIND=devtest`），**运行时数据、便携目录与登录鉴权行为与正式 Release 100% 一致**：
 
-- 手测后端默认端口为 **4200**；桌面本机连接、测试连接和地址显示使用同一默认值。
-  桌面启动时若 4200 已占用，明确报错，不自动换端口、不接管或停止已有进程。
-- 无显式数据目录覆盖时，两个 EXE 使用用户主目录下的 `.ng-devtest-4300`，
-  不读取正式 `.ng`，也不自动复制在线服务的账号、凭据、路由或桌面设置。
-  手测构建会忽略 EXE 旁已有的便携 `.ng`，防止复用当前在线实例的数据。
-  `.ng-devtest-4300` 是沿用的历史手测目录名；调整端口不迁移或重建已有手测数据。
-- 原有绝对路径 `GATEWAY_DATA_DIR` / `GATEWAY_UI_DATA_DIR` 覆盖仍有效；显式指定
-  在线数据或远端地址意味着用户主动选择共享，并不再具备默认的本地隔离保证。
-  直接运行后端时，显式 `PORT` 仍优先于默认端口。
-- 正常构建和正式 Release 保持原有 **4200** 与 `.ng` 规则。正式构建入口拒绝
-  继承 `GATEWAY_DEVTEST_ISOLATED=1`，避免把手测隔离参数带入正式包。
-- 构建回执记录 `defaultApiPort=4200` 和 `isolatedDataDirectory=.ng-devtest-4300`。
+- 默认端口为 **4200**；两个 EXE 默认按标准顺序解析本地数据根（显式绝对路径 `GATEWAY_DATA_DIR` / `GATEWAY_UI_DATA_DIR` → EXE 旁已存在的便携 `.ng` → 用户主目录 `.ng`），因此直接启动手测包会读取与正式版完全一致的账号、路由、SQLite 历史、偏好设置与 WebView 配置。
+- 自动化冒烟或并行手测需要与在线 4200 实例隔离时，优先在启动时传入临时 `GATEWAY_DATA_DIR` / `GATEWAY_UI_DATA_DIR` 与非冲突 `PORT`；若确需编译期硬隔离沙盒包，可显式传入 `-Isolated`（设置 `GATEWAY_DEVTEST_ISOLATED=1`，默认数据目录改为 `.ng-devtest-4300`）。
+- 正式构建入口拒绝继承 `GATEWAY_DEVTEST_ISOLATED=1`。构建回执如实记录 `defaultApiPort=4200`、`dataDirectory`、`isolated` 与 `managementLoginRequired`。
   编译本身不会启动 Gateway、绑定端口或修改当前运行的 4200 实例。
 
 ## 编译与缓存
 
 ### 管理登录
 
-手测前端在构建时设置 `__GATEWAY_MANAGEMENT_LOGIN_REQUIRED__=false`，本机
-HTTP(S) 管理界面自动使用约定的测试管理密钥完成服务端会话校验，无需输入登录密码。
-它优先于浏览器残留的旧手测密钥，不保存为正式包的登录会话；校验失败不会伪装成功。
-远端地址不自动发送测试密钥，管理 API 的鉴权和 AI 调用密钥策略保持不变。
+默认手测构建与正式 Release 一致，设置 `__GATEWAY_MANAGEMENT_LOGIN_REQUIRED__=true`，完整遵循正常的管理端登录与本地免密开关逻辑。
+仅当显式传入 `-Isolated`（`GATEWAY_DEVTEST_ISOLATED=1`）时，手测前端才会设置 `__GATEWAY_MANAGEMENT_LOGIN_REQUIRED__=false`，在本机回环地址使用测试管理密钥完成会话校验（远端地址永不发送测试密钥）。
 
-正式构建及未明确标记的普通构建默认值为 `true`，仍要求管理登录；正式构建入口
-拒绝继承手测标记。部署启动器不得再为本机手测实例生成不同的随机管理密钥。
-现有实例的凭据和数据不会由构建过程自动修改。
+前端构建摘要同时纳入源码内容 SHA-256、隔离模式标志（`isolated`）与产物就绪清单哈希（`.gateway-web-ready` / `dist/tauri/index.html`），确保正式构建与手测构建交替执行时绝不误复用异构前端产物。
 
 后端及桌面独立工作区均声明 `devtest` profile：`opt-level=1`、`lto=false`、
 `incremental=true`、`codegen-units=256`、`build-override.opt-level=3`、无调试符号、保留溢出检查。

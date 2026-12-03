@@ -57,7 +57,7 @@ class GatewayStandaloneSourceStateTests(GatewayRepositoryTextFixture, unittest.T
         )
 
         self.assertIn('Join-Path $PSScriptRoot ".."', script)
-        self.assertIn('@("build", "--locked", "--release", "--bin", "gateway",', script)
+        self.assertRegex(script, r'\$cargoArguments = @\(\s*"build", "--locked", "--release", "--bin", "gateway",')
         self.assertIn('-Command "cargo"', script)
         self.assertIn('-WorkingDirectory $repoRoot', script)
         self.assertIn('. (Join-Path $PSScriptRoot "package-release/source-provenance.ps1")', script)
