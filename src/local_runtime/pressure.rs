@@ -18,7 +18,7 @@ impl LocalRuntime {
              GROUP BY json_extract(payload, '$.projectId'), json_extract(payload, '$.providerAccountId')")
             .bind(&filters.project_id).bind(&filters.project_id)
             .bind(&filters.provider_account_id).bind(&filters.provider_account_id)
-            .fetch_all(&self.pool).await.map_err(super::storage_error)?;
+            .fetch_all(&self.read_pool).await.map_err(super::storage_error)?;
         let mut project_counts = HashMap::<String, usize>::new();
         let mut provider_counts = HashMap::<String, usize>::new();
         for (project, provider, count) in &rows {

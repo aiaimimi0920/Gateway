@@ -134,11 +134,45 @@ pub(in super::super) fn track(
     } else {
         Box::pin(ctx.request_budget.constrain_stream(byte_stream)) as ByteStream
     };
+    let started = ctx.started_at;
+    let budgeted = if crate::pipeline::perf::enabled() {
+        let mut decoder = Some(gateway_provider_kit::sse::BoundedSseDecoder::new(64 * 1024));
+        Box::pin(budgeted.inspect(move |chunk| {
+            if let (Some(d), Ok(bytes)) = (&mut decoder, chunk) {
+                match d.push_chunk(bytes) {
+                    Ok(frames)
+                        if frames.iter().any(|f| {
+                            serde_json::from_str::<serde_json::Value>(&f.data)
+                                .ok()
+                                .is_some_and(|v| {
+                                    v.pointer("/choices/0/delta/content")
+                                        .and_then(|v| v.as_str())
+                                        .is_some_and(|s| !s.is_empty())
+                                })
+                        }) =>
+                    {
+                        crate::pipeline::perf::record(
+                            crate::pipeline::perf::Stage::Content,
+                            started,
+                        );
+                        decoder = None;
+                    }
+                    Err(_) => decoder = None,
+                    _ => {}
+                }
+            }
+        })) as ByteStream
+    } else {
+        budgeted
+    };
     let observed_stream = diagnostics::observe_errors(budgeted, Arc::clone(&failure_evidence));
     let mut tracked = TrackedStream::new_with_started_at_and_error(
         observed_stream,
         stream_started_at,
         move |metrics, success| {
+            if success {
+                crate::pipeline::perf::record(crate::pipeline::perf::Stage::Eof, started);
+            }
             drop(permit);
             let failure = failure_evidence.lock().clone();
             let evidenced_failure = failure.is_some();
@@ -200,6 +234,8 @@ pub(in super::super) fn track(
                     .map(|local| local.track_finalizer());
                 tokio::spawn(async move {
                     let _finalizer = finalizer;
+                    let _timer =
+                        crate::pipeline::perf::span(crate::pipeline::perf::Stage::Finalize);
                     crate::pipeline::stage_finalize::run_stream_success(
                         audit_snapshot,
                         usage,
@@ -301,6 +337,8 @@ pub(in super::super) fn track(
                     .map(|local| local.track_finalizer());
                 tokio::spawn(async move {
                     let _finalizer = finalizer;
+                    let _timer =
+                        crate::pipeline::perf::span(crate::pipeline::perf::Stage::Finalize);
                     crate::pipeline::stage_finalize::run_stream_failure(
                         failure_finalize_snapshot,
                         &state_for_finalize,

@@ -113,7 +113,7 @@ impl LocalRuntime {
             .push_bind(filters.limit.unwrap_or(200).clamp(1, 1000) as i64);
         let payloads: Vec<String> = query
             .build_query_scalar()
-            .fetch_all(&self.pool)
+            .fetch_all(&self.read_pool)
             .await
             .map_err(storage_error)?;
         payloads.iter().map(|payload| decode(payload)).collect()
@@ -140,7 +140,7 @@ impl LocalRuntime {
             .push_bind(filters.limit.unwrap_or(200).clamp(1, 1000) as i64);
         let payloads: Vec<String> = query
             .build_query_scalar()
-            .fetch_all(&self.pool)
+            .fetch_all(&self.read_pool)
             .await
             .map_err(storage_error)?;
         let rows = payloads
@@ -169,7 +169,7 @@ impl LocalRuntime {
             .push_bind(clamped_offset as i64);
         let payloads: Vec<String> = query
             .build_query_scalar()
-            .fetch_all(&self.pool)
+            .fetch_all(&self.read_pool)
             .await
             .map_err(storage_error)?;
         let rows = payloads
@@ -188,7 +188,7 @@ impl LocalRuntime {
         push_audit_filters(&mut count_query, filters, from, to);
         let total: i64 = count_query
             .build_query_scalar()
-            .fetch_one(&self.pool)
+            .fetch_one(&self.read_pool)
             .await
             .map_err(storage_error)?;
         Ok((rows, u64::try_from(total.max(0)).unwrap_or(0)))

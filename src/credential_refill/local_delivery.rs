@@ -13,7 +13,7 @@ pub(super) async fn deliver(
         "SELECT payload, mode, expected_count FROM refill_deliveries WHERE task_id = ?",
     )
     .bind(&task.id)
-    .fetch_optional(&db.pool)
+    .fetch_optional(&db.read_pool)
     .await
     .map_err(storage_error)?;
     let (delivery, mode, expected_count) = if let Some((payload, mode, count)) = prepared {

@@ -59,7 +59,7 @@ pub async fn load_local_retained_model_totals(
         GROUP BY trim(raw_provider_id), nullif(credential_ref, ''), model
         ORDER BY provider_account_id, credential_ref, model",
     )
-    .fetch_all(&db.pool)
+    .fetch_all(&db.read_pool)
     .await
     .map_err(crate::local_runtime::storage_error)
 }

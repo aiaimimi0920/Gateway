@@ -41,6 +41,9 @@ pub(crate) struct WaitTurn {
     _lease: Arc<Lease>,
 }
 impl WaitRegistry {
+    pub(crate) fn retained_slots(&self) -> usize {
+        self.0.lock().count
+    }
     #[cfg(test)]
     pub(crate) fn enter(
         self: &Arc<Self>,

@@ -84,9 +84,11 @@ async fn enforce_quota(
         let estimated = (((byte_len as u64) + 3) / 4).max(1);
         let estimated =
             ((estimated as f64) * state.config.quota_pre_deduct_estimate_ratio).ceil() as u64;
+        let timer = super::perf::span(super::perf::Stage::Quota);
         let decision = AccessBalanceStore::from_state(state)?
             .reserve(access_key_id, estimated)
             .await?;
+        drop(timer);
         if !decision.allowed {
             return Err(
                 GatewayError::quota_exceeded("当前 key 的额度不足").with_code(

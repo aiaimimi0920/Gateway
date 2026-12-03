@@ -66,7 +66,7 @@ impl LocalRuntime {
             sqlx::query_scalar("SELECT payload FROM credential_model_states WHERE id=COALESCE((SELECT canonical FROM model_state_aliases WHERE alias=?),?)")
                 .bind(id)
                 .bind(id)
-                .fetch_optional(&self.pool)
+                .fetch_optional(&self.read_pool)
                 .await
                 .map_err(storage_error)?;
         payload

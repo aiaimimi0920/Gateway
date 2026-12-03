@@ -37,7 +37,7 @@ impl LocalRuntime {
     ) -> Result<ClaimJournalView, GatewayError> {
         enabled()?;
         let binding = binding(provider, credential);
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let claim = match load(&mut tx, &self.secret_seal, &binding, scope).await? {
             Some((claim, model_key, sealed)) => Some(StoredClaimView {
                 run: run_store::read(self, &mut tx, &binding, claim.attempt_id(), &sealed).await?,

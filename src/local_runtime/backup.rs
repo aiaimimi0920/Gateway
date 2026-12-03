@@ -40,7 +40,8 @@ impl LocalRuntime {
             let mut tx = pool.begin().await?;
             tx.as_mut().execute(sqlx::raw_sql(
                 "DROP TRIGGER IF EXISTS audit_rollups_ai; DROP TRIGGER IF EXISTS audit_rollups_ad;
-                DROP TRIGGER IF EXISTS audit_rollups_au;",
+                DROP TRIGGER IF EXISTS audit_rollups_au; DROP TRIGGER IF EXISTS audit_rollups_route;
+                DROP TRIGGER IF EXISTS audit_rollups_delta;",
             ))
             .await?;
             // Retain running requests and monetary/idempotency journals, never repeat uncertain charges.

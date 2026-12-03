@@ -29,7 +29,7 @@ pub(crate) async fn payload(state: &AppState, provider: &str) -> Result<Value, G
         let payload: Option<String> =
             sqlx::query_scalar("SELECT payload FROM provider_pricing WHERE provider_id=?")
                 .bind(provider)
-                .fetch_optional(&local.pool)
+                .fetch_optional(&local.read_pool)
                 .await
                 .map_err(crate::local_runtime::storage_error)?;
         return payload

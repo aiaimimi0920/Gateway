@@ -51,7 +51,7 @@ impl Store {
                     WHERE (status != 'running' OR json_extract(payload, '$.routeTrace.lumaReconciliation.activeUntil') <= ?)
                     AND json_extract(payload, '$.routeTrace.lumaReconciliation.state') = 'pending'
                     AND json_extract(payload, '$.routeTrace.lumaReconciliation.nextAt') <= ? ORDER BY created LIMIT 8")
-                    .bind(time).bind(time).fetch_all(&local.pool).await.map_err(storage_error)?;
+                    .bind(time).bind(time).fetch_all(&local.read_pool).await.map_err(storage_error)?;
                 rows.into_iter()
                     .map(|(id, raw)| {
                         serde_json::from_str(&raw)

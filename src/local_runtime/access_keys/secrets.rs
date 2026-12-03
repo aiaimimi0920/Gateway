@@ -52,7 +52,7 @@ pub(super) async fn store(
 
 impl LocalRuntime {
     pub async fn access_key_secret(&self, id: &str) -> Result<String, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         policy::ensure_active(&key)?;
         let (token_hash, sealed): (String, Option<String>) = sqlx::query_as("SELECT k.token_hash,s.sealed FROM local_access_keys k LEFT JOIN local_access_key_secrets s ON s.key_id=k.id WHERE k.id=?")

@@ -19,7 +19,7 @@ pub async fn get_local_cost_overview(
     providers: &[GatewayRuntimeProviderIdentity],
 ) -> Result<GatewayCostOverviewView, GatewayError> {
     // Choose the fast or compatibility projection within one read snapshot.
-    let mut tx = db.pool.begin().await.map_err(storage_error)?;
+    let mut tx = db.read_pool.begin().await.map_err(storage_error)?;
     let exceptional: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS(SELECT 1 FROM request_audits INDEXED BY audit_cost_exception_v2 WHERE {})",
         crate::local_runtime::audit_rollups::exceptional_cost_predicate()
@@ -58,7 +58,7 @@ pub async fn get_local_cost_overview(
     tx.commit().await.map_err(storage_error)?;
     let pricing_rows: Vec<(String, String)> =
         sqlx::query_as("SELECT provider_id, payload FROM provider_pricing")
-            .fetch_all(&db.pool)
+            .fetch_all(&db.read_pool)
             .await
             .map_err(storage_error)?;
     let mut pricing = HashMap::<String, Value>::new();

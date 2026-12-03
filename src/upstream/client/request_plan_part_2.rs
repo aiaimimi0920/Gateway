@@ -519,10 +519,9 @@ impl UpstreamClient {
 
         debug!(url = %plan.url, model, "sending upstream request");
 
-        let response = self
-            .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
-            .send()
-            .await?;
+        let pending =
+            self.send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?;
+        let response = crate::pipeline::perf::receive(pending.send()).await?;
 
         if !response.status().is_success() {
             return Err(crate::upstream::response_error::classify_response_error(

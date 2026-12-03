@@ -53,7 +53,7 @@ impl LocalRuntime {
         )
         .bind(key_id)
         .bind(digest(presented_token))
-        .fetch_optional(&self.pool)
+        .fetch_optional(&self.read_pool)
         .await
         .map_err(storage_error)?
         .ok_or_else(rejected)?;

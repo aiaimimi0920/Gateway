@@ -51,7 +51,10 @@ pub async fn readyz(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let probe_timeout = readiness_probe_timeout();
     if let Some(local) = &state.local_runtime {
         let sqlite = bounded_health_probe(probe_timeout, async {
-            sqlx::query("SELECT 1").execute(&local.pool).await.is_ok()
+            sqlx::query("SELECT 1")
+                .execute(&local.read_pool)
+                .await
+                .is_ok()
         })
         .await;
         return readiness_response(

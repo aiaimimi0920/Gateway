@@ -30,7 +30,9 @@ mod tests;
 
 #[derive(Clone)]
 pub struct LocalRuntime {
+    // The existing pool handle is exclusively the serialized writer.
     pub(crate) pool: SqlitePool,
+    pub(crate) read_pool: SqlitePool,
     pub(crate) owner: String,
     key_secrets: access_keys::secrets::KeySecretStore,
     secret_seal: secret_seal::LocalSecretSeal,
@@ -54,10 +56,10 @@ impl LocalRuntime {
             .foreign_keys(true)
             .busy_timeout(Duration::from_secs(10));
         let pool = SqlitePoolOptions::new()
-            .max_connections(4)
+            .max_connections(1)
             .idle_timeout(Some(Duration::from_secs(120)))
             .acquire_timeout(Duration::from_secs(10))
-            .connect_with(options)
+            .connect_with(options.clone())
             .await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")
@@ -139,10 +141,22 @@ impl LocalRuntime {
         })
         .await?;
         tx.commit().await?;
+        let read_pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .idle_timeout(Some(Duration::from_secs(120)))
+            .acquire_timeout(Duration::from_secs(10))
+            .connect_with(
+                options
+                    .create_if_missing(false)
+                    .read_only(true)
+                    .pragma("query_only", "ON"),
+            )
+            .await?;
         let lock_directory = directory.join("refill-locks");
         tokio::fs::create_dir_all(&lock_directory).await?;
         let runtime = Self {
             pool,
+            read_pool,
             owner: uuid::Uuid::new_v4().to_string(),
             key_secrets: access_keys::secrets::KeySecretStore(secret_seal.clone()),
             secret_seal,
@@ -164,6 +178,7 @@ impl LocalRuntime {
             tracing::warn!(code = ?error.code, "Could not retire local runtime instance");
         }
         self.pool.close().await;
+        self.read_pool.close().await;
     }
 
     pub fn track_finalizer(&self) -> finalizers::FinalizerGuard {

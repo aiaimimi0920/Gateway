@@ -200,13 +200,41 @@ pub(crate) async fn write_balance(
 }
 
 impl LocalRuntime {
+    /// One WAL snapshot linearizes both active-key and balance admission. A mutable mode
+    /// always falls through to the writer, which re-reads both rows inside BEGIN IMMEDIATE.
+    pub(crate) async fn readonly_reserve(
+        &self,
+        id: &str,
+        estimate: u64,
+    ) -> Result<Option<crate::db::AccessBalanceDecision>, GatewayError> {
+        let (key, payload): (String, String) = sqlx::query_as(
+            "SELECT key.payload,a.payload FROM local_access_keys key
+             JOIN local_balance_keys k ON k.key_id=key.id
+             JOIN local_balance_accounts a ON a.id=k.account_id WHERE key.id=?",
+        )
+        .bind(id)
+        .fetch_optional(&self.read_pool)
+        .await
+        .map_err(storage_error)?
+        .ok_or_else(|| GatewayError::not_found("Access key not found"))?;
+        let key = serde_json::from_str(&key)
+            .map_err(|_| GatewayError::server_error("Invalid local access key"))?;
+        super::access_keys::policy::ensure_active(&key)?;
+        let balance = decode(id, &payload)?;
+        Ok(matches!(
+            balance.balance_mode.as_str(),
+            "unlimited" | "time_pass" | "cash_prepaid"
+        )
+        .then(|| policy::evaluate(&balance, estimate)))
+    }
+
     pub async fn access_balance(
         &self,
         id: &str,
     ) -> Result<Option<GatewayAccessKeyBalanceView>, GatewayError> {
         let payload: Option<String> = sqlx::query_scalar("SELECT a.payload FROM local_balance_accounts a
             JOIN local_balance_keys k ON k.account_id = a.id JOIN local_access_keys key ON key.id = k.key_id WHERE k.key_id = ?")
-            .bind(id).fetch_optional(&self.pool).await.map_err(storage_error)?;
+            .bind(id).fetch_optional(&self.read_pool).await.map_err(storage_error)?;
         payload.map(|payload| decode(id, &payload)).transpose()
     }
 
@@ -215,7 +243,7 @@ impl LocalRuntime {
     ) -> Result<Vec<GatewayAccessKeyBalanceView>, GatewayError> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT k.key_id, a.payload FROM local_balance_accounts a
             JOIN local_balance_keys k ON k.account_id = a.id JOIN local_access_keys key ON key.id = k.key_id ORDER BY k.key_id LIMIT 10000")
-            .fetch_all(&self.pool).await.map_err(storage_error)?;
+            .fetch_all(&self.read_pool).await.map_err(storage_error)?;
         rows.into_iter()
             .map(|(id, payload)| decode(&id, &payload))
             .collect()

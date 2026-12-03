@@ -207,7 +207,7 @@ async fn rollups_track_route_updates_deletes_backfill_and_match_summary() {
         .await
         .unwrap();
     // Lost trigger, unchanged row count and intact marker: a stale aggregate must not survive.
-    sqlx::raw_sql("DROP TRIGGER audit_rollups_au;
+    sqlx::raw_sql("DROP TRIGGER audit_rollups_delta;
         UPDATE request_audits SET created=strftime('%Y-%m-%dT%H:%M:%SZ','now'),status='completed',payload=json_set(payload,'$.promptTokens',25) WHERE id='r2';")
         .execute(&db.pool)
         .await
@@ -289,7 +289,18 @@ async fn rollups_preserve_legacy_cost_coercion_and_latest_surviving_key() {
         Ok(expected) => assert_eq!(costs.unwrap().summary.total_tokens, expected),
         Err(_) => assert!(costs.is_err()),
     }
-    sqlx::query("UPDATE request_audits SET payload=json_set(payload,'$.providerAccountId',7) WHERE id='latest'")
+    sqlx::query("UPDATE request_audits SET created='2025-12-31' WHERE id='latest'")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT last_request FROM local_audit_rollups")
+            .fetch_one(&db.read_pool)
+            .await
+            .unwrap(),
+        "2026-01-01"
+    );
+    sqlx::query("UPDATE request_audits SET created='2026-01-02',payload=json_set(payload,'$.providerAccountId',7) WHERE id='latest'")
         .execute(&db.pool).await.unwrap();
     let groups:Vec<(String,String,String)>=sqlx::query_as("SELECT raw_provider_id,credential_ref,last_request FROM local_audit_rollups ORDER BY raw_provider_id").fetch_all(&db.pool).await.unwrap();
     assert_eq!(

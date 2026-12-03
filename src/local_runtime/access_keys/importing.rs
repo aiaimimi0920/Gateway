@@ -81,7 +81,7 @@ mod tests {
         let stored: String =
             sqlx::query_scalar("SELECT payload FROM local_access_keys WHERE id = ?")
                 .bind(&key.id)
-                .fetch_one(&db.pool)
+                .fetch_one(&db.read_pool)
                 .await
                 .unwrap();
         assert!(!stored.contains(token));
@@ -115,7 +115,7 @@ mod tests {
             .unwrap()
             .is_some());
         let balances: i64 = sqlx::query_scalar("SELECT count(*) FROM local_balance_accounts")
-            .fetch_one(&db.pool)
+            .fetch_one(&db.read_pool)
             .await
             .unwrap();
         assert_eq!(balances, 1);

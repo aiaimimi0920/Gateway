@@ -65,7 +65,7 @@ impl LocalRuntime {
         credential: &str,
         session: &CatalogSession,
     ) -> Result<RegistrationState, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let snapshot = load(
             &mut tx,
             &self.secret_seal,
@@ -82,7 +82,7 @@ impl LocalRuntime {
         credential: &str,
         session: &CatalogSession,
     ) -> Result<Option<DeviceRegistration>, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let snapshot = load(
             &mut tx,
             &self.secret_seal,

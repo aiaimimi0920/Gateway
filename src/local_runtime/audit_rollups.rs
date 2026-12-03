@@ -3,7 +3,7 @@
 use sqlx::{Executor, Sqlite, Transaction};
 
 const MARKER: &str = "audit_rollups_v1";
-const VERSION: &str = "2";
+const VERSION: &str = "3";
 const TABLES: &str = "
 CREATE TABLE IF NOT EXISTS local_runtime_metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS local_audit_rollups(
@@ -106,8 +106,30 @@ fn schema_sql() -> String {
         WHERE ({keys})=({old_keys})) WHERE {bucket} AND last_request=OLD.created"
     );
     let unusual = exceptional_cost_predicate();
+    let delta = COUNTERS
+        .iter()
+        .zip(&values)
+        .skip(1)
+        .map(|(col, v)| {
+            format!(
+                "{col}={col}+(({})-({}))",
+                qualify(v, "NEW"),
+                qualify(v, "OLD")
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    let old = qualify(PROVIDER, "OLD");
+    let new = qualify(PROVIDER, "NEW");
+    let fast = format!("({old_keys}) IS ({new_keys}) AND NEW.created>=OLD.created");
+    // A v2 binary reinstalls its three triggers on downgrade but cannot name our two
+    // extra triggers. Disable them when that binary publishes its own schema marker.
+    let active = format!(
+        "EXISTS(SELECT 1 FROM local_runtime_metadata WHERE key='{MARKER}' AND value='{VERSION}')"
+    );
     format!("DROP TRIGGER IF EXISTS audit_rollups_ai; DROP TRIGGER IF EXISTS audit_rollups_ad;
         DROP TRIGGER IF EXISTS audit_rollups_au;
+        DROP TRIGGER IF EXISTS audit_rollups_route; DROP TRIGGER IF EXISTS audit_rollups_delta;
         CREATE INDEX IF NOT EXISTS audit_rollup_latest_v2 ON {source}({keys},created DESC);
         CREATE INDEX IF NOT EXISTS audit_cost_exception_v2 ON {source}(id) WHERE {unusual};
         DELETE FROM {dest};
@@ -115,7 +137,13 @@ fn schema_sql() -> String {
         FROM {source} WHERE {PROVIDER} IS NOT NULL GROUP BY {keys};
         CREATE TRIGGER audit_rollups_ai AFTER INSERT ON {source} BEGIN {insert} END;
         CREATE TRIGGER audit_rollups_ad AFTER DELETE ON {source} BEGIN {remove} {latest}; END;
-        CREATE TRIGGER audit_rollups_au AFTER UPDATE OF payload,status,created ON {source} BEGIN
+        CREATE TRIGGER audit_rollups_route AFTER UPDATE OF payload,status,created ON {source}
+        WHEN {old} IS NULL AND {new} IS NOT NULL AND {active} BEGIN {insert} END;
+        CREATE TRIGGER audit_rollups_delta AFTER UPDATE OF payload,status,created ON {source}
+        WHEN {old} IS NOT NULL AND ({fast}) AND {active} BEGIN UPDATE {dest} SET {delta},
+        last_request=max(last_request,NEW.created) WHERE {bucket}; END;
+        CREATE TRIGGER audit_rollups_au AFTER UPDATE OF payload,status,created ON {source}
+        WHEN {old} IS NOT NULL AND NOT ({fast}) BEGIN
         {insert} {remove} {latest} AND (({old_keys}) IS NOT ({new_keys}) OR NEW.created<OLD.created); END;")
 }
 
@@ -124,8 +152,8 @@ pub(super) async fn initialize(tx: &mut Transaction<'_, Sqlite>) -> Result<(), s
     // Inspect BEFORE installing triggers: even a token-only UPDATE during a missing-trigger
     // interval must force a rebuild, whether or not request/status counts changed.
     let intact: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_runtime_metadata WHERE key=? AND value=?)
-        AND 3=(SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='request_audits'
-               AND name IN ('audit_rollups_ai','audit_rollups_ad','audit_rollups_au'))
+        AND 5=(SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND tbl_name='request_audits'
+               AND name IN ('audit_rollups_ai','audit_rollups_ad','audit_rollups_au','audit_rollups_route','audit_rollups_delta'))
         AND 2=(SELECT count(*) FROM sqlite_schema WHERE type='index' AND tbl_name='request_audits'
                AND name IN ('audit_cost_exception_v2','audit_rollup_latest_v2'))
         AND (SELECT coalesce(sum(request_count),0) FROM local_audit_rollups)=

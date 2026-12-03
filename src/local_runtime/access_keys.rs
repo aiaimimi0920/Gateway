@@ -131,7 +131,7 @@ impl LocalRuntime {
         &self,
         id: &str,
     ) -> Result<Option<serde_json::Value>, GatewayError> {
-        let mut tx = self.pool.begin().await.map_err(storage_error)?;
+        let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         policy::ensure_active(&key)?;
         tx.commit().await.map_err(storage_error)?;
@@ -141,7 +141,7 @@ impl LocalRuntime {
     pub async fn access_catalog(&self) -> Result<GatewayAccessCatalogView, GatewayError> {
         let rows: Vec<String> =
             sqlx::query_scalar("SELECT payload FROM local_access_keys ORDER BY id LIMIT 10000")
-                .fetch_all(&self.pool)
+                .fetch_all(&self.read_pool)
                 .await
                 .map_err(storage_error)?;
         Ok(GatewayAccessCatalogView {

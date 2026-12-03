@@ -115,7 +115,7 @@ pub(crate) async fn read_many(
         list.push_unseparated(")");
         let mut rows: std::collections::HashMap<String, String> = query
             .build_query_as::<(String, String)>()
-            .fetch_all(&local.pool)
+            .fetch_all(&local.read_pool)
             .await
             .map_err(crate::local_runtime::storage_error)?
             .into_iter()
