@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------------------
 
 mod admission_rejection;
+mod capability_rejection;
 mod channel_unavailable;
 mod classification;
 mod diagnostics;
@@ -19,6 +20,9 @@ mod stream_initialization_rejection;
 pub use admission_rejection::{
     is_account_balance_rejection, is_explicit_admission_rejection, is_provider_ip_block,
     is_provider_ip_block_rejection,
+};
+pub use capability_rejection::{
+    is_provider_capability_rejection, is_provider_capability_unsupported,
 };
 pub use channel_unavailable::is_channel_unavailable;
 pub(crate) use channel_unavailable::is_transient_distributor_unavailable;

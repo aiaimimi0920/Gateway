@@ -516,7 +516,7 @@ async fn run_candidates(
                     err,
                 )?;
                 if sent {
-                    hop_budget.record(candidate.model_fallback_hop, &error);
+                    hop_budget.record(ctx, &candidates, candidate_index, &error);
                 }
                 last_error = Some(error);
             }

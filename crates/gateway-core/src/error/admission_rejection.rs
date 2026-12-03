@@ -145,6 +145,7 @@ pub fn is_explicit_admission_rejection(error: &GatewayError) -> bool {
         || is_provider_ip_block(error)
         || super::is_channel_unavailable(error)
         || super::model_pricing::is_admission_rejection(error)
+        || super::is_provider_capability_unsupported(error)
 }
 
 fn is_sent_vercel_credit_rejection(error: &GatewayError) -> bool {

@@ -348,3 +348,85 @@ fn retry_policy_for_gemini_canvas_browser_video_excludes_rate_limit_retries() {
 
     assert!(!policy.retryable_statuses.contains(&429));
 }
+
+#[test]
+fn capability_refusal_advances_tool_conversation_and_skips_same_provider_siblings() {
+    let mixed_403 = concat!(
+        r#"{"error":{"message":"Image generation is not enabled for this group","type":"permission_error"}}"#,
+        "event: response.failed\ndata: {\"type\":\"response.failed\",\"sequence_number\":0,\"response\":{\"id\":\"resp_52b3a2\",\"error\":{\"message\":\"Image generation is not enabled for this group\",\"code\":\"permission_error\"}}}\n\n"
+    );
+    let error = classify_upstream_error(403, mixed_403, Some("custom-api-2"));
+    assert_eq!(
+        error.code.as_deref(),
+        Some("provider_capability_unsupported")
+    );
+    assert!(should_try_next_candidate(&error));
+    assert!(!should_record_provider_failure(&error));
+
+    let mut req = make_req(ProtocolFamily::OpenAi, EndpointKind::Responses);
+    req.stream = true;
+    req.previous_response_id = Some("resp_prev".into());
+    req.tools.push(CanonicalTool {
+        tool_type: "image_generation".into(),
+        name: None,
+        description: None,
+        input_schema: None,
+        raw: HashMap::new(),
+    });
+    let mut ctx = crate::pipeline::PipelineContext::new(req.clone(), None);
+    ctx.explicit_fallback_provider_ids = vec!["custom-api-2".into(), "bitwiseplus-api".into()];
+
+    let mut c1 = make_candidate("openai_compatible");
+    c1.provider_account_id = "custom-api-2".into();
+    c1.provider_credential_id = Some("cred-1".into());
+    let mut c2 = c1.clone();
+    c2.provider_credential_id = Some("cred-2".into());
+    let mut c3 = make_candidate("openai_compatible");
+    c3.provider_account_id = "bitwiseplus-api".into();
+    c3.provider_credential_id = Some("cred-a".into());
+    let candidates = vec![c1.clone(), c2.clone(), c3];
+
+    let mut hop_budget = model_fallback::HopBudget::default();
+    assert!(hop_budget.enter(&ctx, &candidates, 0).unwrap());
+    ctx.request_budget.begin_attempt().unwrap();
+    ctx.attempted_provider_ids
+        .lock()
+        .push("custom-api-2".into());
+    assert_eq!(ctx.request_budget.remaining_attempts(), 0);
+
+    let advanced = model_fallback::advance_or_abort_attempt(
+        &ctx,
+        &candidates,
+        0,
+        true,
+        AttemptError::Next(error),
+    )
+    .unwrap();
+    hop_budget.record(&ctx, &candidates, 0, &advanced);
+
+    assert_eq!(ctx.request_budget.remaining_attempts(), 1);
+    assert!(
+        !hop_budget.enter(&ctx, &candidates, 1).unwrap(),
+        "sibling credential on custom-api-2 should be skipped when bitwiseplus-api is eligible"
+    );
+    assert!(
+        hop_budget.enter(&ctx, &candidates, 2).unwrap(),
+        "bitwiseplus-api should receive the granted fallback slot"
+    );
+
+    // Single-provider pool retains sibling credentials in case another key belongs to an enabled group.
+    let single_pool = vec![c1, c2];
+    let single_ctx = crate::pipeline::PipelineContext::new(req, None);
+    single_ctx.request_budget.begin_attempt().unwrap();
+    let advanced_single = model_fallback::advance_or_abort_attempt(
+        &single_ctx,
+        &single_pool,
+        0,
+        true,
+        AttemptError::Next(advanced),
+    )
+    .unwrap();
+    let mut single_hop = model_fallback::HopBudget::default();
+    single_hop.record(&single_ctx, &single_pool, 0, &advanced_single);
+    assert!(single_hop.enter(&single_ctx, &single_pool, 1).unwrap());
+}
