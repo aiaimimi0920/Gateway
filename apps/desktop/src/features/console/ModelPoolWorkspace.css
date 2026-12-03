@@ -112,8 +112,18 @@
   background: color-mix(in srgb, var(--n-surface) 52%, transparent);
 }
 
-.nt-mp-child-row.is-drag-over > td {
+.nt-mp-child-row.is-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.nt-mp-child-row.is-drag-over > td,
+.nt-mp-child-row.is-drag-over-before > td {
   box-shadow: inset 0 2px 0 var(--n-signal);
+}
+
+.nt-mp-child-row.is-drag-over-after > td {
+  box-shadow: inset 0 -2px 0 var(--n-signal);
 }
 
 .nt-mp-parent-row:hover,
@@ -282,7 +292,13 @@
   background: transparent;
   color: var(--n-muted);
   cursor: grab;
+  touch-action: none;
+  user-select: none;
   flex-shrink: 0;
+}
+
+.nt-mp-grip-btn:active:not(:disabled) {
+  cursor: grabbing;
 }
 
 .nt-mp-grip-btn:hover:not(:disabled) {
