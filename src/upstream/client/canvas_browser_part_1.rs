@@ -249,7 +249,11 @@ impl UpstreamClient {
 }
 
 // Only an incomplete final code point crosses a transport chunk boundary.
-fn append_utf8(text: &mut String, pending: &mut Vec<u8>, chunk: &[u8]) {
+pub(in crate::upstream::client) fn append_utf8(
+    text: &mut String,
+    pending: &mut Vec<u8>,
+    chunk: &[u8],
+) {
     pending.extend_from_slice(chunk);
     let mut bytes = pending.as_slice();
     while !bytes.is_empty() {

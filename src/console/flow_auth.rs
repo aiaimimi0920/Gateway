@@ -3,9 +3,10 @@ use super::{
     now_rfc3339, CreateGeminiAuthSessionInput, GeminiAuthFamily, GeminiAuthSessionManager,
     GeminiAuthSessionStatus, GeminiAuthSessionView,
 };
-use crate::upstream::{
-    execute_producer_browser_worker_process, PreparedProducerBrowserWorkerLaunch,
+use crate::console::manual_browser_cdp::{
+    capture_manual_login_cookies, CdpCookie, ExportedWebCookie, ManualBrowserCaptureOptions,
 };
+use serde_json::json;
 use std::{
     path::PathBuf,
     sync::{Arc, LazyLock},
@@ -75,6 +76,46 @@ impl GeminiAuthSessionManager {
     }
 }
 
+fn bundle_from_cookies(cookies: &[CdpCookie]) -> Result<String, ()> {
+    if cookies.len() > 1024 {
+        return Err(());
+    }
+    let now = time::OffsetDateTime::now_utc().unix_timestamp() as f64;
+    let selected: Vec<ExportedWebCookie<'_>> = cookies
+        .iter()
+        .filter(|c| {
+            let domain = c.domain.to_ascii_lowercase();
+            matches!(
+                domain.as_str(),
+                ".google.com" | "flow.google.com" | ".flow.google.com"
+            ) && !c.partitioned
+                && (!(c.name.starts_with("__Secure-") || c.name.starts_with("__Host-")) || c.secure)
+                && (!c.name.starts_with("__Host-") || (!domain.starts_with('.') && c.path == "/"))
+                && (c.expires == -1.0 || c.expires > now)
+        })
+        .map(ExportedWebCookie::from)
+        .collect();
+    if selected.is_empty()
+        || selected.len() > 64
+        || !selected
+            .iter()
+            .any(|c| c.name == "__Secure-1PSID" && !c.value.is_empty() && c.path == "/")
+    {
+        return Err(());
+    }
+    let encoded = serde_json::to_string(&json!({
+        "schemaVersion": 1,
+        "provider": "flow-web",
+        "authUser": "0",
+        "cookies": selected,
+    }))
+    .map_err(|_| ())?;
+    if encoded.len() > 32768 {
+        return Err(());
+    }
+    Ok(encoded)
+}
+
 async fn capture(input: CreateGeminiAuthSessionInput) -> Result<GeminiAuthSessionView, ()> {
     let temp = std::env::var_os("FLOW_CAPTURE_TEMP_ROOT")
         .map(PathBuf::from)
@@ -85,26 +126,17 @@ async fn capture(input: CreateGeminiAuthSessionInput) -> Result<GeminiAuthSessio
         })
         .filter(|path| path.is_absolute())
         .ok_or(())?;
-    let script = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|p| p.join("scripts/flow-auth-worker.mjs")))
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/flow-auth-worker.mjs")
-        });
-    let output = execute_producer_browser_worker_process(
-        PreparedProducerBrowserWorkerLaunch {
-            node_bin: std::env::var("FLOW_HTTP_NODE_BIN").unwrap_or_else(|_| "node".into()),
-            script_path: script,
-            stdin_json: serde_json::to_vec(&serde_json::json!({"tempRoot":temp}))
-                .map_err(|_| ())?,
-        },
-        Duration::from_secs(25 * 60),
-    )
+    let cookies = capture_manual_login_cookies(ManualBrowserCaptureOptions {
+        executable_env: "FLOW_CAPTURE_BROWSER_EXECUTABLE_PATH",
+        target_url: "https://flow.google.com/projects",
+        temp_root: temp,
+        wait_origin: None,
+        manual_timeout: Duration::from_secs(20 * 60),
+    })
     .await
     .map_err(|_| ())?;
-    let source = std::str::from_utf8(&output.stdout).map_err(|_| ())?;
-    let bytes = crate::console::google_web_json::validate_flow_bundle(source).map_err(|_| ())?;
+    let source = bundle_from_cookies(&cookies)?;
+    let bytes = crate::console::google_web_json::validate_flow_bundle(&source).map_err(|_| ())?;
     let client = crate::http_client::builder()
         .redirect(rquest::redirect::Policy::none())
         .build()
@@ -116,4 +148,42 @@ async fn capture(input: CreateGeminiAuthSessionInput) -> Result<GeminiAuthSessio
     crate::console::google_web_json::import(input, source)
         .await
         .map_err(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flow_bundle_requires_secure_psid_and_filters_unrelated_domains() {
+        let mut cookies = vec![CdpCookie {
+            name: "NID".into(),
+            value: "nid_val".into(),
+            domain: ".google.com".into(),
+            path: "/".into(),
+            expires: -1.0,
+            secure: true,
+            http_only: true,
+            same_site: Some("None".into()),
+            partitioned: false,
+        }];
+        assert!(bundle_from_cookies(&cookies).is_err());
+
+        cookies.push(CdpCookie {
+            name: "__Secure-1PSID".into(),
+            value: "psid_val".into(),
+            domain: ".google.com".into(),
+            path: "/".into(),
+            expires: -1.0,
+            secure: true,
+            http_only: true,
+            same_site: Some("Lax".into()),
+            partitioned: false,
+        });
+        let encoded = bundle_from_cookies(&cookies).unwrap();
+        let validated = crate::console::google_web_json::validate_flow_bundle(&encoded).unwrap();
+        let parsed: serde_json::Value = serde_json::from_slice(&validated).unwrap();
+        assert_eq!(parsed["provider"], "flow-web");
+        assert_eq!(parsed["cookies"].as_array().unwrap().len(), 2);
+    }
 }

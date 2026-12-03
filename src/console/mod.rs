@@ -21,6 +21,7 @@ pub mod journal;
 pub mod kiro_oauth;
 pub mod lobsterai_oauth;
 pub mod luma_oauth;
+pub(crate) mod manual_browser_cdp;
 pub mod nous_oauth;
 pub mod persistence;
 pub mod quick_oauth;

@@ -4,12 +4,16 @@ use super::{
     GeminiAuthSessionStatus, GeminiAuthSessionView, GeminiGeneratedCredentialDraft,
 };
 use crate::{
+    console::manual_browser_cdp::{
+        capture_manual_login_cookies, CdpCookie, ManualBrowserCaptureOptions,
+    },
     error::GatewayError,
-    upstream::{execute_producer_browser_worker_process, PreparedProducerBrowserWorkerLaunch},
 };
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use std::{
+    collections::BTreeMap,
     path::PathBuf,
     sync::{Arc, LazyLock},
     time::Duration,
@@ -167,6 +171,120 @@ impl GeminiAuthSessionManager {
     }
 }
 
+fn is_supabase_auth_base(base: &str) -> bool {
+    const PREFIX: &str = "sb-";
+    const SUFFIX: &str = "-auth-token";
+    base.len() > PREFIX.len() + SUFFIX.len()
+        && base.starts_with(PREFIX)
+        && base.ends_with(SUFFIX)
+        && base[PREFIX.len()..base.len() - SUFFIX.len()]
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+fn parse_supabase_cookie_name(name: &str) -> Option<(&str, usize)> {
+    if let Some((base, suffix)) = name.rsplit_once('.') {
+        if !suffix.is_empty()
+            && suffix.bytes().all(|b| b.is_ascii_digit())
+            && is_supabase_auth_base(base)
+        {
+            return Some((base, suffix.parse().ok()?));
+        }
+    }
+    is_supabase_auth_base(name).then_some((name, 0))
+}
+
+fn session_json_from_cookies(cookies: &[CdpCookie]) -> Result<String, ()> {
+    if cookies.len() > 1024 {
+        return Err(());
+    }
+    let mut group_order: Vec<String> = Vec::new();
+    let mut groups: BTreeMap<String, BTreeMap<usize, String>> = BTreeMap::new();
+
+    for cookie in cookies {
+        let host = cookie.domain.trim_start_matches('.').to_ascii_lowercase();
+        if !matches!(host.as_str(), "flowmusic.app" | "www.flowmusic.app") {
+            continue;
+        }
+        let Some((base, index)) = parse_supabase_cookie_name(&cookie.name) else {
+            continue;
+        };
+        if cookie.value.len() > 32768 {
+            continue;
+        }
+        if index > 16 {
+            return Err(());
+        }
+        if !groups.contains_key(base) {
+            group_order.push(base.to_string());
+        }
+        let chunks = groups.entry(base.to_string()).or_default();
+        if chunks.contains_key(&index) {
+            return Err(());
+        }
+        let decoded = percent_encoding::percent_decode_str(&cookie.value)
+            .decode_utf8()
+            .map_err(|_| ())?
+            .into_owned();
+        chunks.insert(index, decoded);
+    }
+
+    for key in group_order {
+        let Some(chunks) = groups.get(&key) else {
+            continue;
+        };
+        if chunks
+            .keys()
+            .enumerate()
+            .any(|(expected, actual)| *actual != expected)
+        {
+            continue;
+        }
+        let mut combined: String = chunks.values().map(String::as_str).collect();
+        if combined.len() > 32768 {
+            return Err(());
+        }
+        let parsed = (|| -> Option<String> {
+            if let Some(encoded_b64) = combined.strip_prefix("base64-") {
+                let bytes = URL_SAFE_NO_PAD
+                    .decode(encoded_b64.trim_end_matches('='))
+                    .ok()?;
+                combined = String::from_utf8(bytes).ok()?;
+            }
+            let mut session: Value = serde_json::from_str(&combined).ok()?;
+            if let Some(nested) = session.as_str() {
+                session = serde_json::from_str(nested).ok()?;
+            }
+            let inner = session
+                .get("currentSession")
+                .or_else(|| session.get("session"))
+                .unwrap_or(&session);
+            let access_token = inner.get("access_token")?.as_str()?;
+            let refresh_token = inner.get("refresh_token").and_then(Value::as_str);
+            let mut body = json!({
+                "schemaVersion": 1,
+                "provider": "flowmusic-web",
+                "accessToken": access_token,
+            });
+            if let Some(rt) = refresh_token {
+                body["refreshToken"] = json!(rt);
+            }
+            let serialized = serde_json::to_string(&body).ok()?;
+            let probe_input = CreateGeminiAuthSessionInput {
+                target_family: GeminiAuthFamily::FlowmusicWeb,
+                provider_id: "probe".into(),
+                account_label: None,
+            };
+            prepare(probe_input, &serialized).ok()?;
+            Some(serialized)
+        })();
+        if let Some(valid_json) = parsed {
+            return Ok(valid_json);
+        }
+    }
+    Err(())
+}
+
 async fn capture(input: CreateGeminiAuthSessionInput) -> Result<GeminiAuthSessionView, ()> {
     let temp = std::env::var_os("FLOWMUSIC_CAPTURE_TEMP_ROOT")
         .map(PathBuf::from)
@@ -177,32 +295,20 @@ async fn capture(input: CreateGeminiAuthSessionInput) -> Result<GeminiAuthSessio
         })
         .filter(|path| path.is_absolute())
         .ok_or(())?;
-    let script = std::env::current_exe()
-        .ok()
-        .and_then(|exe| {
-            exe.parent()
-                .map(|p| p.join("scripts/flowmusic-auth-worker.mjs"))
-        })
-        .filter(|path| path.is_file())
-        .unwrap_or_else(|| {
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/flowmusic-auth-worker.mjs")
-        });
-    let output = execute_producer_browser_worker_process(
-        PreparedProducerBrowserWorkerLaunch {
-            node_bin: std::env::var("FLOWMUSIC_NODE_BIN").unwrap_or_else(|_| "node".into()),
-            script_path: script,
-            stdin_json: serde_json::to_vec(&json!({"tempRoot":temp})).map_err(|_| ())?,
-        },
-        Duration::from_secs(25 * 60),
-    )
+    let cookies = capture_manual_login_cookies(ManualBrowserCaptureOptions {
+        executable_env: "FLOWMUSIC_CAPTURE_BROWSER_EXECUTABLE_PATH",
+        target_url: "https://www.flowmusic.app/",
+        temp_root: temp,
+        wait_origin: None,
+        manual_timeout: Duration::from_secs(20 * 60),
+    })
     .await
     .map_err(|_| ())?;
-    if output.stdout.len() > 24 * 1024 {
+    let source = session_json_from_cookies(&cookies)?;
+    if source.len() > 24 * 1024 {
         return Err(());
     }
-    import(input, std::str::from_utf8(&output.stdout).map_err(|_| ())?)
-        .await
-        .map_err(|_| ())
+    import(input, &source).await.map_err(|_| ())
 }
 
 #[cfg(test)]
@@ -240,5 +346,40 @@ mod tests {
             assert!(prepare(input(), source).is_err());
         }
         assert!(prepare(input(), &" ".repeat(24577)).is_err());
+    }
+    #[test]
+    fn reassembles_chunked_base64url_supabase_cookies() {
+        let payload = URL_SAFE_NO_PAD.encode(
+            r#"{"currentSession":{"access_token":"tok.part.one","refresh_token":"ref_two"}}"#,
+        );
+        let full = format!("base64-{payload}");
+        let mid = full.len() / 2;
+        let cookies = vec![
+            CdpCookie {
+                name: "sb-proj123-auth-token.1".into(),
+                value: full[mid..].to_string(),
+                domain: ".flowmusic.app".into(),
+                path: "/".into(),
+                expires: -1.0,
+                secure: true,
+                http_only: false,
+                same_site: Some("Lax".into()),
+                partitioned: false,
+            },
+            CdpCookie {
+                name: "sb-proj123-auth-token.0".into(),
+                value: full[..mid].to_string(),
+                domain: "www.flowmusic.app".into(),
+                path: "/".into(),
+                expires: -1.0,
+                secure: true,
+                http_only: false,
+                same_site: Some("Lax".into()),
+                partitioned: false,
+            },
+        ];
+        let extracted = session_json_from_cookies(&cookies).unwrap();
+        let (receipt, _, _) = prepare(input(), &extracted).unwrap();
+        assert_eq!(receipt.status, GeminiAuthSessionStatus::Succeeded);
     }
 }

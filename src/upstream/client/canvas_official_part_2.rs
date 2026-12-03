@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "canvas_official_part_2/http_replay_native.rs"]
+mod http_replay_native;
+
 impl UpstreamClient {
     pub(super) async fn execute_gemini_canvas_http_replay_worker(
         &self,
@@ -79,13 +82,13 @@ impl UpstreamClient {
                                 provider,
                                 operation = operation.unwrap_or(""),
                                 status,
-                                "gemini canvas direct Rust StreamGenerate replay returned an empty error body; falling back to node worker for exact response capture"
+                                "gemini canvas direct Rust StreamGenerate replay returned an empty error body; falling back to native reqwest replay"
                             );
                         } else {
                             debug!(
                                 provider,
                                 operation = operation.unwrap_or(""),
-                                "gemini canvas direct Rust StreamGenerate replay returned an empty body; falling back to node worker"
+                                "gemini canvas direct Rust StreamGenerate replay returned an empty body; falling back to native reqwest replay"
                             );
                         }
                     }
@@ -94,10 +97,38 @@ impl UpstreamClient {
                             provider,
                             operation = operation.unwrap_or(""),
                             error = %summarize_gateway_error(&classify_network_error(&error, Some(provider))),
-                            "gemini canvas direct Rust StreamGenerate replay failed; falling back to node worker"
+                            "gemini canvas direct Rust StreamGenerate replay failed; falling back to native reqwest replay"
                         );
                     }
                 }
+            }
+
+            if std::env::var_os("GEMINI_CANVAS_HTTP_FORCE_NODE_WORKER").is_none() {
+                let success = http_replay_native::execute_reqwest_http_replay(
+                    &self.native_http,
+                    provider,
+                    &effective_template,
+                    session,
+                    operation,
+                    timeout,
+                )
+                .await?;
+                if success.status == 400 {
+                    if let Some(token) = maybe_retry_gemini_canvas_stream_template_access_token(
+                        &mut effective_template,
+                        &success.body_text,
+                        &mut xsrf_retry_attempted,
+                    ) {
+                        debug!(
+                            provider,
+                            operation = operation.unwrap_or(""),
+                            xsrf_token_preview = %truncate_response_preview(&token, 24),
+                            "retrying gemini canvas native HTTP replay StreamGenerate with xsrf token extracted from upstream error"
+                        );
+                        continue;
+                    }
+                }
+                return Ok(success);
             }
 
             let script_path = gemini_canvas_http_replay_worker_script_path();
