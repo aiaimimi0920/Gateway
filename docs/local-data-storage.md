@@ -30,6 +30,19 @@ See [devtest-build.md](devtest-build.md) for port, override and isolation bounda
 
 ## Layout
 
+Console history is a rolling recovery window, not a permanent audit export. Once all
+transactions settle, the writer keeps the full phase history of 50 transactions,
+including the latest commit needed for fallback. Unresolved transactions keep their
+rollback YAML. A checkpoint interrupted between file updates resumes under the
+writer lock; do not manually delete its intent. The active revision, first-save
+backup and OAuth provenance archives are protected separately from the history limit.
+
+The desktop rotates matching sidecar logs on launch (20 files including the new
+log, up to 100 MiB of inactive logs; busy logs are left alone). SQLite maintenance
+removes only `analysisProfile` from up to 200 non-running audits older than seven
+days per cycle. New databases use incremental page reclamation (up to 64 pages per
+cycle); upgrading an existing database does not run a full `VACUUM`.
+
 | Path below .ng | Owner |
 | --- | --- |
 | local/routes.yaml | Local provider and credential bootstrap/export |

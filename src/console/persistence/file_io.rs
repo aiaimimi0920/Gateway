@@ -138,13 +138,13 @@ pub(super) fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 #[cfg(unix)]
-pub(super) fn sync_directory(path: &Path) -> Result<(), PersistenceError> {
+pub(crate) fn sync_directory(path: &Path) -> Result<(), PersistenceError> {
     File::open(path)
         .and_then(|directory| directory.sync_all())
         .map_err(|error| PersistenceError::io("syncing parent directory", error))
 }
 
 #[cfg(windows)]
-pub(super) fn sync_directory(_path: &Path) -> Result<(), PersistenceError> {
+pub(crate) fn sync_directory(_path: &Path) -> Result<(), PersistenceError> {
     Ok(())
 }

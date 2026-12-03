@@ -53,6 +53,10 @@ impl RouteConfigPersistence {
         self.ensure_writable()?;
         let prepared = &publication.intent.prepared;
         publication.validate(prepared.new_revision(), prepared.tx_id())?;
+        self.pin_gc_revision(guard, prepared.new_revision())?;
+        if let Some(parent) = prepared.old_revision() {
+            self.pin_gc_revision(guard, parent)?;
+        }
         self.transaction_path(prepared.tx_id())?;
         let directory = self.publication_dir(prepared.new_revision())?;
         let path = directory.join(format!("{}.json", prepared.tx_id()));

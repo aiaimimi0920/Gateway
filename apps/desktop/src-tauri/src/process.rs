@@ -114,6 +114,7 @@ pub(crate) fn start_profile(
     stdout
         .try_lock()
         .map_err(|_| "Cannot protect active Gateway log")?;
+    crate::logs::rotation::rotate(&log_dir, &log_path);
     let stderr = stdout
         .try_clone()
         .map_err(|error| format!("failed to clone gateway log handle: {error}"))?;

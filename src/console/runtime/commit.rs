@@ -73,6 +73,10 @@ impl RouteConfigCoordinator {
             .try_writer_lock()
             .map_err(RouteConfigRuntimeError::from_persistence)?;
         let locked_current = self.route_config.snapshot();
+        // Finish a prior interrupted checkpoint before installing a retry archive.
+        self.journal
+            .resume_checkpoint(&guard)
+            .map_err(RouteConfigRuntimeError::from_persistence)?;
         if locked_current.revision().id() != expected_revision {
             return Err(RouteConfigRuntimeError::revision_conflict(format!(
                 "Gateway console expected revision '{}' but active revision is '{}'",

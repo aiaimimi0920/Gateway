@@ -14,8 +14,8 @@ impl TransactionJournal {
         guard: &WriterLockGuard,
     ) -> Result<RecoveryReport, PersistenceError> {
         self.persistence.ensure_guard(guard)?;
-        self.load_entries_inner(true)?;
-        let entries = self.load_entries_inner(false)?;
+        self.resume_checkpoint(guard)?;
+        let mut entries = self.load_entries_inner(true)?;
         validate_journal_order(&entries)?;
         let mut records = self.load_transactions()?;
         records.sort_by(|left, right| left.tx_id().cmp(right.tx_id()));
@@ -24,6 +24,9 @@ impl TransactionJournal {
         for record in &records {
             self.persistence.verify_transaction_archive(record)?;
         }
+        self.finish_terminal_appends(guard, &mut entries, &records)?;
+        self.clean_backups(&entries, &records)?;
+        self.checkpoint(guard, &entries, false)?;
 
         let mut recovered = 0usize;
         let mut redis = 0usize;

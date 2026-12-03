@@ -59,7 +59,14 @@ impl LocalRuntime {
             .max_connections(1)
             .idle_timeout(Some(Duration::from_secs(120)))
             .acquire_timeout(Duration::from_secs(10))
-            .connect_with(options.clone())
+            .connect_with(if !directory.join("runtime.sqlite3").try_exists()? {
+                // SQLx applies auto_vacuum before WAL initializes the database header.
+                options
+                    .clone()
+                    .auto_vacuum(sqlx::sqlite::SqliteAutoVacuum::Incremental)
+            } else {
+                options.clone()
+            })
             .await?;
         let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         let version: i64 = sqlx::query_scalar("PRAGMA user_version")

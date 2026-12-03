@@ -6,6 +6,9 @@ mod yaml_snapshots;
 #[path = "../../console_persistence_contract/journal.rs"]
 mod journal;
 
+#[path = "../../console_persistence_contract/checkpoint.rs"]
+mod checkpoint;
+
 #[path = "../../console_persistence_contract/recovery.rs"]
 mod recovery;
 

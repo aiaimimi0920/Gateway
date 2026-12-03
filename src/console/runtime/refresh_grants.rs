@@ -27,6 +27,20 @@ impl RouteConfigRuntime {
         revision: &RouteConfigRedisRevision,
         request: &GrantRequest,
     ) -> Result<GrantReservation, RouteConfigRuntimeError> {
+        // Local reservations pin under their own authority lock. In server mode
+        // the permanent grant is remote, so publish its local pin before sending.
+        if matches!(
+            self.refresh_coordinator.redis.active_source(),
+            ActiveConfigSource::Redis
+        ) {
+            let persistence = &self.refresh_coordinator.persistence;
+            let guard = persistence
+                .try_writer_lock()
+                .map_err(RouteConfigRuntimeError::from_persistence)?;
+            persistence
+                .pin_gc_revision(&guard, revision.metadata().id())
+                .map_err(RouteConfigRuntimeError::from_persistence)?;
+        }
         self.refresh_coordinator
             .redis
             .reserve_refresh_grant(revision, request)

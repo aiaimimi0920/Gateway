@@ -1,4 +1,5 @@
 use crate::paths::gateway_log_dir;
+pub(crate) mod rotation;
 use crate::state::{GatewayDesktopState, GatewayProcessSnapshot};
 use serde::Serialize;
 use std::collections::VecDeque;

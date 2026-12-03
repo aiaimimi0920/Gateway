@@ -2,6 +2,8 @@
 
 mod archives;
 mod atomic_json;
+mod checkpoint;
+mod checkpoint_pins;
 mod file_io;
 mod first_save;
 mod local_active;
@@ -16,7 +18,9 @@ mod refresh_publication;
 mod validation;
 mod yaml;
 
+pub(crate) use checkpoint::remove_regular;
 pub(crate) use file_io::read_transaction_json;
+pub(crate) use file_io::sync_directory;
 pub(crate) use luma_registration::LumaRegistrationRecord;
 use paths::{
     absolute_lexical, configure_lock_sharing, ensure_regular_file, ensure_secure_directory,

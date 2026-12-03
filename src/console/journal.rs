@@ -1,5 +1,6 @@
 //! Public journal contracts and single-writer persistence orchestration.
 
+mod checkpoint;
 mod entry;
 mod recovery;
 mod storage;
@@ -288,9 +289,29 @@ impl TransactionJournal {
         guard: &WriterLockGuard,
     ) -> Result<Vec<TransactionRecord>, PersistenceError> {
         self.persistence.ensure_guard(guard)?;
-        self.load_entries_inner(true)?;
-        let entries = self.load_entries_inner(false)?;
-        self.inspect_records_locked(guard, &entries)
+        self.resume_checkpoint(guard)?;
+        let mut entries = self.load_entries_inner(true)?;
+        let records = self.inspect_records_locked(guard, &entries)?;
+        self.finish_terminal_appends(guard, &mut entries, &records)?;
+        self.clean_backups(&entries, &records)?;
+        self.checkpoint(guard, &entries, false)?;
+        if records.len() > 50
+            && records.iter().all(|r| {
+                matches!(
+                    r.phase(),
+                    TransactionPhase::Committed | TransactionPhase::Aborted
+                )
+            })
+        {
+            let mut retained = self.load_transactions()?;
+            retained.sort_by(|a, b| {
+                a.created_at()
+                    .cmp(&b.created_at())
+                    .then_with(|| a.tx_id().cmp(b.tx_id()))
+            });
+            return Ok(retained);
+        }
+        Ok(records)
     }
 
     pub(crate) fn inspect_read_only_locked(
@@ -298,6 +319,11 @@ impl TransactionJournal {
         guard: &WriterLockGuard,
     ) -> Result<Vec<TransactionRecord>, PersistenceError> {
         self.persistence.ensure_guard(guard)?;
+        if self.checkpoint_pending()? {
+            return Err(PersistenceError::recovery_required(
+                "Checkpoint requires the recovery writer",
+            ));
+        }
         let entries = self.load_entries_read_only()?;
         self.inspect_records_locked(guard, &entries)
     }
@@ -331,8 +357,16 @@ impl TransactionJournal {
         self.persistence.ensure_guard(guard)?;
         self.persistence.ensure_writable()?;
         Self::validate_record(record)?;
-        let entries = self.load_entries_inner(true)?;
+        self.resume_checkpoint(guard)?;
+        let mut entries = self.load_entries_inner(true)?;
         validate_journal_order(&entries)?;
+        if self.max_records == MAX_JOURNAL_RECORDS
+            && entries.len().saturating_add(4) >= self.max_records
+            && record.phase() == TransactionPhase::Prepared
+        {
+            self.checkpoint(guard, &entries, false)?;
+            entries = self.load_entries_inner(true)?;
+        }
         if entries.len() >= self.max_records {
             return Err(PersistenceError::corruption(
                 "Journal record count exceeds the configured limit",
@@ -352,6 +386,21 @@ impl TransactionJournal {
                 "Transaction JSON is durable but journal append requires recovery: {}",
                 error.code()
             )));
+        }
+        if matches!(
+            record.phase(),
+            TransactionPhase::Committed | TransactionPhase::Aborted
+        ) {
+            entries.push(JournalEntry::from_record(record));
+            if let Some(leaf) = record.same_dir_backup_leaf() {
+                // A backup reservation can still belong to another pending transaction.
+                if !entries.iter().any(|e| {
+                    e.tx_id() != record.tx_id() && e.same_dir_backup_leaf.as_deref() == Some(leaf)
+                }) {
+                    self.persistence.remove_settled_backup(leaf)?;
+                }
+            }
+            self.checkpoint(guard, &entries, false)?;
         }
         Ok(())
     }

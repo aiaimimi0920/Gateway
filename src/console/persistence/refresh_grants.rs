@@ -125,6 +125,7 @@ impl RouteConfigPersistence {
         }
         let record = GrantRecord::sending(request);
         record.to_json()?;
+        self.pin_gc_revision(guard, revision.metadata().id())?;
         ensure_secure_directory(head_path.parent().ok_or_else(invalid)?)?;
         // Publish head first: a crash between these writes leaves a dangling head and fails closed.
         self.atomic_write_json_locked(
