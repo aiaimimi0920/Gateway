@@ -442,6 +442,7 @@ pub(super) fn json_with_no_store(value: Value) -> Response {
     response
 }
 
+#[allow(dead_code)]
 fn json_with_no_store_and_etag(value: Value, revision_id: &str) -> Response {
     let mut response = json_with_no_store(value);
     response.headers_mut().insert(

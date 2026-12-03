@@ -1,10 +1,9 @@
 //! Route reads, strict validation and commits share revision and protected-secret admission.
 
 use super::{
-    console_request_context, json_with_no_store, json_with_no_store_and_etag,
-    not_modified_with_etag, required_console_management_token, route_config_payload,
-    runtime_error_to_gateway_error, secret_patch_to_gateway_error, CommitRouteConfigRequest,
-    ValidateRouteConfigRequest,
+    console_request_context, json_with_no_store, not_modified_with_etag,
+    required_console_management_token, route_config_payload, runtime_error_to_gateway_error,
+    secret_patch_to_gateway_error, CommitRouteConfigRequest, ValidateRouteConfigRequest,
 };
 use crate::console::document::validate_route_document;
 use crate::console::secrets::{
@@ -14,17 +13,92 @@ use crate::console::secrets::{
 use crate::console::{AuthenticatedConsoleActor, ConsoleRequestContext};
 use crate::error::GatewayError;
 use crate::http::extractors::OptionalBearerToken;
-use crate::routing::config::RouteConfigYaml;
+use crate::routing::config::{RouteConfigSnapshot, RouteConfigYaml};
 use crate::state::AppState;
+use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, State};
 use axum::http::{
-    header::{IF_MATCH, IF_NONE_MATCH},
-    HeaderMap,
+    header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MATCH, IF_NONE_MATCH},
+    HeaderMap, HeaderValue, StatusCode,
 };
 use axum::response::Response;
 use axum::Json;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock, Weak};
+
+struct CachedRouteConfigBytes {
+    snapshot: Weak<RouteConfigSnapshot>,
+    mutation_supported: bool,
+    body: Bytes,
+}
+
+const MAX_CACHED_ROUTE_SNAPSHOTS: usize = 8;
+const MAX_CACHED_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+fn route_config_bytes_cache() -> &'static Mutex<Vec<CachedRouteConfigBytes>> {
+    static CACHE: OnceLock<Mutex<Vec<CachedRouteConfigBytes>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn serialize_cached_route_config(
+    state: &AppState,
+    snapshot: &Arc<RouteConfigSnapshot>,
+) -> Result<Bytes, GatewayError> {
+    let mutation_supported = state
+        .route_config_runtime
+        .as_ref()
+        .and_then(|runtime| runtime.coordinator())
+        .is_some();
+    let weak = Arc::downgrade(snapshot);
+    let matches = |entry: &&CachedRouteConfigBytes| {
+        entry.mutation_supported == mutation_supported && entry.snapshot.ptr_eq(&weak)
+    };
+    if let Ok(guard) = route_config_bytes_cache().lock() {
+        if let Some(hit) = guard.iter().find(matches) {
+            return Ok(hit.body.clone());
+        }
+    }
+    let payload = serde_json::json!({
+        "routeConfig": route_config_payload(state, snapshot)?
+    });
+    let encoded = serde_json::to_vec(&payload)
+        .map(Bytes::from)
+        .map_err(|_| GatewayError::server_error("Failed to serialize route configuration"))?;
+    if encoded.len() > MAX_CACHED_BODY_BYTES {
+        return Ok(encoded);
+    }
+    if let Ok(mut guard) = route_config_bytes_cache().lock() {
+        if let Some(hit) = guard.iter().find(matches) {
+            return Ok(hit.body.clone());
+        }
+        guard.retain(|entry| entry.snapshot.strong_count() > 0);
+        if guard.len() >= MAX_CACHED_ROUTE_SNAPSHOTS {
+            guard.remove(0);
+        }
+        guard.push(CachedRouteConfigBytes {
+            snapshot: weak,
+            mutation_supported,
+            body: encoded.clone(),
+        });
+    }
+    Ok(encoded)
+}
+
+fn bytes_json_with_no_store_and_etag(body: Bytes, revision_id: &str) -> Response {
+    let mut response = Response::new(Body::from(body));
+    *response.status_mut() = StatusCode::OK;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response.headers_mut().insert(
+        ETAG,
+        HeaderValue::from_str(&format!("\"{revision_id}\"")).expect("valid revision etag"),
+    );
+    response
+}
 
 pub async fn get_route_config(
     State(state): State<Arc<AppState>>,
@@ -42,12 +116,8 @@ pub async fn get_route_config(
     if if_none_match_matches(&headers, revision_id) {
         return Ok(not_modified_with_etag(revision_id));
     }
-    Ok(json_with_no_store_and_etag(
-        serde_json::json!({
-            "routeConfig": route_config_payload(state.as_ref(), &snapshot)?
-        }),
-        revision_id,
-    ))
+    let body = serialize_cached_route_config(state.as_ref(), &snapshot)?;
+    Ok(bytes_json_with_no_store_and_etag(body, revision_id))
 }
 
 pub async fn commit_route_config(

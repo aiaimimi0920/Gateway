@@ -7,6 +7,7 @@ pub(crate) mod access_balances;
 pub mod access_keys;
 mod affinity;
 mod audit_queries;
+pub(crate) mod audit_rollups;
 pub mod audits;
 mod backup;
 mod finalizers;
@@ -47,6 +48,7 @@ impl LocalRuntime {
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
+            .pragma("cache_size", "-8192")
             .pragma("temp_store", "MEMORY")
             .pragma("journal_size_limit", "67108864")
             .foreign_keys(true)
@@ -92,6 +94,7 @@ impl LocalRuntime {
         sqlx::raw_sql(maintenance::AUDIT_INDEXES)
             .execute(&mut *tx)
             .await?;
+        audit_rollups::initialize(&mut tx).await?;
         sqlx::raw_sql(access_keys::SCHEMA).execute(&mut *tx).await?;
         sqlx::raw_sql(freebuff_devices::SCHEMA)
             .execute(&mut *tx)

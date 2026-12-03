@@ -87,13 +87,16 @@ pub fn run() {
                 .apply(sleep_mode)
                 .map_err(std::io::Error::other)?;
             let chrome_app = app.handle().clone();
-            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
-                .data_directory(data.join("webview"))
-                .initialization_script(connection::chrome::initialization_script())
-                .on_navigation(move |url| {
-                    !connection::chrome::handle_navigation(&chrome_app, "main", url)
-                })
-                .build()?;
+            let builder =
+                tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                    .data_directory(data.join("webview"))
+                    .initialization_script(connection::chrome::initialization_script())
+                    .on_navigation(move |url| {
+                        !connection::chrome::handle_navigation(&chrome_app, "main", url)
+                    });
+            #[cfg(windows)]
+            let builder = builder.additional_browser_args(paths::WEBVIEW_BROWSER_ARGS);
+            builder.build()?;
             if let Err(error) = desktop_tray::setup(app.handle()) {
                 eprintln!("Gateway tray unavailable: {error}");
             }

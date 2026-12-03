@@ -26,20 +26,32 @@ struct ProviderStatsAccumulator {
     models: BTreeMap<String, ProviderStatsAccumulator>,
 }
 
+#[derive(Debug, Clone)]
+pub struct AuditSummarySample<'a> {
+    pub status: &'a str,
+    pub created_at: &'a str,
+    pub provider_account_id: Option<&'a str>,
+    pub endpoint_kind: &'a str,
+    pub model: Option<&'a str>,
+    pub error_code: Option<&'a str>,
+    pub fallback_eligible: bool,
+    pub credential_ref: Option<&'a str>,
+}
+
 impl ProviderStatsAccumulator {
-    fn accumulate(&mut self, row: &GatewayRequestAuditView) {
-        self.accumulate_totals(row);
-        if let Some(model) = audit_row_model(row) {
+    fn accumulate_sample(&mut self, sample: &AuditSummarySample<'_>) {
+        self.accumulate_totals_sample(sample);
+        if let Some(model) = sample.model.map(str::trim).filter(|v| !v.is_empty()) {
             self.models
                 .entry(model.to_string())
                 .or_default()
-                .accumulate_totals(row);
+                .accumulate_totals_sample(sample);
         }
     }
 
-    fn accumulate_totals(&mut self, row: &GatewayRequestAuditView) {
+    fn accumulate_totals_sample(&mut self, sample: &AuditSummarySample<'_>) {
         self.total_requests += 1;
-        match row.status.as_str() {
+        match sample.status {
             "completed" => self.completed_count += 1,
             "failed" => self.failed_count += 1,
             "cancelled" => self.cancelled_count += 1,
@@ -50,15 +62,15 @@ impl ProviderStatsAccumulator {
         if self
             .last_request_at
             .as_deref()
-            .is_none_or(|current| row.created_at.as_str() > current)
+            .is_none_or(|current| sample.created_at > current)
         {
-            self.last_request_at = Some(row.created_at.clone());
+            self.last_request_at = Some(sample.created_at.to_string());
         }
 
-        if let Some(bucket_key) = half_hour_bucket_key(&row.created_at) {
+        if let Some(bucket_key) = half_hour_bucket_key(sample.created_at) {
             let window = self.windows.entry(bucket_key).or_default();
             window.total_requests += 1;
-            match row.status.as_str() {
+            match sample.status {
                 "completed" => window.success_count += 1,
                 "failed" => window.failure_count += 1,
                 _ => {}
@@ -109,11 +121,34 @@ pub async fn summarize_request_audits(
 pub fn summarize_request_audit_rows(
     rows: &[GatewayRequestAuditView],
 ) -> GatewayRequestAuditSummaryView {
+    summarize_audit_samples(rows.iter().map(|row| {
+        AuditSummarySample {
+            status: row.status.as_str(),
+            created_at: row.created_at.as_str(),
+            provider_account_id: row.provider_account_id.as_deref(),
+            endpoint_kind: row.endpoint_kind.as_str(),
+            model: audit_row_model(row),
+            error_code: route_trace_error_code(row.route_trace.as_ref()),
+            fallback_eligible: route_trace_fallback_eligible(row.route_trace.as_ref()),
+            credential_ref: row
+                .route_trace
+                .as_ref()
+                .and_then(|trace| trace.get("realCredentialRef"))
+                .and_then(Value::as_str),
+        }
+    }))
+}
+
+pub fn summarize_audit_samples<'a, I>(samples: I) -> GatewayRequestAuditSummaryView
+where
+    I: IntoIterator<Item = AuditSummarySample<'a>>,
+{
     let mut by_status = BTreeMap::new();
     let mut by_provider_account = BTreeMap::new();
     let mut by_endpoint_kind = BTreeMap::new();
     let mut by_error_code = BTreeMap::new();
 
+    let mut total_requests = 0;
     let mut completed_count = 0;
     let mut failed_count = 0;
     let mut cancelled_count = 0;
@@ -124,20 +159,18 @@ pub fn summarize_request_audit_rows(
     let mut credential_stats: BTreeMap<(String, String), ProviderStatsAccumulator> =
         BTreeMap::new();
 
-    for row in rows {
-        accumulate_bucket(&mut by_status, Some(row.status.as_str()));
-        accumulate_bucket(&mut by_provider_account, row.provider_account_id.as_deref());
-        accumulate_bucket(&mut by_endpoint_kind, Some(row.endpoint_kind.as_str()));
-        accumulate_bucket(
-            &mut by_error_code,
-            route_trace_error_code(row.route_trace.as_ref()),
-        );
+    for sample in samples {
+        total_requests += 1;
+        accumulate_bucket(&mut by_status, Some(sample.status));
+        accumulate_bucket(&mut by_provider_account, sample.provider_account_id);
+        accumulate_bucket(&mut by_endpoint_kind, Some(sample.endpoint_kind));
+        accumulate_bucket(&mut by_error_code, sample.error_code);
 
-        match row.status.as_str() {
+        match sample.status {
             "completed" => completed_count += 1,
             "failed" => {
                 failed_count += 1;
-                if route_trace_fallback_eligible(row.route_trace.as_ref()) {
+                if sample.fallback_eligible {
                     fallback_eligible_failures += 1;
                 } else {
                     fallback_exhausted_failures += 1;
@@ -148,29 +181,25 @@ pub fn summarize_request_audit_rows(
             _ => {}
         }
 
-        if let Some(provider_account_id) = row
+        if let Some(provider_account_id) = sample
             .provider_account_id
-            .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
             provider_stats
                 .entry(provider_account_id.to_string())
                 .or_default()
-                .accumulate(row);
+                .accumulate_sample(&sample);
             // Missing attribution in older audits must never be guessed from pool size.
-            if let Some(credential_ref) = row
-                .route_trace
-                .as_ref()
-                .and_then(|trace| trace.get("realCredentialRef"))
-                .and_then(Value::as_str)
+            if let Some(credential_ref) = sample
+                .credential_ref
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             {
                 credential_stats
                     .entry((provider_account_id.to_string(), credential_ref.to_string()))
                     .or_default()
-                    .accumulate(row);
+                    .accumulate_sample(&sample);
             }
         }
     }
@@ -181,7 +210,7 @@ pub fn summarize_request_audit_rows(
         .collect();
 
     GatewayRequestAuditSummaryView {
-        total_requests: rows.len(),
+        total_requests,
         completed_count,
         failed_count,
         cancelled_count,

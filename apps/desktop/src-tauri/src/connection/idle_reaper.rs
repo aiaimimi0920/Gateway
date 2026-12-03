@@ -262,7 +262,7 @@ pub fn build_recovery_window(
     }
     let data = crate::paths::gateway_app_dir()?;
     let chrome_app = app.clone();
-    let window = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])
         .map_err(|error| error.to_string())?
         .data_directory(data.join("webview"))
         .initialization_script(super::chrome::initialization_script())
@@ -276,9 +276,10 @@ pub fn build_recovery_window(
                 .flatten()
                 .unwrap_or_default(),
         )
-        .on_navigation(move |url| !super::chrome::handle_navigation(&chrome_app, "main", url))
-        .build()
-        .map_err(|error| error.to_string())?;
+        .on_navigation(move |url| !super::chrome::handle_navigation(&chrome_app, "main", url));
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(crate::paths::WEBVIEW_BROWSER_ARGS);
+    let window = builder.build().map_err(|error| error.to_string())?;
     Ok(window)
 }
 

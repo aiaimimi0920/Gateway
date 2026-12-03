@@ -2,6 +2,7 @@
 use super::LocalRuntime;
 use futures::FutureExt;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::Executor;
 use std::path::Path;
 
 impl LocalRuntime {
@@ -34,15 +35,25 @@ impl LocalRuntime {
             .await
             .map_err(|_| "Cannot open database snapshot")?;
         let result = async {
+            // Only the private copy is modified. Rebuild derived totals once for survivors
+            // instead of running delta/last-request maintenance for every excluded row.
+            let mut tx = pool.begin().await?;
+            tx.as_mut().execute(sqlx::raw_sql(
+                "DROP TRIGGER IF EXISTS audit_rollups_ai; DROP TRIGGER IF EXISTS audit_rollups_ad;
+                DROP TRIGGER IF EXISTS audit_rollups_au;",
+            ))
+            .await?;
             // Retain running requests and monetary/idempotency journals, never repeat uncertain charges.
             sqlx::query("DELETE FROM request_audits WHERE status != 'running'")
-                .execute(&pool)
+                .execute(&mut *tx)
                 .boxed()
                 .await?;
             sqlx::query("DELETE FROM credential_test_results")
-                .execute(&pool)
+                .execute(&mut *tx)
                 .boxed()
                 .await?;
+            super::audit_rollups::initialize(&mut tx).boxed().await?;
+            tx.commit().await?;
             // Scrub free pages so excluded history is not recoverable from the backup file.
             sqlx::query("VACUUM").execute(&pool).boxed().await?;
             Ok::<(), sqlx::Error>(())

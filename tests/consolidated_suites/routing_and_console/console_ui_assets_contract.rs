@@ -110,6 +110,16 @@ async fn ui_index_returns_embedded_html_shell() {
     let body = response_text(response).await;
     assert!(body.to_ascii_lowercase().contains("<!doctype html"));
     assert!(body.contains("/ui/static/"));
+    let explicit = test_app()
+        .oneshot(Request::get("/ui/index.html").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(explicit.status(), StatusCode::OK);
+    assert_eq!(explicit.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(explicit
+        .headers()
+        .contains_key(header::CONTENT_SECURITY_POLICY));
+    assert_eq!(response_text(explicit).await, body);
 }
 
 #[tokio::test]

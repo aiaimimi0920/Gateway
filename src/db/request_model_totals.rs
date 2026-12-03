@@ -48,19 +48,15 @@ pub async fn load_local_retained_model_totals(
     db: &LocalRuntime,
 ) -> Result<Vec<RequestModelTotals>, GatewayError> {
     sqlx::query_as::<_, RequestModelTotals>(
-        "WITH source AS (
-            SELECT trim(json_extract(payload, '$.providerAccountId')) AS provider_account_id,
-                CASE WHEN json_type(payload, '$.routeTrace.realCredentialRef') = 'text'
-                    THEN nullif(trim(json_extract(payload, '$.routeTrace.realCredentialRef')), '')
-                    END AS credential_ref,
-                coalesce(nullif(trim(json_extract(payload, '$.resolvedModel')), ''),
-                    nullif(trim(json_extract(payload, '$.requestedModel')), ''),
-                    nullif(trim(json_extract(payload, '$.modelAlias')), ''), 'unknown') AS model,
-                status FROM request_audits
-            WHERE nullif(trim(json_extract(payload, '$.providerAccountId')), '') IS NOT NULL
-        ) SELECT provider_account_id, credential_ref, model, count(*) AS request_count,
-            count(*) FILTER (WHERE status = 'completed') AS success_count
-        FROM source GROUP BY provider_account_id, credential_ref, model
+        "SELECT
+            trim(raw_provider_id) AS provider_account_id,
+            nullif(credential_ref, '') AS credential_ref,
+            model,
+            coalesce(sum(request_count), 0) AS request_count,
+            coalesce(sum(success_count), 0) AS success_count
+        FROM local_audit_rollups
+        WHERE request_count > 0 AND nullif(trim(raw_provider_id), '') IS NOT NULL
+        GROUP BY trim(raw_provider_id), nullif(credential_ref, ''), model
         ORDER BY provider_account_id, credential_ref, model",
     )
     .fetch_all(&db.pool)

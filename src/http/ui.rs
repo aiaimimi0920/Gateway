@@ -1,11 +1,11 @@
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::Path;
 use axum::http::{
     header::{self, CACHE_CONTROL, CONTENT_SECURITY_POLICY},
     HeaderValue, Response, StatusCode,
 };
 use axum::response::{IntoResponse, Redirect};
-use gateway_embedded_ui::{asset_exists, get_asset};
+use gateway_embedded_ui::get_asset;
 use mime_guess::from_path;
 
 const INDEX_PATH: &str = "index.html";
@@ -41,14 +41,16 @@ fn serve_index() -> Response<Body> {
 }
 
 fn serve_exact_asset(path: &str) -> Option<Response<Body>> {
-    asset_exists(path)
-        .then(|| serve_embedded_asset(path, false))
-        .flatten()
+    serve_embedded_asset(path, path == INDEX_PATH)
 }
 
 fn serve_embedded_asset(path: &str, html_shell: bool) -> Option<Response<Body>> {
     let asset = get_asset(path)?;
-    let mut response = Response::new(Body::from(asset.into_owned()));
+    let bytes = match asset {
+        std::borrow::Cow::Borrowed(static_slice) => Bytes::from_static(static_slice),
+        std::borrow::Cow::Owned(vec) => Bytes::from(vec),
+    };
+    let mut response = Response::new(Body::from(bytes));
     *response.status_mut() = StatusCode::OK;
 
     let content_type = if html_shell {
