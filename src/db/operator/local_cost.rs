@@ -18,21 +18,44 @@ pub async fn get_local_cost_overview(
     db: &LocalRuntime,
     providers: &[GatewayRuntimeProviderIdentity],
 ) -> Result<GatewayCostOverviewView, GatewayError> {
-    let rows = sqlx::query_as::<_, LocalUsage>("SELECT
-        json_extract(payload, '$.providerAccountId') AS provider_id,
-        coalesce(nullif(trim(json_extract(payload, '$.resolvedModel')), ''),
-            nullif(trim(json_extract(payload, '$.requestedModel')), ''),
-            nullif(trim(json_extract(payload, '$.modelAlias')), ''), 'unknown') AS model,
-        count(*) AS requests, coalesce(sum(json_extract(payload, '$.promptTokens')), 0) AS prompt,
-        coalesce(sum(json_extract(payload, '$.completionTokens')), 0) AS completion,
-        coalesce(sum(coalesce(json_extract(payload, '$.totalTokens'),
-            coalesce(json_extract(payload, '$.promptTokens'), 0) + coalesce(json_extract(payload, '$.completionTokens'), 0))), 0) AS total,
-        coalesce(sum(coalesce(json_extract(payload, '$.cacheReadInputTokens'), 0) +
-            coalesce(json_extract(payload, '$.cacheCreationInputTokens'), 0)), 0) AS cached,
-        max(created) AS last_request FROM request_audits
-        WHERE json_extract(payload, '$.providerAccountId') IS NOT NULL
-        GROUP BY provider_id, model")
-        .fetch_all(&db.pool).await.map_err(storage_error)?;
+    // Choose the fast or compatibility projection within one read snapshot.
+    let mut tx = db.pool.begin().await.map_err(storage_error)?;
+    let exceptional: bool = sqlx::query_scalar(&format!(
+        "SELECT EXISTS(SELECT 1 FROM request_audits INDEXED BY audit_cost_exception_v2 WHERE {})",
+        crate::local_runtime::audit_rollups::exceptional_cost_predicate()
+    ))
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(storage_error)?;
+    let sql = if exceptional {
+        "SELECT json_extract(payload,'$.providerAccountId') AS provider_id,
+         coalesce(nullif(trim(json_extract(payload,'$.resolvedModel')),''),
+           nullif(trim(json_extract(payload,'$.requestedModel')),''),
+           nullif(trim(json_extract(payload,'$.modelAlias')),''),'unknown') AS model,
+         count(*) AS requests,coalesce(sum(json_extract(payload,'$.promptTokens')),0) AS prompt,
+         coalesce(sum(json_extract(payload,'$.completionTokens')),0) AS completion,
+         coalesce(sum(coalesce(json_extract(payload,'$.totalTokens'),coalesce(json_extract(payload,'$.promptTokens'),0)+coalesce(json_extract(payload,'$.completionTokens'),0))),0) AS total,
+         coalesce(sum(coalesce(json_extract(payload,'$.cacheReadInputTokens'),0)+coalesce(json_extract(payload,'$.cacheCreationInputTokens'),0)),0) AS cached,
+         max(created) AS last_request FROM request_audits WHERE json_extract(payload,'$.providerAccountId') IS NOT NULL GROUP BY provider_id,model"
+    } else {
+        "SELECT
+            raw_provider_id AS provider_id,
+            model,
+            coalesce(sum(request_count), 0) AS requests,
+            coalesce(sum(prompt_tokens), 0) AS prompt,
+            coalesce(sum(completion_tokens), 0) AS completion,
+            coalesce(sum(total_tokens), 0) AS total,
+            coalesce(sum(cached_tokens), 0) AS cached,
+            max(last_request) AS last_request
+        FROM local_audit_rollups
+        WHERE request_count > 0
+        GROUP BY raw_provider_id, model"
+    };
+    let rows = sqlx::query_as::<_, LocalUsage>(sql)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(storage_error)?;
+    tx.commit().await.map_err(storage_error)?;
     let pricing_rows: Vec<(String, String)> =
         sqlx::query_as("SELECT provider_id, payload FROM provider_pricing")
             .fetch_all(&db.pool)

@@ -101,7 +101,7 @@ pub async fn summarize_request_audits(
     let include_totals = query.include_model_totals.unwrap_or(false);
     let filters = into_filters(query);
     let summary = if let Some(local) = &state.local_runtime {
-        db::request_audits::summarize_request_audit_rows(&local.list_audits(&filters).await?)
+        local.summarize_audits(&filters).await?
     } else {
         db::summarize_request_audits(required_pg_pool(state.as_ref())?, &filters).await?
     };

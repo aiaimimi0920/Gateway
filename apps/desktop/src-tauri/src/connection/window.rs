@@ -185,7 +185,7 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
         let browser_app = app.clone();
         // Server pages receive no native IPC permissions. Window chrome uses only
         // the fixed, intercepted navigation actions in chrome.rs.
-        WebviewWindowBuilder::new(app, "gateway-console", WebviewUrl::External(url))
+        let builder = WebviewWindowBuilder::new(app, "gateway-console", WebviewUrl::External(url))
             .data_directory(crate::paths::gateway_app_dir()?.join("webview"))
             .use_https_scheme(true)
             .title("Gateway")
@@ -261,9 +261,10 @@ pub fn open(app: &AppHandle, url: Url) -> Result<(), String> {
                 "gateway-connection" => show_category(window.app_handle(), "backend"),
                 "gateway-quit" => window.app_handle().exit(0),
                 _ => {}
-            })
-            .build()
-            .map_err(|error| error.to_string())?;
+            });
+        #[cfg(windows)]
+        let builder = builder.additional_browser_args(crate::paths::WEBVIEW_BROWSER_ARGS);
+        builder.build().map_err(|error| error.to_string())?;
     }
     Ok(())
 }

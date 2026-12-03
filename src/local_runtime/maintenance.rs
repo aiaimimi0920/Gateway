@@ -7,7 +7,10 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 // Keep the predicates and age expression aligned with the partial indexes;
 // this work runs under the SQLite writer lock even when there is nothing to clean up.
 pub(super) const AUDIT_INDEXES: &str =
-    "CREATE INDEX IF NOT EXISTS audit_running_owner ON request_audits(owner) WHERE status = 'running';
+    "CREATE INDEX IF NOT EXISTS audit_recent_id ON request_audits(created DESC, id DESC);
+     CREATE INDEX IF NOT EXISTS audit_payload_status_recent ON request_audits(json_extract(payload,'$.status'), created DESC, id DESC);
+     CREATE INDEX IF NOT EXISTS audit_provider_created ON request_audits(json_extract(payload, '$.providerAccountId'), created DESC, id DESC) WHERE json_extract(payload, '$.providerAccountId') IS NOT NULL;
+     CREATE INDEX IF NOT EXISTS audit_running_owner ON request_audits(owner) WHERE status = 'running';
      CREATE INDEX IF NOT EXISTS audit_retention_age ON request_audits(julianday(created)) WHERE status != 'running';
      CREATE INDEX IF NOT EXISTS audit_luma_pending ON request_audits(created) WHERE json_extract(payload, '$.routeTrace.lumaReconciliation.state') = 'pending';
      CREATE INDEX IF NOT EXISTS credential_model_states_updated ON credential_model_states(updated DESC);
@@ -76,10 +79,17 @@ impl LocalRuntime {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
-        sqlx::query("UPDATE request_audits SET status = 'cancelled',
+        sqlx::query(
+            "UPDATE request_audits SET status = 'cancelled',
             payload = json_set(payload, '$.status', 'cancelled', '$.completedAt', ?, '$.updatedAt', ?)
-            WHERE owner = ? AND status = 'running'")
-            .bind(&now).bind(&now).bind(&self.owner).execute(&mut *tx).await.map_err(storage_error)?;
+            WHERE owner = ? AND status = 'running'",
+        )
+        .bind(&now)
+        .bind(&now)
+        .bind(&self.owner)
+        .execute(&mut *tx)
+        .await
+        .map_err(storage_error)?;
         sqlx::query("DELETE FROM runtime_instances WHERE id = ?")
             .bind(&self.owner)
             .execute(&mut *tx)

@@ -66,12 +66,13 @@ class GatewayDesktopProductContractTests(unittest.TestCase):
         self.assertIn("@media (max-width: 720px)", styles_text)
         self.assertIn("grid-template-columns: minmax(0, 1fr);", styles_text)
         # The final narrow-screen override uses scrollable tabs, not the old grid.
-        mobile = styles_text.rsplit("@media (max-width: 720px)", 1)[1]
-        # Match the bare selector, not the preceding console-only grid placement.
-        nav = re.search(r"(?m)^[ \t]*\.nt-rail__nav\s*\{([^}]*)\}", mobile)
-        self.assertIsNotNone(nav)
+        # Inspect the last matching mobile nav rule, not the last (possibly unrelated)
+        # mobile media query in the expanded stylesheet.
+        blocks = re.findall(r"@media \(max-width: 720px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}", styles_text)
+        rules = [rule for block in blocks for rule in re.findall(r"(?m)^[ \t]*\.nt-rail__nav\s*\{([^}]*)\}", block)]
+        self.assertTrue(rules)
         for declaration in ["display: flex", "overflow-x: auto", "overflow-y: hidden"]:
-            self.assertIn(declaration, nav.group(1))
+            self.assertIn(declaration, rules[-1])
         self.assertIn("overflow-x: hidden;", styles_text)
         self.assertIn("flex-direction: column;", styles_text)
 

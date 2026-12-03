@@ -194,6 +194,8 @@ fn show(app: &AppHandle, layout: Layout) -> Result<(), String> {
             }
         })
         .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args(crate::paths::WEBVIEW_BROWSER_ARGS);
     let view = window
         .add_child(builder, bounds.position, bounds.size)
         .map_err(|e| e.to_string())?;
