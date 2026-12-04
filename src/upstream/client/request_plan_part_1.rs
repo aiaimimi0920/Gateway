@@ -93,14 +93,20 @@ impl UpstreamClient {
             "dashscope_compatible" | "dashscope_multimodal_compatible" => {
                 crate::upstream::dashscope::build_request_plan(payload, req, model, stream)
             }
+            "anthropic_compatible" if qwen_official_api_modular::owns_payload(payload) => {
+                qwen_official_api_modular::build_request_plan(payload, req, model, stream)
+            }
+            #[cfg(feature = "family-anthropic-compatible-official-api")]
+            "anthropic_compatible"
+                if crate::protocol::dim_oauth::business::owns_payload(payload)
+                    || crate::protocol::minimax::owns_payload(payload) =>
+            {
+                crate::upstream::anthropic_compatible_official_api_common::build_request_plan(
+                    payload, req, model, stream,
+                )
+            }
             "anthropic_compatible" => {
-                if qwen_official_api_modular::owns_payload(payload) {
-                    qwen_official_api_modular::build_request_plan(payload, req, model, stream)
-                } else if anthropic_messages_upstream::owns_payload(payload) {
-                    anthropic_messages_upstream::build_request_plan(payload, req, model, stream)
-                } else {
-                    anthropic_messages_upstream::build_request_plan(payload, req, model, stream)
-                }
+                anthropic_messages_upstream::build_request_plan(payload, req, model, stream)
             }
 
             "xfyun_websocket_compatible" => {

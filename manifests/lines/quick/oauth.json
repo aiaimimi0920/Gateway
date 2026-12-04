@@ -19,7 +19,8 @@
   },
   "credentials": {
     "materialKinds": ["bearer_token"],
-    "fieldsDocPath": "docs/providers/quick-oauth-contract.md"
+    "fieldsDocPath": "docs/providers/quick-oauth-contract.md",
+    "samplePath": "docs/providers/examples/quick-oauth.routes.sample.json"
   },
   "docs": {
     "overviewDocPath": "docs/providers/quick-oauth-contract.md",

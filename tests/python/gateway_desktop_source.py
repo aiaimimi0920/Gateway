@@ -1,5 +1,6 @@
 import json
 import re
+import tarfile
 from pathlib import Path
 
 
@@ -9,7 +10,9 @@ def read_neuro_ui(desktop_root: Path, filename: str) -> str:
     dependency = package["dependencies"]["@neuro/ui"]
     if not dependency.startswith("file:"):
         raise ValueError("Shared UI source contract requires its declared local package")
-    return (desktop_root / dependency[5:] / "src" / filename).read_text(encoding="utf-8")
+    with tarfile.open(desktop_root / dependency[5:], "r:gz") as archive:
+        with archive.extractfile(f"package/dist/{filename}") as member:
+            return member.read().decode("utf-8")
 
 
 def read_native_module(module_file: Path) -> str:

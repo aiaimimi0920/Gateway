@@ -53,6 +53,8 @@ jobs:
       # Feature-coverage binaries are not release/debug artifacts; keep caches and links small.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Match the local test runner for debug in-process relay futures.
+      RUST_MIN_STACK: "8388608"
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -131,6 +133,7 @@ jobs:
       CARGO_BUILD_JOBS: "4"
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       GATEWAY_PREBUILT_WEB_UI: "1"
+      RUST_MIN_STACK: "8388608"
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -306,8 +309,9 @@ jobs:
       actions: read
     env:
       CARGO_BUILD_JOBS: "4"
-      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld -C link-arg=-Wl,--threads=2"
       GATEWAY_PREBUILT_WEB_UI: "1"
+      RUST_MIN_STACK: "8388608"
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -391,6 +395,12 @@ jobs:
             patchelf \
             pkg-config
 
+      - name: Isolate system OpenSSL from BoringSSL
+        if: steps.tier.outputs.tier != 'skip'
+        run: |
+          sh tools/with-linux-openssl-link.sh "$RUNNER_TEMP/gateway-openssl-link" --github-env
+          python -m unittest discover -s tests/python -p test_gateway_docker_dependency_contract.py
+
       - name: Install browser worker dependencies
         if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix scripts --no-audit --no-fund
@@ -441,7 +451,7 @@ jobs:
           PRIOR_FAILURES: ${{ steps.previous.outputs.filter }}
         run: |
           set +e
-          cargo nextest run --locked --profile ci --no-tests=warn -E "$PRIOR_FAILURES"
+          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=warn -E "$PRIOR_FAILURES"
           rc=$?
           set -e
           if [ "$rc" -eq 94 ]; then
@@ -456,13 +466,16 @@ jobs:
           NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
         run: |
           test -n "$NEXTEST_FILTER"
-          cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
+          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
 
       - name: Test Rust gateway (full tier)
         if: steps.tier.outputs.tier == 'full'
         run: |
-          cargo nextest run --locked --profile ci --no-tests=fail
-          cargo test --doc --locked -- --test-threads=1
+          # Avoid overlapping large test codegen/link jobs on the hosted runner.
+          free -h
+          df -h "$GITHUB_WORKSPACE"
+          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail
+          CARGO_BUILD_JOBS=1 cargo test --doc --locked -- --test-threads=1
 
       - name: Check Tauri wrapper
         if: steps.tier.outputs.tier != 'skip'

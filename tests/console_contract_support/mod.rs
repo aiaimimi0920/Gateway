@@ -302,6 +302,10 @@ pub struct ConsoleStateFixture {
 }
 
 impl ConsoleStateFixture {
+    pub fn routes_file(&self) -> PathBuf {
+        self._temp.path().join("routes.yaml")
+    }
+
     pub fn new(active: RouteConfigYaml, with_runtime: bool) -> Self {
         let temp = TestDirectory::new("console-management");
         let routes = temp.path().join("routes.yaml");

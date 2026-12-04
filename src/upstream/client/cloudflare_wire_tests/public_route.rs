@@ -86,7 +86,7 @@ async fn bootstrap(grant: Grant, backup: &Backup, peer: &Peer) -> (Arc<AppState>
         {"id":"workers","preset":"cloudflare-workers-ai","base_url":format!("https://api.cloudflare.com/client/v4/accounts/{}/ai/v1","a".repeat(32)),
          "request_wait":{"mode":"disabled"},"supported_models":[MODEL],"explicit_credentials_only":true,
          "credentials":[{"id":"cf-account","api_key":"selected-cf-token","supported_models":[MODEL]}]},
-        {"id":"backup","preset":"openai","base_url":backup.base,"request_wait":{"mode":"disabled"},
+        {"id":"backup","adapter":"openai_compatible","base_url":backup.base,"request_wait":{"mode":"disabled"},
          "supported_models":[MODEL],"explicit_credentials_only":true,
          "credentials":[{"id":"backup-account","api_key":"synthetic-backup","supported_models":[MODEL]}]}],
         "account_groups":[{"id":"free-only","name":"Workers only","provider_credential_ids":["cf-account"]},

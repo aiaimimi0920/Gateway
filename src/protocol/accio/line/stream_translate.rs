@@ -5,7 +5,17 @@ use std::collections::{HashMap, VecDeque};
 
 use crate::protocol::canonical::TokenUsage;
 
-use super::{drain_parsed_events, parse_sse_line, ParsedEvent, PendingToolCall};
+#[cfg(feature = "line-accio-web-reverse-api")]
+use super::parse_sse_line;
+use super::{drain_parsed_events, ParsedEvent};
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingToolCall {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) arguments: String,
+    pub(super) announced: bool,
+}
 
 pub(super) struct TranslatorState {
     buffer: Vec<u8>,
@@ -41,6 +51,7 @@ impl TranslatorState {
     }
 }
 
+#[cfg(feature = "line-accio-web-reverse-api")]
 pub fn translate_accio_sse_to_openai(
     line: &[u8],
     model: &str,
@@ -143,6 +154,7 @@ pub fn translate_anthropic_like_stream_to_openai_with_error<E: Send + 'static>(
     )
 }
 
+#[cfg(feature = "line-accio-web-reverse-api")]
 pub fn translate_accio_stream(
     inner: impl Stream<Item = Result<Bytes, rquest::Error>> + Send + 'static,
     model: String,

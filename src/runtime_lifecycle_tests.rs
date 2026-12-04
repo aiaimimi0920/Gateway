@@ -193,25 +193,37 @@ async fn background_failure_after_successful_http_exit_still_closes_local_storag
 async fn local_heartbeat_survives_internal_drain_until_http_has_stopped() {
     let state = local_state().await;
     let local = state.local_runtime.as_ref().unwrap();
-    let before: i64 = sqlx::query_scalar("SELECT heartbeat FROM runtime_instances WHERE id = ?")
+    // SQLite records wall time, so seed the fixture with a distinguishable value.
+    sqlx::query("UPDATE runtime_instances SET heartbeat = 0 WHERE id = ?")
         .bind(&local.owner)
-        .fetch_one(&local.pool)
+        .execute(&local.pool)
         .await
         .unwrap();
+    tokio::time::pause();
     crate::local_runtime::spawn_maintenance(&state);
     state.lifecycle.begin_drain("synthetic internal drain");
     state.shutdown.request("synthetic internal drain");
-    // Exercise the actual ten-second interval, not merely a still-pending first poll.
-    tokio::time::sleep(Duration::from_secs(11)).await;
-    let after: i64 = sqlx::query_scalar("SELECT heartbeat FROM runtime_instances WHERE id = ?")
-        .bind(&local.owner)
-        .fetch_one(&local.pool)
-        .await
-        .unwrap();
-    assert!(
-        after > before,
-        "internal drain stopped the actual heartbeat tick"
-    );
+    tokio::time::sleep(
+        crate::local_runtime::MAINTENANCE_HEARTBEAT_INTERVAL + Duration::from_secs(1),
+    )
+    .await;
+    // Run SQLite's worker and pool timeouts on real time after exercising the interval.
+    tokio::time::resume();
+    let observed = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let heartbeat: i64 =
+                sqlx::query_scalar("SELECT heartbeat FROM runtime_instances WHERE id = ?")
+                    .bind(&local.owner)
+                    .fetch_one(&local.pool)
+                    .await
+                    .unwrap();
+            if heartbeat > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
     assert!(!state.lifecycle.local_maintenance_stop.is_requested());
     assert_eq!(
         state.lifecycle.background_tasks.workers(),
@@ -227,6 +239,10 @@ async fn local_heartbeat_survives_internal_drain_until_http_has_stopped() {
         .request("synthetic HTTP stopped");
     state.lifecycle.background_tasks.join().await.unwrap();
     state.local_runtime.as_ref().unwrap().close().await;
+    assert!(
+        observed.is_ok(),
+        "internal drain stopped the actual heartbeat tick"
+    );
 }
 
 fn enable_empty_automation(state: &mut Arc<AppState>) {

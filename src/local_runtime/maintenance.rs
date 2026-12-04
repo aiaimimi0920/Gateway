@@ -33,7 +33,7 @@ pub(super) const PRUNE_EXPIRED_AUDITS: &str =
     WHERE status != 'running' AND julianday(created) < julianday('now', '-90 days') LIMIT 500)";
 
 const INSTANCE_LEASE_TTL_SECS: i64 = 300;
-const HEARTBEAT_INTERVAL_SECS: u64 = 60;
+pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 
 impl LocalRuntime {
     pub(crate) async fn maintain(&self) -> Result<(), GatewayError> {
@@ -160,7 +160,7 @@ pub fn spawn_maintenance(state: &Arc<AppState>) {
         crate::runtime::background_tasks::Worker::LocalMaintenance,
         &state.lifecycle.local_maintenance_stop,
         async move {
-            let mut interval = tokio::time::interval(Duration::from_secs(HEARTBEAT_INTERVAL_SECS));
+            let mut interval = tokio::time::interval(HEARTBEAT_INTERVAL);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             // LocalRuntime::open already ran maintain() synchronously before spawning this worker.
             interval.tick().await;

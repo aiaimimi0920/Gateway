@@ -17,7 +17,7 @@ SPEC.loader.exec_module(PREPARE)
 class PreparationIntegrityTests(unittest.TestCase):
     def test_archive_rejects_traversal_and_links(self):
         local = REPO.parent.parent / 'linshi'
-        with tempfile.TemporaryDirectory(prefix='cpa-extraction-', dir=local) as directory:
+        with tempfile.TemporaryDirectory(prefix='cpa-extraction-', dir=local if local.is_dir() else None) as directory:
             for name, kind in [('../escape', tarfile.REGTYPE), ('link', tarfile.SYMTYPE),
                                ('device', tarfile.CHRTYPE)]:
                 data = io.BytesIO()

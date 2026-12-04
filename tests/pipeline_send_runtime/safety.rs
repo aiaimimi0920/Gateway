@@ -169,11 +169,17 @@ async fn tool_or_media_request_never_retries_or_creates_on_a_second_account() {
                     untouched.requests().len()
                 )
             });
-        assert_eq!(
-            error.request_budget_stop_reason(),
-            Some("attempt_limit"),
-            "{kind}"
-        );
+        if kind == "unknown_404" {
+            // An untyped 404 is terminal before checking the retry budget.
+            assert_eq!(error.http_status, Some(404));
+            assert_eq!(error.request_budget_stop_reason(), None);
+        } else {
+            assert_eq!(
+                error.request_budget_stop_reason(),
+                Some("attempt_limit"),
+                "{kind}"
+            );
+        }
         assert_eq!(failed.requests().len(), 1, "{kind}");
         assert!(untouched.requests().is_empty(), "{kind}");
         assert_eq!(ctx.route_attempt_count(), 1, "{kind}");

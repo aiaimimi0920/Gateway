@@ -45,8 +45,12 @@ fn followup(endpoint: &str, stream: bool, calls: &[public_wire::Call], turn: Val
     req["gateway_vertex_history"] = json!([{"assistant_turn":0,"turn":turn}]);
     req
 }
-#[tokio::test]
-async fn dim_public_gemini_ordered_state_roundtrips_and_rejects_both_vertex_sources() {
+#[test]
+fn dim_public_gemini_ordered_state_roundtrips_and_rejects_both_vertex_sources() {
+    run_pipeline_contract(check_ordered_state);
+}
+
+async fn check_ordered_state() {
     Box::pin(async {
         for endpoint in ENDPOINTS {
             for stream in [false, true] {
