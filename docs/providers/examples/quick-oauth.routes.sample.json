@@ -1,0 +1,12 @@
+{
+  "providers": [
+    {
+      "id": "quick-oauth",
+      "preset": "quick-oauth",
+      "base_url": "https://quick.aws.com",
+      "auth_mode": "quick_oauth",
+      "explicit_credentials_only": true,
+      "credentials": []
+    }
+  ]
+}
