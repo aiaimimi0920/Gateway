@@ -7,9 +7,9 @@ use super::{
 };
 use crate::error::GatewayError;
 use crate::http::extractors::OptionalBearerToken;
-use crate::provider_runtime::ProviderPayloadProbeStatus;
+use crate::provider_runtime::{ConsoleProbeRequest, ProviderPayloadProbeStatus};
 use crate::state::AppState;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Path, Request, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use std::net::SocketAddr;
@@ -95,7 +95,7 @@ pub async fn probe_console_provider(
     connect_info: Option<ConnectInfo<SocketAddr>>,
     OptionalBearerToken(token): OptionalBearerToken,
     headers: HeaderMap,
-    body: axum::body::Bytes,
+    http_request: Request,
 ) -> Result<Response, GatewayError> {
     let request = console_request_context(&headers, connect_info.as_ref());
     let actor = state.console_auth.authenticate_management_token(
@@ -110,7 +110,14 @@ pub async fn probe_console_provider(
         .console_auth
         .verify_secret_grant(&request, &actor, secret_grant)?;
 
-    let options = crate::provider_runtime::ConsoleProbeRequest::parse(&body)?;
+    // Do not buffer even a bounded probe request until both grants are checked.
+    let body = axum::body::to_bytes(
+        http_request.into_body(),
+        ConsoleProbeRequest::MAX_BODY_BYTES,
+    )
+    .await
+    .map_err(|_| ConsoleProbeRequest::invalid_input())?;
+    let options = ConsoleProbeRequest::parse(&body)?;
     let provider_id = provider_id.trim().to_string();
     let snapshot = state.route_config.snapshot();
     let mut targets = snapshot

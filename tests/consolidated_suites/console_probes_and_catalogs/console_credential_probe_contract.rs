@@ -154,6 +154,50 @@ aliases: {{}}
 }
 
 #[tokio::test]
+async fn provider_probe_authorizes_before_reading_and_rejects_oversized_input() {
+    let fixture = ConsoleStateFixture::new(document("managed", "gpt-5.4", "fixture-key"), false);
+    let endpoint = "/v1/internal/gateway/console/providers/managed/probe";
+    let unread_body = Body::from_stream(futures::stream::poll_fn(
+        |_| -> std::task::Poll<Option<Result<axum::body::Bytes, std::io::Error>>> {
+            panic!("unauthorized probe must not read its body")
+        },
+    ));
+    let response = build_router(Arc::clone(&fixture.state))
+        .oneshot(
+            Request::post(endpoint)
+                .header("x-management-token", MANAGEMENT_TOKEN)
+                .body(unread_body)
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    let grant = grant_console_secret_access(&fixture.state).await;
+    let response = build_router(Arc::clone(&fixture.state))
+        .oneshot(
+            Request::post(endpoint)
+                .header("x-management-token", MANAGEMENT_TOKEN)
+                .header("x-secret-grant", grant)
+                .body(Body::from(json_with_padding(256 * 1024 + 1)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        parse_json(response).await["error"]["code"],
+        "console_probe_input_invalid"
+    );
+}
+
+fn json_with_padding(len: usize) -> Vec<u8> {
+    let mut body = br#"{"prompt":"fixture"}"#.to_vec();
+    body.resize(len, b' ');
+    body
+}
+
+#[tokio::test]
 async fn provider_probe_tests_all_accounts_and_aggregates_real_results() {
     let (base_url, server) = spawn_probe_server(ProbeServerState {
         accepted_authorizations: vec!["Bearer working-secret".to_string()],
@@ -214,7 +258,7 @@ aliases: {{}}
     for secret in ["working-secret", "rejected-secret", "disabled-secret"] {
         assert!(
             !serialized.contains(secret),
-            "provider probe leaked {secret}"
+            "provider probe leaked private material"
         );
     }
     server.abort();
@@ -315,7 +359,7 @@ aliases: {{}}
     for secret in [api_key, cookie_secret, body_secret] {
         assert!(
             !serialized.contains(secret),
-            "probe response leaked {secret}"
+            "probe response leaked private material"
         );
     }
     server.abort();

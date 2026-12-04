@@ -1,6 +1,13 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn vercel_credit_index_groups_only_the_same_credential() {
+    let first = credential_index("synthetic-one").unwrap();
+    assert_eq!(first, credential_index("synthetic-one").unwrap());
+    assert_ne!(first, credential_index("synthetic-two").unwrap());
+}
+
 #[tokio::test]
 async fn vercel_metered_reads_balance_only_after_rejection_and_with_a_cooldown() {
     let guard = Ledger::default();
@@ -43,7 +50,12 @@ async fn vercel_pause_table_never_forgets_a_rejection_at_capacity() {
     let ledger = Ledger::default();
     let start = Instant::now();
     let no_read = || async { panic!("unexpected credit query") };
-    let key = |n: usize| -> Key { Sha256::digest(n.to_le_bytes()).into() };
+    let key = |n: usize| -> Key {
+        let encoded = n.to_le_bytes();
+        let mut key = [0; 32];
+        key[..encoded.len()].copy_from_slice(&encoded);
+        key
+    };
     for n in 0..ledger::CAPACITY - 1 {
         ledger
             .admit(key(n), start, no_read)

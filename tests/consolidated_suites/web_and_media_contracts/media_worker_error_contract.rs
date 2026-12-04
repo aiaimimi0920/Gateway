@@ -114,7 +114,10 @@ fn assert_safe(message: &str) {
         "sk-test-fake-prefix-secret",
         "eyJfake.fakepayload.fakesignature",
     ] {
-        assert!(!message.contains(secret), "worker detail leaked: {secret}");
+        assert!(
+            !message.contains(secret),
+            "worker detail leaked private material"
+        );
     }
 }
 

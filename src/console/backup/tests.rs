@@ -5,7 +5,9 @@ fn encrypted_backup_roundtrip_preserves_credentials_and_randomizes_envelope() {
     let input = br#"{"credential":"not-a-real-secret","id":"stable-id"}"#;
     let first = encrypt(input, "test-password-123").unwrap();
     let second = encrypt(input, "test-password-123").unwrap();
-    assert_ne!(first, second);
+    assert_eq!(&first[..8], b"NGBK\0\0\0\x01");
+    assert_ne!(&first[8..24], &second[8..24], "salt was reused");
+    assert_ne!(&first[24..36], &second[24..36], "nonce was reused");
     assert!(!first.windows(17).any(|part| part == b"not-a-real-secret"));
     assert_eq!(decrypt(&first, "test-password-123").unwrap(), input);
 }

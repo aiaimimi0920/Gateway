@@ -126,7 +126,7 @@ async fn assert_cancelled(fixture: &Fixture, server: &Server, expected: Value, c
         "合成媒体测试",
         "assets.example.test",
     ] {
-        assert!(!text.contains(secret), "audit leaked {secret}");
+        assert!(!text.contains(secret), "audit leaked private material");
     }
     let states = fixture
         .state

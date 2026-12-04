@@ -2,12 +2,14 @@
 use argon2::{Algorithm, Argon2, Params, Version};
 use ring::{
     aead,
-    rand::{SecureRandom, SystemRandom},
+    rand::{generate, SystemRandom},
 };
 
 pub const MAX_BACKUP_BYTES: usize = 32 * 1024 * 1024;
 const MAGIC: &[u8; 8] = b"NGBK\0\0\0\x01";
-const HEADER_LEN: usize = 8 + 16 + 12;
+const SALT_LEN: usize = 16;
+const SALT_END: usize = MAGIC.len() + SALT_LEN;
+const HEADER_LEN: usize = SALT_END + aead::NONCE_LEN;
 const TAG_LEN: usize = 16;
 
 fn key(password: &str, salt: &[u8]) -> Result<aead::LessSafeKey, &'static str> {
@@ -37,20 +39,25 @@ pub fn encrypt(plaintext: &[u8], password: &str) -> Result<Vec<u8>, &'static str
     if plaintext.len() > MAX_BACKUP_BYTES {
         return Err("Backup exceeds size limit");
     }
-    let mut header = [0u8; HEADER_LEN];
-    header[..8].copy_from_slice(MAGIC);
-    SystemRandom::new()
-        .fill(&mut header[8..])
-        .map_err(|_| "Backup randomness unavailable")?;
-    let key = key(password, &header[8..24])?;
-    let nonce = aead::Nonce::try_assume_unique_for_key(&header[24..])
-        .map_err(|_| "Backup nonce initialization failed")?;
-    let mut body = plaintext.to_vec();
-    key.seal_in_place_append_tag(nonce, aead::Aad::from(&header), &mut body)
+    let rng = SystemRandom::new();
+    let salt = generate::<[u8; SALT_LEN]>(&rng)
+        .map_err(|_| "Backup randomness unavailable")?
+        .expose();
+    let nonce_bytes = generate::<[u8; aead::NONCE_LEN]>(&rng)
+        .map_err(|_| "Backup randomness unavailable")?
+        .expose();
+    let key = key(password, &salt)?;
+    let nonce = aead::Nonce::assume_unique_for_key(nonce_bytes);
+    let mut output = Vec::with_capacity(HEADER_LEN + plaintext.len() + TAG_LEN);
+    output.extend_from_slice(MAGIC);
+    output.extend_from_slice(&salt);
+    output.extend_from_slice(&nonce_bytes);
+    output.extend_from_slice(plaintext);
+    let (header, body) = output.split_at_mut(HEADER_LEN);
+    let tag = key
+        .seal_in_place_separate_tag(nonce, aead::Aad::from(&*header), body)
         .map_err(|_| "Backup encryption failed")?;
-    let mut output = Vec::with_capacity(HEADER_LEN + body.len());
-    output.extend_from_slice(&header);
-    output.extend_from_slice(&body);
+    output.extend_from_slice(tag.as_ref());
     Ok(output)
 }
 
@@ -63,8 +70,8 @@ pub fn decrypt(envelope: &[u8], password: &str) -> Result<Vec<u8>, &'static str>
         return Err("Invalid or unsupported Gateway backup");
     }
     let (header, ciphertext) = envelope.split_at(HEADER_LEN);
-    let key = key(password, &header[8..24])?;
-    let nonce = aead::Nonce::try_assume_unique_for_key(&header[24..])
+    let key = key(password, &header[MAGIC.len()..SALT_END])?;
+    let nonce = aead::Nonce::try_assume_unique_for_key(&header[SALT_END..])
         .map_err(|_| "Invalid Gateway backup nonce")?;
     let mut plaintext = ciphertext.to_vec();
     let len = match key.open_in_place(nonce, aead::Aad::from(header), &mut plaintext) {

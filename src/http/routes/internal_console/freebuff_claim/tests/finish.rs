@@ -43,7 +43,10 @@ async fn freebuff_claim_management_ends_original_removed_model_with_exact_signed
             "fetchId",
             "fbm1.",
         ] {
-            assert!(!value.to_string().contains(secret), "{secret}");
+            assert!(
+                !value.to_string().contains(secret),
+                "finish response leaked private material"
+            );
         }
         {
             let hits = peer.hits.lock().unwrap();
