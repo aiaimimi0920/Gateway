@@ -87,10 +87,10 @@ async fn vertex_express_preview_caller_drop_refunds_and_closes_partial_argument_
                 wire::within(&server.origin,async {
                     let mut request=public_wire::request_body(endpoint,stream);opt_in(&mut request,json!(true));
                     let mut call=Box::pin(fixture.open(endpoint,request));
-                    assert!(tokio::time::timeout(Duration::from_millis(200),call.as_mut()).await.is_err());
+                    server.wait_until_held(call.as_mut()).await;
                     assert_wire(&server);assert_eq!(fixture.remaining().await,1);drop(call);
                     assert_eq!(fixture.audit().await.status,"cancelled");assert_eq!(fixture.remaining().await,2);
-                    tokio::time::timeout(Duration::from_secs(3),async {while server.closed()==0 {tokio::task::yield_now().await;}}).await.unwrap();
+                    server.wait_until_closed().await;
                     assert_eq!(server.calls.lock().unwrap().len(),1);
                 }).await;
                 fixture.finish().await;server.stop().await;
