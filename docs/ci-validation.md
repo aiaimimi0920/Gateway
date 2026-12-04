@@ -10,6 +10,8 @@
 
 在 `main` 分支修复 push 上，`tools/ci-previous-failures.py` 会先提取上一提交失败 run 中的精确 Nextest 用例（自动剥离重定向 `Authorization` 头并限制日志体积）做秒级前置重测：前置重测失败立即快速中止，前置重测通过或日志缺失仍继续执行完整的必跑分层门禁。
 
+产品测试和 feature 矩阵的 CI 进程与本地快速测试入口统一使用 `RUST_MIN_STACK=8388608`，避免未优化的进程内联调夹具在测试线程中栈溢出。不改变生产栈、用例范围或失败判定。
+
 ## 2. Feature 线路矩阵与缓存复用
 
 - `tools/plan-gateway-line-matrix.py` 对完整 Git diff 判定是否需要运行 59 条 feature 线路隔离矩阵；仅已知纯 UI/文档变更可跳过矩阵。
