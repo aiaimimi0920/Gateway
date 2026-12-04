@@ -28,17 +28,20 @@ async fn postgres_cooldown_writer_reader_and_candidate_contract() {
         .unwrap();
     assert_eq!(guard, run);
     let schema = format!("reference_{}", uuid::Uuid::new_v4().simple());
-    admin
-        .execute(format!("CREATE SCHEMA {schema}").as_str())
+    // The DDL identifier contains only a fixed prefix and the fixture's UUID.
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
+        .execute(&mut admin)
         .await
         .unwrap();
-    let selected = schema.clone();
     let pool = PgPoolOptions::new()
         .max_connections(2)
         .after_connect(move |connection, _| {
-            let query = format!("SET search_path TO {selected}");
+            let schema = schema.clone();
             Box::pin(async move {
-                connection.execute(query.as_str()).await?;
+                sqlx::query("SELECT set_config('search_path', $1, false)")
+                    .bind(schema)
+                    .execute(connection)
+                    .await?;
                 Ok(())
             })
         })

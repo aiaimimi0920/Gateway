@@ -26,9 +26,11 @@ async fn isolated_proxy_case(mode: &str) {
     let proxy = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/proxy-contract", origin.local_addr().unwrap());
     let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child_test = format!("{module}::proxy_child");
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args(["--exact", "proxy_child", "--ignored", "--nocapture"])
+        .args(["--exact", &child_test, "--ignored", "--nocapture"])
         .env("GATEWAY_HTTP_PROXY_FIXTURE_MODE", mode)
         .env("GATEWAY_HTTP_PROXY_FIXTURE_URL", &url)
         .env_remove("ALL_PROXY")

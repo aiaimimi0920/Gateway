@@ -7,10 +7,14 @@ use axum::{
     Json, Router,
 };
 use neuro_gateway::{
-    http::router::build_router, provider_discovery::binding, routing::config::RouteConfigYaml,
+    config::GatewayStorageMode, http::router::build_router, local_runtime::LocalRuntime,
+    provider_discovery::binding, routing::config::RouteConfigYaml,
 };
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tower::ServiceExt;
 #[path = "../../console_contract_support/mod.rs"]
 mod support;
@@ -37,8 +41,40 @@ fn request(path: &str, body: Value, stream: bool) -> Request<Body> {
     req.body(Body::from(body.to_string())).unwrap()
 }
 
+fn fixture(root: &str, protocols: &[&str], local: &LocalRuntime) -> ConsoleStateFixture {
+    let mut fixture = ConsoleStateFixture::new(config(root, protocols), false);
+    let state = Arc::get_mut(&mut fixture.state).unwrap();
+    // This is a protocol test, not a Redis outage test. Keep dispatch and accounting local.
+    state.config.storage_mode = GatewayStorageMode::Local;
+    state.local_runtime = Some(local.clone());
+    fixture
+}
+
+async fn exchange(
+    fixture: &ConsoleStateFixture,
+    request: Request<Body>,
+    scenario: &str,
+) -> (StatusCode, axum::body::Bytes) {
+    let path = request.uri().path().to_owned();
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let response = build_router(fixture.state.clone())
+            .oneshot(request)
+            .await
+            .unwrap();
+        let status = response.status();
+        let body = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        (status, body)
+    })
+    .await
+    .unwrap_or_else(|_| panic!("loopback DashScope exchange timed out: {scenario} {path}"))
+}
+
 #[tokio::test]
 async fn dashscope_bidirectional_and_native_http() {
+    let directory = TestDirectory::new("dashscope-bridge");
+    let local = LocalRuntime::open(directory.path()).await.unwrap();
     let captured = Arc::new(Mutex::new(Vec::new()));
     let mut upstream = Router::new();
     for path in [TEXT, MULTI, "/v1/chat/completions", "/v1/messages"] {
@@ -81,7 +117,7 @@ async fn dashscope_bidirectional_and_native_http() {
     let root = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
     for (protocol, path) in [("dashscope_text", TEXT), ("dashscope_multimodal", MULTI)] {
-        let fixture = ConsoleStateFixture::new(config(&root, &[protocol]), true);
+        let fixture = fixture(&root, &[protocol], &local);
         for (ingress, body) in [
             (
                 "/v1/messages",
@@ -108,12 +144,8 @@ async fn dashscope_bidirectional_and_native_http() {
                 json!({"messages":[{"role":"user","content":[{"text":"hello"}]}],"inferenceConfig":{"maxTokens":32}}),
             ),
         ] {
-            let response = build_router(fixture.state.clone())
-                .oneshot(request(ingress, body, false))
-                .await
-                .unwrap();
-            let status = response.status();
-            let reply = parse_json(response).await;
+            let (status, bytes) = exchange(&fixture, request(ingress, body, false), protocol).await;
+            let reply: Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(status, StatusCode::OK, "{protocol} {ingress}: {reply}");
             assert!(reply.to_string().contains("OK"));
             assert_eq!(
@@ -123,71 +155,59 @@ async fn dashscope_bidirectional_and_native_http() {
         }
         for stream in [false, true] {
             let chat = json!({"model":"fixture","messages":[{"role":"user","content":"hello"}],"max_tokens":32,"stream":stream});
-            let response = build_router(fixture.state.clone())
-                .oneshot(request("/v1/chat/completions", chat, false))
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-                .await
-                .unwrap();
+            let (status, bytes) = exchange(
+                &fixture,
+                request("/v1/chat/completions", chat, false),
+                &format!("{protocol} stream={stream}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
             assert!(String::from_utf8_lossy(&bytes).contains("OK"));
             let sent = captured.lock().unwrap().last().cloned().unwrap();
             assert_eq!(sent.0, path);
             assert_eq!(sent.1["parameters"]["max_tokens"], 32);
             assert!(sent.1.get("stream").is_none());
-            let response = build_router(fixture.state.clone())
-                .oneshot(request(path, native_body(path == MULTI), stream))
-                .await
-                .unwrap();
-            assert_eq!(response.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-                .await
-                .unwrap();
+            let (status, bytes) = exchange(
+                &fixture,
+                request(path, native_body(path == MULTI), stream),
+                &format!("{protocol} stream={stream}"),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
             assert!(String::from_utf8_lossy(&bytes).contains("output"));
         }
     }
     for target in ["chat_completions", "messages"] {
-        let fixture = ConsoleStateFixture::new(config(&root, &[target]), true);
+        let fixture = fixture(&root, &[target], &local);
         for path in [TEXT, MULTI] {
             for stream in [false, true] {
-                let response = build_router(fixture.state.clone())
-                    .oneshot(request(path, native_body(path == MULTI), stream))
-                    .await
-                    .unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
-                    .await
-                    .unwrap();
+                let (status, bytes) = exchange(
+                    &fixture,
+                    request(path, native_body(path == MULTI), stream),
+                    &format!("{target} stream={stream}"),
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK);
                 let text = String::from_utf8_lossy(&bytes);
                 assert!(text.contains("output") && text.contains("OK"), "{text}");
             }
         }
     }
-    let fixture = ConsoleStateFixture::new(config(&root, &["chat_completions"]), true);
+    let bridged = fixture(&root, &["chat_completions"], &local);
     let mut ocr = native_body(true);
     ocr["parameters"]["ocr_options"] = json!({"task":"advanced_recognition"});
     let before = captured.lock().unwrap().len();
-    let response = build_router(fixture.state.clone())
-        .oneshot(request(MULTI, ocr.clone(), false))
-        .await
-        .unwrap();
-    assert!(!response.status().is_success());
+    let (status, _) = exchange(&bridged, request(MULTI, ocr.clone(), false), "lossy OCR").await;
+    assert!(!status.is_success());
     assert_eq!(
         captured.lock().unwrap().len(),
         before,
         "Lossy bridge must not call upstream"
     );
-    let native = ConsoleStateFixture::new(
-        config(&root, &["chat_completions", "dashscope_multimodal"]),
-        true,
-    );
-    let response = build_router(native.state.clone())
-        .oneshot(request(MULTI, ocr.clone(), false))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let result = parse_json(response).await;
+    let native = fixture(&root, &["chat_completions", "dashscope_multimodal"], &local);
+    let (status, bytes) = exchange(&native, request(MULTI, ocr.clone(), false), "native OCR").await;
+    assert_eq!(status, StatusCode::OK);
+    let result: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(
         result["output"]["choices"][0]["message"]["content"][0]["ocr_result"]["boxes"],
         json!([1, 2, 3])
@@ -195,4 +215,5 @@ async fn dashscope_bidirectional_and_native_http() {
     assert_eq!(captured.lock().unwrap().last().unwrap().1, ocr);
     task.abort();
     let _ = task.await;
+    local.close().await;
 }
