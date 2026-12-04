@@ -451,7 +451,7 @@ jobs:
           PRIOR_FAILURES: ${{ steps.previous.outputs.filter }}
         run: |
           set +e
-          cargo nextest run --locked --profile ci --no-tests=warn -E "$PRIOR_FAILURES"
+          CARGO_BUILD_JOBS=2 cargo nextest run --locked --profile ci --no-tests=warn -E "$PRIOR_FAILURES"
           rc=$?
           set -e
           if [ "$rc" -eq 94 ]; then
@@ -466,13 +466,16 @@ jobs:
           NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
         run: |
           test -n "$NEXTEST_FILTER"
-          cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
+          CARGO_BUILD_JOBS=2 cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
 
       - name: Test Rust gateway (full tier)
         if: steps.tier.outputs.tier == 'full'
         run: |
-          cargo nextest run --locked --profile ci --no-tests=fail
-          cargo test --doc --locked -- --test-threads=1
+          # Full debug test links have repeatedly lost the hosted runner before execution.
+          free -h
+          df -h "$GITHUB_WORKSPACE"
+          CARGO_BUILD_JOBS=2 cargo nextest run --locked --profile ci --no-tests=fail
+          CARGO_BUILD_JOBS=2 cargo test --doc --locked -- --test-threads=1
 
       - name: Check Tauri wrapper
         if: steps.tier.outputs.tier != 'skip'
