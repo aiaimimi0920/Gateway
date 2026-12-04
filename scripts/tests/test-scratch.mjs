@@ -11,10 +11,10 @@ export const scratchRoot = runnerTemp && path.isAbsolute(runnerTemp)
     ? "C:/Users/Public/nas_home/AI/GameEditor/linshi"
     : os.tmpdir();
 
-export function createScratch(t, prefix) {
-  const parent = fs.realpathSync(scratchRoot);
+export function createScratch(t, prefix, root = scratchRoot) {
+  const parent = fs.realpathSync(root);
   if (process.platform === "win32") {
-    assert.equal(parent.toLowerCase(), path.resolve(scratchRoot).toLowerCase());
+    assert.equal(parent.toLowerCase(), path.resolve(root).toLowerCase());
   }
   const directory = fs.mkdtempSync(path.join(parent, prefix));
   t.after(() => {

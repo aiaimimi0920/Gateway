@@ -7,12 +7,21 @@ import { openSavedCredential } from "../../tools/cursor_remote/saved_credential.
 import { inspectSaved, savedArguments } from "../../tools/cursor_remote/inspect_saved.mjs";
 import { createProbeReporter } from "../../tools/cursor_remote/receipt.mjs";
 import { endpoints, ProbeError } from "../../tools/cursor_remote/transport.mjs";
-import { createScratch } from "./test-scratch.mjs";
+import { createScratch, scratchRoot } from "./test-scratch.mjs";
 
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const json = (value) => ({ status: 200, contentType: "application/json", body: Buffer.from(JSON.stringify(value)) });
+function savedScratchRoot() {
+  if (process.platform !== "win32" || /^C:[\\/]/i.test(scratchRoot)) return scratchRoot;
+  // Hosted Windows may put RUNNER_TEMP on D:. Exercise the real C:-only reader
+  // with a synthetic archive on the runner account's local system drive.
+  const local = process.env.LOCALAPPDATA ?? "";
+  assert.match(local, /^C:[\\/]/i);
+  return path.join(local, "Temp");
+}
+
 function fixture(t, change = () => {}) {
-  const root = createScratch(t, "cursor-saved-test-");
+  const root = createScratch(t, "cursor-saved-test-", savedScratchRoot());
   const exp = Math.floor(Date.now() / 1000) + 600;
   const secret = `header.${Buffer.from(JSON.stringify({ sub: "github|fixture-user", exp })).toString("base64url")}.signature`;
   const credential = { id: "cursor-fixture", account_name: "owner@example.test", enabled: false,
@@ -64,6 +73,9 @@ test("saved reader refuses mismatched selection, enabled account, wrong mode and
   assert.throws(() => openSavedCredential(f.selection), { code: "saved_expiry_mismatch" });
   assert.throws(() => openSavedCredential({ ...f.selection, revision: "../secret" }), { code: "invalid_saved_selection" });
   assert.throws(() => openSavedCredential({ ...f.selection, dataRoot: "relative" }), { code: "invalid_saved_selection" });
+  if (process.platform === "win32") {
+    assert.throws(() => openSavedCredential({ ...f.selection, dataRoot: "D:\\fixture" }), { code: "invalid_saved_selection" });
+  }
 });
 
 test("saved reader verifies both archive digests and rejects unexpected files", (t) => {
