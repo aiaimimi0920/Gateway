@@ -90,7 +90,6 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-          ref: ${{ needs.policy.outputs.source_sha }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22.22.0"
@@ -104,7 +103,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
       - name: Scan immutable commit history and validate redacted SARIF
         id: scan
-        run: node scripts/security-scan.mjs gitleaks "$RUNNER_TEMP/gitleaks" "$RUNNER_TEMP/gateway-gitleaks"
+        env:
+          GITLEAKS_SOURCE_SHA: ${{ needs.policy.outputs.source_sha }}
+        shell: bash
+        run: |
+          git cat-file -e "${GITLEAKS_SOURCE_SHA}^{commit}"
+          node scripts/security-scan.mjs gitleaks "$RUNNER_TEMP/gitleaks" "$RUNNER_TEMP/gateway-gitleaks"
       - name: Preserve validated redacted findings
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

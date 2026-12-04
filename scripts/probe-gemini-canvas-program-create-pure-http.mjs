@@ -6,6 +6,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveGeminiCanvasHostExportStorageStatePath } from "./gemini-canvas-runtime-paths.mjs";
 
+import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl, getSetCookieValues, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -39,10 +42,6 @@ async function readJson(filePath) {
 
 async function writeJson(filePath, value) {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
-async function writeText(filePath, value) {
-  await fs.writeFile(filePath, value, "utf8");
 }
 
 function normalizeString(value) {
@@ -171,19 +170,12 @@ function mergeSetCookie(session, setCookieValues) {
 }
 
 async function fetchText(url, options) {
-  const response = await fetch(url, options);
-  const text = await response.text();
-  const headers = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
+  const response = await fetchGeminiCanvasReplay(url, options);
   return {
     status: response.status,
-    ok: response.ok,
     url: response.url,
-    headers,
-    text,
-    setCookie: response.headers.getSetCookie ? response.headers.getSetCookie() : [],
+    text: await readDiagnosticText(response),
+    setCookie: getSetCookieValues(response),
   };
 }
 
@@ -306,8 +298,9 @@ async function main() {
   const scriptDir = path.dirname(fileURLToPath(import.meta.url));
   const repoRoot = path.resolve(scriptDir, "..");
   const shareId = normalizeString(args.shareId || process.env.GEMINI_CANVAS_SHARE_ID || "fe24c455a570");
-  const baseUrl = normalizeString(args.baseUrl || process.env.GEMINI_CANVAS_BASE_URL || "https://gemini.google.com");
-  const shareUrl = normalizeString(args.shareUrl || process.env.GEMINI_CANVAS_SHARE_URL || `${baseUrl}/share/${shareId}`);
+  const baseUrl = requireGeminiCanvasOrigin(args.baseUrl || process.env.GEMINI_CANVAS_BASE_URL || "https://gemini.google.com").origin;
+  if (!/^[a-zA-Z0-9_-]+$/.test(shareId)) throw new Error("Invalid Gemini Canvas share ID");
+  const shareUrl = requireGeminiCanvasOrigin(args.shareUrl || process.env.GEMINI_CANVAS_SHARE_URL || `${baseUrl}/share/${shareId}`).href;
   const runtimePath = path.resolve(
     repoRoot,
     args.runtime || resolveGeminiCanvasHostExportStorageStatePath(),
@@ -330,12 +323,9 @@ async function main() {
       "cookie": session.cookieHeader,
       "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
     },
-    redirect: "follow",
   });
   session = mergeSetCookie(session, shareResponse.setCookie);
-  await writeText(path.join(outDir, "share.html"), shareResponse.text);
   const bootstrap = parseBootstrapFromHtml(shareResponse.text, "zh-CN");
-  await writeJson(path.join(outDir, "bootstrap.json"), bootstrap);
 
   const reqid = 360000 + Math.floor(Math.random() * 100000);
   const requestUrl = buildUjx1BfUrl(baseUrl, shareId, bootstrap, reqid);
@@ -351,7 +341,6 @@ async function main() {
       authorization,
     ),
     body: requestBody,
-    redirect: "follow",
   });
 
   if (response.status === 400) {
@@ -370,28 +359,19 @@ async function main() {
           authorization,
         ),
         body: requestBody,
-        redirect: "follow",
       });
     }
   }
 
   session = mergeSetCookie(session, response.setCookie);
   await writeJson(path.join(outDir, "request.json"), {
-    url: requestUrl,
-    body: requestBody,
-    headers: buildBrowserLikeHeaders(
-      session,
-      origin,
-      shareUrl,
-      bootstrap.language || "zh-CN",
-      authorization,
-    ),
+    url: diagnosticUrl(requestUrl),
+    bodyLength: Buffer.byteLength(requestBody),
   });
-  await writeText(path.join(outDir, "response.body.txt"), response.text);
   await writeJson(path.join(outDir, "response.meta.json"), {
     status: response.status,
-    finalUrl: response.url,
-    headers: response.headers,
+    finalUrl: diagnosticUrl(response.url),
+    bodyLength: Buffer.byteLength(response.text),
   });
 
   const handle = deriveProgramHandle(response.text, baseUrl);
@@ -400,13 +380,12 @@ async function main() {
     mode: "create_canvas_app_pure_http",
     baseUrl,
     shareId,
-    shareUrl,
+    shareUrl: diagnosticUrl(shareUrl),
     runtimePath,
     outDir,
-    bootstrap,
-    requestUrl,
+    requestUrl: diagnosticUrl(requestUrl),
     status: response.status,
-    finalUrl: response.url,
+    finalUrl: diagnosticUrl(response.url),
     handle,
     note: "This probe only verifies share -> ujx1Bf -> concrete canvas app handle over pure HTTP. It does not invoke the later websocket execution lane.",
   };
@@ -415,6 +394,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(`${error?.stack || error}\n`);
+  process.stderr.write(`Gemini Canvas create probe failed (${error?.name || "Error"}).\n`);
   process.exitCode = 1;
 });

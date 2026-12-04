@@ -26,6 +26,31 @@ async function collectTextResponse(response) {
   };
 }
 
+// Diagnostics parse response text but never need to hold an unbounded decoded body.
+async function readDiagnosticText(response, maxBytes = 32 * 1024 * 1024) {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parts = [];
+  let bytes = 0;
+  let complete = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        complete = true;
+        return parts.join("") + decoder.decode();
+      }
+      bytes += value.byteLength;
+      if (bytes > maxBytes) throw new RangeError("Gemini diagnostic response exceeds the byte limit");
+      parts.push(decoder.decode(value, { stream: true }));
+    }
+  } finally {
+    if (!complete) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 async function collectBytesResponse(response) {
   const bytes = Buffer.from(await response.arrayBuffer());
   return {
@@ -55,19 +80,32 @@ function redactHeaders(headers) {
   const cloned = { ...(headers || {}) };
   for (const key of Object.keys(cloned)) {
     const lowered = key.toLowerCase();
-    if (["cookie", "authorization", "x-goog-api-key"].includes(lowered)) {
+    if (["cookie", "set-cookie", "authorization", "proxy-authorization", "x-goog-api-key", "location"].includes(lowered)) {
       cloned[key] = "<redacted>";
     }
   }
   return cloned;
 }
 
+function diagnosticUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol)) return null;
+    return url.origin + (url.pathname === "/" ? "" : url.pathname);
+  } catch {
+    return null;
+  }
+}
+
 export {
   responseHeadersToObject,
   getSetCookieValues,
   collectTextResponse,
+  readDiagnosticText,
   collectBytesResponse,
   tryParseJson,
   textPreview,
   redactHeaders,
+  diagnosticUrl,
 };

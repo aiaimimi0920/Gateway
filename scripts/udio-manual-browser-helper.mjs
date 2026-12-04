@@ -17,6 +17,7 @@ import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
+import { isHttpsAtDomain } from "./browser-provider-url.mjs";
 import { DEFAULT_TARGET_URL, normalizeString, normalizeTimeoutMs, parseBoolean } from "./udio-manual-browser/settings.mjs";
 import { resolveExecutablePath, resolveProfileSource, cloneBrowserProfile } from "./udio-manual-browser/profile.mjs";
 import { maybeReadJsonFile, writeJsonFile, writeStatus } from "./udio-manual-browser/persistence.mjs";
@@ -347,7 +348,7 @@ async function main() {
       }
 
       const activePage =
-        pages.find((entry) => entry.url()?.includes("udio.com")) ??
+        pages.find((entry) => isHttpsAtDomain(entry.url(), "udio.com")) ??
         pages[0];
       const status = await exportAuthSnapshot({
         context,

@@ -52,5 +52,5 @@ async fn execute_real_openai_request() {
     let req = make_request(ProtocolFamily::OpenAi, EndpointKind::ChatCompletions);
     let client = UpstreamClient::new(30);
     let result = client.execute(&payload, &req, "gpt-4o-mini", None).await;
-    assert!(result.is_ok(), "{result:?}");
+    assert!(result.is_ok(), "the authenticated OpenAI request failed");
 }

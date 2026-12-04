@@ -55,7 +55,7 @@ impl Store<'_> {
                     WHERE p.response_id=r.id AND p.revision=r.revision)))
             ORDER BY h.response_id LIMIT {PAGE}"
         );
-        run!(self, pool => sqlx::query_as::<_, Receipt>(&sql).bind(after).fetch_all(*pool).await)
+        run!(self, pool => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(sql)).bind(after).fetch_all(*pool).await)
     }
 
     async fn recover(&self, row: &Receipt) -> Result<bool, GatewayError> {

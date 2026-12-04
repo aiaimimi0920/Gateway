@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import test from "node:test";
 import { importTestableScript } from "./gemini-canvas-browser-pool.fixtures.mjs";
 import { serverCalls, serverHarness } from "./gemini-canvas-browser-pool.server-fixtures.mjs";
+import { JsonBodyTooLarge } from "../gemini-canvas-browser-pool-server.mjs";
 
 const app = await importTestableScript();
 
@@ -44,6 +45,14 @@ test("Server body reader preserves request error identity", async () => {
   const req = new EventEmitter(), failure = new Error("fixture request failed"), pending = app.readJsonBody(req);
   req.emit("error", failure);
   await assert.rejects(pending, (error) => error === failure);
+});
+
+test("Server body reader rejects excess bytes across chunks", async () => {
+  const req = new EventEmitter(), pending = app.readJsonBody(req, 3);
+  req.emit("data", Buffer.from("12"));
+  req.emit("data", Buffer.from("34"));
+  req.emit("end");
+  await assert.rejects(pending, JsonBodyTooLarge);
 });
 
 test("Server health shares HTTP/HTTPS handler and exposes only client summary", async (t) => {
@@ -116,14 +125,15 @@ for (const route of ["/invoke", "/fetch"]) {
       const h = serverHarness(t, app, { failureAt: failure === "invoke" ? "invoke" : undefined });
       await h.start();
       const response = await h.request("POST", route, failure === "parse" ? "{" : "{}", "http", failure === "request" ? h.failure : null);
-      assert.equal(response.status, 500);
+      assert.equal(response.status, failure === "parse" ? 400 : 500);
       assert.deepEqual(Object.keys(response.body).sort(), ["error", "ok"]);
       assert.equal(response.body.ok, false);
       assert.deepEqual(Object.keys(response.body.error).sort(), ["code", "message", "status"]);
-      assert.equal(response.body.error.code, "gemini_canvas_browser_pool_server_error");
-      assert.equal(response.body.error.status, 500);
+      assert.equal(response.body.error.code, failure === "parse"
+        ? "gemini_canvas_browser_pool_invalid_json" : "gemini_canvas_browser_pool_server_error");
+      assert.equal(response.body.error.status, response.status);
       if (failure === "parse") assert.match(response.body.error.message, /JSON/);
-      else assert.equal(response.body.error.message, h.failure.message);
+      else assert.equal(response.body.error.message, "Browser pool request failed.");
       assert.equal(serverCalls(h, "invoke").length, failure === "invoke" ? 1 : 0);
     });
   }

@@ -235,7 +235,7 @@ pub(super) fn policy_view_from_row(row: CredentialStockPolicyRow) -> CredentialS
 }
 
 fn push_optional_text_filter(
-    builder: &mut QueryBuilder<'_, Postgres>,
+    builder: &mut QueryBuilder<Postgres>,
     column_name: &'static str,
     value: Option<&str>,
 ) {

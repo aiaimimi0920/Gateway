@@ -263,7 +263,7 @@ impl Store<'_> {
         }
         tx.close_hold(&row.id).await?;
         let sql = format!("UPDATE gateway_sap_response_receipts SET settled = 1, revision = revision + 1 WHERE id = $1 RETURNING {COLUMNS}");
-        let settled = sql!(&mut tx, conn => sqlx::query_as::<_, Receipt>(&sql)
+        let settled = sql!(&mut tx, conn => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(sql))
             .bind(&row.id).fetch_one(&mut **conn).await)?;
         tx.cleanup_local().await?;
         tx.commit().await?;
@@ -278,7 +278,7 @@ impl Ledger<'_> {
     ) -> Result<Receipt, GatewayError> {
         let sql = format!("SELECT {COLUMNS} FROM gateway_sap_response_receipts WHERE id = $1 AND owner_tag = $2 AND binding_tag = $3{}",
             if matches!(self, Self::Hosted(_)) { " FOR UPDATE" } else { "" });
-        sql!(self, conn => sqlx::query_as::<_, Receipt>(&sql)
+        sql!(self, conn => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(sql))
             .bind(&receipt.id).bind(&receipt.owner_tag).bind(&receipt.binding_tag)
             .fetch_optional(&mut **conn).await)?
         .ok_or_else(conflict)

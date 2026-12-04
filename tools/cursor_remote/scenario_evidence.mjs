@@ -40,19 +40,58 @@ export function scenarioEvidence(events, scenario) {
     errors: events.filter((e) => e.type === "error" || e.type === "turn.failed").map((e) => e.type) };
 }
 
-export function fixtureEvidence(workspace, expectedFiles) {
-  const real = path.resolve(workspace), parent = fs.lstatSync(real);
-  if (parent.isSymbolicLink() || fs.realpathSync(real).toLowerCase() !== real.toLowerCase()) {
+function samePath(left, right) {
+  return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
+}
+
+function assertWorkspace(workspace) {
+  if (!fs.lstatSync(workspace).isDirectory() || !samePath(fs.realpathSync(workspace), workspace)) {
     throw new Error("fixture_workspace_changed");
   }
+}
+
+export function readFixtureBytes(workspace, name, maxBytes) {
+  const root = path.resolve(workspace);
+  if (!/^[\w.-]+$/.test(name) || name === "." || name === "..") throw new Error("unsafe_fixture_name");
+  assertWorkspace(root);
+  const file = path.join(root, name);
+  const before = fs.lstatSync(file, { bigint: true });
+  if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(maxBytes)) {
+    throw new Error("fixture_file_changed");
+  }
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || opened.nlink !== 1n || opened.size !== before.size ||
+        opened.dev !== before.dev || opened.ino !== before.ino || !samePath(fs.realpathSync(file), file)) {
+      throw new Error("fixture_file_changed");
+    }
+    // Statistics are not an allocation or EOF guarantee. Read through the checked descriptor only.
+    const data = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    while (length < data.length) {
+      const count = fs.readSync(fd, data, length, data.length - length, null);
+      if (count === 0) break;
+      length += count;
+    }
+    const after = fs.fstatSync(fd, { bigint: true });
+    if (BigInt(length) !== opened.size || after.mtimeNs !== opened.mtimeNs || after.ctimeNs !== opened.ctimeNs) {
+      throw new Error("fixture_file_changed");
+    }
+    return data.subarray(0, length);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+export function fixtureEvidence(workspace, expectedFiles) {
+  const real = path.resolve(workspace);
+  assertWorkspace(real);
   const names = fs.readdirSync(real).filter((name) => name !== "home").sort();
   const files = {};
   for (const [name, expected] of Object.entries(expectedFiles)) {
-    if (path.basename(name) !== name) throw new Error("unsafe_fixture_name");
-    const file = path.join(real, name), info = fs.lstatSync(file);
-    if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > 32768 ||
-        fs.realpathSync(file).toLowerCase() !== file.toLowerCase()) throw new Error("fixture_file_changed");
-    const bytes = fs.readFileSync(file);
+    const bytes = readFixtureBytes(real, name, 32_768);
     files[name] = { sha256: sha256(bytes), exact: bytes.equals(Buffer.from(expected, "utf8")) };
   }
   return { files, onlyExpectedFiles: isDeepStrictEqual(names, Object.keys(expectedFiles).sort()),

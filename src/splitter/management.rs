@@ -118,12 +118,30 @@ pub(super) async fn splitter_reload(
     headers: HeaderMap,
     Json(request): Json<ReloadSplitterRequest>,
 ) -> impl IntoResponse {
-    if let Err(response) = assert_splitter_management_access(&manager, &headers) {
-        return response;
+    if let Err(error) = authorize_internal_request(
+        InternalAccessSurface::Management,
+        manager.management_token(),
+        false,
+        None,
+        &headers,
+    ) {
+        return error.into_response();
     }
+    let executable = match select_worker_executable(
+        request.executable_path.as_deref(),
+        manager
+            .inner
+            .config
+            .splitter_worker_executable_path
+            .as_deref(),
+        &manager.inner.allowed_worker_executables,
+    ) {
+        Ok(path) => path,
+        Err(error) => return error.into_response(),
+    };
     manager.reconcile_worker_processes().await;
 
-    match manager.reload_worker(request).await {
+    match manager.reload_worker(request, executable).await {
         Ok(payload) => (StatusCode::ACCEPTED, Json(payload)).into_response(),
         Err(error) => (
             StatusCode::BAD_GATEWAY,
@@ -136,6 +154,29 @@ pub(super) async fn splitter_reload(
         )
             .into_response(),
     }
+}
+
+pub(super) fn select_worker_executable(
+    requested: Option<&str>,
+    startup_path: Option<&str>,
+    candidates: &[String],
+) -> Result<Option<String>, crate::error::GatewayError> {
+    let Some(requested) = requested else {
+        return Ok(None);
+    };
+    // Return the local configuration value, never the request body value.
+    startup_path
+        .into_iter()
+        .filter(|path| std::path::Path::new(path).is_absolute())
+        .chain(candidates.iter().map(String::as_str))
+        .find(|path| *path == requested)
+        .map(|path| Some(path.to_owned()))
+        .ok_or_else(|| {
+            crate::error::GatewayError::bad_request(
+                "The requested worker executable is not registered in the splitter configuration",
+            )
+            .with_code("gateway_splitter_worker_executable_not_registered")
+        })
 }
 
 fn assert_splitter_management_access(

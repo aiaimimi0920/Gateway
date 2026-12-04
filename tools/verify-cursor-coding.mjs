@@ -8,6 +8,7 @@ import { codingClient } from "./cursor_remote/coding_client.mjs";
 import { developmentCommands } from "./cursor_remote/coding_evidence.mjs";
 import { originalSource, expectedSource, expectedTests, verifyTests } from "./cursor_remote/coding_fixture.mjs";
 import { exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { readFixtureBytes } from "./cursor_remote/scenario_evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (key) => process.argv[process.argv.indexOf(key) + 1];
@@ -43,14 +44,7 @@ async function api(endpoint, body) {
   return response.json();
 }
 const route = async () => exactRoute((await api("/v1/internal/gateway/console/route-config")).routeConfig, provider, credential);
-function regular(file) {
-  const full = path.join(workspace, file), info = fs.lstatSync(full);
-  const parent = fs.lstatSync(workspace);
-  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > 4096 ||
-      parent.isSymbolicLink() || fs.realpathSync(full).toLowerCase() !== full.toLowerCase() ||
-      fs.realpathSync(workspace).toLowerCase() !== workspace.toLowerCase()) throw new Error("fixture_path_changed");
-  return fs.readFileSync(full);
-}
+const regular = (file) => readFixtureBytes(workspace, file, 4096);
 const hash = (file) => createHash("sha256").update(regular(file)).digest("hex");
 try {
   result.before = await route();

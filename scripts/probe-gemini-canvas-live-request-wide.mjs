@@ -9,6 +9,8 @@ import { chromium } from "playwright-core";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { resolveGeminiCanvasLiveProbeUserDataDir } from "./gemini-canvas-runtime-paths.mjs";
+import { isGoogleCredentialUrl, tryWebUrl } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl } from "./gemini-canvas-browserless-response.mjs";
 
 const WINDOWS_BROWSER_PATHS = [
   process.env.GEMINI_CANVAS_BROWSER_EXECUTABLE_PATH,
@@ -64,33 +66,16 @@ const context = await chromium.launchPersistentContext(userDataDir, {
 const page = context.pages()[0] ?? (await context.newPage());
 
 const shouldTrack = (request) => {
-  const url = request.url();
+  const url = tryWebUrl(request.url());
   const method = request.method().toUpperCase();
-  const lowered = url.toLowerCase();
-  if (!["POST", "PUT", "PATCH"].includes(method)) return false;
-  return (
-    lowered.includes("gemini.google.com") ||
-    lowered.includes("googleapis.com") ||
-    lowered.includes("clients6.google.com") ||
-    lowered.includes("google.com")
-  );
+  return ["POST", "PUT", "PATCH"].includes(method) && url && isGoogleCredentialUrl(url);
 };
 
-const sanitizeHeaders = (headers) =>
-  Object.fromEntries(
-    Object.entries(headers).filter(([key]) =>
-      [
-        "authorization",
-        "content-type",
-        "origin",
-        "referer",
-        "x-origin",
-        "x-goog-authuser",
-        "x-goog-api-key",
-        "x-goog-api-client",
-      ].includes(key.toLowerCase()),
-    ),
-  );
+const isGenerationPath = (url) => /generate|image|upload|stream/i.test(tryWebUrl(url)?.pathname ?? "");
+const remember = (item) => {
+  if (interesting.length === 200) interesting.shift();
+  interesting.push(item);
+};
 
 page.on("request", (request) => {
   if (!shouldTrack(request)) return;
@@ -98,54 +83,26 @@ page.on("request", (request) => {
     stage: "request",
     method: request.method(),
     resourceType: request.resourceType(),
-    url: request.url(),
-    headers: sanitizeHeaders(request.headers()),
-    postData: request.postData() ?? null,
+    url: diagnosticUrl(request.url()),
   };
-  interesting.push(item);
-  if (
-    item.url.toLowerCase().includes("generate") ||
-    item.url.toLowerCase().includes("image") ||
-    item.url.toLowerCase().includes("upload") ||
-    item.url.toLowerCase().includes("stream")
-  ) {
+  remember(item);
+  if (isGenerationPath(request.url())) {
     finish({ trigger: item });
   }
 });
 
-page.on("response", async (response) => {
+page.on("response", (response) => {
   const request = response.request();
   if (!shouldTrack(request)) return;
   const item = {
     stage: "response",
     method: request.method(),
     resourceType: request.resourceType(),
-    url: response.url(),
+    url: diagnosticUrl(response.url()),
     status: response.status(),
-    headers: sanitizeHeaders(request.headers()),
-    responseHeaders: Object.fromEntries(
-      Object.entries(response.headers()).filter(([key]) =>
-        ["content-type", "location"].includes(key.toLowerCase()),
-      ),
-    ),
-    bodyText: null,
   };
-  if (
-    item.url.toLowerCase().includes("generate") ||
-    item.url.toLowerCase().includes("image") ||
-    item.url.toLowerCase().includes("upload") ||
-    item.url.toLowerCase().includes("stream")
-  ) {
-    try {
-      item.bodyText = await response.text();
-    } catch {
-      item.bodyText = null;
-    }
-    interesting.push(item);
-    finish({ trigger: item });
-  } else {
-    interesting.push(item);
-  }
+  remember(item);
+  if (isGenerationPath(response.url())) finish({ trigger: item });
 });
 
 await page.goto("https://gemini.google.com/app/35b8e4b04edec786", {
@@ -166,7 +123,7 @@ console.log(
       ok: true,
       runtimeStateObjectKey: relativeKey,
       absolutePath: userDataDir,
-      currentUrl: page.url(),
+      currentUrl: diagnosticUrl(page.url()),
       result,
       interesting,
       note: "Focused wide Gemini web probe only.",

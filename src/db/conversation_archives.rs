@@ -249,7 +249,7 @@ pub async fn export_conversation_archives(
 }
 
 fn push_archive_filters(
-    builder: &mut QueryBuilder<'_, Postgres>,
+    builder: &mut QueryBuilder<Postgres>,
     filters: &ConversationArchiveFilters,
 ) -> Result<(), GatewayError> {
     push_optional_text_filter(builder, "project_id", filters.project_id.as_deref());
@@ -303,7 +303,7 @@ fn push_archive_filters(
 }
 
 fn push_optional_text_filter(
-    builder: &mut QueryBuilder<'_, Postgres>,
+    builder: &mut QueryBuilder<Postgres>,
     column_name: &'static str,
     value: Option<&str>,
 ) {

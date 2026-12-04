@@ -389,7 +389,7 @@ test("connected browser bootstrap executes the real client through authenticate 
     send(data) { app.handleConnectedClientMessage("vm-client", data); }
     close() { this.readyState = 3; app.cleanupConnectedClient("vm-client"); this.emit("close"); }
   }
-  const sandbox = vm.createContext({ window: {}, WebSocket: Socket, AbortController, Error, console: { info() {} }, fetch: async (url, init) => {
+  const sandbox = vm.createContext({ window: {}, WebSocket: Socket, AbortController, URL, Error, console: { info() {} }, fetch: async (url, init) => {
     requests.push({ url, init });
     if (url.includes("failure")) throw Object.assign(new Error("synthetic abort"), { name: "AbortError" });
     return { status: 201, headers: new Map([["x-synthetic", "yes"]]), text: async () => "synthetic response" };
@@ -407,9 +407,15 @@ test("connected browser bootstrap executes the real client through authenticate 
   assert.deepEqual(result, { status: 201, headers: { "x-synthetic": "yes" }, bodyText: "synthetic response" });
   assert.equal(requests[0].url, "https://generativelanguage.googleapis.com/v1beta/synthetic");
   assert.equal(requests[0].init.method, "POST");
+  assert.equal(requests[0].init.redirect, "error");
   assert.deepEqual(plain(requests[0].init.headers), { Authorization: "synthetic" });
   assert.equal(requests[0].init.body, "payload");
-  await assert.rejects(app.dispatchConnectedProxyRequest({ url: "https://fixture.invalid/failure" }), { status: 499, code: "gemini_canvas_connected_client_error", bodyText: "synthetic abort" });
+  await assert.rejects(app.dispatchConnectedProxyRequest({ url: "https://generativelanguage.googleapis.com/failure" }), { status: 499, code: "gemini_canvas_connected_client_error", bodyText: "synthetic abort" });
+  await assert.rejects(app.dispatchConnectedProxyRequest({ url: "https://fixture.invalid/" }), {
+    code: "gemini_canvas_connected_client_error",
+    bodyText: "Gemini Canvas connected client requires an approved Google HTTPS endpoint.",
+  });
+  assert.equal(requests.length, 2);
   assert.equal(outgoing[0].authorized, true);
   assert.equal(client.pending.size, 0);
   assert.equal(f.timers.size, 0);

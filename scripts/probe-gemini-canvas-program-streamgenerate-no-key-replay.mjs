@@ -24,6 +24,9 @@ const GEMINI_CANVAS_TEXT_BOOTSTRAP_MODEL_HEADER =
   "[1,null,null,null,\"fbb127bbb056c959\",null,null,null,[4],null,null,null,null,null,1]";
 const GEMINI_CANVAS_TEXT_PREFLIGHT_MODEL_HEADER_2 = "[0]";
 
+import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -54,10 +57,6 @@ async function readJson(filePath) {
 
 async function writeJson(filePath, value) {
   await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
-async function writeText(filePath, value) {
-  await fs.writeFile(filePath, value, "utf8");
 }
 
 function normalizeString(value) {
@@ -270,40 +269,43 @@ function selectPreludeRequests(captureJson, streamRequest, requestedLabels) {
 }
 
 async function replaySingleRequest(requestCapture, session, defaultOrigin, defaultReferer, authUser, timeoutMs) {
-  const referer = normalizeString(requestCapture?.headers?.referer) ?? defaultReferer;
-  const isBatchedPrelude = String(requestCapture?.url || "").includes("/data/batchexecute?");
+  const requestUrl = requireGeminiCanvasOrigin(requestCapture.url);
+  const referer = diagnosticUrl(requireGeminiCanvasOrigin(normalizeString(requestCapture?.headers?.referer) ?? defaultReferer).href);
+  const isBatchedPrelude = requestUrl.pathname.endsWith("/data/batchexecute");
   const headers = isBatchedPrelude
     ? buildPreludeBatchedHeaders(session, referer)
     : buildRequestHeaders(session, defaultOrigin, referer, authUser);
-  const response = await fetch(requestCapture.url, {
-    method: requestCapture.method || "POST",
+  const response = await fetchGeminiCanvasReplay(requestUrl.href, {
+    method: "POST",
     headers,
     body: requestCapture.bodyText,
-    redirect: "manual",
     signal: AbortSignal.timeout(timeoutMs),
   });
-  const bodyText = await response.text();
+  const bodyText = await readDiagnosticText(response);
   const setCookieValues = collectSetCookieValues(response.headers);
   return {
-    label: requestCapture.label ?? null,
-    rpcId: requestCapture.rpcId ?? null,
-    sourcePath: requestCapture.sourcePath ?? null,
-    requestUrl: requestCapture.url,
+    requestUrl: diagnosticUrl(requestUrl.href),
     referer,
     status: response.status,
-    statusText: response.statusText,
-    finalUrl: response.url,
+    finalUrl: diagnosticUrl(response.url),
     setCookieCount: setCookieValues.length,
-    bodyPreview: bodyText.slice(0, 320),
     bodyLength: bodyText.length,
     setCookieValues,
   };
 }
 
-function timeout(ms, label) {
-  return new Promise((_, reject) => {
-    setTimeout(() => reject(new Error(label)), ms);
-  });
+async function readWithIdleTimeout(reader, ms) {
+  let timer;
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("stream_idle_timeout")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function bodyContainsMusicAcceptedProgress(text) {
@@ -330,16 +332,19 @@ async function collectStreamBody(response, timeoutMs) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let chunkCount = 0;
+  let bytes = 0;
   let bodyText = "";
   let endReason = "done";
   try {
     while (true) {
-      const readResult = await Promise.race([
-        reader.read(),
-        timeout(Math.min(timeoutMs, 20000), "stream_idle_timeout"),
-      ]);
+      const readResult = await readWithIdleTimeout(reader, Math.min(timeoutMs, 20000));
       if (readResult.done) {
         endReason = "done";
+        break;
+      }
+      bytes += readResult.value.byteLength;
+      if (bytes > 32 * 1024 * 1024) {
+        endReason = "body_byte_cap";
         break;
       }
       chunkCount += 1;
@@ -361,12 +366,14 @@ async function collectStreamBody(response, timeoutMs) {
       }
     }
   } catch (error) {
-    endReason = error instanceof Error ? error.message : String(error);
+    endReason = error?.message === "stream_idle_timeout" ? "stream_idle_timeout" : "stream_read_failed";
   }
   try {
     await reader.cancel();
   } catch {
     // ignore
+  } finally {
+    reader.releaseLock();
   }
   bodyText += decoder.decode();
   return {
@@ -407,12 +414,13 @@ async function main() {
   }
   const result = captureJson.result || captureJson;
   const origin = "https://gemini.google.com";
-  const referer =
+  const referer = diagnosticUrl(requireGeminiCanvasOrigin(
     normalizeString(args.referer) ??
     normalizeString(result.finalUrl) ??
-    `${origin}/app`;
+    `${origin}/app`).href);
   const authUser = normalizeString(args.authUser) ?? "0";
-  const session = buildSessionFromStorageState(storageState, streamRequest.url);
+  const streamUrl = requireGeminiCanvasOrigin(streamRequest.url).href;
+  const session = buildSessionFromStorageState(storageState, streamUrl);
   const cookieJar = parseCookieHeader(session.cookieHeader);
   const requestedPreludeLabels = String(args.preludeLabels || "")
     .split(",")
@@ -452,11 +460,10 @@ async function main() {
     authUser,
   );
 
-  const response = await fetch(streamRequest.url, {
+  const response = await fetchGeminiCanvasReplay(streamUrl, {
     method: "POST",
     headers,
     body: streamRequest.bodyText,
-    redirect: "manual",
     signal: AbortSignal.timeout(Math.max(30000, Number(args.timeoutMs || 45000))),
   });
   const collected = await collectStreamBody(
@@ -467,9 +474,8 @@ async function main() {
   const summary = {
     ok: response.ok,
     status: response.status,
-    statusText: response.statusText,
-    finalUrl: response.url,
-    requestUrl: streamRequest.url,
+    finalUrl: diagnosticUrl(response.url),
+    requestUrl: diagnosticUrl(streamUrl),
     referer,
     authUser,
     preludeCount: preludeResults.length,
@@ -493,22 +499,18 @@ async function main() {
     containsMusicOpaqueToken26:
       collected.bodyText.includes('"26":"') ||
       collected.bodyText.includes('\\"26\\":\\"'),
-    responseHeaders: Object.fromEntries(response.headers.entries()),
   };
 
   await writeJson(path.join(outDir, "summary.json"), summary);
   await writeJson(path.join(outDir, "request.json"), {
-    url: streamRequest.url,
-    headers,
-    bodyText: streamRequest.bodyText,
+    url: diagnosticUrl(streamUrl),
+    bodyLength: Buffer.byteLength(streamRequest.bodyText),
   });
-  await writeText(path.join(outDir, "response.txt"), collected.bodyText);
 
   console.log(JSON.stringify(summary, null, 2));
 }
 
 main().catch((error) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(message);
+  console.error(`Gemini Canvas replay failed (${error?.name || "Error"}).`);
   process.exit(1);
 });

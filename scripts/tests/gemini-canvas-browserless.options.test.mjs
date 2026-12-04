@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import test from "node:test";
 import { importTestableProbe } from "./gemini-canvas-browserless.fixtures.mjs";
+import { diagnosticUrl } from "../gemini-canvas-browserless-response.mjs";
 
 const app = await importTestableProbe();
 async function invoke(args = {}, state = {}, handle = {}, missingStorage = false) {
@@ -11,7 +12,7 @@ async function invoke(args = {}, state = {}, handle = {}, missingStorage = false
   const fakeProcess = { argv: [], exitCode: 0, stdout: { write(text) { output.push(text); } } };
   const browserState = { ...state };
   const reply = async (context) => { contexts.push(context); return { ok: true, kind: "fixture", status: 200 }; };
-  const deps = { ...app, path, fileURLToPath, process: fakeProcess,
+  const deps = { ...app, path, fileURLToPath, diagnosticUrl, process: fakeProcess,
     parseArgs: () => ({ "browser-state": "fixture-browser.json", "out-dir": "fixture-output", ...args }),
     nowStamp: () => "fixture", fileExists: () => true,
     async readJson() { return browserState; },
@@ -79,6 +80,13 @@ test("browserless options prompt matching follows normalized material operation"
   assert.equal(changed.material.prompt, "A four second shot of a red cube slowly rotating on a white table.");
   assert.equal(changed.material.model, "veo-3.1-generate-preview");
   assert.equal(changed.material.aspectRatio, "16:9"); assert.equal(changed.material.durationSeconds, 4);
+});
+
+test("browserless diagnostic material leaves URL secrets only in the execution context", async () => {
+  const endpoint = "https://api.test/path?key=fixture-secret";
+  const r = await invoke({ "api-base-url": endpoint, prompt: "fixed" });
+  assert.equal(r.context.apiBaseUrl, endpoint);
+  assert.equal(r.material.apiBaseUrl, "https://api.test/path");
 });
 
 test("browserless options defaults retain referer locale and runtime prompt generation", async () => {

@@ -13,7 +13,7 @@ use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 const MAX_AUDIT_OFFSET: usize = 1_000_000;
 
 fn push_audit_filters(
-    query: &mut QueryBuilder<'_, Sqlite>,
+    query: &mut QueryBuilder<Sqlite>,
     filters: &RequestAuditFilters,
     from: Option<OffsetDateTime>,
     to: Option<OffsetDateTime>,

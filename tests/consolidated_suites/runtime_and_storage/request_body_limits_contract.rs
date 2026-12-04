@@ -25,6 +25,7 @@ async fn verify_limits(global_limit: usize, responses_limit: usize) {
     let config = &mut Arc::get_mut(&mut fixture.state).unwrap().config;
     config.max_request_body_bytes = global_limit;
     config.max_body_responses_bytes = responses_limit;
+    config.gateway_management_token = Some("fixture-body-limit-token".into());
     let app = build_router(Arc::clone(&fixture.state));
     for path in [
         "/v1/responses",
@@ -67,7 +68,19 @@ async fn verify_limits(global_limit: usize, responses_limit: usize) {
             }
         }
     }
-    // A route-local extractor limit must override the global extractor setting.
+    // The local cap applies even to streaming requests, after management authorization.
+    let prune = "/v1/internal/gateway/credential-pool-automation/providers/fixture/prune/apply";
+    let unauthenticated = app
+        .clone()
+        .oneshot(
+            Request::post(prune)
+                .body(Body::from(" ".repeat(65537)))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauthenticated.status().as_u16(), 401);
+    unauthenticated.into_body().collect().await.unwrap();
     for streamed in [false, true] {
         let payload = " ".repeat(65537);
         let body = if streamed {
@@ -77,10 +90,9 @@ async fn verify_limits(global_limit: usize, responses_limit: usize) {
         } else {
             Body::from(payload)
         };
-        let mut request = Request::post(
-            "/v1/internal/gateway/credential-pool-automation/providers/fixture/prune/apply",
-        )
-        .header("content-type", "application/json");
+        let mut request = Request::post(prune)
+            .header("x-management-token", "fixture-body-limit-token")
+            .header("content-type", "application/json");
         if !streamed {
             request = request.header("content-length", 65537);
         }

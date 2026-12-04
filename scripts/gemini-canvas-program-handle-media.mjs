@@ -1,3 +1,5 @@
+import { isGeminiMediaHostUrl } from "./gemini-canvas-google-url.mjs";
+
 export function createProgramHandleMediaOwner({ normalizeString }) {
   function inferMimeTypeFromUrl(url, fallback) {
     const lowered = String(url || "").toLowerCase();
@@ -82,7 +84,7 @@ export function createProgramHandleMediaOwner({ normalizeString }) {
       score += 24;
     }
     if (
-      /googlevideo\.com|gvt1\.com|contribution\.usercontent\.google\.com|googleusercontent\.com/i.test(url)
+      isGeminiMediaHostUrl(url)
     ) {
       score += 45;
     }

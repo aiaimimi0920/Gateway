@@ -32,7 +32,7 @@ pub fn pinned_date(seed: &str, session: &str) -> String {
             pins.remove(&oldest);
         }
     }
-    let date = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let date = jiff::Zoned::now().date().to_string();
     pins.insert(key, (date.clone(), now));
     date
 }

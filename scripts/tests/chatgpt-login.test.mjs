@@ -12,7 +12,7 @@ test("page state executes its browser callback with bounded returned previews", 
     querySelectorAll: () => Array.from({ length: 20 }, () => ({ innerText: "button", getAttribute: () => "/auth/login_with" })),
   };
   const result = await collectPageState({ evaluate: async (callback) => vm.runInNewContext(`(${callback})()`, {
-    document, location: { href: "https://chatgpt.com/" },
+    document, URL, location: { href: "https://chatgpt.com/" },
   }) });
   assert.equal(result.bodyText.length, 400);
   assert.equal(result.buttonTexts.length, 12);
@@ -26,6 +26,18 @@ test("page classifiers retain existing recovery and verification markers", () =>
   assert.equal(pageStateRequiresEmailVerification({ bodyText: "Check your inbox" }), true);
   assert.equal(pageStateRequiresAuthRecovery({ href: "https://chatgpt.com/" }), false);
   assert.equal(safePageUrl({ url: () => { throw new Error("closed fixture"); } }), "");
+});
+
+test("page state only reports ChatGPT and OpenAI auth links from approved origins", async () => {
+  const links = ["/auth/login_with", "https://auth.openai.com/log-in", "https://fixture.invalid/auth/login_with"];
+  const document = {
+    querySelector: () => null,
+    querySelectorAll: (selector) => selector === "a[href]" ? links.map((href) => ({ getAttribute: () => href })) : [],
+  };
+  const result = await collectPageState({ evaluate: async (callback) => vm.runInNewContext(`(${callback})()`, {
+    document, URL, location: { href: "https://chatgpt.com/" },
+  }) });
+  assert.deepEqual(Array.from(result.authLinks), links.slice(0, 2));
 });
 
 test("account login rejects missing seed before accessing the page", async () => {
