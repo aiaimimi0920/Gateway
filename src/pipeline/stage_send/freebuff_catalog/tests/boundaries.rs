@@ -49,12 +49,20 @@ async fn freebuff_public_chat_concurrent_approvals_cannot_reuse_first_claim() {
     host.seed_device(&peer).await;
     let grant = host.grant().await;
     let first = host.public(request());
+    // Let the first preflight release its short recovery lock before opening
+    // the second approval. The paid admission, not preflight, is the race here.
+    let first_view = host.pending(&grant, &first).await;
     let second = host.public(request());
-    let views = tokio::time::timeout(Duration::from_secs(3), async {
+    let second_view = tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let rows = host.list(&grant).await;
-            if rows.as_array().unwrap().len() == 2 {
-                break rows;
+            if let Some(view) = rows
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["pendingId"] != first_view["pendingId"])
+            {
+                break view.clone();
             }
             assert!(!first.is_finished() && !second.is_finished());
             tokio::time::sleep(Duration::from_millis(5)).await;
@@ -62,13 +70,18 @@ async fn freebuff_public_chat_concurrent_approvals_cannot_reuse_first_claim() {
     })
     .await
     .unwrap();
-    for view in views.as_array().unwrap() {
-        assert_eq!(host.decision(&grant, view, "approve").await, 200);
-    }
-    let (a, b) = tokio::join!(first, second);
-    let mut statuses = [a.unwrap().0, b.unwrap().0];
-    statuses.sort();
-    assert_eq!(statuses, [200, 409]);
+    let in_flight = peer.pause("/api/v1/freebuff/session/admission", 1);
+    assert_eq!(host.decision(&grant, &first_view, "approve").await, 200);
+    in_flight.reached().await;
+    assert_eq!(host.decision(&grant, &second_view, "approve").await, 200);
+    let (status, error) = tokio::time::timeout(Duration::from_secs(3), second)
+        .await
+        .expect("second approval must not wait for or reuse the first purchase")
+        .unwrap();
+    assert_eq!(status, 409);
+    assert_eq!(error["error"]["code"], "freebuff_session_claim_busy");
+    in_flight.resume();
+    assert_eq!(first.await.unwrap().0, 200);
     assert_eq!(peer.calls("/api/v1/freebuff/session/admission"), 1);
     assert_eq!(peer.calls("/api/v1/chat/completions"), 1);
     assert_eq!(claims(&host).await, 1);
