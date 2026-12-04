@@ -37,14 +37,17 @@ mod tests {
         .to_vec()
     }
 
+    fn absolute_object_root() -> &'static Path {
+        #[cfg(windows)]
+        let path = "C:/credential-owner/objects";
+        #[cfg(not(windows))]
+        let path = "/credential-owner/objects";
+        Path::new(path)
+    }
+
     #[test]
     fn explicit_local_object_root_preserves_only_object_overrides() {
-        let result = defaults(
-            values(),
-            true,
-            Some("local"),
-            Some(Path::new("C:/credential-owner/objects")),
-        );
+        let result = defaults(values(), true, Some("local"), Some(absolute_object_root()));
         assert_eq!(result.len(), 3);
         assert!(result.iter().all(|(key, _)| key.starts_with("GATEWAY_")));
         assert_eq!(result[1].0, "GATEWAY_ROUTES_FILE");
@@ -53,17 +56,9 @@ mod tests {
     #[test]
     fn defaults_stay_isolated_without_a_complete_explicit_selection() {
         for (explicit, driver, root) in [
-            (
-                false,
-                Some("local"),
-                Some(Path::new("C:/credential-owner/objects")),
-            ),
-            (true, None, Some(Path::new("C:/credential-owner/objects"))),
-            (
-                true,
-                Some("s3-compatible"),
-                Some(Path::new("C:/credential-owner/objects")),
-            ),
+            (false, Some("local"), Some(absolute_object_root())),
+            (true, None, Some(absolute_object_root())),
+            (true, Some("s3-compatible"), Some(absolute_object_root())),
             (true, Some("local"), Some(Path::new("relative/objects"))),
             (true, Some("local"), None),
         ] {
