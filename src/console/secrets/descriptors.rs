@@ -3,9 +3,17 @@
 use super::classification::is_sensitive_key;
 use super::SecretDescriptor;
 use crate::console::document::encode_pointer_segment;
+use ring::{hmac, rand::SystemRandom};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::collections::{HashMap, VecDeque};
+use std::sync::LazyLock;
+
+// Only the console's live draft rebase needs equality, not a durable/public digest.
+// A restart or another replica yields a non-match, so rebase asks the operator to reload.
+static FINGERPRINT_KEY: LazyLock<hmac::Key> = LazyLock::new(|| {
+    hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+        .expect("OS randomness for route secret fingerprints")
+});
 
 pub(super) fn redact_string_map(
     map: &mut HashMap<String, String>,
@@ -124,10 +132,9 @@ fn push_value_descriptor(
 }
 
 fn fingerprint_value(value: &Value) -> String {
-    let encoded = serde_json::to_vec(value).unwrap_or_default();
-    let mut hasher = Sha256::new();
-    hasher.update(encoded);
-    format!("sha256:{}", &hex::encode(hasher.finalize())[..12])
+    let encoded = serde_json::to_vec(value).expect("JSON value serializes");
+    let tag = hmac::sign(&FINGERPRINT_KEY, &encoded);
+    format!("hmac1:{}", hex::encode(&tag.as_ref()[..12]))
 }
 
 fn preview_value(value: &Value) -> Option<String> {
@@ -153,4 +160,21 @@ fn preview_value(value: &Value) -> Option<String> {
     }
     let suffix: String = suffix.into_iter().collect();
     Some(format!("{prefix}***{suffix}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn redacted_descriptors_compare_same_process_values_without_exposing_a_plain_digest() {
+        let before = Value::String("abc-fixture-before-xyz".into());
+        let after = Value::String("abc-fixture-after-xyz".into());
+        assert_eq!(preview_value(&before), preview_value(&after));
+        let fingerprint = fingerprint_value(&before);
+        assert!(fingerprint.starts_with("hmac1:"));
+        assert_eq!(fingerprint.len(), "hmac1:".len() + 24);
+        assert_eq!(fingerprint, fingerprint_value(&before));
+        assert_ne!(fingerprint, fingerprint_value(&after));
+    }
 }

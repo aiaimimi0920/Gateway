@@ -8,13 +8,33 @@
 - `docker.yml`: verified container images and optional GHCR publication;
 - `release-tag.yml`: tagged Windows and Docker deployment bundles.
 
-CodeQL remains a separate source-analysis workflow.
+CodeQL remains a separate source-analysis workflow. Each language queues
+independently, so a long Rust analysis does not delay a newer Actions or
+JavaScript/TypeScript upload.
+
+Redacted console route documents keep discovery fingerprints private. On edits,
+the Gateway restores unchanged discovery evidence only for the same provider and
+account; submitting new evidence with a binding requires a Secret Grant.
+Secret descriptors expose an opaque, process-keyed comparison for draft rebasing,
+not a plain digest. A process restart or a different replica can require a reload
+before rebasing; it cannot silently assume a secret remained unchanged.
 
 ---
 
 ## 2. Immutable Source Revision Handoff
 
-The caller supplies the event commit (or the requested tag for a manual tag release). The policy job resolves that ref once and exports `source_sha`. OSV reads locks at that commit; Gitleaks scans its history without loading the scanner script from the scanned revision. Only a successful reusable workflow with `findings_free == 'true'` permits publication. The Windows build also verifies that the resolved commit equals the event commit before checkout. Moving a branch or tag during scanning cannot silently change the published payload.
+Publication callers supply the event commit. The policy job exports it as
+`source_sha`; OSV reads locks at that commit, and Gitleaks scans its history
+without loading the scanner script from the scanned revision. Publication
+requires a successful reusable workflow with `findings_free == 'true'`.
+Windows candidate and tagged release builds verify that the scanned commit
+equals the event commit before checkout.
+
+For a manual tagged release, select the `Vx.y.z` tag as the workflow ref,
+not a branch plus a separate tag input. Tagged releases check that the event
+commit is on `main`'s history before scanning or checking out candidate code.
+The publisher resolves the tag again and refuses to publish if it no longer
+points to the scanned commit.
 
 Caller security jobs grant only `actions: read`, `contents: read`, `pull-requests: read`, and `security-events: write`; they never inherit publishing credentials. Separate concurrency groups prevent standalone, Windows, and Docker security runs from cancelling each other.
 
@@ -29,8 +49,18 @@ Caller security jobs grant only `actions: read`, `contents: read`, `pull-request
 
 **Scanner integrity rules**:
 - **OSV Scanner (`2.5.1`, SHA-256 verified)**: Scans committed Cargo and npm locks and the AI Studio proof's `go.mod`. It checks all Go module findings without requiring the native proof toolchain, and validates that its JSON and SARIF reports agree. `crates/gateway-sqlx/Cargo.toml` is an internal path dependency covered by the root lock.
+- **OSV dashboard owner**: Standalone `security.yml` publishes the OSV analysis
+  for its event commit to GitHub Code Scanning. Build and release workflows
+  still scan the exact candidate, preserve validated artifacts, and fail
+  strict gates on findings. They do not upload duplicate Code Scanning analyses:
+  GitHub otherwise labels an expected release refusal as a scanner error.
 - **Gitleaks (`8.24.3`, SHA-256 verified)**: Uses `--exit-code=2` for findings vs `1` for scanner errors; uploaded SARIF retains rule, commit, and file location while redacting secret snippets and author metadata.
 - **Desktop GTK**: Tauri 2.13 resolves GTK bindings to the newer `glib` line and removes `proc-macro-error` from the desktop lock. Keep these dependencies under the same complete, unsuppressed scan.
+- **Desktop `chrono` (`RUSTSEC-2026-0543`)**: The Tauri lock records it as
+  an optional `serde_with` dependency, but the desktop build does not enable
+  it. Verify with `cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features --target all -i chrono`.
+  This is an unmaintained-package advisory with no patched version. Keep full
+  lockfile coverage until the upstream dependency can be removed or replaced.
 
 ---
 
