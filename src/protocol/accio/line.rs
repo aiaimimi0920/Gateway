@@ -19,6 +19,7 @@ pub use native::{accumulate_accio_stream, translate_accio_stream_with_error};
 pub use request::{inspect_prompt_cache_telemetry, pack_accio};
 use stream_decode::drain_parsed_events;
 pub(crate) use stream_decode::{parse_sse_line, ParsedEvent};
+use stream_translate::PendingToolCall;
 pub use stream_translate::{
     translate_accio_sse_to_openai, translate_accio_stream,
     translate_anthropic_like_stream_to_openai,
@@ -93,14 +94,6 @@ pub fn normalize_accio(_body: Value) -> Result<CanonicalRelayRequest, GatewayErr
     Err(GatewayError::bad_request(
         "Direct Accio format input not yet supported",
     ))
-}
-
-#[derive(Debug, Clone)]
-struct PendingToolCall {
-    id: String,
-    name: String,
-    arguments: String,
-    announced: bool,
 }
 
 fn value_to_string(value: &Value) -> Option<String> {
