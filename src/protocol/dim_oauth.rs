@@ -68,6 +68,8 @@ pub enum OAuthError {
 mod authorization_tests;
 #[cfg(test)]
 mod context_tests;
+#[cfg(all(test, feature = "line-dim-user-oauth"))]
+mod dim_model_routing_contract;
 #[cfg(test)]
 mod grant_tests;
 #[cfg(test)]

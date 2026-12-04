@@ -30,7 +30,8 @@ async fn sap_aicore_stored_http_does_not_capture_ordinary_native_responses() {
             }),
         );
         let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let document = json!({"providers":[{"id":"ordinary","preset":"openai","base_url":origin,
+        let document = json!({"providers":[{"id":"ordinary","adapter":"openai_compatible",
+            "protocol_family":"openai","responses_path":"/v1/responses","base_url":origin,
             "explicit_credentials_only":true,"supported_models":[MODEL],
             "model_map":{MODEL:"ordinary-upstream"},
             "credentials":[{"id":"ordinary-key","api_key":"synthetic"}]}],"model_routes":[]});

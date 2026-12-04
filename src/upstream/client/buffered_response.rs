@@ -58,6 +58,12 @@ pub(super) async fn read(
         "dashscope_compatible" | "dashscope_multimodal_compatible" => {
             crate::protocol::dashscope::response::unpack(&body, model)
         }
+        "anthropic_compatible"
+            if crate::protocol::dim_oauth::business::owns_payload(payload)
+                || crate::protocol::minimax::owns_payload(payload) =>
+        {
+            crate::protocol::anthropic::unpack_anthropic_response(&body)
+        }
         "anthropic_compatible" if anthropic_messages_upstream::owns_payload(payload) => {
             anthropic_messages_upstream::unpack_response(&body)
                 .or_else(|_| accio::unpack_accio_response(&body))
