@@ -11,9 +11,15 @@ use crate::protocol::canonical::{CanonicalRelayRequest, CanonicalRelayResponse, 
 mod event_parse;
 #[path = "accio/line/stream_decode.rs"]
 mod stream_decode;
+// Generic Messages translation is a protocol capability, not Accio authorization.
+#[path = "accio/line/stream_translate.rs"]
+mod stream_translate;
 
 use stream_decode::drain_parsed_events;
 pub(crate) use stream_decode::{parse_sse_line, ParsedEvent};
+pub use stream_translate::{
+    translate_anthropic_like_stream_to_openai, translate_anthropic_like_stream_to_openai_with_error,
+};
 
 pub fn pack_accio(_req: &CanonicalRelayRequest, _model: &str, _stream: bool) -> Value {
     json!({ "compiledOut": true, "provider": "accio_compatible" })
@@ -60,20 +66,6 @@ pub async fn accumulate_accio_stream(
             "stream accumulation requested for a compiled-out Accio line",
         ),
     )
-}
-
-pub fn translate_anthropic_like_stream_to_openai(
-    _inner: impl Stream<Item = Result<Bytes, rquest::Error>> + Send + 'static,
-    _model: String,
-) -> impl Stream<Item = Result<Bytes, rquest::Error>> + Send + 'static {
-    futures::stream::empty()
-}
-
-pub fn translate_anthropic_like_stream_to_openai_with_error<E: Send + 'static>(
-    _inner: impl Stream<Item = Result<Bytes, E>> + Send + 'static,
-    _model: String,
-) -> impl Stream<Item = Result<Bytes, E>> + Send + 'static {
-    futures::stream::empty()
 }
 
 pub fn translate_accio_stream(
@@ -308,12 +300,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disabled_stream_translators_are_empty() {
-        let input = futures::stream::empty::<Result<Bytes, rquest::Error>>();
+    async fn shared_messages_translation_remains_available_but_accio_is_disabled() {
+        let frame = Bytes::from_static(
+            b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"Hello\"}}\n\n",
+        );
+        let input = futures::stream::iter([Ok(frame.clone())]);
         let translated = translate_anthropic_like_stream_to_openai(input, "model".into());
-        assert!(translated.collect::<Vec<_>>().await.is_empty());
+        let translated = translated.collect::<Vec<_>>().await;
+        assert_eq!(translated.len(), 1);
+        assert!(String::from_utf8_lossy(translated[0].as_ref().unwrap()).contains("Hello"));
 
-        let input = futures::stream::empty::<Result<Bytes, rquest::Error>>();
+        let input = futures::stream::iter([Ok(frame)]);
         let translated = translate_accio_stream(input, "model".into());
         assert!(translated.collect::<Vec<_>>().await.is_empty());
     }
