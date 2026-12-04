@@ -1,7 +1,7 @@
 import pathlib
-import re
 import tomllib
 import unittest
+from gateway_ci_toolchain import assert_ci_toolchain
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -27,17 +27,7 @@ class GatewayAwsDependencyContractTests(unittest.TestCase):
 
     def test_build_entrypoints_share_the_pinned_compiler(self):
         channel = tomllib.loads(read("rust-toolchain.toml"))["toolchain"]["channel"]
-        for name, count in (("ci.yml", 3), ("build-windows.yml", 1), ("release-tag.yml", 1)):
-            with self.subTest(workflow=name):
-                refs = re.findall(r"uses: dtolnay/rust-toolchain@([^\s]+)",
-                                  read(f".github/workflows/{name}"))
-                expected = [channel] * count
-                if name == "ci.yml":
-                    # The independent formatter pins the action for the same compiler.
-                    formatter = "4dfd137a5aecc12897f37a01818006f58cf58347"
-                    expected.append(formatter)
-                    self.assertIn(f"@{formatter} # Rust {channel}", read(".github/workflows/ci.yml"))
-                self.assertEqual(refs, expected)
+        assert_ci_toolchain(self, ROOT, channel)
         self.assertIn(f"FROM rust:{channel}-bookworm AS builder", read("Dockerfile"))
         self.assertIn(f"--default-toolchain {channel}", read("Dockerfile.dev"))
         self.assertIn(f"--toolchain {channel}-x86_64-unknown-linux-gnu", read("Dockerfile.dev"))

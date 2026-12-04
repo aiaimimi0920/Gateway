@@ -13,7 +13,7 @@ reviews a Gateway-owned, sanitized file.
 | `local_present` | The referenced file exists under Gateway. | Review its contents and keep material outside checked-in docs. |
 | `external_legacy_reference` | The historical path is absent or not owned by Gateway. | Use the safe placeholder below; do not copy a sibling project tree. |
 
-Current deterministic baseline: **216 declared references**, **186 unique paths**, **175 external legacy references**, and **0 unclassified references**.
+Current deterministic baseline: **236 declared references**, **196 unique paths**, **175 external legacy references**, and **0 unclassified references**.
 
 `sourceRevision` is the content-addressed identity
 `manifest-source:<sha256>` and does not depend on Git commit history.
@@ -106,6 +106,20 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `credentials.fieldsDocPath` -> `docs/20-ai-gateway/examples/credentials/aistudio/web_reverse/FIELDS.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.overviewDocPath` -> `docs/aistudio-web-http.md` (`local_present`; `file_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/20-ai-gateway/实现线可选编译与物理隔离规范.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
+
+<a id="line-amd-radeon-official-api"></a>
+### amd-radeon-official-api
+
+- Identity: `amd-radeon` / `amd-radeon-api`
+- Capabilities: `conversation`, `models`
+- Material kinds: `api_key`
+- Manifest: `manifests/lines/amd-radeon/official-api.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/amd-radeon.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/amd-radeon.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/amd-radeon.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
 
 <a id="line-anthropic-messages-official-model-api"></a>
 ### anthropic-messages-official-model-api
@@ -401,6 +415,20 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `docs.overviewDocPath` -> `docs/20-ai-gateway/Jina Search平台实现线、可选编译与物理隔离基线.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/20-ai-gateway/examples/credentials/jina/search_official_vendor_api/BUILD.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
 
+<a id="line-kilo-free"></a>
+### kilo-free
+
+- Identity: `kilo` / `kilo-free`
+- Capabilities: `conversation`
+- Material kinds: `none declared`
+- Manifest: `manifests/lines/kilo/free.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/kilo-free.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/kilo-free.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/kilo-free.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
+
 <a id="line-kiro-official-vendor-api"></a>
 ### kiro-official-vendor-api
 
@@ -442,6 +470,20 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `credentials.fieldsDocPath` -> `docs/20-ai-gateway/examples/credentials/longcat/official_model_api/FIELDS.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.overviewDocPath` -> `docs/20-ai-gateway/LongCat官方模型API实现线基线.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/20-ai-gateway/examples/credentials/longcat/official_model_api/BUILD.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
+
+<a id="line-lumalabs-inference-official-api"></a>
+### lumalabs-inference-official-api
+
+- Identity: `lumalabs-inference` / `lumalabs-inference-api`
+- Capabilities: `conversation`
+- Material kinds: `api_key`
+- Manifest: `manifests/lines/lumalabs/inference-official-api.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/lumalabs-inference.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/lumalabs-inference-contract.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/lumalabs-inference-contract.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
 
 <a id="line-lumalabs-web-reverse-api"></a>
 ### lumalabs-web-reverse-api
@@ -610,6 +652,20 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `credentials.fieldsDocPath` -> `docs/20-ai-gateway/examples/credentials/producer/web_reverse_api/FIELDS.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.overviewDocPath` -> `docs/20-ai-gateway/Producer.ai平台实现线、可选编译与物理隔离基线.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/20-ai-gateway/examples/credentials/producer/web_reverse_api/BUILD.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
+
+<a id="line-quick-oauth"></a>
+### quick-oauth
+
+- Identity: `amazon-quick` / `quick-oauth`
+- Capabilities: `conversation`
+- Material kinds: `bearer_token`
+- Manifest: `manifests/lines/quick/oauth.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/quick-oauth.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/quick-oauth-contract.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/quick-oauth-contract.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
 
 <a id="line-qwen-official-api"></a>
 ### qwen-official-api
@@ -806,3 +862,17 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `credentials.fieldsDocPath` -> `docs/20-ai-gateway/examples/credentials/you/official_vendor_api/FIELDS.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.overviewDocPath` -> `docs/20-ai-gateway/You.com Search平台实现线、可选编译与物理隔离基线.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/20-ai-gateway/examples/credentials/you/official_vendor_api/BUILD.md` (`external_legacy_reference`; `path_not_present_in_gateway`)
+
+<a id="line-zenmux-official-api"></a>
+### zenmux-official-api
+
+- Identity: `zenmux` / `zenmux-api`
+- Capabilities: `conversation`, `models`
+- Material kinds: `api_key`
+- Manifest: `manifests/lines/zenmux/official-api.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/zenmux.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/zenmux.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/zenmux.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)

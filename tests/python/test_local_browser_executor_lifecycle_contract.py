@@ -4,6 +4,7 @@ import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 SERVICE = REPO_ROOT / "scripts" / "local-browser-executor-service.mjs"
+HELPERS = REPO_ROOT / "scripts" / "local-browser-executor-helpers.mjs"
 
 
 class LocalBrowserExecutorLifecycleContractTests(unittest.TestCase):
@@ -19,11 +20,12 @@ class LocalBrowserExecutorLifecycleContractTests(unittest.TestCase):
 
     def test_waits_for_worker_termination_and_has_windows_tree_kill_fallback(self):
         source = SERVICE.read_text(encoding="utf-8")
+        helpers = HELPERS.read_text(encoding="utf-8")
 
         self.assertIn("await terminateChild(child)", source)
-        self.assertIn('execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"]', source)
+        self.assertIn('execFile("taskkill", ["/PID", String(child.pid), "/T", "/F"]', helpers)
         self.assertIn("await unlinkAsync(resultFilePath).catch(() => undefined)", source)
-        self.assertIn("if (res.destroyed || res.writableEnded)", source)
+        self.assertIn("if (res.destroyed || res.writableEnded)", helpers)
 
     def test_enforces_a_worker_deadline_and_returns_a_timeout_error(self):
         source = SERVICE.read_text(encoding="utf-8")

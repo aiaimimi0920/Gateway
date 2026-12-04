@@ -1,26 +1,26 @@
 {
   "$schema": "provider-reference-report.schema.json",
   "schemaVersion": "gateway-provider-reference-report/v1",
-  "generatedAt": "2026-11-01T22:23:13Z",
-  "sourceRevision": "manifest-source:725d31271e171a7957463ccfb959bfdbf8251485d6ea27164ae506188a99226f",
-  "sourceFingerprint": "725d31271e171a7957463ccfb959bfdbf8251485d6ea27164ae506188a99226f",
+  "generatedAt": "2026-12-04T06:55:12Z",
+  "sourceRevision": "manifest-source:1e18b6160463f46787b004c396f7e9e6e5582d9cf963b0825a373ff96727d84c",
+  "sourceFingerprint": "1e18b6160463f46787b004c396f7e9e6e5582d9cf963b0825a373ff96727d84c",
   "guidePath": "docs/provider-reference-guide.md",
   "summary": {
-    "lineCount": 54,
-    "declaredReferenceCount": 216,
-    "uniqueReferenceCount": 186,
-    "localPresentReferenceCount": 41,
+    "lineCount": 59,
+    "declaredReferenceCount": 236,
+    "uniqueReferenceCount": 196,
+    "localPresentReferenceCount": 61,
     "externalLegacyReferenceCount": 175,
     "unclassifiedReferenceCount": 0,
     "statusCounts": {
-      "local_present": 41,
+      "local_present": 61,
       "external_legacy_reference": 175
     },
     "fieldCounts": {
-      "credentials.samplePath": 54,
-      "credentials.fieldsDocPath": 54,
-      "docs.overviewDocPath": 54,
-      "docs.buildDocPath": 54
+      "credentials.samplePath": 59,
+      "credentials.fieldsDocPath": 59,
+      "docs.overviewDocPath": 59,
+      "docs.buildDocPath": 59
     }
   },
   "lines": [
@@ -373,6 +373,93 @@
         "unclassifiedReferenceCount": 0,
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-aistudio-web-reverse"
+      }
+    },
+    {
+      "id": "amd-radeon-official-api",
+      "identity": {
+        "serviceProviderKey": "amd-radeon",
+        "serviceProviderLabel": "AMD Radeon Cloud",
+        "providerSurfaceKey": "amd-radeon-api",
+        "providerSurfaceLabel": "AMD Radeon Cloud API",
+        "protocolProfile": "amd_radeon",
+        "implementationLine": "official_vendor_api",
+        "adapter": "openai_compatible",
+        "sourceKind": "official_vendor_api",
+        "executionMode": "direct_http",
+        "templateFamily": "openai_compatible_official_api_common"
+      },
+      "capabilities": {
+        "families": [
+          "conversation",
+          "models"
+        ],
+        "supportsModelsEndpoint": true
+      },
+      "materialKinds": [
+        "api_key"
+      ],
+      "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+      "legacyReferences": [
+        {
+          "lineId": "amd-radeon-official-api",
+          "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/amd-radeon.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-amd-radeon-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "amd-radeon-official-api",
+          "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/amd-radeon.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-amd-radeon-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "amd-radeon-official-api",
+          "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/amd-radeon.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-amd-radeon-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "amd-radeon-official-api",
+          "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-amd-radeon-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-amd-radeon-official-api"
       }
     },
     {
@@ -2205,6 +2292,90 @@
       }
     },
     {
+      "id": "kilo-free",
+      "identity": {
+        "serviceProviderKey": "kilo",
+        "serviceProviderLabel": "Kilo",
+        "providerSurfaceKey": "kilo-free",
+        "providerSurfaceLabel": "Kilo AI Gateway Free",
+        "protocolProfile": "kilo_free",
+        "implementationLine": "aggregator_api",
+        "adapter": "openai_compatible",
+        "sourceKind": "aggregator_api",
+        "executionMode": "direct_http",
+        "templateFamily": "openai_compatible_official_api_common"
+      },
+      "capabilities": {
+        "families": [
+          "conversation"
+        ],
+        "supportsModelsEndpoint": false
+      },
+      "materialKinds": [],
+      "manifestPath": "manifests/lines/kilo/free.json",
+      "legacyReferences": [
+        {
+          "lineId": "kilo-free",
+          "manifestPath": "manifests/lines/kilo/free.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/kilo-free.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-kilo-free",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "kilo-free",
+          "manifestPath": "manifests/lines/kilo/free.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/kilo-free.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-kilo-free",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "kilo-free",
+          "manifestPath": "manifests/lines/kilo/free.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/kilo-free.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-kilo-free",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "kilo-free",
+          "manifestPath": "manifests/lines/kilo/free.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-kilo-free",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-kilo-free"
+      }
+    },
+    {
       "id": "kiro-official-vendor-api",
       "identity": {
         "serviceProviderKey": "kiro_platform",
@@ -2462,6 +2633,92 @@
         "unclassifiedReferenceCount": 0,
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-longcat-openai-official-model-api"
+      }
+    },
+    {
+      "id": "lumalabs-inference-official-api",
+      "identity": {
+        "serviceProviderKey": "lumalabs-inference",
+        "serviceProviderLabel": "Luma Inference",
+        "providerSurfaceKey": "lumalabs-inference-api",
+        "providerSurfaceLabel": "Luma LLM Inference API",
+        "protocolProfile": "lumalabs_inference",
+        "implementationLine": "official_vendor_api",
+        "adapter": "openai_compatible",
+        "sourceKind": "official_vendor_api",
+        "executionMode": "direct_http",
+        "templateFamily": "openai_compatible_official_api_common"
+      },
+      "capabilities": {
+        "families": [
+          "conversation"
+        ],
+        "supportsModelsEndpoint": false
+      },
+      "materialKinds": [
+        "api_key"
+      ],
+      "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+      "legacyReferences": [
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/lumalabs-inference.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-lumalabs-inference-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/lumalabs-inference-contract.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-lumalabs-inference-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/lumalabs-inference-contract.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-lumalabs-inference-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-lumalabs-inference-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-lumalabs-inference-official-api"
       }
     },
     {
@@ -3505,6 +3762,92 @@
         "unclassifiedReferenceCount": 0,
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-producer-web-reverse-api"
+      }
+    },
+    {
+      "id": "quick-oauth",
+      "identity": {
+        "serviceProviderKey": "amazon-quick",
+        "serviceProviderLabel": "Amazon Quick",
+        "providerSurfaceKey": "quick-oauth",
+        "providerSurfaceLabel": "Amazon Quick Social OAuth",
+        "protocolProfile": "quick_oauth",
+        "implementationLine": "web_reverse_api",
+        "adapter": "openai_compatible",
+        "sourceKind": "web_reverse_api",
+        "executionMode": "direct_http",
+        "templateFamily": "openai_compatible_official_api_common"
+      },
+      "capabilities": {
+        "families": [
+          "conversation"
+        ],
+        "supportsModelsEndpoint": false
+      },
+      "materialKinds": [
+        "bearer_token"
+      ],
+      "manifestPath": "manifests/lines/quick/oauth.json",
+      "legacyReferences": [
+        {
+          "lineId": "quick-oauth",
+          "manifestPath": "manifests/lines/quick/oauth.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/quick-oauth.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-quick-oauth",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "quick-oauth",
+          "manifestPath": "manifests/lines/quick/oauth.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/quick-oauth-contract.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-quick-oauth",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "quick-oauth",
+          "manifestPath": "manifests/lines/quick/oauth.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/quick-oauth-contract.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-quick-oauth",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "quick-oauth",
+          "manifestPath": "manifests/lines/quick/oauth.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-quick-oauth",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-quick-oauth"
       }
     },
     {
@@ -4719,6 +5062,93 @@
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-you-search-official-vendor-api"
       }
+    },
+    {
+      "id": "zenmux-official-api",
+      "identity": {
+        "serviceProviderKey": "zenmux",
+        "serviceProviderLabel": "ZenMux",
+        "providerSurfaceKey": "zenmux-api",
+        "providerSurfaceLabel": "ZenMux API",
+        "protocolProfile": "zenmux",
+        "implementationLine": "aggregator_api",
+        "adapter": "openai_compatible",
+        "sourceKind": "aggregator_api",
+        "executionMode": "direct_http",
+        "templateFamily": "openai_compatible_official_api_common"
+      },
+      "capabilities": {
+        "families": [
+          "conversation",
+          "models"
+        ],
+        "supportsModelsEndpoint": true
+      },
+      "materialKinds": [
+        "api_key"
+      ],
+      "manifestPath": "manifests/lines/zenmux/official-api.json",
+      "legacyReferences": [
+        {
+          "lineId": "zenmux-official-api",
+          "manifestPath": "manifests/lines/zenmux/official-api.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/zenmux.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-zenmux-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "zenmux-official-api",
+          "manifestPath": "manifests/lines/zenmux/official-api.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/zenmux.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-zenmux-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "zenmux-official-api",
+          "manifestPath": "manifests/lines/zenmux/official-api.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/zenmux.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-zenmux-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "zenmux-official-api",
+          "manifestPath": "manifests/lines/zenmux/official-api.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-zenmux-official-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-zenmux-official-api"
+      }
     }
   ],
   "references": [
@@ -4927,6 +5357,58 @@
         "reason": "file_present_in_gateway",
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-aistudio-web-reverse",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "amd-radeon-official-api",
+      "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/amd-radeon.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-amd-radeon-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "amd-radeon-official-api",
+      "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/amd-radeon.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-amd-radeon-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "amd-radeon-official-api",
+      "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-amd-radeon-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "amd-radeon-official-api",
+      "manifestPath": "manifests/lines/amd-radeon/official-api.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/amd-radeon.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-amd-radeon-official-api",
         "action": "use_gateway_owned_file_after_review"
       }
     },
@@ -6023,6 +6505,58 @@
       }
     },
     {
+      "lineId": "kilo-free",
+      "manifestPath": "manifests/lines/kilo/free.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/kilo-free.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-kilo-free",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "kilo-free",
+      "manifestPath": "manifests/lines/kilo/free.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/kilo-free.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-kilo-free",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "kilo-free",
+      "manifestPath": "manifests/lines/kilo/free.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-kilo-free",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "kilo-free",
+      "manifestPath": "manifests/lines/kilo/free.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/kilo-free.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-kilo-free",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
       "lineId": "kiro-official-vendor-api",
       "manifestPath": "manifests/lines/kiro/official-vendor-api.json",
       "field": "credentials.fieldsDocPath",
@@ -6176,6 +6710,58 @@
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-longcat-openai-official-model-api",
         "action": "use_local_placeholder_template_and_keep_material_out_of_gateway_docs"
+      }
+    },
+    {
+      "lineId": "lumalabs-inference-official-api",
+      "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/lumalabs-inference-contract.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-lumalabs-inference-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "lumalabs-inference-official-api",
+      "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/lumalabs-inference.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-lumalabs-inference-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "lumalabs-inference-official-api",
+      "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-lumalabs-inference-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "lumalabs-inference-official-api",
+      "manifestPath": "manifests/lines/lumalabs/inference-official-api.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/lumalabs-inference-contract.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-lumalabs-inference-official-api",
+        "action": "use_gateway_owned_file_after_review"
       }
     },
     {
@@ -6800,6 +7386,58 @@
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-producer-web-reverse-api",
         "action": "use_local_placeholder_template_and_keep_material_out_of_gateway_docs"
+      }
+    },
+    {
+      "lineId": "quick-oauth",
+      "manifestPath": "manifests/lines/quick/oauth.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/quick-oauth-contract.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-quick-oauth",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "quick-oauth",
+      "manifestPath": "manifests/lines/quick/oauth.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/quick-oauth.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-quick-oauth",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "quick-oauth",
+      "manifestPath": "manifests/lines/quick/oauth.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-quick-oauth",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "quick-oauth",
+      "manifestPath": "manifests/lines/quick/oauth.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/quick-oauth-contract.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-quick-oauth",
+        "action": "use_gateway_owned_file_after_review"
       }
     },
     {
@@ -7528,6 +8166,58 @@
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-you-search-official-vendor-api",
         "action": "use_local_placeholder_template_and_keep_material_out_of_gateway_docs"
+      }
+    },
+    {
+      "lineId": "zenmux-official-api",
+      "manifestPath": "manifests/lines/zenmux/official-api.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/zenmux.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-zenmux-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "zenmux-official-api",
+      "manifestPath": "manifests/lines/zenmux/official-api.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/zenmux.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-zenmux-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "zenmux-official-api",
+      "manifestPath": "manifests/lines/zenmux/official-api.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-zenmux-official-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "zenmux-official-api",
+      "manifestPath": "manifests/lines/zenmux/official-api.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/zenmux.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-zenmux-official-api",
+        "action": "use_gateway_owned_file_after_review"
       }
     }
   ],
@@ -9401,10 +10091,14 @@
     {
       "path": "docs/devtest-build.md",
       "status": "local_present",
-      "declarationCount": 9,
+      "declarationCount": 14,
       "declarations": [
         {
           "lineId": "agnes-official-api",
+          "field": "docs.buildDocPath"
+        },
+        {
+          "lineId": "amd-radeon-official-api",
           "field": "docs.buildDocPath"
         },
         {
@@ -9420,11 +10114,23 @@
           "field": "docs.buildDocPath"
         },
         {
+          "lineId": "kilo-free",
+          "field": "docs.buildDocPath"
+        },
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "field": "docs.buildDocPath"
+        },
+        {
           "lineId": "minimax-m-plan",
           "field": "docs.buildDocPath"
         },
         {
           "lineId": "nous-portal-oauth",
+          "field": "docs.buildDocPath"
+        },
+        {
+          "lineId": "quick-oauth",
           "field": "docs.buildDocPath"
         },
         {
@@ -9437,6 +10143,10 @@
         },
         {
           "lineId": "sensenova-token-plan",
+          "field": "docs.buildDocPath"
+        },
+        {
+          "lineId": "zenmux-official-api",
           "field": "docs.buildDocPath"
         }
       ]
@@ -9502,6 +10212,21 @@
       ]
     },
     {
+      "path": "docs/providers/amd-radeon.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "amd-radeon-official-api",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "amd-radeon-official-api",
+          "field": "docs.overviewDocPath"
+        }
+      ]
+    },
+    {
       "path": "docs/providers/commandcode-chat-contract-2026-11-10.md",
       "status": "local_present",
       "declarationCount": 2,
@@ -9523,6 +10248,17 @@
       "declarations": [
         {
           "lineId": "agnes-official-api",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/examples/amd-radeon.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "amd-radeon-official-api",
           "field": "credentials.samplePath"
         }
       ]
@@ -9561,6 +10297,28 @@
       ]
     },
     {
+      "path": "docs/providers/examples/kilo-free.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "kilo-free",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/examples/lumalabs-inference.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
       "path": "docs/providers/examples/minimax-m-plan.routes.sample.json",
       "status": "local_present",
       "declarationCount": 1,
@@ -9578,6 +10336,17 @@
       "declarations": [
         {
           "lineId": "nous-portal-oauth",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/examples/quick-oauth.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "quick-oauth",
           "field": "credentials.samplePath"
         }
       ]
@@ -9612,6 +10381,47 @@
         {
           "lineId": "sensenova-token-plan",
           "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/examples/zenmux.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "zenmux-official-api",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/kilo-free.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "kilo-free",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "kilo-free",
+          "field": "docs.overviewDocPath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/lumalabs-inference-contract.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "lumalabs-inference-official-api",
+          "field": "docs.overviewDocPath"
         }
       ]
     },
@@ -9669,6 +10479,21 @@
       ]
     },
     {
+      "path": "docs/providers/quick-oauth-contract.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "quick-oauth",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "quick-oauth",
+          "field": "docs.overviewDocPath"
+        }
+      ]
+    },
+    {
       "path": "docs/providers/sap-aicore-chat-contract-2026-11-10.md",
       "status": "local_present",
       "declarationCount": 2,
@@ -9694,6 +10519,21 @@
         },
         {
           "lineId": "sensenova-token-plan",
+          "field": "docs.overviewDocPath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/zenmux.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "zenmux-official-api",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "zenmux-official-api",
           "field": "docs.overviewDocPath"
         }
       ]

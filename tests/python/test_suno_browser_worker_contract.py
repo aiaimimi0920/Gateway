@@ -27,7 +27,7 @@ class SunoBrowserWorkerContractTests(unittest.TestCase):
         )
         self.assertIn("await browser?.close();", source)
         self.assertIn(
-            'candidatePage.url().startsWith("https://suno.com")', source
+            'isHttpsAtDomain(candidatePage.url(), "suno.com")', source
         )
         self.assertNotIn(
             "await browser?.close().catch(() => undefined);\n    await releaseEasyBrowserLease",

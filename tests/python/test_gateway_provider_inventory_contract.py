@@ -16,6 +16,7 @@ SCHEMA = GATEWAY_ROOT / "docs" / "provider-inventory.schema.json"
 
 CANONICAL_PROVIDER_LINE_IDS = {
     "agnes-official-api",
+    "amd-radeon-official-api",
     "minimax-m-plan",
     "sensenova-token-plan",
     "commandcode-provider-api",
@@ -72,6 +73,7 @@ CANONICAL_PROVIDER_LINE_IDS = {
     "xfyun-native-websocket-official-vendor-api",
     "xfyun-openai-official-vendor-api",
     "you-search-official-vendor-api",
+    "zenmux-official-api",
 }
 
 

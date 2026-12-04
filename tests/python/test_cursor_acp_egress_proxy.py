@@ -23,6 +23,9 @@ def answers(*addresses):
 
 def client_hello(host):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    if host is None:
+        # Generate the no-SNI negative test without connecting to a TLS peer.
+        context.check_hostname = False
     outbound = ssl.MemoryBIO()
     client = context.wrap_bio(ssl.MemoryBIO(), outbound, server_hostname=host)
     with unittest.TestCase().assertRaises(ssl.SSLWantReadError):

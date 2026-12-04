@@ -75,7 +75,7 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
 
         cargo_text = cargo_toml.read_text(encoding="utf-8")
         self.assertRegex(cargo_text, r'name\s*=\s*"gateway-ui"')
-        self.assertIn('tauri = { version = "=2.11.2"', cargo_text)
+        self.assertIn('tauri = { version = "=2.13.0"', cargo_text)
         self.assertIn('reqwest = { version = "0.12"', cargo_text)
 
         config = json.loads(tauri_conf.read_text(encoding="utf-8"))
@@ -138,15 +138,15 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
         main_text = main_file.read_text(encoding="utf-8")
         css = read_styles(styles_file)
 
-        shared = read_neuro_ui(DESKTOP_ROOT, "feedback.tsx")
+        shared = read_neuro_ui(DESKTOP_ROOT, "index.js")
         shared_css = read_neuro_ui(DESKTOP_ROOT, "styles.css")
         self.assertIn('<ToastViewport entries={notifications} onRemove={remove}', toast_text)
         self.assertIn('createPortal', shared)
         self.assertIn('const { portal } = useNeuroTheme()', shared)
         self.assertIn('tone === "danger" ? 5200', shared)
-        self.assertIn('onClick={dismissItem}', shared)
-        self.assertIn('role={tone === "danger" ? "alert" : "status"}', shared)
-        self.assertIn('aria-live={tone === "danger" ? "assertive" : "polite"}', shared)
+        self.assertIn('onClick: dismissItem', shared)
+        self.assertIn('role: tone === "danger" ? "alert" : "status"', shared)
+        self.assertIn('"aria-live": tone === "danger" ? "assertive" : "polite"', shared)
         self.assertIn("<AppToastViewport />", main_text)
         self.assertIn(".n-toast-stack", shared_css)
         self.assertIn("position: fixed", shared_css)
