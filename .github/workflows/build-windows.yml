@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - main
-  # Keep the same OSV caller identity on main and its pull requests.
+  # Also keep independently validated scan artifacts for candidate PRs.
   pull_request:
     branches:
       - main
