@@ -8,6 +8,7 @@ import { resolveGeminiCanvasHostExportStorageStatePath } from "./gemini-canvas-r
 
 import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
 import { diagnosticUrl, getSetCookieValues, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+import { createDiagnosticDirectory, writeDiagnosticJson as writeJson } from "./gemini-canvas-diagnostic-output.mjs";
 
 function parseArgs(argv) {
   const args = {};
@@ -32,16 +33,8 @@ function nowStamp() {
   return new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
 }
 
-async function ensureDir(dir) {
-  await fs.mkdir(dir, { recursive: true });
-}
-
 async function readJson(filePath) {
   return JSON.parse(await fs.readFile(filePath, "utf8"));
-}
-
-async function writeJson(filePath, value) {
-  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
 function normalizeString(value) {
@@ -309,7 +302,7 @@ async function main() {
     repoRoot,
     args.outDir || path.join("output", `gemini_canvas_program_create_pure_http_${nowStamp()}`),
   );
-  await ensureDir(outDir);
+  await createDiagnosticDirectory(outDir);
 
   const storageState = await readJson(runtimePath);
   let session = buildPureHttpSession(storageState, shareUrl, baseUrl, args.authUser || "0");

@@ -55,16 +55,14 @@ export function readFixtureBytes(workspace, name, maxBytes) {
   if (!/^[\w.-]+$/.test(name) || name === "." || name === "..") throw new Error("unsafe_fixture_name");
   assertWorkspace(root);
   const file = path.join(root, name);
-  const before = fs.lstatSync(file, { bigint: true });
-  if (!before.isFile() || before.nlink !== 1n || before.size > BigInt(maxBytes)) {
-    throw new Error("fixture_file_changed");
-  }
   const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
   const fd = fs.openSync(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || opened.nlink !== 1n || opened.size !== before.size ||
-        opened.dev !== before.dev || opened.ino !== before.ino || !samePath(fs.realpathSync(file), file)) {
+    const current = fs.lstatSync(file, { bigint: true });
+    if (!opened.isFile() || opened.nlink !== 1n || opened.size > BigInt(maxBytes) ||
+        !current.isFile() || current.nlink !== 1n || opened.dev !== current.dev ||
+        opened.ino !== current.ino || !samePath(fs.realpathSync(file), file)) {
       throw new Error("fixture_file_changed");
     }
     // Statistics are not an allocation or EOF guarantee. Read through the checked descriptor only.

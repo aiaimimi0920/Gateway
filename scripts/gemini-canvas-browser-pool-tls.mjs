@@ -22,13 +22,13 @@ function normalizeTlsAssetSlug(value) {
 
 function readPem(filename) {
   try {
-    const before = lstatSync(filename, { bigint: true });
-    if (!before.isFile() || before.nlink !== 1n) throw new Error("TLS asset must be a regular file");
     const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
     const fd = openSync(filename, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     try {
       const stat = fstatSync(fd, { bigint: true });
-      if (!stat.isFile() || stat.nlink !== 1n || stat.dev !== before.dev || stat.ino !== before.ino ||
+      const current = lstatSync(filename, { bigint: true });
+      if (!stat.isFile() || stat.nlink !== 1n || !current.isFile() || current.nlink !== 1n ||
+          stat.dev !== current.dev || stat.ino !== current.ino ||
           stat.size > 65536n || !samePath(realpathSync(filename), filename)) {
         throw new Error("Invalid TLS asset identity or size");
       }
