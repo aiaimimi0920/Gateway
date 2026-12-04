@@ -1,5 +1,7 @@
 //! Explicit account onboarding/refresh only; inference never performs discovery I/O.
 pub(crate) mod background;
+mod binding;
+pub use binding::binding;
 mod catalogue;
 mod endpoint_candidates;
 mod failure;
@@ -19,7 +21,6 @@ pub use selection::{select_protocol, select_protocol_with_override, ProtocolCapa
 
 use crate::routing::candidate::ProviderAccountPayload;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 /// Each upstream request gets its own budget, including response-body reads.
 pub const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
@@ -59,13 +60,6 @@ pub struct CredentialDiscovery {
     pub binding: String,
 }
 
-pub fn binding(url: &str, key: &str) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(format!("{}\0{}", url.trim_end_matches('/'), key))
-    )
-}
-
 impl DiscoveredProtocol {
     /// Discovery evidence must not enable an unimplemented runtime bridge.
     pub fn routing_ready(self) -> bool {
@@ -102,10 +96,6 @@ impl CredentialDiscovery {
     }
 
     pub fn apply(&self, payload: &mut ProviderAccountPayload) -> anyhow::Result<()> {
-        anyhow::ensure!(
-            self.binding == binding(&payload.base_url, &payload.api_key),
-            "Account address or key changed; refresh model and protocol discovery."
-        );
         let source = transport::checked_url(&self.source_url)?;
         anyhow::ensure!(
             self.source_url.trim_end_matches('/') == payload.base_url.trim_end_matches('/'),
@@ -169,6 +159,10 @@ impl CredentialDiscovery {
                 "Invalid protocol discovery evidence."
             );
         }
+        anyhow::ensure!(
+            binding::verifies(&self.binding, &payload.base_url, &payload.api_key),
+            "Account address or key changed; refresh model and protocol discovery."
+        );
         payload.discovered_protocols = if self.protocols.is_empty() {
             vec![ProtocolCapability {
                 protocol: self.protocol,

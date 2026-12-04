@@ -26,7 +26,7 @@ fn config(root: &str, protocols: &[&str]) -> RouteConfigYaml {
     let entries = protocols.iter().map(|p| json!({"protocol":p,"api_base":format!("{root}{}", if p.starts_with("dashscope") {"/api/v1"} else {"/v1"}),"verified_models":["fixture"]})).collect::<Vec<_>>();
     serde_json::from_value(json!({"providers":[{"id":"pool","adapter":"openai_compatible","base_url":root,
         "credentials":[{"id":"account","api_key":"fixture-key","discovery":{
-        "source_url":root,"api_base":entries[0]["api_base"],"protocol":protocols[0],"models":["fixture"],"verified_models":["fixture"],"checked_at":"2026-10-09T00:00:00Z","binding":binding(root,"fixture-key"),"protocols":entries}}]}],"model_routes":[]})).unwrap()
+        "source_url":root,"api_base":entries[0]["api_base"],"protocol":protocols[0],"models":["fixture"],"verified_models":["fixture"],"checked_at":"2026-10-09T00:00:00Z","binding":binding(root,"fixture-key").unwrap(),"protocols":entries}}]}],"model_routes":[]})).unwrap()
 }
 fn native_body(multimodal: bool) -> Value {
     json!({"model":"fixture","input":{"messages":[{"role":"user","content":if multimodal {json!([{"text":"hello"}])} else {json!("hello")} }]},"parameters":{"max_tokens":32,"result_format":"message","incremental_output":true}})
