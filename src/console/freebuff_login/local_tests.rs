@@ -76,7 +76,7 @@ fn assert_public(body: &Value, peer: &Peer) {
     ] {
         assert!(
             !text.contains(secret),
-            "Public management response contains {secret}"
+            "Public management response leaked private material"
         );
     }
     for device in peer.devices() {
