@@ -1,4 +1,5 @@
 import { normalizeString, scopeGeminiUrlToAuthUser } from "./gemini-canvas-browser-pool-input.mjs";
+import { hasHttpsOrigin, isGoogleSignInUrl, tryWebUrl } from "./gemini-canvas-google-url.mjs";
 
 export async function hasPromptTextbox(page) {
   try {
@@ -30,9 +31,8 @@ export async function clickFirstVisible(candidates) {
 
 function bodyIndicatesGoogleConsent(text, url = null) {
   const normalizedText = String(text || "");
-  const normalizedUrl = String(url || "").toLowerCase();
   return (
-    normalizedUrl.includes("consent.google.com") ||
+    hasHttpsOrigin(url, "https://consent.google.com") ||
     /Before you continue to Google|We use cookies and data to|Accept all|Reject all|More options|在您继续使用 Google 之前|我们会使用 Cookie 和数据|接受全部|全部接受|拒绝全部|全部拒绝|更多选项|g\.co\/privacytools/i.test(
       normalizedText,
     )
@@ -69,12 +69,12 @@ export function shouldTreatGeminiPageAsAuthBlocked(bodyText, options = {}) {
 }
 
 export function pageLooksLikeReusableGeminiAppSurface(pageUrl, bodyText, baseUrl) {
-  const normalizedBaseUrl = normalizeString(baseUrl)?.replace(/\/+$/, "") ?? "";
-  const normalizedPageUrl = normalizeString(pageUrl) ?? "";
-  if (!normalizedBaseUrl || !normalizedPageUrl.startsWith(normalizedBaseUrl)) {
+  const base = tryWebUrl(baseUrl);
+  const page = tryWebUrl(pageUrl);
+  if (!base || !page || base.origin !== page.origin) {
     return false;
   }
-  if (!/\/app(?:\/|$|\?)/i.test(normalizedPageUrl)) {
+  if (!/\/app(?:\/|$)/i.test(page.pathname)) {
     return false;
   }
   return (
@@ -202,12 +202,7 @@ export function createAppPageOwner({ log, inferGoogleAuthUser, syncCookieHeaderI
       }
     }
     const finalUrl = entry.page.url();
-    const loweredUrl = finalUrl.toLowerCase();
-    if (
-      loweredUrl.includes("signin") ||
-      loweredUrl.includes("servicelogin") ||
-      loweredUrl.includes("accounts.google.com")
-    ) {
+    if (isGoogleSignInUrl(finalUrl)) {
       throw Object.assign(new Error(`Gemini Canvas navigation redirected to ${finalUrl}.`), {
         status: 401,
         code: "gemini_canvas_auth_redirect",
@@ -281,12 +276,7 @@ export function createAppPageOwner({ log, inferGoogleAuthUser, syncCookieHeaderI
           log("ensureAppPage grace consent resolved", JSON.stringify({ pageUrl: entry.page.url() }));
         }
         const reloadedUrl = entry.page.url();
-        const loweredReloadedUrl = reloadedUrl.toLowerCase();
-        if (
-          loweredReloadedUrl.includes("signin") ||
-          loweredReloadedUrl.includes("servicelogin") ||
-          loweredReloadedUrl.includes("accounts.google.com")
-        ) {
+        if (isGoogleSignInUrl(reloadedUrl)) {
           throw Object.assign(new Error(`Gemini Canvas navigation redirected to ${reloadedUrl}.`), {
             status: 401,
             code: "gemini_canvas_auth_redirect",

@@ -66,7 +66,7 @@ impl Fixture {
         drop(connection);
         let id = uuid::Uuid::new_v4().simple().to_string();
         let schema_name = format!("overlap_{id}");
-        sqlx::query(&format!("create schema {schema_name}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema_name}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -174,10 +174,13 @@ impl Fixture {
             self.schema.starts_with("overlap_")
                 && self.schema[8..].bytes().all(|b| b.is_ascii_hexdigit())
         );
-        sqlx::query(&format!("drop schema {} cascade", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "drop schema {} cascade",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
         let root = self.root.clone();
         drop(self);

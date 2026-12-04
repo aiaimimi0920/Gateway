@@ -32,13 +32,26 @@ it("reads a newly supplied Key without writing it into the editor document", asy
   expect(opts.replaceEditorDocument).not.toHaveBeenCalled(); hook.unmount();
 });
 
-it.each(["revision", "editorText", "secretGrant", "managementToken"])("discards a late Agnes catalog after %s changes", async (field) => {
+it.each(["revision", "editorText", "secretGrant", "managementToken"])("discards a late Agnes catalog after %s invalidates the request", async (field) => {
   let resolve!: (value: unknown) => void;
   const opts = options(vi.fn(() => new Promise((done) => { resolve = done; })));
   const hook = renderHook((value) => useAccountDiscovery(value), { initialProps: opts });
   let pending!: Promise<void>;
   act(() => { pending = hook.result.current.refreshAccountDiscovery("renamed", "stable"); });
-  hook.rerender({ ...opts, [field]: field === "editorText" ? JSON.stringify({ ...doc, aliases: { changed: "manual" } }) : "changed" });
+  hook.rerender({ ...opts, [field]: field === "editorText"
+    ? JSON.stringify({ ...doc, aliases: { changed: "manual" } })
+    : field === "secretGrant" ? null : "changed" });
   await act(async () => { resolve({ revision: "r1", catalog }); await pending; });
   expect(opts.replaceEditorDocument).not.toHaveBeenCalled(); hook.unmount();
+});
+
+it("keeps an in-flight catalog when the same session renews its secret grant", async () => {
+  let resolve!: (value: unknown) => void;
+  const opts = options(vi.fn(() => new Promise((done) => { resolve = done; })));
+  const hook = renderHook((value) => useAccountDiscovery(value), { initialProps: opts });
+  let pending!: Promise<void>;
+  act(() => { pending = hook.result.current.refreshAccountDiscovery("renamed", "stable"); });
+  hook.rerender({ ...opts, secretGrant: "renewed" });
+  await act(async () => { resolve({ revision: "r1", catalog }); await pending; });
+  expect(opts.replaceEditorDocument).toHaveBeenCalledOnce();
 });

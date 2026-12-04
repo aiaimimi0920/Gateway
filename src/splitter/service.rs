@@ -15,6 +15,24 @@ use std::time::Duration;
 use tokio::sync::Mutex;
 impl SplitterManager {
     pub fn new(config: Config) -> anyhow::Result<Self> {
+        let allowed_worker_executables =
+            match std::env::var("GATEWAY_SPLITTER_ALLOWED_WORKER_EXECUTABLES") {
+                Ok(value) if !value.is_empty() => std::env::split_paths(&value)
+                    .map(|path| {
+                        anyhow::ensure!(
+                            path.is_absolute(),
+                            "Splitter candidates require absolute paths"
+                        );
+                        path.into_os_string().into_string().map_err(|_| {
+                            anyhow::anyhow!("Splitter candidate path is not valid Unicode")
+                        })
+                    })
+                    .collect::<anyhow::Result<Vec<_>>>()?,
+                Ok(_) | Err(std::env::VarError::NotPresent) => Vec::new(),
+                Err(error) => {
+                    return Err(error).context("invalid splitter candidate configuration")
+                }
+            };
         let ready_client = crate::http_client::builder()
             .no_proxy()
             .tcp_nodelay(true)
@@ -35,6 +53,7 @@ impl SplitterManager {
             inner: Arc::new(SplitterInner {
                 next_worker_port: AtomicUsize::new(config.splitter_initial_worker_port as usize),
                 config,
+                allowed_worker_executables,
                 ready_client,
                 proxy_client,
                 workers: RwLock::new(HashMap::new()),

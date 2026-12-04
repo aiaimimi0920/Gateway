@@ -55,8 +55,8 @@ test("TLS configuration generates a matching certificate and reuses persisted by
   tlsRoot(t, path.relative(process.cwd(), root));
   const first = await loadOrCreateTlsCertificate("localhost");
   assert.equal(first.generated, true);
-  assert.equal(first.keyPath, path.join(root, "localhost.key.pem"));
-  assert.equal(first.certPath, path.join(root, "localhost.cert.pem"));
+  assert.equal(first.keyPath, path.join(root, "localhost.tls", "key.pem"));
+  assert.equal(first.certPath, path.join(root, "localhost.tls", "cert.pem"));
   const certificate = new X509Certificate(first.cert);
   assert.equal(certificate.checkPrivateKey(createPrivateKey(first.key)), true);
   assert.equal(certificate.checkHost("localhost"), "localhost");
@@ -72,7 +72,10 @@ test("TLS configuration generates a matching certificate and reuses persisted by
   assert.equal(hash(fs.readFileSync(first.keyPath)), hash(first.key));
   assert.equal(hash(fs.readFileSync(first.certPath)), hash(first.cert));
   const legacyKey = createPrivateKey(first.key).export({ type: "pkcs1", format: "pem" });
-  fs.writeFileSync(first.keyPath, legacyKey, "utf8");
+  const legacyRoot = temporaryRoot(t);
+  tlsRoot(t, legacyRoot);
+  fs.writeFileSync(path.join(legacyRoot, "localhost.key.pem"), legacyKey, "utf8");
+  fs.writeFileSync(path.join(legacyRoot, "localhost.cert.pem"), first.cert, "utf8");
   const legacy = await loadOrCreateTlsCertificate("localhost");
   assert.equal(legacy.generated, false);
   assert.equal(legacy.key, legacyKey);
@@ -91,19 +94,34 @@ test("TLS configuration replaces incomplete pairs and retains numeric-host SANs"
   assert.equal(certificate.checkIP("127.0.0.2"), "127.0.0.2");
   assert.equal(certificate.checkIP("127.0.0.1"), "127.0.0.1");
   assert.equal(certificate.checkHost("localhost"), "localhost");
-  assert.equal(hash(fs.readFileSync(keyPath)), hash(bundle.key));
+  assert.equal(hash(fs.readFileSync(bundle.keyPath)), hash(bundle.key));
+  assert.equal(fs.readFileSync(keyPath, "utf8"), "incomplete fixture pair\n");
 });
 
 test("TLS configuration sanitizes reused asset names and propagates directory errors", async (t) => {
   const root = temporaryRoot(t);
   tlsRoot(t, root);
-  fs.writeFileSync(path.join(root, "a_b_host.key.pem"), "fixture key");
-  fs.writeFileSync(path.join(root, "a_b_host.cert.pem"), "fixture cert");
+  const source = await loadOrCreateTlsCertificate("localhost");
+  fs.writeFileSync(path.join(root, "a_b_host.key.pem"), source.key);
+  fs.writeFileSync(path.join(root, "a_b_host.cert.pem"), source.cert);
   assert.equal((await loadOrCreateTlsCertificate("a/b:host")).generated, false);
   const blocked = path.join(root, "file-not-directory");
   fs.writeFileSync(blocked, "fixture\n");
   process.env.GEMINI_CANVAS_BROWSER_TLS_DIR = blocked;
   await assert.rejects(loadOrCreateTlsCertificate("localhost"), (error) => ["EEXIST", "ENOTDIR"].includes(error.code));
+});
+
+test("concurrent TLS creators return one complete persisted pair", async (t) => {
+  const root = temporaryRoot(t);
+  tlsRoot(t, root);
+  const bundles = await Promise.all(Array.from({ length: 3 }, () => loadOrCreateTlsCertificate("localhost")));
+  assert.equal(bundles.filter((bundle) => bundle.generated).length, 1);
+  assert.deepEqual(fs.readdirSync(root), ["localhost.tls"]);
+  for (const bundle of bundles) {
+    assert.equal(bundle.key, bundles[0].key);
+    assert.equal(bundle.cert, bundles[0].cert);
+    assert.ok(new X509Certificate(bundle.cert).checkPrivateKey(createPrivateKey(bundle.key)));
+  }
 });
 
 test("TLS configuration serves a hostname-verified HTTPS request", { timeout: 10000 }, async (t) => {

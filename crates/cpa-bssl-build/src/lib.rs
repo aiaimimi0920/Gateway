@@ -1,4 +1,6 @@
 //! Upstream build driver runs in the rama-only build process. Never set Cargo-global BSSL env.
+mod linux_archives;
+
 include!(concat!(env!("OUT_DIR"), "/upstream_build.rs"));
 
 pub fn build() {

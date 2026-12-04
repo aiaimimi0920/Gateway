@@ -1,5 +1,5 @@
 // Fixed metadata only, inside the Rust supervisor's owned scratch directory.
-import { lstat, open, realpath, writeFile } from "node:fs/promises";
+import { lstat, realpath, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -33,8 +33,7 @@ export async function createLoginInteraction(root = process.env.GATEWAY_CHATGPT_
         try {
           const metadata = await lstat(command);
           if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size !== 0) throw new Error("invalid_input");
-          const file = await open(command, "r");
-          await file.close();
+          // The empty marker carries no data; never reopen it by path after inspecting it.
           if (!signal.aborted) return;
         } catch (error) { if (error.code !== "ENOENT") throw error; }
         await new Promise((resolve) => {

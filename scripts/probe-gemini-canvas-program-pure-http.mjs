@@ -6,6 +6,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveGeminiCanvasHostExportStorageStatePath } from "./gemini-canvas-runtime-paths.mjs";
 
+import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl, getSetCookieValues, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+import { createDiagnosticDirectory, writeDiagnosticJson as writeJson } from "./gemini-canvas-diagnostic-output.mjs";
+
 function parseArgs(argv) {
   const args = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -29,21 +33,9 @@ function nowStamp() {
   return new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
 }
 
-function ensureDir(dir) {
-  return fs.mkdir(dir, { recursive: true });
-}
-
 async function readJson(filePath) {
   const raw = await fs.readFile(filePath, "utf8");
   return JSON.parse(raw);
-}
-
-async function writeJson(filePath, value) {
-  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-}
-
-async function writeText(filePath, value) {
-  await fs.writeFile(filePath, value, "utf8");
 }
 
 function extractBootstrapString(html, key) {
@@ -248,19 +240,11 @@ function mergeSetCookie(session, setCookieValues) {
 }
 
 async function fetchText(url, options) {
-  const response = await fetch(url, options);
-  const text = await response.text();
-  const headers = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
+  const response = await fetchGeminiCanvasReplay(url, options);
   return {
     status: response.status,
-    ok: response.ok,
-    url: response.url,
-    headers,
-    text,
-    setCookie: response.headers.getSetCookie ? response.headers.getSetCookie() : [],
+    text: await readDiagnosticText(response),
+    setCookie: getSetCookieValues(response),
   };
 }
 
@@ -366,20 +350,19 @@ async function main() {
     repoRoot,
     args.outDir || path.join(".runtime", "gemini-canvas-program-pure-http-probe", nowStamp()),
   );
-  await ensureDir(outDir);
+  await createDiagnosticDirectory(outDir);
 
   const capture = await readJson(capturePath);
   const requestJson = await readJson(requestPath);
   const storageState = await readJson(runtimePath);
-  const baseUrl = String(requestJson.baseUrl || "https://gemini.google.com").trim().replace(/\/+$/, "");
-  const baseOrigin = new URL(baseUrl).origin;
-  const programUrl = String(requestJson.canvasProgramUrl || `${baseUrl}/app`).trim();
+  const baseUrl = requireGeminiCanvasOrigin(requestJson.baseUrl || "https://gemini.google.com").origin;
+  const baseOrigin = baseUrl;
+  const programUrl = requireGeminiCanvasOrigin(requestJson.canvasProgramUrl || `${baseUrl}/app`).href;
   const authUser = String(requestJson.authUser || "0");
   let session = buildPureHttpSession(storageState, programUrl, baseUrl, authUser);
   await writeJson(path.join(outDir, "session.initial.json"), {
     authUser: session.authUser,
-    sapisid: session.sapisid,
-    cookieHeaderLength: session.cookieHeader.length,
+    hasSessionCookie: Boolean(session.sapisid),
   });
 
   const pageFetches = [];
@@ -393,29 +376,21 @@ async function main() {
         "cookie": session.cookieHeader,
         "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0",
       },
-      redirect: "follow",
     });
     session = mergeSetCookie(session, response.setCookie);
     const parsed = parseBootstrapFromHtml(response.text, requestJson.locale || "zh-CN");
     pageFetches.push({
-      url,
-      finalUrl: response.url,
+      url: diagnosticUrl(url),
       status: response.status,
-      parsedBootstrap: parsed,
-      contentType: response.headers["content-type"] || null,
+      hasBootstrap: Boolean(parsed.accessToken || parsed.buildLabel || parsed.sessionId),
     });
-    const fileSafe = url.endsWith("/app") ? "app-bootstrap.html" : "program-bootstrap.html";
-    await writeText(path.join(outDir, fileSafe), response.text);
+    bootstrap = parsed;
     if (parsed.accessToken || parsed.buildLabel || parsed.sessionId) {
       bootstrap = parsed;
       break;
     }
   }
-  if (!bootstrap) {
-    bootstrap = pageFetches.at(-1)?.parsedBootstrap || {};
-  }
   await writeJson(path.join(outDir, "bootstrap.fetches.json"), pageFetches);
-  await writeJson(path.join(outDir, "bootstrap.selected.json"), bootstrap);
 
   const sequence = minimalRequestSequence(capture);
   const reqidBase = 2900000 + Math.floor(Math.random() * 100000);
@@ -427,7 +402,7 @@ async function main() {
     const reqid = reqidBase + (index * 100000);
     const requestUrl = refreshRequestUrl(step.url, bootstrap, reqid);
     let requestBody = refreshRequestBody(step.bodyText || step.postData || "", bootstrap);
-    const referer = step.headers?.referer || `${baseUrl}/`;
+    const referer = diagnosticUrl(requireGeminiCanvasOrigin(step.headers?.referer || `${baseUrl}/`).href);
     let authorization = buildSapisidAuthorization(session.sapisid, baseOrigin);
     let response = await fetchText(requestUrl, {
       method: "POST",
@@ -440,7 +415,6 @@ async function main() {
         "application/x-www-form-urlencoded;charset=UTF-8",
       ),
       body: requestBody,
-      redirect: "follow",
     });
 
     if (response.status === 400) {
@@ -460,32 +434,21 @@ async function main() {
             "application/x-www-form-urlencoded;charset=UTF-8",
           ),
           body: requestBody,
-          redirect: "follow",
         });
       }
     }
 
     session = mergeSetCookie(session, response.setCookie);
     const stepDir = path.join(outDir, `${String(index + 1).padStart(2, "0")}-${step.label}`);
-    await ensureDir(stepDir);
+    await fs.mkdir(stepDir, { mode: 0o700 });
     await writeJson(path.join(stepDir, "request.json"), {
       label: step.label,
-      requestUrl,
-      headers: buildBrowserLikeHeaders(
-        session,
-        baseOrigin,
-        referer,
-        bootstrap.language || requestJson.locale || "zh-CN",
-        authorization.value,
-        "application/x-www-form-urlencoded;charset=UTF-8",
-      ),
-      body: requestBody,
+      requestUrl: diagnosticUrl(requestUrl),
+      bodyLength: Buffer.byteLength(requestBody),
     });
-    await writeText(path.join(stepDir, "response.body.txt"), response.text);
     await writeJson(path.join(stepDir, "response.meta.json"), {
       status: response.status,
-      finalUrl: response.url,
-      headers: response.headers,
+      bodyLength: Buffer.byteLength(response.text),
     });
 
     const signals = extractImageSignals(response.text);
@@ -494,11 +457,10 @@ async function main() {
     }
     executed.push({
       label: step.label,
-      requestUrl,
+      requestUrl: diagnosticUrl(requestUrl),
       status: response.status,
-      finalUrl: response.url,
       xsrfRetryApplied: response.status !== 400 && bootstrap.accessToken !== null,
-      signals,
+      imageUrlCount: signals.imageUrls.length,
     });
   }
 
@@ -509,17 +471,17 @@ async function main() {
     runtimePath,
     outDir,
     baseUrl,
-    programUrl,
-    bootstrap,
+    programUrl: diagnosticUrl(programUrl),
     executed,
-    streamGenerateSignals,
+    streamGenerateImageUrlCount: streamGenerateSignals?.imageUrls?.length ?? 0,
+    streamGenerateContentSignalCount: streamGenerateSignals?.contentSignals?.length ?? 0,
     note: "This probe replays the third-line program-owned success sample via direct HTTP only. It does not invoke the browser pool.",
   };
   await writeJson(path.join(outDir, "summary.json"), summary);
   process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
 }
 
-main().catch((error) => {
-  process.stderr.write(`${error?.stack || error}\n`);
+main().catch(() => {
+  process.stderr.write("Gemini Canvas HTTP probe failed.\n");
   process.exitCode = 1;
 });

@@ -1,15 +1,8 @@
 import { createHash } from "node:crypto";
 import { normalizeString } from "./gemini-canvas-browser-pool-input.mjs";
+import { isGoogleCredentialUrl } from "./gemini-canvas-google-url.mjs";
 
 export function createGoogleAuthOwner({ parseCookieHeader }) {
-  function inferFetchOrigin(baseUrl, url) {
-    const preferred = normalizeString(baseUrl);
-    if (preferred) {
-      return new URL(preferred).origin;
-    }
-    return new URL(url).origin;
-  }
-
   function inferGoogleAuthUser(pageUrl) {
     const current = normalizeString(pageUrl);
     if (!current) {
@@ -33,12 +26,11 @@ export function createGoogleAuthOwner({ parseCookieHeader }) {
 
   async function buildGoogleFetchAuthHeaders(entry, baseUrl, url) {
     const target = new URL(url);
-    const hostname = target.hostname.toLowerCase();
-    if (!hostname.endsWith("googleapis.com") && !hostname.endsWith("google.com")) {
-      return {};
-    }
+    if (!isGoogleCredentialUrl(target)) return {};
 
-    const origin = inferFetchOrigin(baseUrl, url);
+    const source = normalizeString(baseUrl) ? new URL(normalizeString(baseUrl)) : target;
+    if (!isGoogleCredentialUrl(source)) return {};
+    const origin = source.origin;
     const cookies = await entry.context.cookies([origin, url]);
     const cookieHeader = cookies.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
     const cookieMap = parseCookieHeader(cookieHeader);

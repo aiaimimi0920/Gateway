@@ -4,6 +4,7 @@
   }
 
   const DEFAULT_ENDPOINT = "wss://127.0.0.1:42322/ws";
+  const GEMINI_API_ORIGIN = "https://generativelanguage.googleapis.com";
   const FORBIDDEN_HEADERS = new Set([
     "host",
     "connection",
@@ -106,7 +107,7 @@
             settle(resolve);
             return;
           }
-          this.handleMessage(payload);
+          if (this.socket === socket) this.handleMessage(payload);
         });
 
         socket.addEventListener("error", () => {
@@ -208,17 +209,18 @@
 
     constructUrl(requestSpec) {
       const absolute = normalizeString(requestSpec.url);
-      if (absolute) {
-        return absolute;
-      }
       const path = normalizeString(requestSpec.path);
-      if (!path) {
+      if (!absolute && !path) {
         throw new Error("Gemini Canvas connected client requires requestSpec.url or requestSpec.path.");
       }
-      if (/^https?:\/\//i.test(path)) {
-        return path;
+      const target = new URL(absolute ?? (/^https?:\/\//i.test(path)
+        ? path : `${GEMINI_API_ORIGIN}/${path.replace(/^\/+/, "")}`));
+      if (target.protocol !== "https:" || target.port || target.username || target.password ||
+          !(target.origin === GEMINI_API_ORIGIN || target.hostname === "gemini.google.com" ||
+            target.hostname === "clients6.google.com" || target.hostname.endsWith(".clients6.google.com"))) {
+        throw new Error("Gemini Canvas connected client requires an approved Google HTTPS endpoint.");
       }
-      return `https://generativelanguage.googleapis.com/${path.replace(/^\/+/, "")}`;
+      return target.href;
     }
 
     buildRequestInit(requestSpec, signal) {
@@ -226,6 +228,7 @@
       const init = {
         method: normalizeString(requestSpec.method) || "POST",
         headers,
+        redirect: "error",
         signal,
       };
       if (typeof requestSpec.body === "string") {

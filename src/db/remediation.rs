@@ -298,7 +298,7 @@ fn parse_filter_timestamp(
 }
 
 fn push_optional_filter(
-    builder: &mut sqlx::QueryBuilder<'_, sqlx::Postgres>,
+    builder: &mut sqlx::QueryBuilder<sqlx::Postgres>,
     column: &str,
     value: Option<&str>,
 ) {

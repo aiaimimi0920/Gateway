@@ -5,6 +5,7 @@ RUN node -e 'const minimum = [22, 22, 0]; const current = process.versions.node.
 WORKDIR /app
 
 COPY apps/desktop/package.json apps/desktop/package-lock.json ./apps/desktop/
+COPY apps/desktop/vendor/ ./apps/desktop/vendor/
 RUN --mount=type=cache,target=/root/.npm \
   attempts=0; \
   until [ "$attempts" -ge 3 ]; do \
@@ -21,6 +22,7 @@ COPY scripts/npm-audit.mjs scripts/security-report.mjs /tmp/gateway-audit/
 RUN printf '%s\n' "${GATEWAY_AUDIT_NONCE}" >/dev/null \
   && node /tmp/gateway-audit/npm-audit.mjs "$GATEWAY_AUDIT_MODE" /app/apps/desktop /tmp/gateway-desktop-audit.json
 COPY apps/desktop ./apps/desktop
+COPY manifests/luma-mcp-creation-models.json ./manifests/
 RUN GATEWAY_WEB_PRUNE_LIVE=1 npm run build:web --prefix apps/desktop
 
 FROM rust:1.98.0-bookworm AS builder
@@ -42,6 +44,9 @@ COPY --from=ui-builder /app/apps/desktop/dist/.gateway-web-ready ./apps/desktop/
 COPY src ./src
 COPY crates ./crates
 COPY tools/prepare-cpa-bssl.py ./tools/prepare-cpa-bssl.py
+# Rust embeds these at compile time. They are not added to the runtime image as source files.
+COPY deploy/postgres/initdb ./deploy/postgres/initdb
+COPY manifests/luma-mcp-creation-models.json ./manifests/luma-mcp-creation-models.json
 
 ARG CARGO_BUILD_JOBS=1
 ENV GATEWAY_PREBUILT_WEB_UI=1 \

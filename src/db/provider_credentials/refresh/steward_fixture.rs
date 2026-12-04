@@ -51,7 +51,7 @@ pub(super) async fn record(f: &Fixture) -> GrantRecord {
 }
 pub(super) async fn reject(f: &Fixture, phase: &str) {
     assert!(matches!(phase, "result" | "published"));
-    sqlx::raw_sql(&format!("create function reject_steward_phase() returns trigger language plpgsql as $$ begin raise exception 'synthetic_storage_failure'; end $$; create trigger reject_steward_phase before update on gateway_provider_refresh_grants for each row when ((new.record::jsonb->>'phase')='{phase}') execute function reject_steward_phase();"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("create function reject_steward_phase() returns trigger language plpgsql as $$ begin raise exception 'synthetic_storage_failure'; end $$; create trigger reject_steward_phase before update on gateway_provider_refresh_grants for each row when ((new.record::jsonb->>'phase')='{phase}') execute function reject_steward_phase();")))
         .execute(&f.pool).await.unwrap();
 }
 pub(super) async fn allow(f: &Fixture) {

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, writeFile, readFile, rm, access } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile, readFile, rm, access, link } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import { copyAistudioRuntime } from "../../tools/package-release/aistudio-runtime.mjs";
 const hash = data => createHash("sha256").update(data).digest("hex");
 
 async function fixture() {
-  const root = await mkdtemp("C:/Users/Public/nas_home/AI/GameEditor/linshi/aistudio-package-test-");
+  const root = await mkdtemp(path.join(os.tmpdir(), "aistudio-package-test-"));
   const source = path.join(root, "source"), scripts = path.join(root, "repo/scripts"), destination = path.join(root, "package/scripts");
   await mkdir(path.join(source, "licenses"), { recursive: true });
   await mkdir(path.join(root, "repo/tools/aistudio-proof"), { recursive: true });
@@ -48,4 +49,17 @@ test("runtime rejects drift, missing notices, traversal and a mismatched build k
       await assert.rejects(access(path.join(f.destination, "aistudio-http/runtime")));
     } finally { await rm(f.root, { recursive: true }); }
   }
+});
+
+test("runtime rejects linked payloads and an oversized manifest before copying", async () => {
+  const f = await fixture();
+  try {
+    const payload = path.join(f.source, "aistudio-proof.exe");
+    const alias = path.join(f.root, "payload-alias");
+    await link(payload, alias);
+    await assert.rejects(copyAistudioRuntime(f.scripts, f.destination, f.source), /links\/nonfiles rejected/);
+    await writeFile(path.join(f.source, "runtime-manifest.json"), Buffer.alloc(65537));
+    await assert.rejects(copyAistudioRuntime(f.scripts, f.destination, f.source), /Runtime size mismatch/);
+    await assert.rejects(access(path.join(f.destination, "aistudio-http/runtime")));
+  } finally { await rm(f.root, { recursive: true }); }
 });

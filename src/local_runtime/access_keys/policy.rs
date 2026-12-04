@@ -175,8 +175,9 @@ impl LocalRuntime {
             return Ok(None);
         };
         let payload: Option<(String, bool)> =
-            sqlx::query_as("SELECT payload,EXISTS(SELECT 1 FROM local_access_key_secrets s WHERE s.key_id=k.id) FROM local_access_keys k WHERE token_hash = ?")
+            sqlx::query_as("SELECT payload,EXISTS(SELECT 1 FROM local_access_key_secrets s WHERE s.key_id=k.id) FROM local_access_keys k WHERE token_hash IN (?,?)")
                 .bind(digest(token))
+                .bind(self.key_secrets.0.imported_access_key_index(token))
                 .fetch_optional(&self.read_pool)
                 .await
                 .map_err(storage_error)?;

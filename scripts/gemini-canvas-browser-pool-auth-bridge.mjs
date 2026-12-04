@@ -4,6 +4,22 @@ export async function installCanvasProxyPreviewAuthIndexBridge(page, authIndex =
     : "0";
 
   const installSource = ({ authIndexValue }) => {
+    const appOrigin = "https://gemini.google.com";
+    const previewOrigin = (value) => {
+      try {
+        const url = new URL(value);
+        const origin = new URL(url.origin);
+        return origin.protocol === "https:" && !origin.port &&
+          origin.hostname.endsWith(".scf.usercontent.goog") ? origin.origin : null;
+      } catch {
+        return null;
+      }
+    };
+    const ownOrigin = location.origin;
+    if (ownOrigin !== appOrigin && !previewOrigin(ownOrigin)) {
+      return { authIndex: authIndexValue, installedAt: null, eventCount: 0 };
+    }
+
     const installBridge = () => {
       if (window.__NEURO_CANVAS_PROXY_AUTH_BRIDGE__) {
         return window.__NEURO_CANVAS_PROXY_AUTH_BRIDGE__;
@@ -15,7 +31,9 @@ export async function installCanvasProxyPreviewAuthIndexBridge(page, authIndex =
       };
       const pushEvent = (event) => {
         try {
-          window.__NEURO_CANVAS_PROXY_AUTH_BRIDGE__.events.push({
+          const events = window.__NEURO_CANVAS_PROXY_AUTH_BRIDGE__.events;
+          if (events.length >= 64) events.shift();
+          events.push({
             t: Date.now(),
             ...event,
           });
@@ -70,41 +88,33 @@ export async function installCanvasProxyPreviewAuthIndexBridge(page, authIndex =
       }
 
       window.addEventListener("message", (event) => {
+        // Trust only this document, the enclosing Gemini app, or a declared
+        // preview iframe that owns the actual sender window and origin.
+        const origin = event.origin;
+        const source = event.source;
+        if (!source || !(source === window && origin === ownOrigin) &&
+          !(ownOrigin !== appOrigin && source === window.parent && origin === appOrigin) &&
+          !(ownOrigin === appOrigin && previewOrigin(origin) &&
+            Array.from(document.querySelectorAll("iframe")).some((frame) =>
+              frame.contentWindow === source && previewOrigin(frame.src) === origin))) return;
         const data = event?.data;
-        let messagePreview = null;
-        try {
-          messagePreview =
-            typeof data === "string"
-              ? data.slice(0, 1200)
-              : JSON.stringify(data ?? null).slice(0, 1200);
-        } catch {
-          messagePreview = "[[message preview unavailable]]";
-        }
+        const field = (value) => typeof value === "string" ? value.slice(0, 256) : null;
         pushEvent({
           kind: "message",
-          origin: String(event?.origin ?? ""),
-          type:
-            data && typeof data === "object" && "type" in data
-              ? String(data.type)
-              : typeof data,
-          endpoint:
-            data && typeof data === "object" && "endpoint" in data
-              ? String(data.endpoint ?? "")
-              : null,
-          errorMessage:
-            data && typeof data === "object" && "message" in data
-              ? String(data.message ?? "")
-              : null,
-          messagePreview,
+          origin,
+          type: field(data?.type) ?? typeof data,
+          endpoint: field(data?.endpoint),
+          errorMessage: field(data?.message),
+          messagePreview: typeof data === "string" ? data.slice(0, 1200) : null,
         });
         if (data && typeof data === "object" && data.type === "requestAuthIndex") {
           try {
-            event.source?.postMessage(
+            source.postMessage(
               {
                 type: "authIndexResponse",
                 authIndex: authIndexValue,
               },
-              "*",
+              origin,
             );
             pushEvent({
               kind: "reply",

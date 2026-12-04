@@ -100,21 +100,19 @@ test("Bootstrap proxy retry preserves before-snapshot alias and skips prompt and
 });
 
 for (const bridgeEvents of [1, 2]) {
-  test(`Bootstrap preview direct launch preserves early result and cleanup with ${bridgeEvents} bridge events`, async (t) => {
+  test(`Bootstrap keeps captured proxy markup inert with ${bridgeEvents} preview bridge events`, async (t) => {
     const before = bootstrapSnapshot("before", { bodyText: "Browser API Proxy Client" });
-    const snapshots = [before, bootstrapSnapshot("preview"), ...(bridgeEvents === 1 ? [bootstrapSnapshot("stamp")] : []), bootstrapSnapshot("adopted")];
-    const h = bootstrapHarness(t, app, { snapshots, stay: true, bridgeEvents, directLaunch: true });
+    const preview = bootstrapSnapshot("preview", { bodyText: "<html>Browser API Proxy Client</html>" });
+    const snapshots = [before, preview, ...(bridgeEvents === 1 ? [bootstrapSnapshot("stamp")] : [])];
+    const h = bootstrapHarness(t, app, { snapshots, stay: true, bridgeEvents });
     const result = await h.run({ launchCanvasProxyPreview: true });
-    assertSnapshotMerges(h, snapshots.slice(0, -1));
-    assert.equal(h.entry.page, h.preview);
-    assert.equal(result.canvasProxyPreview.directLaunch.launched, true);
-    assert.equal("page" in result.canvasProxyPreview.directLaunch, false);
+    assert.equal(h.entry.page, h.page);
+    assert.equal(h.captures.length, 1);
+    assert.equal(result.canvasProxyPreview.clicked, true);
+    assert.equal("directLaunch" in result.canvasProxyPreview, false);
     assert.equal(result.bodyText, snapshots.at(-1).bodyText);
-    assert.equal(result.canvasProgramAction, "preview");
-    assert.equal("rpcCaptures" in result, false);
-    assert.equal("capturedAt" in result, false);
     assert.equal(stages(h, "stamp").length, bridgeEvents === 1 ? 1 : 0);
-    for (const name of ["new-chat", "mode", "submit", "progress"]) assert.equal(stages(h, name).length, 0);
+    for (const name of ["new-chat", "mode", "submit"]) assert.equal(stages(h, name).length, 0);
     assertCleanup(h);
   });
 }
@@ -201,17 +199,17 @@ test("Bootstrap missing concrete handle waits only until deadline and preserves 
   assertCleanup(h);
 });
 
-test("Bootstrap direct preview missing handle preserves diagnostics and releases both captures", async (t) => {
+test("Bootstrap preview missing handle preserves diagnostics and releases its capture", async (t) => {
   const snapshot = bootstrapSnapshot("missing", {
     bodyText: "Browser API Proxy Client",
     handleHints: { appPaths: [], conversationIds: [], responseIds: [], sharePaths: [] },
   });
-  const h = bootstrapHarness(t, app, { missingHandle: true, snapshots: [snapshot], stay: true, directLaunch: true });
+  const h = bootstrapHarness(t, app, { missingHandle: true, snapshots: [snapshot], stay: true });
   await assert.rejects(h.run({ launchCanvasProxyPreview: true }), {
     status: 504, code: "gemini_canvas_program_bootstrap_handle_missing", bodyText: snapshot.bodyText,
   });
-  assert.equal(h.captures.length, 2);
-  assert.equal(h.entry.page, h.preview);
+  assert.equal(h.captures.length, 1);
+  assert.equal(h.entry.page, h.page);
   assertCleanup(h);
 });
 

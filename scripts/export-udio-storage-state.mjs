@@ -18,6 +18,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { isHttpsAtDomain, tryWebUrl } from "./browser-provider-url.mjs";
 
 const DEFAULT_TARGET_URL = "https://www.udio.com/create";
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -178,13 +179,10 @@ async function waitForManualLogin({ page, context, timeoutMs }) {
 
   while (Date.now() < deadline) {
     const url = page.url();
-    const lowered = url.toLowerCase();
     const cookies = await context.cookies(probeUrls);
     const looksAuthenticatedHost =
-      lowered.includes("udio.com") &&
-      !lowered.includes("/login") &&
-      !lowered.includes("/sign-in") &&
-      !lowered.includes("/sign-up");
+      isHttpsAtDomain(url, "udio.com") &&
+      !/(?:^|\/)(?:login|sign-in|sign-up)(?:\/|$)/i.test(tryWebUrl(url).pathname);
 
     if (looksAuthenticatedHost && hasUdioAuthCookies(cookies)) {
       return { url, cookies };
@@ -219,7 +217,8 @@ async function main() {
     normalizeString(process.env.UDIO_CAPTURE_OBJECT_KEY) ??
     `credential-runtime/udio/${accountLabel}-${timestampTag()}/storage-state.json`;
 
-  console.log(`[udio-export] Opening browser at ${targetUrl}`);
+  if (!isHttpsAtDomain(targetUrl, "udio.com")) throw new Error("Unapproved Udio URL");
+  console.log(`[udio-export] Opening browser at ${new URL(targetUrl).origin}`);
   console.log(
     "[udio-export] One-shot helper only. For a reusable manual window, use deploy/start-udio-manual-browser-helper.ps1 instead.",
   );
@@ -264,7 +263,7 @@ async function main() {
       ok: true,
       runtimeStateObjectKey: objectKey,
       absolutePath,
-      currentUrl: result.url,
+      currentOrigin: tryWebUrl(result.url)?.origin ?? null,
       cookieCount: result.cookies.length,
       note: "Focused Udio storage-state export only.",
     };
@@ -275,12 +274,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+main().catch(() => {
   console.error(
     JSON.stringify(
       {
         ok: false,
-        message: error instanceof Error ? error.message : String(error),
+        message: "Udio storage-state export failed. Check browser, login and local storage settings.",
       },
       null,
       2,

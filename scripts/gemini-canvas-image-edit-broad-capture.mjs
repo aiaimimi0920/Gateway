@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { createProgramResponseCapture } from "./gemini-canvas-program-handle-response-capture.mjs";
+import { isCanvasCaptureUrl, isGeminiPublicMediaUrl, tryWebUrl } from "./gemini-canvas-google-url.mjs";
 
 const MAX_CAPTURED_RESPONSE_BODY_BYTES = 4 * 1024 * 1024;
 const MAX_CAPTURED_BASE64_BODY_CHARS = 4 * Math.ceil(MAX_CAPTURED_RESPONSE_BODY_BYTES / 3);
@@ -80,23 +81,13 @@ export function createImageEditBroadCapture({ marker, outDir, createResponseCapt
     activeBodyReads -= 1;
   }
 
-  const interestingUrl = (url) => {
-    const lowered = url.toLowerCase();
-    return (
-      lowered.includes("gemini.google.com") ||
-      lowered.includes("googleapis.com") ||
-      lowered.includes("clients6.google.com") ||
-      lowered.includes("googleusercontent.com") ||
-      lowered.includes("gstatic.com") ||
-      lowered.includes("content.googleapis.com")
-    );
-  };
+  const interestingUrl = isCanvasCaptureUrl;
 
   const shouldCaptureResponseBody = (contentType, url) => {
     if (/json|text|javascript|html/i.test(contentType)) {
       return true;
     }
-    return /gg-dl|rd-gg-dl|googleusercontent|content\.googleapis/i.test(url);
+    return isGeminiPublicMediaUrl(url) || tryWebUrl(url)?.hostname === "content.googleapis.com";
   };
 
   const pushEvent = (event) => {

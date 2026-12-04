@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { lockfiles as covered } from "../security-scan.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
@@ -12,17 +13,26 @@ const runner = read("scripts/security-scan.mjs");
 const codeql = read(".github/workflows/codeql.yml");
 const dependabot = read(".github/dependabot.yml");
 
-test("OSV covers every committed first-party lockfile with validated reports", () => {
+test("OSV covers every committed Cargo, npm and Go dependency pin with validated reports", () => {
+  const manifestName = /(^|\/)(Cargo\.lock|package-lock\.json|go\.mod)$/;
   const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n")
-    .filter((name) => /(^|\/)(Cargo\.lock|package-lock\.json)$/.test(name) && !name.includes("node_modules/"));
-  const covered = [...runner.matchAll(/"([^"\n]*(?:Cargo\.lock|package-lock\.json))"/g)].map((match) => match[1]);
-  assert.deepEqual(covered.sort(), tracked.sort());
-  assert.equal(covered.length, 10);
+    .filter((name) => manifestName.test(name) && !name.includes("node_modules/"));
+  assert.deepEqual([...covered].sort(), tracked.sort());
+  assert.ok(covered.includes("tools/aistudio-proof/go.mod"));
+  assert.match(runner, /"--all-vulns", "--no-call-analysis=go"/);
   assert.ok(security.includes("uses: ./.github/workflows/osv-scan.yml"));
   assert.match(osv, /if: inputs.enforce_findings && steps.scan.outputs.findings_free != 'true'/);
   assert.match(osv, /wait-for-processing: true/);
   assert.doesNotMatch(osv, /continue-on-error|if: always|if:.*cancelled/);
   assert.doesNotMatch(security, /continue-on-error: true|allow-no-lockfiles|--offline/);
+});
+
+test("OSV executes scanner code from the workflow revision and publishes only the event analysis", () => {
+  assert.match(osv, /ref: \$\{\{ inputs\.ref \}\}\n\s+path: scan-target/);
+  assert.match(osv, /ref: \$\{\{ github\.workflow_sha \}\}\n\s+path: scanner-code/);
+  assert.match(osv, /working-directory: scan-target\n\s+run: node \.\.\/scanner-code\/scripts\/security-scan\.mjs osv /);
+  assert.match(osv, /if: inputs\.ref == github\.sha\n\s+uses: github\/codeql-action\/upload-sarif@/);
+  assert.match(osv, /checkout_path: \$\{\{ github\.workspace \}\}\/scan-target/);
 });
 
 test("Cargo locks do not restore withdrawn spin 0.9 patch releases", () => {
@@ -74,7 +84,7 @@ test("report writing is job-scoped and local jobs have bounded runtimes", () => 
     assert.doesNotMatch(source, /^  (actions|security-events|packages):/m);
   }
   const analyze = codeql.split("  analyze:\n")[1];
-  assert.match(analyze, /timeout-minutes: 30/);
+  assert.match(analyze, /timeout-minutes: \$\{\{ matrix\.language == 'rust' && 150 \|\| 30 \}\}/);
   assert.match(analyze, /permissions:\n      actions: read\n      contents: read\n      security-events: write/);
   const policy = security.split("  policy:\n")[1].split("  dependencies:\n")[0];
   assert.match(policy, /timeout-minutes: 10/);

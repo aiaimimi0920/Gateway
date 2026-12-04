@@ -85,12 +85,15 @@ test("browserless native text operation composes request and response owners wit
   const requests = [];
   const fetchMock = t.mock.method(globalThis, "fetch", async (url, init) => {
     requests.push({ url, init });
-    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "native fixture" }] } }] }), { status: 201 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "native fixture" }] } }] }), {
+      status: 201, headers: { "set-cookie": "SAPISID=fixture-secret" },
+    });
   });
   try {
-    const result = await app.probeText({ outDir, apiBaseUrl: "https://fixture.test/v1", model: "fixture", prompt: "fixture prompt",
-      timeoutMs: 1000, session: fixtureSession(), apiKey: "fixture-api-key", pageOrigin: "https://fixture.test", pageReferer: "https://fixture.test/app", locale: "en-US" });
+    const result = await app.probeText({ outDir, apiBaseUrl: "https://generativelanguage.googleapis.com/v1", model: "fixture", prompt: "fixture prompt",
+      timeoutMs: 1000, session: fixtureSession(), apiKey: "fixture-api-key", pageOrigin: "https://gemini.google.com", pageReferer: "https://gemini.google.com/app", locale: "en-US" });
     assert.equal(requests.length, 1);
+    assert.equal(new URL(requests[0].url).origin, "https://generativelanguage.googleapis.com");
     assert.equal(result.status, 201); assert.equal(result.responseText, "native fixture");
     assert.equal(result.ok, true);
     assert.deepEqual(JSON.parse(requests[0].init.body), result.requestBody);
@@ -99,8 +102,12 @@ test("browserless native text operation composes request and response owners wit
     const requestFile = files.find((name) => name.endsWith(".request.json"));
     const responseFile = files.find((name) => name.endsWith(".response.json"));
     const bodyFile = files.find((name) => name.endsWith(".response.body.txt"));
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(outDir, requestFile), "utf8")).body, result.requestBody);
-    assert.equal(JSON.parse(await fs.readFile(path.join(outDir, responseFile), "utf8")).status, 201);
+    const request = JSON.parse(await fs.readFile(path.join(outDir, requestFile), "utf8"));
+    assert.deepEqual(request.body, result.requestBody);
+    assert.equal(request.headers["x-goog-api-key"], "<redacted>");
+    const response = JSON.parse(await fs.readFile(path.join(outDir, responseFile), "utf8"));
+    assert.equal(response.status, 201);
+    assert.equal(response.headers["set-cookie"], "<redacted>");
     assert.match(await fs.readFile(path.join(outDir, bodyFile), "utf8"), /native fixture/);
   } finally {
     fetchMock.mock.restore();

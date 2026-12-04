@@ -33,6 +33,7 @@ pub struct SplitterManager {
 
 struct SplitterInner {
     config: Config,
+    allowed_worker_executables: Vec<String>,
     ready_client: Client,
     proxy_client: Client,
     workers: RwLock<HashMap<String, Arc<ManagedWorker>>>,

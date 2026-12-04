@@ -1,4 +1,9 @@
 import { normalizeString } from "./settings.mjs";
+import { hasHttpsOrigin, isHttpsAtDomain } from "../browser-provider-url.mjs";
+
+const isStudioUrl = (value) => hasHttpsOrigin(value, "https://aistudio.google.com") || hasHttpsOrigin(value, "https://ai.studio");
+const isAccountsUrl = (value) => hasHttpsOrigin(value, "https://accounts.google.com");
+const isStudioNavigation = (url) => isStudioUrl(url.href);
 
 export async function clickIfVisible(page, locator, label) {
   try {
@@ -15,6 +20,7 @@ export async function clickIfVisible(page, locator, label) {
 }
 
 export async function bestEffortSelectGoogleAccount(page) {
+  if (!isAccountsUrl(page.url())) return { ok: false, action: "select-google-account", skipped: true };
   const directCandidates = [
     page.locator('button[name="chooser[select]"]').first(),
     page.locator('li button[name="chooser[select]"]').first(),
@@ -23,7 +29,7 @@ export async function bestEffortSelectGoogleAccount(page) {
     try {
       if (await locator.isVisible({ timeout: 1200 }).catch(() => false)) {
         await locator.click({ timeout: 5000, force: true });
-        await page.waitForURL(/ai\.studio|aistudio\.google\.com/i, {
+        await page.waitForURL(isStudioNavigation, {
           timeout: 20_000,
         }).catch(() => undefined);
         await page.waitForTimeout(1500);
@@ -104,7 +110,7 @@ export async function bestEffortSelectGoogleAccount(page) {
         return true;
       }, selector);
       if (clicked) {
-        await page.waitForURL(/ai\.studio|aistudio\.google\.com/i, {
+        await page.waitForURL(isStudioNavigation, {
           timeout: 20_000,
         }).catch(() => undefined);
         await page.waitForTimeout(1500);
@@ -116,12 +122,13 @@ export async function bestEffortSelectGoogleAccount(page) {
 }
 
 export async function bestEffortContinueIntoApp(page) {
-  if (page.url().includes("accounts.google.com")) {
+  if (isAccountsUrl(page.url())) {
     const accountClicked = await bestEffortSelectGoogleAccount(page);
     if (accountClicked.ok) {
       return;
     }
   }
+  if (!isStudioUrl(page.url())) return;
   try {
     const termsCheckbox = page.locator(
       'input[aria-label*="Google API 服务条款"], input[aria-label*="Gemini API"], input[aria-label*="I agree"]',
@@ -162,18 +169,14 @@ export async function bestEffortContinueIntoApp(page) {
 export async function ensureAuthenticatedStudioPage(page, timeoutMs = 20_000) {
   const deadline = Date.now() + Math.max(timeoutMs, 5_000);
   while (Date.now() < deadline) {
-    const currentUrl = page.url();
-    if (currentUrl.includes("ai.studio") || currentUrl.includes("aistudio.google.com")) {
-      return true;
-    }
+    if (isStudioUrl(page.url())) return true;
     await bestEffortContinueIntoApp(page);
-    if (page.url().includes("accounts.google.com")) {
+    if (isAccountsUrl(page.url())) {
       await bestEffortSelectGoogleAccount(page);
     }
     await page.waitForTimeout(800);
   }
-  const finalUrl = page.url();
-  return finalUrl.includes("ai.studio") || finalUrl.includes("aistudio.google.com");
+  return isStudioUrl(page.url());
 }
 
 export async function bestEffortLaunchOwnedApp(page) {
@@ -204,7 +207,7 @@ export async function sendActiveTrigger(page) {
 }
 
 export async function probeRunAppFrameFetch(page, requestSpec) {
-  const runAppFrame = page.frames().find((frame) => frame.url().includes("run.app"));
+  const runAppFrame = page.frames().find((frame) => isHttpsAtDomain(frame.url(), "run.app"));
   if (!runAppFrame) {
     return null;
   }

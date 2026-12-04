@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.0'
           cache: npm
@@ -30,20 +30,21 @@ jobs:
       - name: Install Chromium
         working-directory: apps/desktop
         run: npx playwright install --with-deps chromium
-      - name: Check provider card interactions and layout
+      - name: Check provider settings interactions and layout
+        id: playwright
         working-directory: apps/desktop
         env:
           GATEWAY_E2E_CAPTURE_CARDS: '1'
-        run: npx playwright test e2e/console.pool.spec.ts e2e/console.pool-inline.spec.ts --grep 'flips a provider pool card|keeps inline editors' --workers=1
+        run: npx playwright test e2e/console.pool.spec.ts e2e/console.pool-inline.spec.ts --grep 'opens provider pool settings|keeps inline editors' --workers=1
       - name: Preserve real browser screenshots and failure traces
-        if: always()
-        uses: actions/upload-artifact@v6
+        if: ${{ always() && (steps.playwright.outcome == 'success' || steps.playwright.outcome == 'failure') }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: provider-pool-card-ui
           path: |
-            apps/desktop/output/playwright/provider-card-back-desktop-chromium.png
-            apps/desktop/output/playwright/provider-card-back-mobile-chromium.png
+            apps/desktop/output/playwright/provider-settings-*.png
             apps/desktop/output/playwright/provider-cloud-*.png
+            apps/desktop/output/playwright/inline-edit/
             apps/desktop/test-results/
           if-no-files-found: error
           retention-days: 14

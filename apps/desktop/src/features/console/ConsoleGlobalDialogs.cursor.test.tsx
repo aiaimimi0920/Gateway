@@ -25,7 +25,7 @@ function controller(mode = "add", configured = true): Controller {
     draftDocumentState: { document: { providers: [provider] } },
     credentialDialogState: { mode, initialValue: { providerId: "renamed", credentialId: mode === "edit" ? "stable" : "", accountName: "", enabled: false,
       baseUrl: "", supportedModelsText: "", apiKeyOperation: mode === "edit" ? "keep" : "replace", apiKeyValue: "" } },
-    credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
     editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true, hasSecretAccess: true, setCredentialDialogState: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;
 }

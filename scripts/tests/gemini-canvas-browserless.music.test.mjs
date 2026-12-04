@@ -23,7 +23,7 @@ for (const [label, context, expected] of [
     assert.equal(h.socket.url, expected);
     assert.deepEqual(h.calls.slice(0, 3).map((call) => call.kind), ["json", "construct", "timer"]);
     assert.equal(h.jsonWrites[0].filePath, path.join(h.context.outDir, "music.ws.request.json"));
-    assert.equal(h.jsonWrites[0].value.requestUrl, expected);
+    assert.equal(h.jsonWrites[0].value.requestUrl, expected.split("?")[0]);
     await h.fireTimeout();
     assert.equal(h.state.value.requestUrl, expected);
     assert.equal(h.state.value.error, "music_ws_timeout");

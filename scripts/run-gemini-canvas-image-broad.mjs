@@ -9,6 +9,7 @@
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isCanvasCaptureUrl as interestingUrl } from "./gemini-canvas-google-url.mjs";
 
 const WINDOWS_BROWSER_PATHS = [
   process.env.GEMINI_CANVAS_BROWSER_EXECUTABLE_PATH,
@@ -63,17 +64,6 @@ const marker = "CANVAS_API_PROBE_BROAD_20260411";
 const events = [];
 const MAX_EVENTS = 1200;
 let markerTransport = null;
-
-const interestingUrl = (url) => {
-  const lowered = url.toLowerCase();
-  return (
-    lowered.includes("gemini.google.com") ||
-    lowered.includes("googleapis.com") ||
-    lowered.includes("clients6.google.com") ||
-    lowered.includes("googleusercontent.com") ||
-    lowered.includes("gstatic.com")
-  );
-};
 
 const pushEvent = (event) => {
   events.push(event);

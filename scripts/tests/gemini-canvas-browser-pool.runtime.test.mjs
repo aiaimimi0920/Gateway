@@ -382,25 +382,3 @@ test("canvas proxy discovery opens preview when the proxy client is visibly mate
     false,
   );
 });
-
-test("canvas proxy preview falls back to direct launch when Canvas blocks its local websocket", async () => {
-  const { canvasProxyPreviewNeedsDirectLaunch } = await importTestableScript();
-  const preview = {
-    bridge: { eventCount: 1 },
-    bridgeEvents: [
-      {
-        type: "log",
-        errorMessage:
-          "WebSocket initialization failed. WebSocket connection to 'wss://127.0.0.1:9998?authIndex=0' is not allowed in Canvas.",
-      },
-      { type: "log", errorMessage: "System initializing..." },
-    ],
-  };
-
-  assert.equal(canvasProxyPreviewNeedsDirectLaunch(preview, "Something went wrong", true), true);
-  assert.equal(canvasProxyPreviewNeedsDirectLaunch(preview, "Something went wrong", false), false);
-  assert.equal(
-    canvasProxyPreviewNeedsDirectLaunch(preview, "System Logs Output\nConnected", true),
-    false,
-  );
-});

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const readWorkflow = (name) => readFileSync(
@@ -45,26 +45,27 @@ test("Security can be called with a ref and returns the checked commit", () => {
 });
 
 test("dependency and secret scans use the resolved commit, not a mutable ref", () => {
-  for (const name of ["dependencies", "secrets"]) {
-    const block = job(security, name);
-    assert.match(block, /^    needs: policy$/m);
-    assert.ok(block.includes("ref: ${{ needs.policy.outputs.source_sha }}"));
-    assert.ok(!block.includes("ref: ${{ github.ref }}"));
-  }
-  assert.ok(job(security, "dependencies").includes("enforce_findings: ${{ toJSON(inputs.enforce_findings) == 'true' }}"));
+  const deps = job(security, "dependencies");
+  const secrets = job(security, "secrets");
+  assert.match(deps, /^    needs: policy$/m);
+  assert.match(secrets, /^    needs: policy$/m);
+  assert.ok(deps.includes("ref: ${{ needs.policy.outputs.source_sha }}"));
+  assert.ok(deps.includes("enforce_findings: ${{ toJSON(inputs.enforce_findings) == 'true' }}"));
+  assert.ok(secrets.includes("GITLEAKS_SOURCE_SHA: ${{ needs.policy.outputs.source_sha }}"));
+  assert.doesNotMatch(secrets, /^\s+ref: /m, "Gitleaks must not load scanner scripts from the scanned revision");
+  assert.match(secrets, /fetch-depth: 0/);
 });
 
 test("standalone and caller security runs cannot share a cancellation group", () => {
   assert.ok(security.includes("group: gateway-security-${{ github.workflow }}-"));
 });
 
-test("Docker builder and metadata actions remain pinned to immutable commits", () => {
-  const workflow = readWorkflow("docker.yml");
-  for (const action of ["setup-buildx-action", "metadata-action"]) {
-    const uses = [...workflow.matchAll(new RegExp(`uses: docker/${action}@([^\\s]+)`, "g"))];
-    assert.ok(uses.length > 0, `Missing Docker action: ${action}`);
-    for (const [, ref] of uses) {
-      assert.match(ref, /^[a-f0-9]{40}$/, `Docker action ${action} must use a full commit SHA`);
+test("all external GitHub Actions use full commit SHAs", () => {
+  for (const name of readdirSync(new URL("../../.github/workflows/", import.meta.url))) {
+    if (!/\.ya?ml$/.test(name)) continue;
+    for (const [, action] of readWorkflow(name).matchAll(/^\s*(?:-\s+)?uses:\s*["']?([^\s"'#]+)["']?/gm)) {
+      if (action.startsWith("./") || action.startsWith("docker://")) continue;
+      assert.match(action, /@[a-f0-9]{40}$/, `${name}: ${action} must use a full commit SHA`);
     }
   }
 });
@@ -80,12 +81,19 @@ for (const [filename, publisher] of callers) {
     assert.doesNotMatch(gate, /contents: write|packages: write|secrets: inherit/);
     const build = job(workflow, publisher);
     assert.match(build, /^    needs: security$/m);
-    assert.ok(build.includes("ref: ${{ needs.security.outputs.source_sha }}"));
-    if (filename === "build-windows.yml") assertWindowsBuildGuard(build);
-    else if (filename === "docker.yml") {
+    if (filename === "build-windows.yml") {
+      assertWindowsBuildGuard(build);
+      assert.match(build, /SCANNED_SHA: \$\{\{ needs\.security\.outputs\.source_sha \}\}/);
+      assert.match(build, /\$env:SCANNED_SHA -cne \$env:GITHUB_SHA/);
+      assert.match(build, /- name: Checkout\n\s+uses: actions\/checkout@[a-f0-9]{40}[^\n]*\n\s+with:\n\s+persist-credentials: false/);
+      assert.doesNotMatch(build, /^\s+ref: /m);
+      assert.ok(build.indexOf("$env:SCANNED_SHA -cne") < build.indexOf("- name: Checkout"));
+    } else if (filename === "docker.yml") {
+      assert.ok(build.includes("ref: ${{ needs.security.outputs.source_sha }}"));
       assert.ok(gate.includes("enforce_findings: ${{ github.event_name != 'pull_request' }}"));
       assert.equal(build.match(/^    if: (.+)$/m)?.[1], dockerBuildGuard);
     } else {
+      assert.ok(build.includes("ref: ${{ needs.security.outputs.source_sha }}"));
       assert.ok(gate.includes("enforce_findings: true"));
       assert.match(build, /^    if: \$\{\{ needs\.security\.result == 'success' && needs\.security\.outputs\.findings_free == 'true' \}\}$/m);
     }
@@ -146,8 +154,17 @@ test("Windows build guard permits only successful main pushes or explicit build 
 
 test("manual tag releases resolve the requested tag while other callers use event SHA", () => {
   assert.ok(job(readWorkflow("release-tag.yml"), "security").includes(
-    "ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.sha }}",
+    "ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}",
   ));
+  const release = job(readWorkflow("release-tag.yml"), "release");
+  const publish = job(readWorkflow("release-tag.yml"), "publish");
+  assert.ok(release.includes("persist-credentials: false"));
+  assert.doesNotMatch(release, /contents: write|action-gh-release/);
+  assert.match(publish, /needs: \[security, release\][\s\S]*contents: write/);
+  assert.doesNotMatch(publish, /actions\/checkout/);
+  assert.match(publish, /git\/ref\/tags\/\$GATEWAY_TAG/);
+  assert.ok(publish.includes('[[ "$type" == commit && "$sha" == "$SCANNED_SHA" ]]'));
+  assert.ok(publish.includes("target_commitish: ${{ needs.security.outputs.source_sha }}"));
   for (const filename of ["build-windows.yml", "docker.yml"]) {
     assert.ok(job(readWorkflow(filename), "security").includes("ref: ${{ github.sha }}"));
   }

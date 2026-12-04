@@ -19,7 +19,16 @@ export async function collectPageState(page) {
     authLinks: Array.from(document.querySelectorAll('a[href]'))
       .map((element) => String(element.getAttribute("href") || "").trim())
       .filter(Boolean)
-      .filter((href) => href.includes("auth.openai.com") || href.includes("/auth/login_with"))
+      .filter((href) => {
+        try {
+          const target = new URL(href, location.href);
+          if (target.username || target.password) return false;
+          return target.origin === "https://auth.openai.com" ||
+            (target.origin === "https://chatgpt.com" && /^\/auth\/login_with(?:\/|$)/.test(target.pathname));
+        } catch {
+          return false;
+        }
+      })
       .slice(0, 8),
   })).catch(() => ({}));
 }

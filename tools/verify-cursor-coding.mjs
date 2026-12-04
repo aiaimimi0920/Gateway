@@ -7,7 +7,9 @@ import { spawnSync } from "node:child_process";
 import { codingClient } from "./cursor_remote/coding_client.mjs";
 import { developmentCommands } from "./cursor_remote/coding_evidence.mjs";
 import { originalSource, expectedSource, expectedTests, verifyTests } from "./cursor_remote/coding_fixture.mjs";
-import { exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { auditReceipt, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
+import { readFixtureBytes } from "./cursor_remote/scenario_evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (key) => process.argv[process.argv.indexOf(key) + 1];
@@ -32,6 +34,8 @@ const result = { id, observedAt: new Date().toISOString(), base, workspace, mode
   mode: "real-codex-workspace-write", codexVersion: version.stdout.trim(), routeChanged: false, cursorCredentialRead: false,
   localCursorRuntime: false, localKeyRevoked: false, freeAttribution: "not_proven_by_protocol", actualModel: null };
 let key;
+const ownerId = "cursor-development-acceptance", displayName = `Cursor coding ${id}`;
+let creationAttempted = false;
 async function api(endpoint, body) {
   const response = await fetch(base.replace(/\/$/, "") + endpoint, {
     method: body === undefined ? "GET" : "POST", redirect: "error",
@@ -43,14 +47,7 @@ async function api(endpoint, body) {
   return response.json();
 }
 const route = async () => exactRoute((await api("/v1/internal/gateway/console/route-config")).routeConfig, provider, credential);
-function regular(file) {
-  const full = path.join(workspace, file), info = fs.lstatSync(full);
-  const parent = fs.lstatSync(workspace);
-  if (!info.isFile() || info.isSymbolicLink() || info.nlink !== 1 || info.size > 4096 ||
-      parent.isSymbolicLink() || fs.realpathSync(full).toLowerCase() !== full.toLowerCase() ||
-      fs.realpathSync(workspace).toLowerCase() !== workspace.toLowerCase()) throw new Error("fixture_path_changed");
-  return fs.readFileSync(full);
-}
+const regular = (file) => readFixtureBytes(workspace, file, 4096);
 const hash = (file) => createHash("sha256").update(regular(file)).digest("hex");
 try {
   result.before = await route();
@@ -60,14 +57,18 @@ try {
   result.beforeFiles = { source: hash("calc.mjs"), tests: hash("calc.test.mjs") };
   result.baseline = verifyTests(originalSource);
   if (!result.baseline.expectedAssertionFailures || result.baseline.timedOut) throw new Error("fixture_baseline_invalid");
-  key = await api("/v1/internal/gateway/access/keys", {
-    ownerType: "user", ownerId: "cursor-development-acceptance", resolvedProjectId: "local",
+  creationAttempted = true;
+  const issued = await api("/v1/internal/gateway/access/keys", {
+    ownerType: "user", ownerId, resolvedProjectId: "local",
     resolvedTenantId: "local", keyKind: "normal", publicKeyPrefix: "sk-gw",
-    displayName: `Cursor coding ${id}`, expiresAt: new Date(Date.now() + 300000).toISOString(),
+    displayName, expiresAt: new Date(Date.now() + 300000).toISOString(),
     bundleIds: [], metadata: { scopes: ["responses"], models: [model], providerIds: [provider] },
   });
+  const keyId = localAccessKeyId(issued?.id);
+  if (!keyId) throw new Error("local_key_invalid");
+  key = { id: keyId, token: issued.token };
+  result.accessKeyId = keyId;
   if (typeof key.token !== "string" || !key.token) throw new Error("local_key_missing");
-  result.accessKeyId = key.id;
   result.preflight = await route();
   if (result.preflight.revision !== result.before.revision) throw new Error("route_changed_before_send");
   const cli = await codingClient({ codex: arg("--codex"), base, workspace, token: key.token,
@@ -100,12 +101,7 @@ try {
     if (audits.requests.length && audits.requests.every((a) => a.completedAt)) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   } while (Date.now() < deadline);
-  result.audits = audits.requests.map((a) => ({ id: a.id, endpointKind: a.endpointKind, status: a.status,
-    providerAccountId: a.providerAccountId, upstreamStatus: a.upstreamStatus, responseId: a.responseId,
-    createdAt: a.createdAt, completedAt: a.completedAt,
-    routeTrace: Object.fromEntries(["routeRevision", "routeAttemptCount", "realCredentialRef",
-      "selectedPipelineMode", "errorCode", "fallbackEligible", "cursorRemoteDeliveryUnknown"]
-      .filter((k) => a.routeTrace?.[k] !== undefined).map((k) => [k, a.routeTrace[k]])) }));
+  result.audits = audits.requests.map(auditReceipt);
   result.after = await route();
   result.passed = cli.exitCode === 0 && !cli.bounded && !cli.sawReconnect &&
     development.orderedReadEditTest && development.finalReplyAfterTools &&
@@ -115,8 +111,15 @@ try {
     result.before.revision === result.after.revision && result.audits.length >= 4 &&
     result.audits.every((a) => exactCompletedResponse(a, result.preflight));
 } catch (error) {
-  result.error = /^[a-z0-9_]+$/.test(error.message) ? error.message : "acceptance_failed";
+  result.error = acceptanceErrorLabel(error);
 } finally {
+  if (creationAttempted && !key) {
+    try {
+      const recovery = await recoverAcceptanceKey(api, ownerId, displayName);
+      if (recovery.id) { key = { id: recovery.id }; result.accessKeyId = recovery.id; }
+      else result.creationCleanup = recovery.status;
+    } catch { result.creationCleanup = "lookup_unconfirmed"; }
+  }
   if (key?.id) {
     try {
       await api(`/v1/internal/gateway/access/keys/${encodeURIComponent(key.id)}/revoke`,
@@ -129,7 +132,7 @@ try {
   result.finishedAt = new Date().toISOString();
   result.passed = result.passed === true && result.localKeyRevoked;
   fs.mkdirSync(path.dirname(evidence), { recursive: true });
-  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
+  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
   console.log(JSON.stringify({ evidence, ...result }));
   if (!result.passed || !result.localKeyRevoked) process.exitCode = 1;
 }

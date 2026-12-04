@@ -41,7 +41,7 @@ pub enum DiscoveredProtocol {
     DashscopeMultimodal,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CredentialDiscovery {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub probes: Vec<ProtocolProbe>,
@@ -55,6 +55,7 @@ pub struct CredentialDiscovery {
     /// Catalogue visibility is distinct from an actual generation check.
     pub verified_models: Vec<String>,
     pub checked_at: String,
+    /// Private credential fingerprint; stripped from redacted console snapshots.
     pub binding: String,
 }
 

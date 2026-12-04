@@ -10,6 +10,7 @@ import {
   tryParseJson,
   textPreview,
   redactHeaders,
+  diagnosticUrl,
 } from "./gemini-canvas-browserless-response.mjs";
 import { createBrowserlessPayloadOwner } from "./gemini-canvas-browserless-payload.mjs";
 import { createBrowserlessGenerateContentOperations } from "./gemini-canvas-browserless-generate-content.mjs";
@@ -192,12 +193,17 @@ function deriveProgramHandle(bodyText, baseUrl) {
 }
 
 async function archiveAttempt(outDir, prefix, attempt, responseRecord) {
-  await writeJson(path.join(outDir, `${prefix}.request.json`), attempt);
+  const headers = redactHeaders(attempt.headers);
+  const form = typeof attempt.body === "string" && headers["content-type"]?.startsWith("application/x-www-form-urlencoded");
+  await writeJson(path.join(outDir, `${prefix}.request.json`), {
+    ...attempt, url: diagnosticUrl(attempt.url), headers, headersRedacted: headers,
+    body: form ? "<form body redacted>" : attempt.body,
+  });
   const responseJson = {
     status: responseRecord.status,
     ok: responseRecord.ok,
-    finalUrl: responseRecord.finalUrl,
-    headers: responseRecord.headers,
+    finalUrl: diagnosticUrl(responseRecord.finalUrl),
+    headers: redactHeaders(responseRecord.headers),
     bodyPreview: "text" in responseRecord ? textPreview(responseRecord.text, 4000) : `<${responseRecord.bytes.length} bytes>`,
   };
   await writeJson(path.join(outDir, `${prefix}.response.json`), responseJson);
@@ -391,10 +397,10 @@ async function main() {
     programHandlePath: programHandle.path,
     profileDir,
     storageStatePath,
-    baseUrl,
-    apiBaseUrl,
-    pageOrigin,
-    pageReferer,
+    baseUrl: diagnosticUrl(baseUrl),
+    apiBaseUrl: diagnosticUrl(apiBaseUrl),
+    pageOrigin: diagnosticUrl(pageOrigin),
+    pageReferer: diagnosticUrl(pageReferer),
     locale,
     operation,
     model,
@@ -482,7 +488,7 @@ async function main() {
     ...summary,
     ok: Boolean(result?.ok),
     executionPath: result?.kind ?? null,
-    requestUrl: result?.requestUrl ?? null,
+    requestUrl: diagnosticUrl(result?.requestUrl),
     requestBody: result?.requestBody ?? null,
     status: result?.status ?? null,
     responseText: result?.responseText ?? null,
@@ -491,7 +497,7 @@ async function main() {
     pollRecords: result?.pollRecords ?? null,
     audioAsset: result?.audioAsset ?? null,
     imageAsset: result?.imageAsset ?? null,
-    asset: result?.asset ?? null,
+    asset: result?.asset?.url ? { ...result.asset, url: diagnosticUrl(result.asset.url) } : result?.asset ?? null,
     error: result?.error ?? null,
     notes: [
       "This script is browserless only after material resolution. It does not invoke connected client, browser pool, or ws://127.0.0.1:9998.",

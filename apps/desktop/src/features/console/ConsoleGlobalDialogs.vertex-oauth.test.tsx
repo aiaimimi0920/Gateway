@@ -24,7 +24,7 @@ function controller(mode = "add", typed = true): Controller {
       credentials: [{ id: "stable-id", vertex_oauth: { target: { project: "project-a", location: "global", quota_project: "saved-quota" } } }] }] } },
     credentialDialogState: { mode, initialValue: { providerId: "renamed", credentialId: mode === "edit" ? "stable-id" : "", accountName: "", enabled: false,
       baseUrl: "", supportedModelsText: "gemini-contract", manualModelsText: "gemini-contract", fetchedModelsText: "", apiKeyOperation: mode === "edit" ? "keep" : "replace", apiKeyValue: "" } },
-    credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
     editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true, hasSecretAccess: true,
     setCredentialDialogState: vi.fn(), applyCredentialDialogValue: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;

@@ -5,7 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { cursorErrorCodes, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { auditReceipt, cursorErrorCodes, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
 import { httpOnce } from "./cursor_remote/gateway_http_acceptance.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,6 +31,8 @@ const result = { id, observedAt: new Date().toISOString(), gateway: base, model,
   routeChanged: false, cursorCredentialRead: false, localKeyRevoked: false,
   freeAttribution: "not_proven_by_protocol", actualModel: null };
 let key;
+const ownerId = "cursor-connectivity-acceptance", displayName = `Cursor Codex one-shot ${id}`;
+let creationAttempted = false;
 async function api(endpoint, body) {
   const response = await fetch(base.replace(/\/$/, "") + endpoint, {
     method: body === undefined ? "GET" : "POST",
@@ -105,14 +108,18 @@ async function codex(token) {
 try {
   result.before = route((await api("/v1/internal/gateway/console/route-config")).routeConfig);
   fs.mkdirSync(path.join(workspace, "home"), { recursive: true });
-  key = await api("/v1/internal/gateway/access/keys", {
-    ownerType: "user", ownerId: "cursor-connectivity-acceptance", resolvedProjectId: "local",
+  creationAttempted = true;
+  const issued = await api("/v1/internal/gateway/access/keys", {
+    ownerType: "user", ownerId, resolvedProjectId: "local",
     resolvedTenantId: "local", keyKind: "normal", publicKeyPrefix: "sk-gw",
-    displayName: `Cursor Codex one-shot ${id}`, expiresAt: new Date(Date.now() + 300000).toISOString(),
+    displayName, expiresAt: new Date(Date.now() + 300000).toISOString(),
     bundleIds: [], metadata: { scopes: ["responses"], models: [model], providerIds: [provider] },
   });
+  const keyId = localAccessKeyId(issued?.id);
+  if (!keyId) throw new Error("local_key_invalid");
+  key = { id: keyId, token: issued.token };
+  result.accessKeyId = keyId;
   if (typeof key.token !== "string" || !key.token) throw new Error("local_key_missing");
-  result.accessKeyId = key.id;
   result.preflight = route((await api("/v1/internal/gateway/console/route-config")).routeConfig);
   if (result.preflight.revision !== result.before.revision) throw new Error("route_changed_before_send");
   // The provider-scoped key is not a credential pin: shared-instance acceptance
@@ -129,12 +136,7 @@ try {
     if (audits.requests.length > 0 && audits.requests.every((a) => a.completedAt)) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   } while (Date.now() < auditDeadline);
-  result.audits = audits.requests.map((a) => ({ id: a.id, endpointKind: a.endpointKind, status: a.status,
-    providerAccountId: a.providerAccountId, upstreamStatus: a.upstreamStatus, responseId: a.responseId,
-    createdAt: a.createdAt, completedAt: a.completedAt,
-    routeTrace: Object.fromEntries(["routeRevision", "routeAttemptCount", "realCredentialRef",
-      "selectedPipelineMode", "errorCode", "fallbackEligible", "cursorRemoteDeliveryUnknown"]
-      .filter((k) => a.routeTrace?.[k] !== undefined).map((k) => [k, a.routeTrace[k]])) }));
+  result.audits = audits.requests.map(auditReceipt);
   result.after = route((await api("/v1/internal/gateway/console/route-config")).routeConfig);
   const replyPassed = httpMode
     ? result.http?.httpStatus === 200 && result.http.completed && result.http.expectedReplyObserved
@@ -143,8 +145,15 @@ try {
     result.before.revision === result.after.revision && result.audits.length === 1 &&
     exactCompletedResponse(result.audits[0], result.preflight);
 } catch (error) {
-  result.error = /^[a-z0-9_]+$/.test(error.message) ? error.message : "acceptance_failed";
+  result.error = acceptanceErrorLabel(error);
 } finally {
+  if (creationAttempted && !key) {
+    try {
+      const recovery = await recoverAcceptanceKey(api, ownerId, displayName);
+      if (recovery.id) { key = { id: recovery.id }; result.accessKeyId = recovery.id; }
+      else result.creationCleanup = recovery.status;
+    } catch { result.creationCleanup = "lookup_unconfirmed"; }
+  }
   if (key?.id) {
     try {
       await api(`/v1/internal/gateway/access/keys/${encodeURIComponent(key.id)}/revoke`,
@@ -157,7 +166,7 @@ try {
   result.finishedAt = new Date().toISOString();
   result.passed = result.passed === true && result.localKeyRevoked === true;
   fs.mkdirSync(path.dirname(evidence), { recursive: true });
-  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
+  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
   console.log(JSON.stringify({ evidence, ...result }));
   if (!result.passed || !result.localKeyRevoked) process.exitCode = 1;
 }

@@ -7,6 +7,9 @@ import { BROWSER_POOL_CONNECTED_CLIENT_FRAME_LIMIT_BYTES } from "./gemini-canvas
 import { loadOrCreateTlsCertificate } from "./gemini-canvas-browser-pool-tls.mjs";
 import { getStorageRoot } from "./gemini-canvas-browser-pool-runtime-state.mjs";
 
+export class JsonBodyTooLarge extends Error {}
+export class InvalidJsonBody extends SyntaxError {}
+
 export function createBrowserPoolServerOwner({
   DEFAULT_HOST,
   DEFAULT_PORT,
@@ -31,16 +34,29 @@ export function createBrowserPoolServerOwner({
     res.end(json);
   }
 
-  function readJsonBody(req) {
+  function readJsonBody(req, limit = BROWSER_POOL_CONNECTED_CLIENT_FRAME_LIMIT_BYTES) {
     return new Promise((resolve, reject) => {
       const chunks = [];
-      req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      let totalBytes = 0;
+      let overflow = false;
+      req.on("data", (chunk) => {
+        if (overflow) return;
+        totalBytes += Buffer.byteLength(chunk);
+        if (totalBytes > limit) {
+          overflow = true;
+          chunks.length = 0;
+          reject(new JsonBodyTooLarge());
+          return;
+        }
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
       req.on("end", () => {
+        if (overflow) return;
         try {
-          const raw = Buffer.concat(chunks).toString("utf8");
+          const raw = Buffer.concat(chunks, totalBytes).toString("utf8");
           resolve(raw ? JSON.parse(raw) : {});
-        } catch (error) {
-          reject(error);
+        } catch {
+          reject(new InvalidJsonBody());
         }
       });
       req.on("error", reject);
@@ -104,13 +120,16 @@ export function createBrowserPoolServerOwner({
           },
         });
       } catch (error) {
-        return sendJson(res, 500, {
+        const status = error instanceof JsonBodyTooLarge ? 413 : error instanceof InvalidJsonBody ? 400 : 500;
+        if (status === 413) res.shouldKeepAlive = false;
+        const [code, message] = status === 413
+          ? ["gemini_canvas_browser_pool_body_too_large", "Browser pool request body is too large."]
+          : status === 400
+            ? ["gemini_canvas_browser_pool_invalid_json", "Browser pool request body is not valid JSON."]
+            : ["gemini_canvas_browser_pool_server_error", "Browser pool request failed."];
+        return sendJson(res, status, {
           ok: false,
-          error: {
-            code: "gemini_canvas_browser_pool_server_error",
-            message: error instanceof Error ? error.message : String(error),
-            status: 500,
-          },
+          error: { code, message, status },
         });
       }
     };

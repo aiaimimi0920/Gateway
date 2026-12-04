@@ -1,5 +1,34 @@
 use super::*;
 
+#[test]
+fn reload_executes_only_local_worker_candidates() {
+    use super::management::select_worker_executable;
+
+    let exe = std::env::current_exe().unwrap();
+    let startup = exe.to_str().unwrap();
+    let target = exe.with_file_name("candidate-gateway.exe");
+    let candidates = [target.to_str().unwrap().to_owned()];
+    assert_eq!(
+        select_worker_executable(None, Some(startup), &candidates).unwrap(),
+        None
+    );
+    assert_eq!(
+        select_worker_executable(Some(startup), Some(startup), &candidates)
+            .unwrap()
+            .as_deref(),
+        Some(startup),
+    );
+    assert_eq!(
+        select_worker_executable(Some(&candidates[0]), None, &candidates)
+            .unwrap()
+            .as_ref(),
+        Some(&candidates[0]),
+    );
+    assert!(
+        select_worker_executable(Some("unregistered.exe"), Some(startup), &candidates).is_err()
+    );
+}
+
 fn test_worker() -> Arc<ManagedWorker> {
     Arc::new(ManagedWorker {
         id: "worker-test".to_string(),

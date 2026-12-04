@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { installConsoleApiMocks } from "./console.e2e.mocks";
 
 test.describe("Gateway web console provider pool", () => {
-  test("flips a provider pool card while keeping the inactive face out of navigation", async ({
+  test("opens provider pool settings from the credential table and restores focus", async ({
     page,
   }, testInfo) => {
     const state = await installConsoleApiMocks(page);
@@ -20,39 +20,27 @@ test.describe("Gateway web console provider pool", () => {
       .getByRole("button", { name: /凭据池/ })
       .click();
 
-    const card = page.locator('[data-provider-card="managed-provider"]');
-    const inner = card.locator(".nt-provider-card__inner");
-    const front = card.locator(".nt-provider-card__front");
-    const back = card.locator(".nt-provider-card__back");
-    const flipButton = card.getByRole("button", { name: /翻面查看.*详情/ });
-    const frontTransform = await inner.evaluate((element) => getComputedStyle(element).transform);
-
-    await expect(card).toHaveAttribute("data-provider-card-side", "front");
-    await expect(card).toHaveCSS("perspective", "1200px");
-    await expect(front).toHaveAttribute("aria-hidden", "false");
-    await expect(back).toHaveAttribute("aria-hidden", "true");
-    await expect(front).toHaveCSS("backface-visibility", "hidden");
-    await expect(back).toHaveCSS("backface-visibility", "hidden");
-    await expect(flipButton).toBeVisible();
-    await expect(flipButton.locator(".lucide-gallery-horizontal-end")).toBeVisible();
-    await expect(front.locator("[data-provider-icon]")).toBeVisible();
-    await expect(card.getByRole("img", { name: /可用 .*待恢复 .*失效 .*剩余/ })).toBeVisible();
-    // This fixture has no historical windows; the front must not invent a chart.
-    await expect(card.getByRole("img", { name: /最近窗口的调用成功率/ })).toHaveCount(0);
-    await expect(card.getByRole("switch", { name: /调度开关/ })).toBeVisible();
-
-    await flipButton.click();
-
-    await expect(card).toHaveAttribute("data-provider-card-side", "back");
-    await expect(front).toHaveAttribute("aria-hidden", "true");
-    await expect(back).toHaveAttribute("aria-hidden", "false");
-    await expect(card.getByRole("region", { name: /账号生命周期/ })).toBeVisible();
+    const table = page.getByRole("table", { name: "凭据池列表" });
+    const opener = table.getByRole("button", { name: "服务商设置 · NVIDIA" });
+    const row = table.locator('[data-provider-row="managed-provider"]');
+    const expand = row.getByRole("button", { name: "NVIDIA API" });
+    const card = page.getByRole("dialog", { name: "服务商设置" });
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expand.press("Enter");
+    await expect(expand).toHaveAttribute("aria-expanded", "true");
+    await expand.press("Space");
+    await expect(expand).toHaveAttribute("aria-expanded", "false");
+    await expect(row.locator("[data-provider-icon]")).toBeVisible();
+    // This fixture has no historical windows; the row must not invent a chart.
+    await expect(row.getByRole("img", { name: /最近窗口的调用成功率/ })).toHaveCount(0);
+    await expect(row.getByRole("switch", { name: /服务商调度/ })).toBeVisible();
+    await expect(card).toBeHidden();
+    await opener.press("Enter");
+    await expect(card).toBeVisible();
     await expect(card.getByText("可用池", { exact: true })).toBeVisible();
     await expect(card.getByText("冷却池", { exact: true })).toBeVisible();
     await expect(card.getByText("失效池", { exact: true })).toBeVisible();
-    await expect(back.locator("[data-provider-icon]")).toHaveAttribute("data-provider-icon", "nvidia");
-    await expect(back.locator("[data-provider-icon] svg")).toBeVisible();
-    await expect(back.locator("[data-provider-icon]")).toHaveAttribute("data-provider-icon", await front.locator("[data-provider-icon]").getAttribute("data-provider-icon") ?? "");
+    await expect(card.locator("[data-provider-icon]")).toHaveAttribute("data-provider-icon", "nvidia");
     await expect(card.locator(".nt-provider-lifecycle__group")).toHaveCount(3);
     for (const label of ["最小可用池", "最大可用池", "存储路径", "存储密码", "归档路径", "归档密码"]) {
       await expect(card.getByRole("button", { name: new RegExp(`编辑 .* ${label}`) })).toBeVisible();
@@ -62,22 +50,10 @@ test.describe("Gateway web console provider pool", () => {
     await expect(card.locator(".nt-provider-lifecycle__endpoint a")).toHaveCount(0);
     await expect(card.locator(".nt-provider-lifecycle__endpoint").first()).toContainText("/v1/internal");
     await expect(card.getByText("清空（4）", { exact: true })).toBeVisible();
-    await expect(card.getByRole("button", { name: /翻回.*卡牌正面/ })).toBeFocused();
-    await expect
-      .poll(() => inner.evaluate((element) => getComputedStyle(element).transform))
-      .not.toBe(frontTransform);
-    const backBody = card.locator(".nt-provider-card__back-body");
-    await expect(backBody).toHaveCSS("overflow-y", "visible");
-    await expect
-      .poll(() => backBody.evaluate((element) => element.scrollHeight - element.clientHeight))
-      .toBeLessThanOrEqual(1);
-    await expect
-      .poll(() => backBody.evaluate((element) => element.scrollWidth - element.clientWidth))
-      .toBeLessThanOrEqual(1);
     if (process.env.GATEWAY_E2E_CAPTURE_CARDS === "1") {
       await card.screenshot({
         animations: "disabled",
-        path: `output/playwright/provider-card-back-${testInfo.project.name}.png`,
+        path: `output/playwright/provider-settings-${testInfo.project.name}.png`,
       });
     }
 
@@ -115,16 +91,9 @@ test.describe("Gateway web console provider pool", () => {
     }
     await archiveDialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(archiveDialog).toHaveCount(0);
-    await expect.poll(() => backBody.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1);
-    await card.getByRole("button", { name: /翻回.*卡牌正面/ }).focus();
-
-    await page.keyboard.press("Space");
-
-    await expect(card).toHaveAttribute("data-provider-card-side", "front");
-    await expect(flipButton).toBeFocused();
-    await expect
-      .poll(() => inner.evaluate((element) => getComputedStyle(element).transform))
-      .toBe(frontTransform);
+    await page.keyboard.press("Escape");
+    await expect(card).toBeHidden();
+    await expect(opener).toBeFocused();
   });
 
   test("renders populated LongCat preview metrics from ten read-only demo accounts", async ({

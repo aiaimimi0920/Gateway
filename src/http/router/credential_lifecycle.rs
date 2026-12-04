@@ -60,8 +60,7 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
         )
         .route(
             "/v1/internal/gateway/credential-pool-automation/providers/:providerId/prune/apply",
-            post(internal_credential_pool_automation::apply_credential_prune)
-                .layer(axum::extract::DefaultBodyLimit::max(64 * 1024)),
+            post(internal_credential_pool_automation::apply_credential_prune),
         )
         .route(
             "/v1/internal/gateway/credential-pool-automation/providers/:providerId/archive",

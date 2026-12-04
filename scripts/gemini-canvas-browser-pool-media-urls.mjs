@@ -1,37 +1,31 @@
 import { normalizeString } from "./gemini-canvas-browser-pool-input.mjs";
+import { isUnderHost, tryWebUrl } from "./gemini-canvas-google-url.mjs";
+
+const interestingHosts = [
+  "gemini.google.com", "googleapis.com", "geminiweb-pa.clients6.google.com", "googleusercontent.com",
+  "contribution.usercontent.google.com", "googlevideo.com", "gvt1.com",
+];
+const trackingHosts = ["googleadservices.com", "doubleclick.net", "google-analytics.com"];
 
 export function isInterestingNetworkUrl(url) {
-  const lowered = String(url || "").toLowerCase();
-  return (
-    lowered.includes("gemini.google.com") ||
-    lowered.includes("generativelanguage.googleapis.com") ||
-    lowered.includes("googleapis.com") ||
-    lowered.includes("geminiweb-pa.clients6.google.com") ||
-    lowered.includes("googleusercontent.com") ||
-    lowered.includes("contribution.usercontent.google.com") ||
-    lowered.includes("googlevideo.com") ||
-    lowered.includes("gvt1.com")
-  );
+  const parsed = tryWebUrl(url);
+  return parsed !== null && interestingHosts.some((domain) => isUnderHost(parsed.hostname, domain));
 }
 
 export function isLikelyAvatarUrl(url) {
-  const lowered = String(url || "").toLowerCase();
-  return (
-    lowered.includes("lh3.googleusercontent.com/a/") ||
-    lowered.includes("lh3.googleusercontent.com/u/0/ogw") ||
-    lowered.includes("=s64-")
-  );
+  const parsed = tryWebUrl(url);
+  if (!parsed) return false;
+  const path = parsed.pathname.toLowerCase();
+  return (parsed.hostname === "lh3.googleusercontent.com" &&
+    (path.startsWith("/a/") || path.startsWith("/u/0/ogw"))) || path.includes("=s64-");
 }
 
 export function isLikelyNoiseMediaUrl(url) {
-  const lowered = String(url || "").toLowerCase();
-  return (
-    lowered.includes("googleadservices.com") ||
-    lowered.includes("/pagead/") ||
-    lowered.includes("1p-conversion") ||
-    lowered.includes("doubleclick.net") ||
-    lowered.includes("google-analytics.com")
-  );
+  const parsed = tryWebUrl(url);
+  if (!parsed) return false;
+  const path = parsed.pathname.toLowerCase();
+  return trackingHosts.some((domain) => isUnderHost(parsed.hostname, domain)) ||
+    path.includes("/pagead/") || path.includes("1p-conversion");
 }
 
 export function inferMimeTypeFromUrl(url, fallback) {

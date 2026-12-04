@@ -14,7 +14,10 @@ fn sql_error(error: sqlx::Error) -> GatewayError {
 }
 
 impl CashConnection<'_> {
-    pub(crate) async fn pairs(&mut self, sql: &str) -> Result<Vec<(String, String)>, GatewayError> {
+    pub(crate) async fn pairs(
+        &mut self,
+        sql: &'static str,
+    ) -> Result<Vec<(String, String)>, GatewayError> {
         match self {
             Self::Sqlite(connection) => sqlx::query_as(sql).fetch_all(&mut **connection).await,
             Self::Postgres(connection) => sqlx::query_as(sql).fetch_all(&mut **connection).await,
@@ -24,7 +27,7 @@ impl CashConnection<'_> {
 
     pub(crate) async fn rows(
         &mut self,
-        sql: &str,
+        sql: impl sqlx::SqlSafeStr,
         values: &[&str],
     ) -> Result<Vec<String>, GatewayError> {
         match self {
@@ -47,19 +50,25 @@ impl CashConnection<'_> {
 
     pub(crate) async fn optional(
         &mut self,
-        sql: &str,
+        sql: &'static str,
         values: &[&str],
         lock: bool,
     ) -> Result<Option<String>, GatewayError> {
-        let sql = if lock && matches!(self, Self::Postgres(_)) {
-            format!("{sql} FOR UPDATE")
+        let rows = if lock && matches!(self, Self::Postgres(_)) {
+            // Only a fixed clause is appended to the caller's static statement.
+            self.rows(sqlx::AssertSqlSafe(format!("{sql} FOR UPDATE")), values)
+                .await?
         } else {
-            sql.into()
+            self.rows(sql, values).await?
         };
-        Ok(self.rows(&sql, values).await?.into_iter().next())
+        Ok(rows.into_iter().next())
     }
 
-    pub(crate) async fn execute(&mut self, sql: &str, values: &[&str]) -> Result<(), GatewayError> {
+    pub(crate) async fn execute(
+        &mut self,
+        sql: &'static str,
+        values: &[&str],
+    ) -> Result<(), GatewayError> {
         match self {
             Self::Sqlite(connection) => {
                 let mut query = sqlx::query(sql);
