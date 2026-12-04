@@ -163,7 +163,7 @@ fn model_selection_background_discovery_preserves_manual_models_and_evidence() {
         protocols: vec![],
         probes: vec![],
         checked_at: "2026-10-26T04:00:00Z".into(),
-        binding: binding("https://fixture.test", "fixture-key"),
+        binding: binding("https://fixture.test", "fixture-key").unwrap(),
     };
     assert!(job::merge(
         &mut doc,

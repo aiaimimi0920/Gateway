@@ -106,9 +106,15 @@ pub(super) async fn discover(
     if protocols.is_empty() {
         return Err(super::DiscoveryFailure::Protocols(probes).into());
     }
+    let source_url = url.trim_end_matches('/').to_owned();
+    let binding = {
+        let source_url = source_url.clone();
+        let key = key.to_owned();
+        tokio::task::spawn_blocking(move || super::binding(&source_url, &key)).await??
+    };
     let first = &protocols[0];
     Ok(CredentialDiscovery {
-        source_url: url.trim_end_matches('/').into(),
+        source_url,
         api_base: first.api_base.clone(),
         protocol: first.protocol,
         verified_models: first.verified_models.clone(),
@@ -117,7 +123,7 @@ pub(super) async fn discover(
         probes,
         checked_at: time::OffsetDateTime::now_utc()
             .format(&time::format_description::well_known::Rfc3339)?,
-        binding: super::binding(url, key),
+        binding,
     })
 }
 

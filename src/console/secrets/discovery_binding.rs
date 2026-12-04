@@ -84,7 +84,7 @@ mod tests {
     fn redacted_discovery_restores_only_the_same_account_and_evidence() {
         let url = "https://discovery.test";
         let key = "synthetic-discovery-secret";
-        let binding = crate::provider_discovery::binding(url, key);
+        let binding = crate::provider_discovery::binding(url, key).unwrap();
         let active: RouteConfigYaml = serde_json::from_value(json!({
             "providers": [{"id":"fixture", "base_url":url, "adapter":"openai_compatible",
                 "credentials":[{"id":"account-a", "api_key":key, "discovery":{

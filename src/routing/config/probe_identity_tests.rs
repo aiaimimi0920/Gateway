@@ -12,7 +12,7 @@ fn store(discovery: bool, oauth: bool) -> RouteConfigStore {
     if discovery {
         credential["discovery"] = json!({"source_url":url, "api_base":url,
             "protocol":"chat_completions", "models":["upstream"], "verified_models":["upstream"],
-            "checked_at":"2026-10-20T00:00:00Z", "binding":crate::provider_discovery::binding(url, "synthetic-one")});
+            "checked_at":"2026-10-20T00:00:00Z", "binding":crate::provider_discovery::binding(url, "synthetic-one").unwrap()});
     }
     let document = serde_json::from_value(json!({"providers":[{"id":"pool", "adapter":"openai_compatible",
         "protocol_profile":"openai_responses", "base_url":url, "credentials":[credential],

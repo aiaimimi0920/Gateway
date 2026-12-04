@@ -54,7 +54,7 @@ fn config(root: &str) -> RouteConfigYaml {
         "credentials":[{"id":"account","api_key":"fixture-key","discovery":{
             "source_url":root,"api_base":format!("{root}/v1"),"protocol":"chat_completions",
             "models":["fixture"],"verified_models":["fixture"],"checked_at":"2026-10-09T00:00:00Z",
-            "binding":binding(root,"fixture-key"),"protocols":[
+            "binding":binding(root,"fixture-key").unwrap(),"protocols":[
                 {"protocol":"chat_completions","api_base":format!("{root}/v1"),"verified_models":["fixture"]},
                 {"protocol":"messages","api_base":format!("{root}/v1"),"verified_models":["fixture"]}
             ]}}]}],"model_routes":[]})).unwrap()

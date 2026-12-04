@@ -180,6 +180,7 @@ async fn root_discovery_persists_working_chat_and_binds_key() {
     assert_eq!(result.verified_models, ["fixture"]);
     assert_eq!(result.protocol, DiscoveredProtocol::ChatCompletions);
     assert_eq!(result.api_base, format!("{base}/v1"));
+    assert!(result.binding.starts_with("argon2id1:"));
     let saved = serde_json::to_value(&result).unwrap();
     assert!(!saved.to_string().contains("fixture-key"));
     let reloaded: CredentialDiscovery = serde_json::from_value(saved).unwrap();
