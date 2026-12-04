@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -93,9 +94,13 @@ for (const [filename, publisher] of callers) {
       assert.ok(gate.includes("enforce_findings: ${{ github.event_name != 'pull_request' }}"));
       assert.equal(build.match(/^    if: (.+)$/m)?.[1], dockerBuildGuard);
     } else {
-      assert.ok(build.includes("ref: ${{ needs.security.outputs.source_sha }}"));
       assert.ok(gate.includes("enforce_findings: true"));
       assert.match(build, /^    if: \$\{\{ needs\.security\.result == 'success' && needs\.security\.outputs\.findings_free == 'true' \}\}$/m);
+      assert.match(build, /SCANNED_SHA: \$\{\{ needs\.security\.outputs\.source_sha \}\}/);
+      assert.match(build, /\$env:SCANNED_SHA -cne \$env:GITHUB_SHA/);
+      assert.match(build, /- name: Checkout release event\n\s+uses: actions\/checkout@[a-f0-9]{40}[^\n]*\n\s+with:\n\s+persist-credentials: false/);
+      assert.doesNotMatch(build, /^\s+ref: /m);
+      assert.ok(build.indexOf("$env:SCANNED_SHA -cne") < build.indexOf("- name: Checkout release event"));
     }
   });
 }
@@ -152,21 +157,69 @@ test("Windows build guard permits only successful main pushes or explicit build 
   }
 });
 
-test("manual tag releases resolve the requested tag while other callers use event SHA", () => {
-  assert.ok(job(readWorkflow("release-tag.yml"), "security").includes(
-    "ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}",
-  ));
-  const release = job(readWorkflow("release-tag.yml"), "release");
-  const publish = job(readWorkflow("release-tag.yml"), "publish");
+test("tag release scans only the verified event; publishing rechecks the tag", () => {
+  const workflow = readWorkflow("release-tag.yml");
+  assert.match(workflow, /^  workflow_dispatch:$/m);
+  assert.doesNotMatch(workflow, /inputs\.tag|pull_request(?:_target)?:/);
+  assert.doesNotMatch(job(workflow, "verify_source"), /uses:|checkout@|contents: write/);
+  const gate = job(workflow, "security");
+  assert.match(gate, /^    needs: verify_source$/m);
+  assert.doesNotMatch(gate, /^    if:/m);
+  assert.ok(gate.includes("ref: ${{ github.sha }}"));
+  const release = job(workflow, "release");
+  const publish = job(workflow, "publish");
   assert.ok(release.includes("persist-credentials: false"));
   assert.doesNotMatch(release, /contents: write|action-gh-release/);
   assert.match(publish, /needs: \[security, release\][\s\S]*contents: write/);
   assert.doesNotMatch(publish, /actions\/checkout/);
+  for (const consumer of [release, publish]) {
+    assert.ok(consumer.includes("GATEWAY_TAG: ${{ github.ref_name }}"));
+  }
   assert.match(publish, /git\/ref\/tags\/\$GATEWAY_TAG/);
   assert.ok(publish.includes('[[ "$type" == commit && "$sha" == "$SCANNED_SHA" ]]'));
   assert.ok(publish.includes("target_commitish: ${{ needs.security.outputs.source_sha }}"));
   for (const filename of ["build-windows.yml", "docker.yml"]) {
     assert.ok(job(readWorkflow(filename), "security").includes("ref: ${{ github.sha }}"));
+  }
+});
+
+const releaseTestBash = process.env.GATEWAY_TEST_BASH || (process.platform === "win32" ? "" : "bash");
+test("release source gate rejects non-tags, unmerged commits and invalid API responses", {
+  skip: !releaseTestBash,
+}, () => {
+  const verify = job(readWorkflow("release-tag.yml"), "verify_source");
+  const body = verify.split("        run: |\n")[1]?.replace(/^ {10}/gm, "");
+  assert.ok(body);
+  const sha = "a".repeat(40);
+  const main = "b".repeat(40);
+  const mock = `gh() {
+    case "$*" in
+      "api repos/test/gateway/git/ref/heads/main --jq .object.sha") printf '%s\\n' "$MOCK_MAIN" ;;
+      "api repos/test/gateway/compare/$GITHUB_SHA...$MOCK_MAIN --jq .merge_base_commit.sha")
+        [[ "$MOCK_MERGE_BASE" != error ]] || return 1
+        printf '%s\\n' "$MOCK_MERGE_BASE"
+        ;;
+      *) return 99 ;;
+    esac
+  }\n`;
+  for (const [label, ref, eventSha, head, mergeBase, expected] of [
+    ["tag at main head", "refs/tags/V1.2.3", sha, sha, sha, 0],
+    ["tag on older main commit", "refs/tags/V1.2.3", sha, main, sha, 0],
+    ["branch dispatch", "refs/heads/main", sha, main, sha, 1],
+    ["invalid tag", "refs/tags/V1.2.3-rc", sha, main, sha, 1],
+    ["invalid event SHA", "refs/tags/V1.2.3", "HEAD", main, sha, 1],
+    ["tag outside main", "refs/tags/V1.2.3", sha, main, main, 1],
+    ["invalid main head", "refs/tags/V1.2.3", sha, "", sha, 1],
+    ["compare request failure", "refs/tags/V1.2.3", sha, main, "error", 1],
+    ["missing merge base", "refs/tags/V1.2.3", sha, main, "", 1],
+  ]) {
+    const result = spawnSync(releaseTestBash, ["--noprofile", "--norc", "-s"], {
+      input: mock + body, encoding: "utf8", timeout: 5000,
+      env: { ...process.env, GITHUB_REPOSITORY: "test/gateway", GITHUB_REF: ref,
+        GITHUB_SHA: eventSha, MOCK_MAIN: head, MOCK_MERGE_BASE: mergeBase },
+    });
+    assert.ifError(result.error);
+    assert.equal(result.status, expected, `${label}: ${result.stderr}`);
   }
 });
 
