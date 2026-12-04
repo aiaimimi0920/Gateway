@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { managedImport, readImportModels } from "../aistudio-auth-worker.mjs";
+import { scratchRoot } from "./test-scratch.mjs";
 
 const cookies = ["SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"].map(name => ({
   name, value: "private-fixture", domain: ".google.com", path: "/", expires: -1, secure: true, httpOnly: true,
@@ -9,8 +10,8 @@ const bundle = { schemaVersion: 1, provider: "aistudio-web", authUser: "0", cook
 
 test("managed sign-in returns only scoped material to the pipe and reads a non-generative catalog", async () => {
   const calls = [];
-  const result = await managedImport({ tempRoot: "C:/private/owned-test" }, {
-    capture: async options => { assert.equal(options.tempRoot, "C:/private/owned-test"); return bundle; },
+  const result = await managedImport({ tempRoot: scratchRoot }, {
+    capture: async options => { assert.equal(options.tempRoot, scratchRoot); return bundle; },
     send: async (stage, url, options) => {
       calls.push({ stage, url, options });
       return { text: stage === "bootstrap" ? '"WIu0Nc":"public-page-key"' : '[[["models/gemini-3.5-flash-lite"]]]' };

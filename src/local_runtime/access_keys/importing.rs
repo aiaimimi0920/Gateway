@@ -57,6 +57,14 @@ mod tests {
         assert!(key.token.is_none());
         assert_eq!(key.metadata, input().metadata);
         assert_eq!(db.access_key_secret(&key.id).await.unwrap(), token);
+        let index: String =
+            sqlx::query_scalar("SELECT token_hash FROM local_access_keys WHERE id=?")
+                .bind(&key.id)
+                .fetch_one(&db.read_pool)
+                .await
+                .unwrap();
+        assert!(index.starts_with("hmac1:"));
+        assert_ne!(index, digest(token));
         assert!(db
             .import_unlimited_access_key(input(), token)
             .await
@@ -101,6 +109,12 @@ mod tests {
     async fn failed_import_seal_rolls_back_without_changing_existing_key_or_balance() {
         let (root, db) = setup().await;
         let key = db.save_access_key(None, input()).await.unwrap();
+        let token = "sk-gw-fixture-stored-import";
+        let mut imported = db
+            .import_unlimited_access_key(input(), token)
+            .await
+            .unwrap();
+        imported.token = Some(token.into());
         db.close().await;
         std::fs::remove_file(root.join("access-key-seal.json")).unwrap();
         let db = LocalRuntime::open(&root).await.unwrap();
@@ -108,17 +122,22 @@ mod tests {
             .import_unlimited_access_key(input(), "sk-gw-fixture-reused-secret")
             .await
             .is_err());
-        assert_eq!(db.access_catalog().await.unwrap().access_keys.len(), 1);
+        assert_eq!(db.access_catalog().await.unwrap().access_keys.len(), 2);
         assert!(db
             .authenticate_access_key(&request(&key))
             .await
             .unwrap()
             .is_some());
+        assert!(db
+            .authenticate_access_key(&request(&imported))
+            .await
+            .unwrap()
+            .is_none());
         let balances: i64 = sqlx::query_scalar("SELECT count(*) FROM local_balance_accounts")
             .fetch_one(&db.read_pool)
             .await
             .unwrap();
-        assert_eq!(balances, 1);
+        assert_eq!(balances, 2);
         db.close().await;
         crate::local_runtime::test_support::remove_test_root(&root).await;
     }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { makeScenario, matrixCases, verifyMultiFileFixture } from "../../tools/cursor_remote/scenario_cases.mjs";
 import { scenarioEvidence } from "../../tools/cursor_remote/scenario_evidence.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
 function eventsFor(scenario) {
   return [...scenario.steps.map((s, i) => ({ type: "item.completed", item: {
@@ -62,8 +63,9 @@ test("trusted probe fixtures produce Unicode, empty, explicit failure and recove
     if (step.includes) assert.ok((run.stdout + run.stderr).includes(step.includes));
   }
 });
-test("trusted multi-file baseline fails six assertions and fixed constants pass all six", () => {
-  const before = verifyMultiFileFixture(false), after = verifyMultiFileFixture(true);
+test("trusted multi-file baseline fails six assertions and fixed constants pass all six", (t) => {
+  const scratch = createScratch(t, "cursor-scenario-test-");
+  const before = verifyMultiFileFixture(false, scratch), after = verifyMultiFileFixture(true, scratch);
   assert.equal(before.expectedFailures, true);
   assert.equal(before.passed, false);
   assert.equal(after.passed, true);

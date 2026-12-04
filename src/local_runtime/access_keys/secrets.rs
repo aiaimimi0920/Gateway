@@ -5,7 +5,7 @@ use crate::local_runtime::secret_seal::LocalSecretSeal;
 #[derive(Clone, Default)]
 pub(crate) struct KeySecretStore(pub(in crate::local_runtime) LocalSecretSeal);
 
-fn unavailable() -> GatewayError {
+pub(super) fn unavailable() -> GatewayError {
     GatewayError::service_unavailable(
         "密钥加密存储不可用，请恢复原数据目录中的 access-key-seal.json。",
     )
@@ -13,8 +13,8 @@ fn unavailable() -> GatewayError {
 }
 
 impl KeySecretStore {
-    fn seal(&self, id: &str, token: &str) -> Result<String, GatewayError> {
-        let binding = format!("gateway-access-key:v1:{id}:{}", digest(token));
+    fn seal(&self, id: &str, token_hash: &str, token: &str) -> Result<String, GatewayError> {
+        let binding = format!("gateway-access-key:v1:{id}:{token_hash}");
         self.0
             .seal(binding.as_bytes(), token.as_bytes(), 512)
             .map_err(|_| unavailable())
@@ -27,10 +27,18 @@ impl KeySecretStore {
             .open_bytes(binding.as_bytes(), sealed, 1024, 512)
             .map_err(|_| unavailable())?;
         let token = String::from_utf8(plaintext).map_err(|_| unavailable())?;
-        if digest(&token) != token_hash {
+        if !self.matches_index(token_hash, &token) {
             return Err(unavailable());
         }
         Ok(token)
+    }
+
+    fn matches_index(&self, token_hash: &str, token: &str) -> bool {
+        if token_hash.starts_with("hmac1:") {
+            self.0.imported_access_key_index(token).as_deref() == Some(token_hash)
+        } else {
+            digest(token) == token_hash
+        }
     }
 }
 
@@ -42,9 +50,10 @@ pub(super) async fn store(
     tx: &mut Transaction<'_, Sqlite>,
     sealer: &KeySecretStore,
     id: &str,
+    token_hash: &str,
     token: &str,
 ) -> Result<(), GatewayError> {
-    let sealed = sealer.seal(id, token)?;
+    let sealed = sealer.seal(id, token_hash, token)?;
     sqlx::query("INSERT INTO local_access_key_secrets(key_id,sealed) VALUES (?,?) ON CONFLICT(key_id) DO NOTHING")
         .bind(id).bind(sealed).execute(&mut **tx).await.map_err(storage_error)?;
     Ok(())
@@ -86,10 +95,10 @@ impl LocalRuntime {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(storage_error)?;
-        if token_hash != digest(token) {
+        if !self.key_secrets.matches_index(&token_hash, token) {
             return Err(unavailable());
         }
-        store(&mut tx, &self.key_secrets, id, token).await?;
+        store(&mut tx, &self.key_secrets, id, &token_hash, token).await?;
         tx.commit().await.map_err(storage_error)?;
         Ok(())
     }

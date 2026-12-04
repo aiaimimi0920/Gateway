@@ -218,7 +218,9 @@ jobs:
       - name: Test desktop frontend
         if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
-        run: npm test -- --run
+        # Bound concurrent jsdom renders on the hosted Windows runner. The
+        # interaction suites keep their independent waitFor assertions.
+        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
 
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py

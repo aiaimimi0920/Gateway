@@ -162,10 +162,15 @@ fn current(state: &AppState, target: &Target) -> bool {
     };
     job::supported(provider)
         && credential.discovery_job.as_ref() == Some(&target.job)
-        && super::binding(
+        && same_target(
             credential.base_url.as_deref().unwrap_or(&provider.base_url),
             &payload.payload.api_key,
-        ) == super::binding(&target.base, &target.key)
+            target,
+        )
+}
+
+fn same_target(base: &str, key: &str, target: &Target) -> bool {
+    base.trim_end_matches('/') == target.base.trim_end_matches('/') && key == target.key.as_str()
 }
 
 async fn discover_current(
@@ -212,8 +217,7 @@ async fn save(state: &AppState, target: &Target, result: Option<&CredentialDisco
             return true;
         };
         let base = credential.base_url.as_deref().unwrap_or(&provider.base_url);
-        let unchanged = super::binding(base, &current.payload.api_key)
-            == super::binding(&target.base, &target.key);
+        let unchanged = same_target(base, &current.payload.api_key, target);
         let mut document = snapshot.document().clone();
         if !job::merge(
             &mut document,
