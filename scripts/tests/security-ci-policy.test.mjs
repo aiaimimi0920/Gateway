@@ -84,7 +84,7 @@ test("report writing is job-scoped and local jobs have bounded runtimes", () => 
     assert.doesNotMatch(source, /^  (actions|security-events|packages):/m);
   }
   const analyze = codeql.split("  analyze:\n")[1];
-  assert.match(analyze, /timeout-minutes: \$\{\{ matrix\.language == 'rust' && 60 \|\| 30 \}\}/);
+  assert.match(analyze, /timeout-minutes: \$\{\{ matrix\.language == 'rust' && 150 \|\| 30 \}\}/);
   assert.match(analyze, /permissions:\n      actions: read\n      contents: read\n      security-events: write/);
   const policy = security.split("  policy:\n")[1].split("  dependencies:\n")[0];
   assert.match(policy, /timeout-minutes: 10/);

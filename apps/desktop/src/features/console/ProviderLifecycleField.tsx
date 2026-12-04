@@ -1,5 +1,5 @@
 import { Check, Pencil, X } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { IconButton, Input, Notice } from "@neuro/ui";
 import type { TranslateFn } from "./accountsLedgerTypes";
 
@@ -34,18 +34,33 @@ export function ProviderLifecycleField({ providerLabel, label, value, secret = f
   const saving = useRef(false);
   const restoreFocus = useRef(false);
   const editButton = useRef<HTMLButtonElement>(null);
-  const close = () => {
+  const field = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => {
     restoreFocus.current = true;
     setEditing(false);
     setDraft("");
     setError("");
-  };
+  }, []);
   useEffect(() => {
     if (!editing && restoreFocus.current) {
       restoreFocus.current = false;
       editButton.current?.focus();
     }
   }, [editing]);
+  useEffect(() => {
+    if (!editing) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !(event.target instanceof Node) ||
+        !field.current?.contains(event.target)) return;
+      // Radix listens in document capture. Consume Escape here first so the
+      // active inline editor closes without dismissing its settings dialog.
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", handleEscape, true);
+    return () => window.removeEventListener("keydown", handleEscape, true);
+  }, [editing, close]);
   useEffect(() => {
     if (discardDraft) {
       setEditing(false);
@@ -71,7 +86,7 @@ export function ProviderLifecycleField({ providerLabel, label, value, secret = f
   };
   const display = secret ? (configured || savedSecret ? "••••" : "—") : value || "—";
   return (
-    <div className={`nt-provider-lifecycle__field${editing ? " nt-provider-lifecycle__field--editing" : ""}`}>
+    <div ref={field} className={`nt-provider-lifecycle__field${editing ? " nt-provider-lifecycle__field--editing" : ""}`}>
       <label htmlFor={editing ? inputId : undefined} className="nt-provider-lifecycle__label" title={description ? `${label}: ${description}` : label}>{label}</label>
       {editing ? <>
         <Input compact autoFocus id={inputId} className="nt-provider-lifecycle__field-input"
@@ -84,7 +99,6 @@ export function ProviderLifecycleField({ providerLabel, label, value, secret = f
           value={draft} disabled={disabled}
           onChange={(event) => { setDraft(event.currentTarget.value); setError(""); }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") { event.preventDefault(); close(); }
             if (event.key === "Enter") { event.preventDefault(); save(); }
           }} />
         <IconButton compact variant="quiet" label={t(`保存 ${providerLabel} ${label}`, `Save ${providerLabel} ${label}`)}

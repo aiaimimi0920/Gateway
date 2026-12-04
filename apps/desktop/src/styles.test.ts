@@ -160,11 +160,12 @@ describe("Gateway Neuro theme contract", () => {
     expect(styles).toMatch(/\.nt-provider-account-card\s*\{[^}]*width: 292px;/);
   });
 
-  it("shares the provider face grid track and fits client controls beside site health", () => {
+  it("pairs provider settings on wide screens and stacks them on narrow screens", () => {
     expect(styles).toMatch(/\.nt-provider-card__face\s*\{[^}]*grid-area: 1 \/ 1;[^}]*min-height: 100%;/);
-    expect(styles).toMatch(/\.nt-provider-lifecycle__pair,[\s\S]*?\.nt-provider-lifecycle__metrics\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(styles).toMatch(/\.nt-provider-lifecycle__pair\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(styles).toMatch(/@media \(max-width: 560px\) \{\s*\.nt-provider-lifecycle__pair\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
     expect(styles).toMatch(/\.nt-provider-lifecycle__client-row \.n-field\s*\{[^}]*display: flex;[^}]*align-items: center;/);
-    expect(styles).toMatch(/\.nt-provider-lifecycle__client-row \.n-select\s*\{[^}]*flex: 1;[^}]*min-width: 0;/);
+    expect(styles).toMatch(/\.nt-provider-lifecycle__client-row \.n-select\s*\{[^}]*max-width: 200px;/);
   });
 
   it("does not retain retired primitive skins or their toast animations", () => {

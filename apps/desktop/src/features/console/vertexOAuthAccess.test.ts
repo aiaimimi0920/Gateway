@@ -52,9 +52,9 @@ it("uses the same typed identity in normal account provider options", () => {
     draftAccountCatalog: buildRouteAccountCatalog(source),
   }));
   expect(result.current.credentialProviderOptions).toEqual([
-    { id: "renamed-full", label: "Full-oauth" },
-    { id: "express", label: "Express-api" },
-    { id: "vertex-oauth", label: "Legacy-api" },
+    { id: "renamed-full", label: "Full-oauth", preset: "google-agent-platform-official-api" },
+    { id: "express", label: "Express-api", preset: "vertex-express-api" },
+    { id: "vertex-oauth", label: "Legacy-api", preset: "google-agent-platform-official-api" },
   ]);
 });
 
