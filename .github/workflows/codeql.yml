@@ -9,16 +9,16 @@ on:
     - cron: "15 20 * * 0"
   workflow_dispatch:
 
-concurrency:
-  group: gateway-codeql-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
 
 jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
+    # A long Rust run must not delay publication of newer Actions and JS analyses.
+    concurrency:
+      group: gateway-codeql-${{ github.event.pull_request.number || github.ref }}-${{ matrix.language }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     # Rust extraction alone took 46 minutes on the standard hosted runner.
     # Keep the full query suite and leave time for evaluation and SARIF upload.

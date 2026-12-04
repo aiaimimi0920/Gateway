@@ -27,12 +27,17 @@ test("OSV covers every committed Cargo, npm and Go dependency pin with validated
   assert.doesNotMatch(security, /continue-on-error: true|allow-no-lockfiles|--offline/);
 });
 
-test("OSV executes scanner code from the workflow revision and publishes only the event analysis", () => {
+test("OSV executes scanner code from the workflow revision and only standalone Security publishes SARIF", () => {
   assert.match(osv, /ref: \$\{\{ inputs\.ref \}\}\n\s+path: scan-target/);
   assert.match(osv, /ref: \$\{\{ github\.workflow_sha \}\}\n\s+path: scanner-code/);
   assert.match(osv, /working-directory: scan-target\n\s+run: node \.\.\/scanner-code\/scripts\/security-scan\.mjs osv /);
-  assert.match(osv, /if: inputs\.ref == github\.sha\n\s+uses: github\/codeql-action\/upload-sarif@/);
+  assert.ok(osv.includes(
+    "PUBLISH_SARIF: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/security.yml@', github.repository)) && inputs.ref == github.sha && !inputs.enforce_findings }}",
+  ));
+  assert.match(osv, /name: Upload complete SARIF\n\s+if: env\.PUBLISH_SARIF == 'true'\n\s+uses: github\/codeql-action\/upload-sarif@/);
+  assert.match(osv, /name: Record processed analysis identity\n\s+if: env\.PUBLISH_SARIF == 'true'/);
   assert.match(osv, /checkout_path: \$\{\{ github\.workspace \}\}\/scan-target/);
+  assert.match(osv, /name: Preserve validated reports\n\s+uses: actions\/upload-artifact@/);
 });
 
 test("Cargo locks do not restore withdrawn spin 0.9 patch releases", () => {
@@ -76,6 +81,12 @@ test("CodeQL analyzes frontend, Rust and workflow source without building releas
     assert.match(codeql, new RegExp(`language: ${language}\\n\\s+build-mode: none`));
   }
   assert.match(codeql, /queries: security-extended/);
+  assert.ok(codeql.includes("category: /language:${{ matrix.language }}"));
+});
+
+test("CodeQL queues by language so Rust cannot hold up the other main analyses", () => {
+  assert.doesNotMatch(codeql, /^concurrency:/m);
+  assert.match(codeql, /^    concurrency:\n      group: gateway-codeql-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}-\$\{\{ matrix\.language \}\}\n      cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}$/m);
 });
 
 test("report writing is job-scoped and local jobs have bounded runtimes", () => {
