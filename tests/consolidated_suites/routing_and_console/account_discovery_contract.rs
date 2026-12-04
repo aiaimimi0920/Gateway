@@ -41,7 +41,7 @@ fn persisted_protocol_selects_the_same_upstream_for_every_text_ingress() {
             models: vec!["actual".into()],
             verified_models: vec!["actual".into()],
             checked_at: "2026-10-08T00:00:00Z".into(),
-            binding: binding("https://fixture.test", "fixture-secret"),
+            binding: binding("https://fixture.test", "fixture-secret").unwrap(),
         };
         let config: RouteConfigYaml = serde_json::from_value(json!({"providers":[{
             "id":"pool","adapter":"openai_compatible","base_url":discovery.source_url,

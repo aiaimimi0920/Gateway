@@ -15,6 +15,10 @@ JavaScript/TypeScript upload.
 Redacted console route documents keep discovery fingerprints private. On edits,
 the Gateway restores unchanged discovery evidence only for the same provider and
 account; submitting new evidence with a binding requires a Secret Grant.
+New discovery receipts use randomly salted Argon2id verification bound to the
+address. Verification occurs during configuration compilation, not inference.
+Old receipts remain readable and are replaced on the next successful discovery;
+older Gateway builds cannot read the new receipt format.
 Secret descriptors expose an opaque, process-keyed comparison for draft rebasing,
 not a plain digest. A process restart or a different replica can require a reload
 before rebasing; it cannot silently assume a secret remained unchanged.

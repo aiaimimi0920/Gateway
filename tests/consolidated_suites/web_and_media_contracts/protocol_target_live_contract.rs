@@ -104,7 +104,7 @@ async fn live_hy_seven_inputs_to_both_targets() {
         "credentials":[{"id":"hy-live-test-account","api_key":key,"discovery":{
             "source_url":root,"api_base":format!("{root}/v1"),"protocol":"chat_completions",
             "models":["grok-4.7"],"verified_models":["grok-4.7"],"checked_at":"2026-10-09T00:00:00Z",
-            "binding":binding(root,&key),"protocols":[
+            "binding":binding(root,&key).unwrap(),"protocols":[
                 {"protocol":"chat_completions","api_base":format!("{root}/v1"),"verified_models":["grok-4.7"]},
                 {"protocol":"messages","api_base":format!("{root}/v1"),"verified_models":["grok-4.7"]}
             ]}}]}],"model_routes":[]})).unwrap();

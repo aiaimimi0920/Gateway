@@ -71,7 +71,7 @@ fn metadata_provider(source: &str, model: &str) -> Value {
                     "discovery":{"source_url":url, "api_base":url,
                         "protocol":"chat_completions", "models":["ordinary",model],
                         "verified_models":["ordinary"], "checked_at":"2026-10-20T00:00:00Z",
-                        "binding":crate::provider_discovery::binding(url,"synthetic-key")}}]});
+                        "binding":crate::provider_discovery::binding(url,"synthetic-key").unwrap()}}]});
         }
         "catalog" => {
             provider["credentials"][0]["model_catalog"] = json!({

@@ -58,7 +58,7 @@ fn kilo_addition_accepts_legacy_unprobed_catalogue_rows_but_not_invalid_evidence
                 "models": ["sample-model", "bad\nrow"],
                 "verified_models": ["sample-model"],
                 "checked_at": "2026-10-26T04:00:00Z",
-                "binding": crate::provider_discovery::binding("https://fixture.test", "fixture"),
+                "binding": crate::provider_discovery::binding("https://fixture.test", "fixture").unwrap(),
             }
         }]
     }));

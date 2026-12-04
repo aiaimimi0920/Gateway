@@ -111,7 +111,7 @@ fn named_and_subpool_policies_use_each_final_payload_not_the_provider_preset() {
         "id":"two","api_key":"other-synthetic","credential_identity_category_id":"discovered",
         "discovery":{"source_url":base,"api_base":format!("{base}/v1"),"protocol":"chat_completions",
             "models":["short"],"verified_models":["short"],"checked_at":"now",
-            "binding":neuro_gateway::provider_discovery::binding(base,"other-synthetic")}
+            "binding":neuro_gateway::provider_discovery::binding(base,"other-synthetic").unwrap()}
     }));
     let long_policy = policy(&model(1500));
     value["providers"][0]["test_plans"] = json!([{"id":"named","name":"Named","scopes":[{"kind":"account","id":"one"}],"policy":long_policy}]);
