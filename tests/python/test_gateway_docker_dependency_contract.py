@@ -1,6 +1,11 @@
 import json
+import os
 import pathlib
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 
 
@@ -338,6 +343,48 @@ class GatewayDockerDependencyContractTests(unittest.TestCase):
         self.assertIn("apt-get install -y --no-install-recommends cmake pkg-config clang lld", dockerfile)
         self.assertIn('RUSTFLAGS="-C link-arg=-fuse-ld=lld"', dockerfile)
         self.assertIn("cargo build --locked --release --bin gateway", dockerfile)
+
+    @unittest.skipUnless(
+        sys.platform == "linux" and all(shutil.which(x) for x in ("cc", "ld.lld", "ar", "pkg-config")),
+        "requires Linux compiler, lld and pkg-config",
+    )
+    def test_linux_openssl_link_ignores_same_named_boringssl_archives(self):
+        helper = GATEWAY_ROOT / "tools/with-linux-openssl-link.sh"
+        with tempfile.TemporaryDirectory() as work:
+            path = pathlib.Path(work)
+            code = path / "probe.c"
+            code.write_text(
+                "#include <openssl/ssl.h>\n"
+                "int main(void) {\n"
+                "    SSL_CTX *ctx = SSL_CTX_new(TLS_method());\n"
+                "    if (!ctx) return 1;\n"
+                "    SSL *ssl = SSL_new(ctx);\n"
+                "    if (!ssl) return 2;\n"
+                "    char buf; size_t len;\n"
+                "    int read = SSL_read_ex(ssl, &buf, 1, &len);\n"
+                "    SSL_free(ssl); SSL_CTX_free(ctx);\n"
+                "    return read != 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            for name in ("ssl", "crypto"):
+                subprocess.run(["ar", "rcs", path / f"lib{name}.a"], check=True)
+            binary = path / "probe"
+            cc = ["cc", "-fuse-ld=lld", code, "-o", binary, f"-L{path}"]
+            baseline = subprocess.run(cc + ["-lssl", "-lcrypto"], capture_output=True, check=False)
+            self.assertNotEqual(baseline.returncode, 0)
+            self.assertIn(b"SSL_read_ex", baseline.stderr)
+
+            env_file = path / "github-env"
+            subprocess.run(
+                ["sh", helper, path / "aliased", "--github-env"],
+                env={**os.environ, "GITHUB_ENV": str(env_file)},
+                check=True,
+            )
+            env = dict(line.split("=", 1) for line in env_file.read_text(encoding="utf-8").splitlines())
+            libs = [f"-l{name}" for name in env["OPENSSL_LIBS"].split(":")]
+            subprocess.run(cc + [f"-L{env['OPENSSL_LIB_DIR']}", *libs], check=True)
+            subprocess.run(["sh", helper, path / "aliased", binary], check=True)
 
     def test_official_docker_runtime_keeps_script_dependency_layers_stable_across_rust_rebuilds(self):
         dockerfile = self._read("Dockerfile")
