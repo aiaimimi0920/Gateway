@@ -24,6 +24,9 @@ mod secret_seal;
 pub(crate) use finalizers::FinalizerGuard;
 pub use maintenance::spawn_maintenance;
 #[cfg(test)]
+pub(crate) const MAINTENANCE_HEARTBEAT_INTERVAL: std::time::Duration =
+    maintenance::HEARTBEAT_INTERVAL;
+#[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;

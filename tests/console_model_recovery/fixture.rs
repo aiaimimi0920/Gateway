@@ -73,10 +73,7 @@ impl Fixture {
             "gateway-local-model-recovery-{}",
             uuid::Uuid::new_v4()
         ));
-        assert!(
-            directory.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"),
-            "set TEMP/TMP to linshi"
-        );
+        std::fs::create_dir(&directory).unwrap();
         let local = LocalRuntime::open(&directory).await.unwrap();
         Arc::get_mut(&mut console.state).unwrap().local_runtime = Some(local.clone());
         let candidate = console

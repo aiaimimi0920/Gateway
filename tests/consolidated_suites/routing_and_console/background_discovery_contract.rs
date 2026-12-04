@@ -160,11 +160,10 @@ async fn create_returns_first_then_merges_into_latest_revision_and_reloads() {
         Some("User edited this while discovering")
     );
     let credential = &saved.providers[0].credentials[0];
-    assert!(credential.discovery.is_some());
+    assert_eq!(credential.discovery.as_ref().unwrap().binding, "");
     assert_eq!(credential.api_key.as_deref(), Some("fixture-secret"));
     assert_eq!(saved.model_routes[0].pattern, "fixture-model");
-    let yaml = serde_yaml::to_string(&saved).unwrap();
-    let reloaded = RouteConfigStore::from_document(serde_yaml::from_str(&yaml).unwrap()).unwrap();
+    let reloaded = RouteConfigStore::load_from_yaml(fixture.routes_file()).unwrap();
     assert_eq!(reloaded.resolve_candidates(Some("fixture-model")).len(), 1);
     fixture.state.shutdown.request("test complete");
     server.abort();

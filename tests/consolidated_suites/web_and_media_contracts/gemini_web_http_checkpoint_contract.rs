@@ -13,7 +13,10 @@ use neuro_gateway::{
 use serde_json::json;
 use std::time::Duration;
 
+const CHECKPOINT_TEST_MODULE: &str = module_path!();
+
 #[tokio::test]
+#[ignore = "父测试在独立进程中显式运行此入口"]
 async fn checkpoint_child() {
     child::run().await;
 }
@@ -120,10 +123,10 @@ async fn http_checkpoint_invalid_configuration_stops_before_network_and_disabled
     for _ in 0..2 {
         child::invoke(&f.base, &dir, "disabled", "selected", "").await;
     }
-    assert!(f
-        .capture
-        .lock()
-        .unwrap()
+    let state = f.capture.lock().unwrap();
+    assert_eq!(state.gets.len(), 2);
+    assert_eq!(state.posts.len(), 2);
+    assert!(state
         .gets
         .iter()
         .all(|value| value.contains("pref=selected")));
