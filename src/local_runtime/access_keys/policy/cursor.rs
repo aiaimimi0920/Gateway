@@ -49,10 +49,15 @@ impl LocalRuntime {
             return Err(rejected());
         }
         let payload: String = sqlx::query_scalar(
-            "SELECT payload FROM local_access_keys WHERE id = ? AND token_hash = ?",
+            "SELECT payload FROM local_access_keys WHERE id = ? AND token_hash IN (?,?)",
         )
         .bind(key_id)
         .bind(digest(presented_token))
+        .bind(
+            self.key_secrets
+                .0
+                .imported_access_key_index(presented_token),
+        )
         .fetch_optional(&self.read_pool)
         .await
         .map_err(storage_error)?

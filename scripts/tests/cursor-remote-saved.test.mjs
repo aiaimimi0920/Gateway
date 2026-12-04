@@ -7,16 +7,12 @@ import { openSavedCredential } from "../../tools/cursor_remote/saved_credential.
 import { inspectSaved, savedArguments } from "../../tools/cursor_remote/inspect_saved.mjs";
 import { createProbeReporter } from "../../tools/cursor_remote/receipt.mjs";
 import { endpoints, ProbeError } from "../../tools/cursor_remote/transport.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
-const temporaryRoot = "C:/Users/Public/nas_home/AI/GameEditor/linshi";
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const json = (value) => ({ status: 200, contentType: "application/json", body: Buffer.from(JSON.stringify(value)) });
 function fixture(t, change = () => {}) {
-  const root = fs.mkdtempSync(path.join(temporaryRoot, "cursor-saved-test-"));
-  t.after(() => {
-    assert.ok(path.resolve(root).startsWith(path.resolve(temporaryRoot) + path.sep));
-    fs.rmSync(root, { recursive: true });
-  });
+  const root = createScratch(t, "cursor-saved-test-");
   const exp = Math.floor(Date.now() / 1000) + 600;
   const secret = `header.${Buffer.from(JSON.stringify({ sub: "github|fixture-user", exp })).toString("base64url")}.signature`;
   const credential = { id: "cursor-fixture", account_name: "owner@example.test", enabled: false,

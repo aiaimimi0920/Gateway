@@ -166,7 +166,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
     const tabs = within(screen.getByRole("tablist", { name: "权益池列表" }));
     const toggleMembership = async (pool: string, alreadySelected: boolean) => {
       await user.click(tabs.getByRole("tab", { name: new RegExp(pool) }));
-      await user.click(screen.getByRole("button", { name: "添加", exact: true }));
+      await user.click(screen.getByRole("button", { name: /^添加$/ }));
       const dialog = within(screen.getByRole("dialog", { name: "添加凭据" }));
       const provider = dialog.getByRole("button", { name: /^Managed OpenAI/ });
       if (provider.getAttribute("aria-expanded") === "false") await user.click(provider);

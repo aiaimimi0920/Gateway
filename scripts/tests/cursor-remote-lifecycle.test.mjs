@@ -8,21 +8,12 @@ import { createProbeReporter, projectReceipt } from "../../tools/cursor_remote/r
 import { emailHash } from "../../tools/cursor_remote/qualification.mjs";
 import { endpoints, ProbeError } from "../../tools/cursor_remote/transport.mjs";
 import { expectedReply, field, frame } from "../../tools/cursor_remote/protocol.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
-// Only disposable artifacts go here; no cleanup outside the explicitly disposable C: root.
-const temporaryRoot = "C:/Users/Public/nas_home/AI/GameEditor/linshi";
-function directory(t) {
-  const result = fs.mkdtempSync(path.join(temporaryRoot, "cursor-receipt-test-"));
-  t.after(() => {
-    assert.ok(path.resolve(result).startsWith(path.resolve(temporaryRoot) + path.sep));
-    fs.rmSync(result, { recursive: true });
-  });
-  return result;
-}
 const json = (value) => ({ status: 200, contentType: "application/json", body: Buffer.from(JSON.stringify(value)) });
 function fixture(t, { limited = false, hints = false, denied = false,
   mismatch = false, loginDenied = false, reporterIo } = {}) {
-  const dir = directory(t), output = [], calls = [];
+  const dir = createScratch(t, "cursor-receipt-test-"), output = [], calls = [];
   const secret = ["header", Buffer.from(JSON.stringify({
     sub: "github|fixture-user", exp: Date.now() / 1000 + 600,
   })).toString("base64url"), "signature"].join(".");
@@ -154,7 +145,7 @@ test("account-only mode remains read-only, not an implicit once", async (t) => {
 
 test("expired authenticated session preserves past authorization instead of reporting not logged in", (t) => {
   const report = createProbeReporter({ mode: "session", controller: new AbortController(),
-    directory: directory(t), emit: () => {} });
+    directory: createScratch(t, "cursor-receipt-test-"), emit: () => {} });
   report.log("login_completed");
   report.log("account", { accountMatched: true });
   report.log("session_closed", { reason: "session_expired", runRequested: false });

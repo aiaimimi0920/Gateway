@@ -1,4 +1,4 @@
-//! Local operator-issued keys. Authentication uses hashes; managed copies use sealed secrets.
+//! Local operator-issued keys. Authentication uses indexed verifiers; managed copies are sealed.
 use super::{storage_error, LocalRuntime};
 use crate::db::{
     DeleteAccessKeyResult, GatewayAccessCatalogView, GatewayAccessKeyView, UpsertAccessKeyInput,
@@ -28,6 +28,8 @@ pub const ID_PREFIX: &str = "local-ak-";
 const MAX_KEYS: i64 = 10_000;
 
 fn digest(token: &str) -> String {
+    // Generated tokens carry 244 random bits. Also retained for existing
+    // records so a missing seal key never disables those legacy credentials.
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
@@ -104,23 +106,32 @@ async fn insert(
             uuid::Uuid::new_v4().simple()
         )
     });
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM local_access_keys WHERE token_hash = ?)")
-            .bind(digest(&token))
-            .fetch_one(&mut **tx)
-            .await
-            .map_err(storage_error)?;
+    let legacy_index = digest(&token);
+    let keyed_index = sealer.0.imported_access_key_index(&token);
+    let index = if supplied_token.is_some() {
+        keyed_index.as_deref().ok_or_else(secrets::unavailable)?
+    } else {
+        &legacy_index
+    };
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM local_access_keys WHERE token_hash IN (?,?))",
+    )
+    .bind(&legacy_index)
+    .bind(&keyed_index)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(storage_error)?;
     if exists {
         return Err(GatewayError::conflict("Access key token already exists"));
     }
     sqlx::query("INSERT INTO local_access_keys(id,token_hash,payload) VALUES (?,?, '{}')")
         .bind(&key.id)
-        .bind(digest(&token))
+        .bind(index)
         .execute(&mut **tx)
         .await
         .map_err(storage_error)?;
     write(tx, key).await?;
-    secrets::store(tx, sealer, &key.id, &token).await?;
+    secrets::store(tx, sealer, &key.id, index, &token).await?;
     super::access_balances::create(tx, &key.id, key.rotated_from_access_key_id.as_deref()).await?;
     key.token = Some(token);
     Ok(())

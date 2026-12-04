@@ -4,6 +4,7 @@ mod admission;
 mod bedrock;
 mod classification;
 mod descriptors;
+mod discovery_binding;
 mod freebuff_session;
 pub(crate) use freebuff_session::business_target_changed as freebuff_business_target_changed;
 #[cfg(test)]
@@ -222,6 +223,9 @@ pub fn redact_route_document(
 
         for (credential_index, credential) in provider.credentials.iter_mut().enumerate() {
             let credential_path = format!("{provider_path}/credentials/{credential_index}");
+            if let Some(discovery) = &mut credential.discovery {
+                discovery.binding.clear();
+            }
             if let Some(base_url) = credential.base_url.as_mut() {
                 *base_url = redact_url_value(base_url);
             }
@@ -439,12 +443,13 @@ pub fn resolve_secret_patches(
         &seen_paths,
     )?;
 
-    let resolved: RouteConfigYaml = serde_json::from_value(draft_value).map_err(|error| {
+    let mut resolved: RouteConfigYaml = serde_json::from_value(draft_value).map_err(|error| {
         SecretPatchError::new("secret_document_invalid", None::<String>, error.to_string())
     })?;
     // A replacement can stop inheritance. Check the complete local result, not patch order or
     // redacted placeholders, before returning anything to compilation/persistence.
     keep_bindings.validate_all(&active_normalized, &resolved)?;
+    discovery_binding::restore(&active_normalized, &mut resolved)?;
     Ok(materialize_credential_ids(resolved))
 }
 
@@ -455,5 +460,6 @@ pub(crate) fn route_config_request_requires_secret_grant(
     patches
         .iter()
         .any(|patch| patch.operation != SecretOperation::Keep || patch.value.is_some())
+        || discovery_binding::contains_supplied(document)
         || ensure_document_is_redacted(document).is_err()
 }
