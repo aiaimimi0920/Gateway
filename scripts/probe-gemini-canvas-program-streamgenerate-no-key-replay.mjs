@@ -284,7 +284,6 @@ async function replaySingleRequest(requestCapture, session, defaultOrigin, defau
     requestUrl: diagnosticUrl(requestUrl.href),
     referer,
     status: response.status,
-    finalUrl: diagnosticUrl(response.url),
     setCookieCount: setCookieValues.length,
     bodyLength: bodyText.length,
     setCookieValues,
@@ -471,7 +470,6 @@ async function main() {
   const summary = {
     ok: response.ok,
     status: response.status,
-    finalUrl: diagnosticUrl(response.url),
     requestUrl: diagnosticUrl(streamUrl),
     referer,
     authUser,

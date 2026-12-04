@@ -243,7 +243,6 @@ async function fetchText(url, options) {
   const response = await fetchGeminiCanvasReplay(url, options);
   return {
     status: response.status,
-    url: response.url,
     text: await readDiagnosticText(response),
     setCookie: getSetCookieValues(response),
   };
@@ -382,7 +381,6 @@ async function main() {
     const parsed = parseBootstrapFromHtml(response.text, requestJson.locale || "zh-CN");
     pageFetches.push({
       url: diagnosticUrl(url),
-      finalUrl: diagnosticUrl(response.url),
       status: response.status,
       hasBootstrap: Boolean(parsed.accessToken || parsed.buildLabel || parsed.sessionId),
     });
@@ -450,7 +448,6 @@ async function main() {
     });
     await writeJson(path.join(stepDir, "response.meta.json"), {
       status: response.status,
-      finalUrl: diagnosticUrl(response.url),
       bodyLength: Buffer.byteLength(response.text),
     });
 
@@ -462,7 +459,6 @@ async function main() {
       label: step.label,
       requestUrl: diagnosticUrl(requestUrl),
       status: response.status,
-      finalUrl: diagnosticUrl(response.url),
       xsrfRetryApplied: response.status !== 400 && bootstrap.accessToken !== null,
       imageUrlCount: signals.imageUrls.length,
     });

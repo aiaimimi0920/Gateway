@@ -92,6 +92,7 @@ describe("console API sections", () => {
       "createAccessKey",
       "rotateAccessKey",
       "updateAccessKey",
+      "patchAccessKey",
       "copyAccessKey",
       "revokeAccessKey",
       "setAccessKeyEnabled",

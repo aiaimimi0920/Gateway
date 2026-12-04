@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
 import { sha256 } from "./cursor_remote/scenario_evidence.mjs";
 import { exactProtocolAudit } from "./cursor_remote/protocol_evidence.mjs";
 import { protocolCases, protocolScope, runProtocolCase } from "./cursor_remote/protocol_cases.mjs";
@@ -35,9 +36,6 @@ fs.mkdirSync(evidenceDir, { mode: 0o700 });
 const result = { id, startedAt: new Date().toISOString(), base, provider, credential, cases: [],
   client: "native-http-and-websocket-not-codex", localCursorRuntime: false, retriesEnabled: false,
   actualModel: null, freeAttribution: "not_proven_by_protocol", selectedCases: names };
-const errorCode = (error) => /^[a-z0-9_]+$/.test(error.message) ? error.message :
-  error.code === "ERR_ASSERTION" ? String(error.message).split("\n")[0].replace(/[^a-z0-9_]/g, "_") :
-    error.name === "TimeoutError" ? "request_timeout" : "protocol_acceptance_failed";
 async function api(endpoint, body) {
   const response = await fetch(base + endpoint, {
     method: body === undefined ? "GET" : "POST", redirect: "error",
@@ -68,17 +66,23 @@ async function runCase(name) {
   result.cases.push(item);
   let key;
   const displayName = `Cursor protocol ${id} ${name}`;
+  const ownerId = "cursor-protocol-acceptance";
+  let creationAttempted = false;
   try {
     item.before = await configuration();
     if (JSON.stringify(item.before) !== JSON.stringify(result.before)) throw new Error("configuration_changed");
-    key = await api("/v1/internal/gateway/access/keys", {
-      ownerType: "user", ownerId: "cursor-protocol-acceptance", resolvedProjectId: "local",
+    creationAttempted = true;
+    const issued = await api("/v1/internal/gateway/access/keys", {
+      ownerType: "user", ownerId, resolvedProjectId: "local",
       resolvedTenantId: "local", keyKind: "normal", publicKeyPrefix: "sk-gw",
       displayName, expiresAt: new Date(Date.now() + 300000).toISOString(),
       bundleIds: [], metadata: { scopes: [protocolScope(name)],
         models: ["cursor-personal"], providerIds: [provider] },
     });
-    item.accessKeyId = key.id;
+    const keyId = localAccessKeyId(issued?.id);
+    if (!keyId) throw new Error("local_key_invalid");
+    key = { id: keyId, token: issued.token };
+    item.accessKeyId = keyId;
     if (typeof key.token !== "string" || !key.token) throw new Error("local_key_missing");
     await runProtocolCase({ name, root, evidenceDir, base, token: key.token, receipt: item });
     const count = item.phases.length + item.rejections.length, deadline = Date.now() + 10000;
@@ -107,14 +111,13 @@ async function runCase(name) {
     item.after = await configuration();
     item.passed = item.wirePassed && item.exactPositiveAudit && item.zeroSendRejections &&
       JSON.stringify(item.before) === JSON.stringify(item.after);
-  } catch (error) { item.error = errorCode(error); }
+  } catch (error) { item.error = acceptanceErrorLabel(error); }
   finally {
-    if (!key?.id) {
+    if (creationAttempted && !key) {
       try {
-        const matches = (await api("/v1/internal/gateway/access/catalog")).accessKeys
-          .filter((k) => k.displayName === displayName && k.ownerId === "cursor-protocol-acceptance");
-        if (matches.length === 1) { key = { id: matches[0].id }; item.accessKeyId = key.id; }
-        else item.creationCleanup = matches.length === 0 ? "no_matching_key" : "ambiguous_key";
+        const recovery = await recoverAcceptanceKey(api, ownerId, displayName);
+        if (recovery.id) { key = { id: recovery.id }; item.accessKeyId = recovery.id; }
+        else item.creationCleanup = recovery.status;
       } catch { item.creationCleanup = "lookup_unconfirmed"; }
     }
     if (key?.id) {
@@ -142,7 +145,7 @@ try {
   result.after = await configuration();
   result.passed = result.cases.length === names.length && result.cases.every((c) => c.passed) &&
     JSON.stringify(result.before) === JSON.stringify(result.after);
-} catch (error) { result.error = errorCode(error); result.passed = false; }
+} catch (error) { result.error = acceptanceErrorLabel(error); result.passed = false; }
 finally {
   result.finishedAt = new Date().toISOString();
   save();

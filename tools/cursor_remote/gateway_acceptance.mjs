@@ -33,7 +33,11 @@ export function exactRoute(value, provider, credential) {
       (accounts[0].supported_models?.length ?? 0)) {
     throw new Error("exact_private_account_required");
   }
-  return { revision: value.revision.id, provider, credential, enabled: true };
+  const revision = value.revision?.id;
+  if (typeof revision !== "string" || !/^r[1-9]\d{0,19}-[0-9a-f]{12}$/.test(revision)) {
+    throw new Error("route_revision_invalid");
+  }
+  return { revision, provider, credential, enabled: true };
 }
 
 // A successful snapshot may omit fallbackEligible (it describes failures).

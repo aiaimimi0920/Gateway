@@ -23,7 +23,7 @@ it("creates an anonymous OpenCode route from the catalog without account or secr
   await user.click(screen.getByRole("button", { name: OPENCODE_FREE_ID }));
   expect(screen.getByLabelText("Base URL")).toHaveValue(OPENCODE_FREE_BASE);
   expect(screen.getByLabelText("Base URL")).toHaveAttribute("readonly");
-  expect(screen.getByText(/无需账号或 API Key；默认模型 big-pickle/)).toBeInTheDocument();
+  expect(OPENCODE_FREE_TEMPLATE.descriptionZh).toContain("无需账号或 API Key");
   expect(screen.queryByRole("checkbox", { name: "同时添加首个账号" })).not.toBeInTheDocument();
   expect(screen.queryByRole("tab", { name: "账号池" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();

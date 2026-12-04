@@ -166,7 +166,6 @@ async function fetchText(url, options) {
   const response = await fetchGeminiCanvasReplay(url, options);
   return {
     status: response.status,
-    url: response.url,
     text: await readDiagnosticText(response),
     setCookie: getSetCookieValues(response),
   };
@@ -363,7 +362,6 @@ async function main() {
   });
   await writeJson(path.join(outDir, "response.meta.json"), {
     status: response.status,
-    finalUrl: diagnosticUrl(response.url),
     bodyLength: Buffer.byteLength(response.text),
   });
 
@@ -378,7 +376,6 @@ async function main() {
     outDir,
     requestUrl: diagnosticUrl(requestUrl),
     status: response.status,
-    finalUrl: diagnosticUrl(response.url),
     handle,
     note: "This probe only verifies share -> ujx1Bf -> concrete canvas app handle over pure HTTP. It does not invoke the later websocket execution lane.",
   };

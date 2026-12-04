@@ -8,6 +8,7 @@ import { codingClient } from "./cursor_remote/coding_client.mjs";
 import { developmentCommands } from "./cursor_remote/coding_evidence.mjs";
 import { originalSource, expectedSource, expectedTests, verifyTests } from "./cursor_remote/coding_fixture.mjs";
 import { auditReceipt, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
 import { readFixtureBytes } from "./cursor_remote/scenario_evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -33,6 +34,8 @@ const result = { id, observedAt: new Date().toISOString(), base, workspace, mode
   mode: "real-codex-workspace-write", codexVersion: version.stdout.trim(), routeChanged: false, cursorCredentialRead: false,
   localCursorRuntime: false, localKeyRevoked: false, freeAttribution: "not_proven_by_protocol", actualModel: null };
 let key;
+const ownerId = "cursor-development-acceptance", displayName = `Cursor coding ${id}`;
+let creationAttempted = false;
 async function api(endpoint, body) {
   const response = await fetch(base.replace(/\/$/, "") + endpoint, {
     method: body === undefined ? "GET" : "POST", redirect: "error",
@@ -54,14 +57,18 @@ try {
   result.beforeFiles = { source: hash("calc.mjs"), tests: hash("calc.test.mjs") };
   result.baseline = verifyTests(originalSource);
   if (!result.baseline.expectedAssertionFailures || result.baseline.timedOut) throw new Error("fixture_baseline_invalid");
-  key = await api("/v1/internal/gateway/access/keys", {
-    ownerType: "user", ownerId: "cursor-development-acceptance", resolvedProjectId: "local",
+  creationAttempted = true;
+  const issued = await api("/v1/internal/gateway/access/keys", {
+    ownerType: "user", ownerId, resolvedProjectId: "local",
     resolvedTenantId: "local", keyKind: "normal", publicKeyPrefix: "sk-gw",
-    displayName: `Cursor coding ${id}`, expiresAt: new Date(Date.now() + 300000).toISOString(),
+    displayName, expiresAt: new Date(Date.now() + 300000).toISOString(),
     bundleIds: [], metadata: { scopes: ["responses"], models: [model], providerIds: [provider] },
   });
+  const keyId = localAccessKeyId(issued?.id);
+  if (!keyId) throw new Error("local_key_invalid");
+  key = { id: keyId, token: issued.token };
+  result.accessKeyId = keyId;
   if (typeof key.token !== "string" || !key.token) throw new Error("local_key_missing");
-  result.accessKeyId = key.id;
   result.preflight = await route();
   if (result.preflight.revision !== result.before.revision) throw new Error("route_changed_before_send");
   const cli = await codingClient({ codex: arg("--codex"), base, workspace, token: key.token,
@@ -104,8 +111,15 @@ try {
     result.before.revision === result.after.revision && result.audits.length >= 4 &&
     result.audits.every((a) => exactCompletedResponse(a, result.preflight));
 } catch (error) {
-  result.error = /^[a-z0-9_]+$/.test(error.message) ? error.message : "acceptance_failed";
+  result.error = acceptanceErrorLabel(error);
 } finally {
+  if (creationAttempted && !key) {
+    try {
+      const recovery = await recoverAcceptanceKey(api, ownerId, displayName);
+      if (recovery.id) { key = { id: recovery.id }; result.accessKeyId = recovery.id; }
+      else result.creationCleanup = recovery.status;
+    } catch { result.creationCleanup = "lookup_unconfirmed"; }
+  }
   if (key?.id) {
     try {
       await api(`/v1/internal/gateway/access/keys/${encodeURIComponent(key.id)}/revoke`,

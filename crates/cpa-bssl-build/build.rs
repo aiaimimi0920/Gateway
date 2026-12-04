@@ -63,7 +63,15 @@ fn main() {
     let package = prepared.join("rama-boring-sys-0.6.20");
     let source = fs::read_to_string(package.join("build/main.rs")).unwrap();
     assert_eq!(source.matches("fn main() {").count(), 1);
+    // Prefixed symbols can coexist with OpenSSL, but identically named
+    // archives in Cargo's -L paths can still shadow system -lssl/-lcrypto.
+    let search = "    if config.is_bazel {\n        println!(\n            \"cargo:rustc-link-search=native={}/lib/{}\",";
+    let libraries = "    println!(\"cargo:rustc-link-lib=static=crypto\");\n    println!(\"cargo:rustc-link-lib=static=ssl\");";
+    assert_eq!(source.matches(search).count(), 1);
+    assert_eq!(source.matches(libraries).count(), 1);
     let source = source
+        .replace(search, "    let isolate = config.target_os == \"linux\" && !config.is_bazel;\n    if isolate {\n        linux_archives::emit(bssl_dir, &build_path, &config.out_dir);\n    } else if config.is_bazel {\n        println!(\n            \"cargo:rustc-link-search=native={}/lib/{}\",")
+        .replace(libraries, "    if !isolate {\n        println!(\"cargo:rustc-link-lib=static=crypto\");\n        println!(\"cargo:rustc-link-lib=static=ssl\");\n    }")
         .replace("fn main() {", "pub fn upstream_main() {")
         .replace(
             "mod config;",

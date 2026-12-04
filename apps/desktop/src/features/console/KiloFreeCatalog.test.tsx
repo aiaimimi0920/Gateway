@@ -20,8 +20,9 @@ it("adds a callable anonymous Kilo route without prompting for credentials", asy
   await user.click(screen.getByRole("button", { name: "kilo-free" }));
   expect(screen.getByLabelText("Base URL")).toHaveValue(KILO_FREE_BASE);
   expect(screen.getByLabelText("Base URL")).toHaveAttribute("readonly");
-  expect(screen.getByText(/无需账号或 API Key/)).toBeInTheDocument();
+  expect(KILO_FREE_TEMPLATE.descriptionZh).toContain("匿名免费对话");
   expect(screen.queryByRole("checkbox", { name: "同时添加首个账号" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "添加" }));
   const draft = onSubmit.mock.calls[0][0] as ProviderCatalogDraft;
   const result = addCatalogProvider({ providers: [], model_routes: [], aliases: {} }, KILO_FREE_TEMPLATE, draft);

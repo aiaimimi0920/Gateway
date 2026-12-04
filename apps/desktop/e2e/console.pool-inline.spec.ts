@@ -11,10 +11,13 @@ async function geometry(card: Locator, neighbor: Locator) {
   return {
     card: await card.boundingBox(),
     neighbor: await neighbor.boundingBox(),
-    rows: await card.locator(".nt-provider-lifecycle__field").evaluateAll((rows) => rows.map((row) => {
-      const { x, y, width, height } = row.getBoundingClientRect();
-      return { x, y, width, height };
-    })),
+    rows: await card.evaluate((dialog) => {
+      const dialogRect = dialog.getBoundingClientRect();
+      return [...dialog.querySelectorAll(".nt-provider-lifecycle__field")].map((row) => {
+        const { x, y, width, height } = row.getBoundingClientRect();
+        return { x: x - dialogRect.x, y: y - dialogRect.y + dialog.scrollTop, width, height };
+      });
+    }),
   };
 }
 
@@ -60,11 +63,13 @@ for (const width of [undefined, 320, 1024]) {
     await page.getByRole("button", { name: "登录" }).click();
     await page.getByRole("navigation", { name: "Gateway console navigation" })
       .getByRole("button", { name: /凭据池/ }).click();
-    const card = page.locator('[data-provider-card="managed-provider"]');
-    const neighbor = page.locator('[data-provider-card="longcat"]');
-    await card.getByRole("button", { name: /翻面查看.*详情/ }).click();
-    await expect(card).toHaveAttribute("data-provider-card-side", "back");
-    await expect(card.getByRole("button", { name: /翻回.*卡牌正面/ })).toBeFocused();
+    // Radix hides background rows from the accessibility tree while the dialog is open.
+    const neighbor = page.locator('[data-provider-row="longcat"]');
+    const opener = page.getByRole("button", { name: "服务商设置 · NVIDIA" });
+    await opener.click();
+    const card = page.getByRole("dialog", { name: "服务商设置" });
+    const layout = page.locator(".nt-credential-settings-dialog");
+    await expect(card).toBeVisible();
     await card.screenshot({ animations: "disabled", path: testInfo.outputPath("before-edit.png") });
     const evidence: { label: string; before: Awaited<ReturnType<typeof geometry>>; during: Awaited<ReturnType<typeof geometry>>; after: Awaited<ReturnType<typeof geometry>>; alignment?: number[] }[] = [];
     for (const [label, draft] of [
@@ -72,8 +77,8 @@ for (const width of [undefined, 320, 1024]) {
       ["归档路径", archivePath], ["存储密码", "synthetic-password"],
     ]) {
       await card.scrollIntoViewIfNeeded();
-      const before = await geometry(card, neighbor);
-      const edit = card.getByRole("button", { name: `编辑 NVIDIA ${label}` });
+      const before = await geometry(layout, neighbor);
+      const edit = card.getByRole("button", { name: `编辑 NVIDIA ${label}`, exact: true });
       await edit.click();
       // Storage paths now use the protocol dialog; retain full-path, cancellation,
       // focus and card-geometry coverage rather than treating it as an inline input.
@@ -83,13 +88,13 @@ for (const width of [undefined, 320, 1024]) {
         const pathInput = dialog.getByLabel("目录路径", { exact: true });
         await expect(pathInput).toHaveValue(draft);
         await pathInput.fill(`${draft}-cancelled`);
-        const during = await geometry(card, neighbor);
+        const during = await geometry(layout, neighbor);
         await dialog.screenshot({ animations: "disabled", path: testInfo.outputPath(`editing-${label}.png`) });
         await pathInput.press("Escape");
         await expect(dialog).toHaveCount(0);
         await expect(edit).toBeFocused();
         await expect(card).not.toContainText(`${draft}-cancelled`);
-        evidence.push({ label, before, during, after: await geometry(card, neighbor) });
+        evidence.push({ label, before, during, after: await geometry(layout, neighbor) });
         continue;
       }
       const input = card.getByLabel(`NVIDIA ${label}`, { exact: true });
@@ -108,14 +113,13 @@ for (const width of [undefined, 320, 1024]) {
           return rect.x >= bounds.x - 1 && rect.right <= bounds.right + 1;
         });
       })).toBe(true);
-      const alignment = await field.evaluate((row) => Array.from(row.children)
-        .filter((child) => child.tagName !== "SPAN" || !child.hasAttribute("role"))
+      const alignment = await field.evaluate((row) => Array.from(row.querySelectorAll("input, button"))
         .map((child) => { const rect = child.getBoundingClientRect(); return rect.y + rect.height / 2; }));
-      const during = await geometry(card, neighbor);
+      const during = await geometry(layout, neighbor);
       await card.screenshot({ animations: "disabled", path: testInfo.outputPath(`editing-${label}.png`) });
       await input.press("Escape");
       await expect(edit).toBeFocused();
-      evidence.push({ label, before, during, after: await geometry(card, neighbor), alignment });
+      evidence.push({ label, before, during, after: await geometry(layout, neighbor), alignment });
       if (label === "存储密码") {
         await edit.click();
         await expect(input).toHaveValue("");
@@ -153,7 +157,7 @@ for (const width of [undefined, 320, 1024]) {
     const minimumEdit = card.getByRole("button", { name: "编辑 NVIDIA 最小可用池" });
     await minimumEdit.click();
     const minimum = card.getByRole("spinbutton", { name: "NVIDIA 最小可用池" });
-    const beforeError = await geometry(card, neighbor);
+    const beforeError = await geometry(layout, neighbor);
     await minimum.fill("-1");
     await minimum.press("Enter");
     await expect(card.getByRole("alert")).toBeVisible();
@@ -163,7 +167,7 @@ for (const width of [undefined, 320, 1024]) {
       const rect = button.getBoundingClientRect();
       return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
     })).toBe(true);
-    expect(await geometry(card, neighbor)).toEqual(beforeError);
+    expect(await geometry(layout, neighbor)).toEqual(beforeError);
     await minimum.fill("0");
     await minimum.press("Enter");
     await expect(minimumEdit).toBeFocused();
@@ -174,5 +178,8 @@ for (const width of [undefined, 320, 1024]) {
     await expect(storageDialog).toHaveCount(0);
     await expect(card.locator(".nt-provider-lifecycle__field-value").filter({ hasText: `${storagePath}-saved` })).toHaveCount(1);
     await expect(card.getByRole("button", { name: "编辑 NVIDIA 存储路径" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(card).toBeHidden();
+    await expect(opener).toBeFocused();
   });
 }

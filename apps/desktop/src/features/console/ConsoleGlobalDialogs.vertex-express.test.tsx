@@ -23,7 +23,7 @@ function controller(edit = false): Controller {
     credentialDialogState: { mode: edit ? "edit" : "add", initialValue: {
       providerId: "renamed", credentialId: edit ? "stable" : "", accountName: "Preserved", enabled: false, baseUrl: "",
       supportedModelsText: "gemini-contract", apiKeyOperation: edit ? "keep" : "replace", apiKeyValue: "" } },
-    credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [],
     displayedAccountCatalog: { accounts: [] }, groupDirectory: [], editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true,
     hasSecretAccess: true, setSecretDialogOpen: vi.fn(), setCredentialDialogState: vi.fn(), applyCredentialDialogValue: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;
