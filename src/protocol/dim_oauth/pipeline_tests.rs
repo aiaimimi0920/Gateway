@@ -80,8 +80,33 @@ fn assert_wire(server: &peer::Peer, family: &str, count: usize) {
         assert!(raw.to_string().contains("合成问题"));
     }
 }
-#[tokio::test]
-async fn dim_public_four_native_families_three_endpoints_json_and_sse() {
+fn run_pipeline_contract<F>(make_test: impl FnOnce() -> F + Send + 'static)
+where
+    F: std::future::Future<Output = ()>,
+{
+    // Debug builds place the full in-process relay's nested futures on this test thread.
+    let result = std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(make_test());
+        })
+        .unwrap()
+        .join();
+    if let Err(panic) = result {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+#[test]
+fn dim_public_four_native_families_three_endpoints_json_and_sse() {
+    run_pipeline_contract(check_public_families);
+}
+
+async fn check_public_families() {
     Box::pin(async {
         for family in FAMILIES {
             for endpoint in ENDPOINTS {
@@ -135,8 +160,12 @@ async fn dim_public_four_native_families_three_endpoints_json_and_sse() {
     })
     .await;
 }
-#[tokio::test]
-async fn dim_public_tools_four_native_families_three_endpoints_json_sse_two_turns() {
+#[test]
+fn dim_public_tools_four_native_families_three_endpoints_json_sse_two_turns() {
+    run_pipeline_contract(check_public_tools);
+}
+
+async fn check_public_tools() {
     Box::pin(async {
         for family in FAMILIES {
             for endpoint in ENDPOINTS {
