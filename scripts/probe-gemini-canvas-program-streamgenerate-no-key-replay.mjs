@@ -26,6 +26,7 @@ const GEMINI_CANVAS_TEXT_PREFLIGHT_MODEL_HEADER_2 = "[0]";
 
 import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
 import { diagnosticUrl, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+import { createDiagnosticDirectory, writeDiagnosticJson as writeJson } from "./gemini-canvas-diagnostic-output.mjs";
 
 function parseArgs(argv) {
   const args = {};
@@ -53,10 +54,6 @@ function nowStamp() {
 async function readJson(filePath) {
   const raw = (await fs.readFile(filePath, "utf8")).replace(/^\uFEFF/, "");
   return JSON.parse(raw);
-}
-
-async function writeJson(filePath, value) {
-  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
 function normalizeString(value) {
@@ -404,7 +401,7 @@ async function main() {
         `gemini_canvas_video_streamgenerate_exact_replay_${nowStamp()}`,
       ),
   );
-  await fs.mkdir(outDir, { recursive: true });
+  await createDiagnosticDirectory(outDir);
 
   const storageState = await readJson(runtimePath);
   const captureJson = await readJson(capturePath);

@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, writeFile, readFile, rm, access, link } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import os from "node:os";
 import path from "node:path";
 import { copyAistudioRuntime } from "../../tools/package-release/aistudio-runtime.mjs";
 const hash = data => createHash("sha256").update(data).digest("hex");
 
 async function fixture() {
-  const root = await mkdtemp("C:/Users/Public/nas_home/AI/GameEditor/linshi/aistudio-package-test-");
+  const root = await mkdtemp(path.join(os.tmpdir(), "aistudio-package-test-"));
   const source = path.join(root, "source"), scripts = path.join(root, "repo/scripts"), destination = path.join(root, "package/scripts");
   await mkdir(path.join(source, "licenses"), { recursive: true });
   await mkdir(path.join(root, "repo/tools/aistudio-proof"), { recursive: true });

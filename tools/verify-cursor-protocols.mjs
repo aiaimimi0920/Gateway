@@ -29,8 +29,9 @@ const managementToken = process.env.CURSOR_ACCEPTANCE_MANAGEMENT_TOKEN;
 delete process.env.CURSOR_ACCEPTANCE_MANAGEMENT_TOKEN;
 if (!managementToken) throw new Error("management_token_required");
 const id = randomUUID(), evidenceDir = path.join(root, "target/provider-evidence", `cursor-protocols-${id}`);
-const evidence = evidenceDir + ".json";
-fs.mkdirSync(evidenceDir);
+const evidence = path.join(evidenceDir, "summary.json");
+fs.mkdirSync(path.dirname(evidenceDir), { recursive: true });
+fs.mkdirSync(evidenceDir, { mode: 0o700 });
 const result = { id, startedAt: new Date().toISOString(), base, provider, credential, cases: [],
   client: "native-http-and-websocket-not-codex", localCursorRuntime: false, retriesEnabled: false,
   actualModel: null, freeAttribution: "not_proven_by_protocol", selectedCases: names };
@@ -58,7 +59,9 @@ function audits(key) {
   return JSON.parse(read.stdout).requests;
 }
 function save() {
-  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", "utf8");
+  const pending = path.join(evidenceDir, `${randomUUID()}.tmp`);
+  fs.writeFileSync(pending, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
+  fs.renameSync(pending, evidence);
 }
 async function runCase(name) {
   const item = { name, startedAt: new Date().toISOString(), passed: false, localKeyRevoked: false };

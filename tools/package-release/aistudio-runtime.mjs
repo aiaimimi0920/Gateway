@@ -9,24 +9,18 @@ const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const revision = "9b694a6b7c6439db1767a577994dfcc87a3cf588";
 
 async function readRuntimeFile(root, relative, limit, exactSize) {
-  let cursor = root;
-  assert.ok(!(await lstat(cursor)).isSymbolicLink(), "Runtime root cannot be a link");
   const pieces = relative.split("/");
-  for (const piece of pieces.slice(0, -1)) {
-    cursor = path.join(cursor, piece);
-    assert.ok((await lstat(cursor)).isDirectory(), "Runtime links/nonfiles rejected");
-  }
-  const file = path.join(cursor, pieces.at(-1));
-  const before = await lstat(file, { bigint: true });
-  assert.ok(before.isFile() && before.nlink === 1n, "Runtime links/nonfiles rejected");
+  const file = path.join(root, ...pieces);
   const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = constants;
   const handle = await open(file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
   try {
     const stat = await handle.stat({ bigint: true });
+    const current = await lstat(file, { bigint: true });
+    assert.ok(stat.isFile() && stat.nlink === 1n && current.isFile() && current.nlink === 1n,
+      "Runtime links/nonfiles rejected");
     const resolved = await realpath(file);
     const samePath = process.platform === "win32" ? resolved.toLowerCase() === file.toLowerCase() : resolved === file;
-    assert.ok(samePath && stat.isFile() && stat.nlink === 1n && stat.dev === before.dev &&
-      stat.ino === before.ino, "Runtime file changed while opening");
+    assert.ok(samePath && stat.dev === current.dev && stat.ino === current.ino, "Runtime file changed while opening");
     assert.ok(stat.size <= BigInt(limit) && (exactSize === undefined || stat.size === BigInt(exactSize)),
       "Runtime size mismatch");
     // Keep only verified bytes, not a path that must be reopened after verification.

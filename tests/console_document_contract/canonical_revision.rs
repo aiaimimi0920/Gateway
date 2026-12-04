@@ -79,6 +79,32 @@ fn canonical_yaml_is_lf_only_utf8_without_bom_and_round_trips() {
 }
 
 #[test]
+fn yaml_emitter_preserves_legacy_bytes_used_by_revision_digests() {
+    use sha2::{Digest, Sha256};
+    // Recorded with serde_yaml 0.9.34: exercise the canonical emitter's sorted
+    // JSON shape, including strings which YAML could otherwise retype.
+    // Keep insertion order sorted too: a transport enables serde_json/preserve_order.
+    let value = json!({
+        "map": {"nested":[{
+            "bool":false, "docEnd":"...", "empty":[], "exp":1e-10,
+            "float":1.25, "nothing":null, "tag":"!value", "text":"一行\n第二行\n"
+        }], "number":"0123", "on":"on"},
+        "pem":"fixture key line 1\r\nfixture key line 2\r\n",
+        "unicode":"😀",
+        "url":"https://example.invalid/a#b"
+    });
+    let yaml = serde_yaml::to_string(&value).unwrap().replace("\r\n", "\n");
+    assert_eq!(
+        hex::encode(Sha256::digest(yaml.as_bytes())),
+        "2d748b23a06ec41e06dd0bdd7039b42d43acbd210ec23431bb805413e8d7497b"
+    );
+    assert_eq!(
+        serde_yaml::from_str::<serde_json::Value>(&yaml).unwrap(),
+        value
+    );
+}
+
+#[test]
 fn revision_uses_server_side_secret_digest_and_twelve_hex_prefix() {
     let first = validate_route_document(provider_document("provider", "first-secret"))
         .expect("first validated");

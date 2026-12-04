@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { codingClient } from "./cursor_remote/coding_client.mjs";
 import { developmentCommands } from "./cursor_remote/coding_evidence.mjs";
 import { originalSource, expectedSource, expectedTests, verifyTests } from "./cursor_remote/coding_fixture.mjs";
-import { exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
+import { auditReceipt, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
 import { readFixtureBytes } from "./cursor_remote/scenario_evidence.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -94,12 +94,7 @@ try {
     if (audits.requests.length && audits.requests.every((a) => a.completedAt)) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   } while (Date.now() < deadline);
-  result.audits = audits.requests.map((a) => ({ id: a.id, endpointKind: a.endpointKind, status: a.status,
-    providerAccountId: a.providerAccountId, upstreamStatus: a.upstreamStatus, responseId: a.responseId,
-    createdAt: a.createdAt, completedAt: a.completedAt,
-    routeTrace: Object.fromEntries(["routeRevision", "routeAttemptCount", "realCredentialRef",
-      "selectedPipelineMode", "errorCode", "fallbackEligible", "cursorRemoteDeliveryUnknown"]
-      .filter((k) => a.routeTrace?.[k] !== undefined).map((k) => [k, a.routeTrace[k]])) }));
+  result.audits = audits.requests.map(auditReceipt);
   result.after = await route();
   result.passed = cli.exitCode === 0 && !cli.bounded && !cli.sawReconnect &&
     development.orderedReadEditTest && development.finalReplyAfterTools &&
@@ -123,7 +118,7 @@ try {
   result.finishedAt = new Date().toISOString();
   result.passed = result.passed === true && result.localKeyRevoked;
   fs.mkdirSync(path.dirname(evidence), { recursive: true });
-  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx" });
+  fs.writeFileSync(evidence, JSON.stringify(result, null, 2) + "\n", { encoding: "utf8", flag: "wx", mode: 0o600 });
   console.log(JSON.stringify({ evidence, ...result }));
   if (!result.passed || !result.localKeyRevoked) process.exitCode = 1;
 }

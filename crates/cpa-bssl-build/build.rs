@@ -28,16 +28,17 @@ fn main() {
     out.hash(&mut stamp); // Distinct Cargo target directories must never prepare the same tree concurrently.
     fs::metadata(archive).unwrap().len().hash(&mut stamp);
     println!("cargo:rerun-if-env-changed=GATEWAY_CPA_BSSL_BUILD_ROOT");
-    let local = repo.parent().unwrap().parent().unwrap().join("linshi");
     // NASM on Windows still rejects long paths; keep generated native source out of nested OUT_DIR.
+    // Standalone checkouts (including Docker's /app) need not have two ancestors.
     let base = env::var_os("GATEWAY_CPA_BSSL_BUILD_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            if local.is_dir() {
-                local.join("cpa-bssl")
-            } else {
-                env::temp_dir().join("gateway-cpa-bssl")
-            }
+            repo.ancestors()
+                .nth(2)
+                .map(|parent| parent.join("linshi"))
+                .filter(|local| local.is_dir())
+                .map(|local| local.join("cpa-bssl"))
+                .unwrap_or_else(|| env::temp_dir().join("gateway-cpa-bssl"))
         });
     let prepared = base.join(format!("{:x}", stamp.finish()));
     println!("cargo:rerun-if-env-changed=PYTHON");

@@ -8,6 +8,7 @@ import { resolveGeminiCanvasHostExportStorageStatePath } from "./gemini-canvas-r
 
 import { fetchGeminiCanvasReplay, requireGeminiCanvasOrigin } from "./gemini-canvas-google-url.mjs";
 import { diagnosticUrl, getSetCookieValues, readDiagnosticText } from "./gemini-canvas-browserless-response.mjs";
+import { createDiagnosticDirectory, writeDiagnosticJson as writeJson } from "./gemini-canvas-diagnostic-output.mjs";
 
 function parseArgs(argv) {
   const args = {};
@@ -32,17 +33,9 @@ function nowStamp() {
   return new Date().toISOString().replaceAll(":", "-").replaceAll(".", "-");
 }
 
-function ensureDir(dir) {
-  return fs.mkdir(dir, { recursive: true });
-}
-
 async function readJson(filePath) {
   const raw = await fs.readFile(filePath, "utf8");
   return JSON.parse(raw);
-}
-
-async function writeJson(filePath, value) {
-  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
 function extractBootstrapString(html, key) {
@@ -358,7 +351,7 @@ async function main() {
     repoRoot,
     args.outDir || path.join(".runtime", "gemini-canvas-program-pure-http-probe", nowStamp()),
   );
-  await ensureDir(outDir);
+  await createDiagnosticDirectory(outDir);
 
   const capture = await readJson(capturePath);
   const requestJson = await readJson(requestPath);
@@ -449,7 +442,7 @@ async function main() {
 
     session = mergeSetCookie(session, response.setCookie);
     const stepDir = path.join(outDir, `${String(index + 1).padStart(2, "0")}-${step.label}`);
-    await ensureDir(stepDir);
+    await fs.mkdir(stepDir, { mode: 0o700 });
     await writeJson(path.join(stepDir, "request.json"), {
       label: step.label,
       requestUrl: diagnosticUrl(requestUrl),

@@ -4,6 +4,7 @@ import { sseEvents, responsesPhase, chatPhase, phaseReceipt, exactReply, exactPr
   "../../tools/cursor_remote/protocol_evidence.mjs";
 import { toolResult } from "../../tools/cursor_remote/protocol_cases.mjs";
 import { rejectionCases } from "../../tools/cursor_remote/protocol_rejections.mjs";
+import { auditReceipt, exactCompletedResponse } from "../../tools/cursor_remote/gateway_acceptance.mjs";
 
 const response = { id: "resp_fixture", object: "response", status: "completed", output: [
   { id: "msg_1", type: "message", role: "assistant", content: [{ type: "output_text", text: '{"ok":true}' }] },
@@ -54,6 +55,8 @@ test("Receipts preserve only classifications and hashes, not arbitrary output", 
   const phase = responsesPhase(response), receipt = phaseReceipt(phase);
   assert.equal(JSON.stringify(receipt).includes('"ok"'), false);
   assert.equal(receipt.textSha256.length, 64);
+  assert.equal(receipt.responseIdSha256.length, 64);
+  assert.equal("id" in receipt, false);
   assert.equal(exactReply('```json\n{"ok":true}\n```', { ok: true }), false);
   assert.equal(exactReply('{"ok":true,"extra":1}', { ok: true }), false);
 });
@@ -67,6 +70,11 @@ test("Audit endpoint, exact account, delivery, and attempts are mandatory", () =
   for (const change of [{ realCredentialRef: "other" }, { routeAttemptCount: 2 }, { cursorRemoteDeliveryUnknown: undefined }]) {
     assert.equal(exactProtocolAudit({ ...row, routeTrace: { ...row.routeTrace, ...change } }, route, "chat_completions"), false);
   }
+  const projected = auditReceipt({ ...row, endpointKind: "responses", responseId: response.id,
+    credentialToken: "fixture-value" });
+  assert.equal(projected.responseIdSha256, phaseReceipt(responsesPhase(response)).responseIdSha256);
+  assert.equal(exactCompletedResponse(projected, route), true);
+  assert.doesNotMatch(JSON.stringify(projected), /resp_fixture|fixture-value/);
 });
 test("Text parts split Unicode code points without creating invalid JSON strings", () => {
   const text = "中文🙂&quot;\r\n";
