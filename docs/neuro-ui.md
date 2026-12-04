@@ -6,22 +6,14 @@
 
 ## 1. 本地开发与同步流程
 
-默认目录关系：设计系统位于 `C:\Users\Public\nas_home\NeuroDesign`，从 `apps/desktop` 指向 `../../../../../../NeuroDesign/packages/react/neuro-ui`（`.npmrc` 保持 `install-links=true`）。
-
-首次检出或本地目录路径变化时，在 `apps/desktop` 执行绑定：
+Gateway 在 `apps/desktop/vendor/` 使用 NeuroDesign 构建的 npm 包，`package-lock.json` 锁定其完整性。新检出、CI 和 Docker 均不需要相邻的设计系统仓库，也不需要额外凭据。
 
 ```powershell
-npx --yes npm@11 install --install-links --ignore-scripts --prefer-offline --no-audit --no-fund @neuro/ui@file:../../../../../../NeuroDesign/packages/react/neuro-ui
+npm ci --prefix apps/desktop
+npm run typecheck --prefix apps/desktop
 ```
 
-日常修改 `@neuro/ui` 后同步产物并检查类型（请勿与同目录 `npm install` / 构建并发执行）：
-
-```powershell
-npx --yes npm@11 run ui:sync
-npm run typecheck
-```
-
-`ui:sync` 仅增量构建 `@neuro/ui`、比对产物并在变化时刷新本地链接与单一 React 实例校验。打包分发后的 Gateway / 桌面应用已内联构建产物，运行时不依赖设计系统源码目录。
+组件仍在独立的 NeuroDesign 仓库维护。更新时从明确的设计仓提交执行 `npm run pack:ui`，将新版本 tarball 放入 `apps/desktop/vendor/`，更新该目录的来源和摘要记录及 `package.json`，再用 npm 更新 lockfile 并从干净安装验证。不要把本机 `file:` 目录链接提交到 Gateway。
 
 ---
 

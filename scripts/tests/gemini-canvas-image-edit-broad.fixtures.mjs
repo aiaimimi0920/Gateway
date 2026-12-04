@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import vm from "node:vm";
+import { isCanvasCaptureUrl, isGeminiPublicMediaUrl, tryWebUrl } from "../gemini-canvas-google-url.mjs";
 
 const scripts = path.resolve(import.meta.dirname, "..");
 const read = (name) => fs.readFileSync(path.join(scripts, name), "utf8");
@@ -49,7 +50,8 @@ export function temporaryRoot(t) {
 
 export function loadOwners(options = {}) {
   return vm.runInNewContext(ownerSources() + "\n({ createImageEditBroadCapture, collectImageEditBroadPageState, exportImageEditBroadPageBlobs })", {
-    Buffer, createHash, writeFileSync: fs.writeFileSync, path, createProgramResponseCapture: fixtureResponseCapture, ...options,
+    Buffer, createHash, writeFileSync: fs.writeFileSync, path, createProgramResponseCapture: fixtureResponseCapture,
+    isCanvasCaptureUrl, isGeminiPublicMediaUrl, tryWebUrl, ...options,
   }, { timeout: 1000 });
 }
 
@@ -139,6 +141,7 @@ export function executionFixture(t, options = {}) {
   };
   const globals = {
     Buffer, createHash, path, createProgramResponseCapture: fixtureResponseCapture,
+    isCanvasCaptureUrl, isGeminiPublicMediaUrl, tryWebUrl,
     Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
     existsSync(file) {
       if (file === "fixture-browser") return !options.noBrowser;

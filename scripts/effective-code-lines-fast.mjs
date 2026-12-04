@@ -44,6 +44,27 @@ function isExcluded(relativePath, entryName, isDirectory, exclusions) {
   return exclusions.filePrefixes.some((e) => parent === e.directory && entryName.startsWith(e.prefix));
 }
 
+function readStableSource(absPath, before) {
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = fs.constants;
+  const fd = fs.openSync(absPath, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino ||
+        opened.size !== before.size || opened.mtimeMs !== before.mtimeMs || opened.ctimeMs !== before.ctimeMs) {
+      throw new Error(`Source changed while opening: ${absPath}`);
+    }
+    const bytes = fs.readFileSync(fd);
+    const after = fs.fstatSync(fd);
+    if (bytes.length !== opened.size || after.size !== opened.size ||
+        after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs) {
+      throw new Error(`Source changed while reading: ${absPath}`);
+    }
+    return bytes;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function runFastRatchet() {
   const startedAt = Date.now();
   const policy = JSON.parse(fs.readFileSync(policyPath, "utf8"));
@@ -81,19 +102,21 @@ function runFastRatchet() {
         visit(absPath, relPath);
       } else if (entry.isFile() && extensions.has(path.extname(entry.name).toLowerCase())) {
         const normPath = normalizeRepoPath(relPath);
-        const stat = fs.statSync(absPath);
+        const stat = fs.lstatSync(absPath);
+        if (!stat.isFile()) throw new Error(`Source is no longer a regular file: ${absPath}`);
         const prev = prevCache[normPath];
         let row;
-        if (prev && prev.mtimeMs === stat.mtimeMs && prev.size === stat.size) {
+        if (prev && prev.mtimeMs === stat.mtimeMs && prev.ctimeMs === stat.ctimeMs && prev.size === stat.size) {
           row = prev;
           cachedHits += 1;
         } else {
-          const bytes = fs.readFileSync(absPath);
+          const bytes = readStableSource(absPath, stat);
           const lang = languageForExtension(path.extname(normPath).toLowerCase());
           const src = decodeUtf8(bytes, normPath);
           const isArtifact = runtimeArtifacts.has(relPath) && matchesRuntimeArtifact(bytes, runtimeArtifacts.get(relPath));
           row = {
             mtimeMs: stat.mtimeMs,
+            ctimeMs: stat.ctimeMs,
             size: stat.size,
             effectiveLines: countEffectiveLines(src, lang),
             physicalLines: countPhysicalLines(src),

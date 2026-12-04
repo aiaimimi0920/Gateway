@@ -28,10 +28,22 @@ jobs:
     outputs:
       findings_free: ${{ steps.scan.outputs.findings_free }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout the dependency scan target as data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
+          path: scan-target
+      - name: Checkout scanner code from the workflow revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.workflow_sha }}
+          path: scanner-code
+          sparse-checkout: |
+            scripts/security-scan.mjs
+            scripts/security-report.mjs
+          sparse-checkout-cone-mode: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22.22.0"
@@ -43,9 +55,10 @@ jobs:
             --output "$RUNNER_TEMP/osv-scanner"
           echo "f9f25499a2c8cc367b3af45df2ea7eeca7fbccceab9c35079968f4b3652194be  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict
           chmod +x "$RUNNER_TEMP/osv-scanner"
-      - name: Scan all five locks and validate complete JSON and SARIF
+      - name: Scan committed dependency manifests and validate complete JSON and SARIF
         id: scan
-        run: node scripts/security-scan.mjs osv "$RUNNER_TEMP/osv-scanner" "$RUNNER_TEMP/gateway-osv"
+        working-directory: scan-target
+        run: node ../scanner-code/scripts/security-scan.mjs osv "$RUNNER_TEMP/osv-scanner" "$RUNNER_TEMP/gateway-osv"
       - name: Preserve validated reports
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -53,11 +66,15 @@ jobs:
           path: ${{ runner.temp }}/gateway-osv
           if-no-files-found: error
       - name: Upload complete SARIF
+        # A manual scan of another commit must not replace the event ref's analysis.
+        if: inputs.ref == github.sha
         uses: github/codeql-action/upload-sarif@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
         with:
           sarif_file: ${{ runner.temp }}/gateway-osv/results.sarif
+          checkout_path: ${{ github.workspace }}/scan-target
           wait-for-processing: true
       - name: Record processed analysis identity
+        if: inputs.ref == github.sha
         run: |
           test -n "$CODEQL_ACTION_ANALYSIS_KEY"
           printf 'Processed analysis key: %s\n' "$CODEQL_ACTION_ANALYSIS_KEY"

@@ -1,6 +1,5 @@
 import { EventEmitter } from "node:events";
 import vm from "node:vm";
-import { createBootstrapPreviewResultOwner } from "../gemini-canvas-browser-pool-bootstrap-preview-result.mjs";
 import { createBootstrapPollingOwner } from "../gemini-canvas-browser-pool-bootstrap-polling.mjs";
 import { createBootstrapResultOwner } from "../gemini-canvas-browser-pool-bootstrap-result.mjs";
 
@@ -89,12 +88,6 @@ export function bootstrapHarness(t, app, options = {}) {
     shouldStayOnCanvasProxyDiscoverySurface(...args) { record("stay", ...args); return options.stay ?? false; },
     async tryOpenCanvasProxyPreview(...args) { record("preview", ...args); return { clicked: true, bridge: { eventCount: options.bridgeEvents ?? 1 } }; },
     async stampCanvasProxyPreviewFrames(...args) { record("stamp", ...args); return ["fixture-frame"]; },
-    collectCanvasProxyContractTexts: () => [], extractCanvasProxyClientHtmlFromTexts: () => null,
-    canvasProxyPreviewNeedsDirectLaunch: () => Boolean(options.directLaunch),
-    async tryLaunchCanvasProxyClientFromCapturedHtml(...args) {
-      record("launch", ...args);
-      return { launched: true, page: preview, marker: "fixture-launch" };
-    },
     async clickNewChat(...args) { record("new-chat", ...args); return true; },
     async clickOperationMode(...args) { record("mode", ...args); return true; },
     async trySelectMusicStyleCard(...args) { record("style", ...args); return { clicked: true }; },
@@ -107,7 +100,6 @@ export function bootstrapHarness(t, app, options = {}) {
     },
     log() {},
   };
-  context.buildBootstrapPreviewResult = createBootstrapPreviewResultOwner(context).buildBootstrapPreviewResult;
   const { pollBootstrapProgram } = createBootstrapPollingOwner(context);
   context.pollBootstrapProgram = vm.runInNewContext(`(${pollBootstrapProgram.toString()})`, context, { timeout: 1000 });
   const { finalizeBootstrapProgram } = createBootstrapResultOwner(context);

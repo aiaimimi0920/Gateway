@@ -408,13 +408,13 @@ async fn sap_aicore_response_receipts_postgres_independent_connections_cas() {
         .await
         .unwrap();
     let schema = format!("sap_receipts_{}", uuid::Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!(
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
         "CREATE SCHEMA {schema}; SET search_path TO {schema};"
-    ))
+    )))
     .execute(&writer)
     .await
     .unwrap();
-    sqlx::raw_sql(&format!("SET search_path TO {schema};"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("SET search_path TO {schema};")))
         .execute(&reader)
         .await
         .unwrap();

@@ -1,5 +1,6 @@
 import path from "node:path";
 import vm from "node:vm";
+import { diagnosticUrl } from "../gemini-canvas-browserless-response.mjs";
 
 export const flushMusic = async () => { for (let index = 0; index < 12; index += 1) await Promise.resolve(); };
 export function deferredMusic() {
@@ -37,7 +38,7 @@ export async function musicHarness(app, options = {}) {
       await flushMusic();
     }
   }
-  const dependencies = { ...app, path, Buffer, Error, WebSocket: FixtureSocket,
+  const dependencies = { ...app, path, Buffer, Error, diagnosticUrl, WebSocket: FixtureSocket,
     setTimeout(callback, ms) { const timer = { callback, ms }; boundary("timer", { ms }); timers.set(timer, callback); return timer; },
     clearTimeout(timer) { boundary("clear"); timers.delete(timer); },
     async writeJson(filePath, value) { boundary("json", { filePath, value }); jsonWrites.push({ filePath, value }); },

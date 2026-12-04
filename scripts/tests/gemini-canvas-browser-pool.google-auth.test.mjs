@@ -21,7 +21,10 @@ test("Google auth account query takes precedence and malformed inputs retain the
 
 test("Google fetch authentication skips unrelated targets before accessing cookies or page state", async () => {
   const inaccessible = { get context() { assert.fail("unrelated target must not read cookies"); } };
-  assert.deepEqual(await app.buildGoogleFetchAuthHeaders(inaccessible, "invalid base", "https://fixture.invalid/probe"), {});
+  for (const candidate of ["https://fixture.invalid/probe", "http://gemini.google.com/probe", "https://gemini.google.com:444/probe"]) {
+    assert.deepEqual(await app.buildGoogleFetchAuthHeaders(inaccessible, "invalid base", candidate), {});
+  }
+  assert.deepEqual(await app.buildGoogleFetchAuthHeaders(inaccessible, "https://fixture.invalid/", target), {});
 });
 
 test("Google fetch authentication retains cookie priority and fixed SAPISID wire vectors", async (t) => {

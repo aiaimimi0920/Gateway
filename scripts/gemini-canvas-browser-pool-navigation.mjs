@@ -1,5 +1,6 @@
 import { normalizeString, scopeGeminiUrlToAuthUser } from "./gemini-canvas-browser-pool-input.mjs";
 import { hasPromptTextbox, bodyTextIndicatesGeminiAppSurface } from "./gemini-canvas-browser-pool-app.mjs";
+import { isGoogleSignInUrl } from "./gemini-canvas-google-url.mjs";
 
 export function createProgramNavigationOwner({ log, collectButtonSnapshot }) {
   function resolveProgramPageUrl(baseUrl, args) {
@@ -88,12 +89,7 @@ export function createProgramNavigationOwner({ log, collectButtonSnapshot }) {
 
     await entry.page.waitForTimeout(1800);
     const finalUrl = entry.page.url();
-    const loweredUrl = finalUrl.toLowerCase();
-    if (
-      loweredUrl.includes("signin") ||
-      loweredUrl.includes("servicelogin") ||
-      loweredUrl.includes("accounts.google.com")
-    ) {
+    if (isGoogleSignInUrl(finalUrl)) {
       throw Object.assign(
         new Error(`Gemini Canvas program navigation redirected to ${finalUrl}.`),
         {
@@ -183,12 +179,7 @@ export function createProgramNavigationOwner({ log, collectButtonSnapshot }) {
     await waitForShareSurface(entry.page, Math.min(timeoutMs, 20_000));
     await entry.page.waitForTimeout(1500);
     const finalUrl = entry.page.url();
-    const loweredUrl = finalUrl.toLowerCase();
-    if (
-      loweredUrl.includes("signin") ||
-      loweredUrl.includes("servicelogin") ||
-      loweredUrl.includes("accounts.google.com")
-    ) {
+    if (isGoogleSignInUrl(finalUrl)) {
       throw Object.assign(new Error(`Gemini Canvas share navigation redirected to ${finalUrl}.`), {
         status: 401,
         code: "gemini_canvas_auth_redirect",

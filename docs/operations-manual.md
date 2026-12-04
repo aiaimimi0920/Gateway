@@ -100,6 +100,14 @@ Management calls accept the configured `GATEWAY_MANAGEMENT_TOKEN` through
 `x-management-token`, `x-internal-api-key`, or bearer authorization. Production
 must not set `GATEWAY_ALLOW_UNAUTHENTICATED_INTERNAL_ROUTES`.
 
+An HTTP reload always requires `GATEWAY_MANAGEMENT_TOKEN`. Omit
+`executablePath` to reuse the configured default. To switch paths, register the
+absolute candidate path in the splitter's local
+`GATEWAY_SPLITTER_ALLOWED_WORKER_EXECUTABLES` before starting it (semicolon
+separated on Windows, colon separated on Unix). The configured absolute
+`GATEWAY_SPLITTER_WORKER_EXECUTABLE_PATH` is also allowed. Keep those candidate
+files and their parent directories writable only by trusted deployment users.
+
 ```powershell
 $baseUrl = "http://127.0.0.1:4200"
 $managementHeaders = @{

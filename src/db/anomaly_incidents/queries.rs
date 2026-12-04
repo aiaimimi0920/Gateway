@@ -171,11 +171,7 @@ fn to_anomaly_incident_view(
     }
 }
 
-fn push_optional_filter(
-    builder: &mut QueryBuilder<'_, Postgres>,
-    column: &str,
-    value: Option<&str>,
-) {
+fn push_optional_filter(builder: &mut QueryBuilder<Postgres>, column: &str, value: Option<&str>) {
     if let Some(value) = trimmed_owned(value) {
         builder
             .push(" and ")
@@ -185,7 +181,7 @@ fn push_optional_filter(
     }
 }
 
-fn push_scope_filter(builder: &mut QueryBuilder<'_, Postgres>, column: &str, value: Option<&str>) {
+fn push_scope_filter(builder: &mut QueryBuilder<Postgres>, column: &str, value: Option<&str>) {
     builder.push(" and ").push(column);
     if let Some(value) = trimmed_owned(value) {
         builder.push(" = ").push_bind(value);

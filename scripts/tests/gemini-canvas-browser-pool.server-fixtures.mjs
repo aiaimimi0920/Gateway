@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import vm from "node:vm";
 import { BROWSER_POOL_CONNECTED_CLIENT_FRAME_LIMIT_BYTES } from "../gemini-canvas-browser-pool-body.mjs";
+import { InvalidJsonBody, JsonBodyTooLarge } from "../gemini-canvas-browser-pool-server.mjs";
 
 export const serverCalls = (h, name) => h.calls.filter(([stage]) => stage === name);
 
@@ -38,7 +39,7 @@ export function serverHarness(t, app, options = {}) {
   const tlsBundle = { key: "fixture key", cert: "fixture certificate", keyPath: "fixture.key", certPath: "fixture.crt", generated: options.generated ?? false };
   const result = options.result ?? { ok: true, result: { marker: "fixture invocation" } };
   const dependencies = {
-    ...app, Error, Buffer, URL, Date: FixtureDate,
+    ...app, Error, Buffer, URL, Date: FixtureDate, InvalidJsonBody, JsonBodyTooLarge,
     process: { env: { ...options.env } },
     BROWSER_POOL_CONNECTED_CLIENT_FRAME_LIMIT_BYTES,
     DEFAULT_HOST: "127.0.0.1", DEFAULT_PORT: 42321, DEFAULT_TLS_PORT: 42322,

@@ -72,7 +72,7 @@ function normalizeSessionName(value) {
 
 function extractRuntimeFromRequest(request) {
   const url = new URL(request.url());
-  if (!url.hostname.includes("biz-discoveryengine.googleapis.com")) {
+  if (url.origin !== "https://biz-discoveryengine.googleapis.com" || url.username || url.password) {
     return null;
   }
   if (

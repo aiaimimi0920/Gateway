@@ -80,9 +80,11 @@ pub(super) async fn load_provider_usage_aggregates(
 pub(super) async fn load_catalog_metadata(
     pool: &PgPool,
 ) -> Result<GatewayCatalogMetadataView, GatewayError> {
-    let provider_account_count = count_rows(pool, "gateway_provider_accounts").await?;
-    let model_alias_count = count_rows(pool, "gateway_model_aliases").await?;
-    let route_policy_count = count_rows(pool, "gateway_route_policies").await?;
+    let provider_account_count =
+        count_rows(pool, "select count(*) from gateway_provider_accounts").await?;
+    let model_alias_count = count_rows(pool, "select count(*) from gateway_model_aliases").await?;
+    let route_policy_count =
+        count_rows(pool, "select count(*) from gateway_route_policies").await?;
 
     Ok(GatewayCatalogMetadataView {
         provider_account_count,
@@ -189,9 +191,8 @@ pub(super) async fn load_provider_model_usage_aggregates(
     .map_err(map_db_error)
 }
 
-async fn count_rows(pool: &PgPool, table_name: &str) -> Result<usize, GatewayError> {
-    let sql = format!("select count(*)::bigint as count from {table_name}");
-    let count = sqlx::query_scalar::<_, i64>(&sql)
+async fn count_rows(pool: &PgPool, sql: &'static str) -> Result<usize, GatewayError> {
+    let count = sqlx::query_scalar::<_, i64>(sql)
         .fetch_one(pool)
         .await
         .map_err(map_db_error)?;

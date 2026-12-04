@@ -1,4 +1,5 @@
 import { collectTextResponse, collectBytesResponse, tryParseJson, redactHeaders } from "./gemini-canvas-browserless-response.mjs";
+import { isGeminiApiKeyUrl, isGeminiPublicMediaUrl, requireGeminiSessionUrl } from "./gemini-canvas-google-url.mjs";
 
 export function createBrowserlessRequestOwner({
   DEFAULT_BROWSERLESS_USER_AGENT,
@@ -15,6 +16,9 @@ export function createBrowserlessRequestOwner({
   normalizeString,
 }) {
   async function sendExactMinimalApiKeyOnlyJson(context, prefix, requestUrl, requestBody, timeoutMs) {
+    if (!isGeminiApiKeyUrl(new URL(requestUrl))) {
+      throw new Error("Gemini API key requests require an approved Google HTTPS endpoint");
+    }
     const url = appendApiKeyQueryIfMissing(requestUrl, context.apiKey);
     const headers = {
       Accept: "application/json",
@@ -38,7 +42,7 @@ export function createBrowserlessRequestOwner({
       method: "POST",
       headers,
       body: JSON.stringify(requestBody),
-      redirect: "follow",
+      redirect: "manual",
       signal: AbortSignal.timeout(timeoutMs),
     });
     const responseRecord = await collectTextResponse(response);
@@ -52,6 +56,7 @@ export function createBrowserlessRequestOwner({
   }
 
   async function sendJsonWithAuthAttempts(context, prefix, requestUrl, requestBody, timeoutMs) {
+    requireGeminiSessionUrl(requestUrl);
     const attempts = buildAuthAttempts(requestUrl, context.apiKey);
     const results = [];
     for (let index = 0; index < attempts.length; index += 1) {
@@ -84,7 +89,7 @@ export function createBrowserlessRequestOwner({
         method: "POST",
         headers,
         body: JSON.stringify(requestBody),
-        redirect: "follow",
+        redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       });
       const responseRecord = await collectTextResponse(response);
@@ -120,31 +125,12 @@ export function createBrowserlessRequestOwner({
     const results = [];
     for (let index = 0; index < attempts.length; index += 1) {
       const attempt = attempts[index];
-      const candidateKeys = [];
-      if (attempt.includeSignedHeaders && normalizeString(context.apiKey)) {
-        candidateKeys.push(null, context.apiKey);
-      } else if (normalizeString(context.apiKey)) {
-        candidateKeys.push(context.apiKey);
-      } else {
-        candidateKeys.push(null);
-      }
-      const uniqueKeys = [];
+      const target = requireGeminiSessionUrl(attempt.requestUrl);
+      const key = attempt.includeApiKey !== false && isGeminiApiKeyUrl(target)
+        ? normalizeString(context.apiKey) : null;
+      const candidateKeys = key && attempt.includeSignedHeaders ? [null, key] : [key];
       for (const candidateKey of candidateKeys) {
-        const keyTag = candidateKey ?? "__none__";
-        if (!uniqueKeys.includes(keyTag)) {
-          uniqueKeys.push(keyTag);
-        }
-      }
-
-      for (const candidateKeyTag of uniqueKeys) {
-        const candidateKey = candidateKeyTag === "__none__" ? null : candidateKeyTag;
-        const apiKeyPlacements =
-          candidateKey && /generativelanguage\.googleapis\.com|clients6\.google\.com/i.test(attempt.requestUrl)
-            ? ["header", "query"]
-            : ["none"];
-        if (candidateKey && attempt.includeApiKey !== false && !apiKeyPlacements.includes("header")) {
-          apiKeyPlacements.unshift("header");
-        }
+        const apiKeyPlacements = candidateKey ? ["header", "query"] : ["none"];
         for (const apiKeyPlacement of apiKeyPlacements) {
           const url =
             candidateKey && apiKeyPlacement === "query"
@@ -181,7 +167,7 @@ export function createBrowserlessRequestOwner({
             method: "POST",
             headers,
             body: JSON.stringify(attempt.requestBody),
-            redirect: "follow",
+            redirect: "manual",
             signal: AbortSignal.timeout(timeoutMs),
           });
           const responseRecord = await collectTextResponse(response);
@@ -220,7 +206,12 @@ export function createBrowserlessRequestOwner({
   }
 
   async function sendGetBytesWithAuthAttempts(context, prefix, requestUrl, timeoutMs) {
-    const attempts = buildAuthAttempts(requestUrl, context.apiKey);
+    // User-content hosts can serve signed asset URLs, not Gemini account sessions.
+    const publicMedia = isGeminiPublicMediaUrl(requestUrl);
+    if (!publicMedia) requireGeminiSessionUrl(requestUrl);
+    const attempts = publicMedia
+      ? [{ label: "public_media", kind: "public_media", apiKeyPlacement: "none" }]
+      : buildAuthAttempts(requestUrl, context.apiKey);
     const results = [];
     for (let index = 0; index < attempts.length; index += 1) {
       const attempt = attempts[index];
@@ -228,7 +219,7 @@ export function createBrowserlessRequestOwner({
         attempt.apiKeyPlacement === "query"
           ? appendApiKeyQueryIfMissing(requestUrl, context.apiKey)
           : requestUrl;
-      const headers = buildJsonHeaders({
+      const headers = publicMedia ? {} : buildJsonHeaders({
         session: context.session,
         pageOrigin: context.pageOrigin,
         pageReferer: context.pageReferer,
@@ -252,11 +243,11 @@ export function createBrowserlessRequestOwner({
       const response = await fetch(url, {
         method: "GET",
         headers,
-        redirect: "follow",
+        redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       });
       const responseRecord = await collectBytesResponse(response);
-      context.session = mergeSetCookie(context.session, responseRecord.setCookie);
+      if (!publicMedia) context.session = mergeSetCookie(context.session, responseRecord.setCookie);
       results.push({
         request: requestRecord,
         response: responseRecord,
@@ -283,6 +274,7 @@ export function createBrowserlessRequestOwner({
   }
 
   async function sendFormRequest(context, prefix, requestUrl, formBody, timeoutMs, allowXsrfRetry = true) {
+    requireGeminiSessionUrl(requestUrl);
     let currentBody = formBody;
     let attemptIndex = 0;
     while (true) {
@@ -304,7 +296,7 @@ export function createBrowserlessRequestOwner({
         method: "POST",
         headers,
         body: currentBody,
-        redirect: "follow",
+        redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       });
       const responseRecord = await collectTextResponse(response);
@@ -338,6 +330,7 @@ export function createBrowserlessRequestOwner({
   }
 
   async function sendGetJsonWithAuthAttempts(context, prefix, requestUrl, timeoutMs) {
+    requireGeminiSessionUrl(requestUrl);
     const attempts = buildAuthAttempts(requestUrl, context.apiKey);
     const results = [];
     for (let index = 0; index < attempts.length; index += 1) {
@@ -370,7 +363,7 @@ export function createBrowserlessRequestOwner({
       const response = await fetch(url, {
         method: "GET",
         headers,
-        redirect: "follow",
+        redirect: "manual",
         signal: AbortSignal.timeout(timeoutMs),
       });
       const responseRecord = await collectTextResponse(response);

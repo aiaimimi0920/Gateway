@@ -294,7 +294,7 @@ pub async fn summarize_usage_aggregates(
 }
 
 fn push_optional_text_filter(
-    builder: &mut QueryBuilder<'_, Postgres>,
+    builder: &mut QueryBuilder<Postgres>,
     column_name: &'static str,
     value: Option<&str>,
 ) {
@@ -308,7 +308,7 @@ fn push_optional_text_filter(
 }
 
 fn push_optional_timestamp_filter(
-    builder: &mut QueryBuilder<'_, Postgres>,
+    builder: &mut QueryBuilder<Postgres>,
     column_name: &'static str,
     op: &'static str,
     value: Option<&str>,

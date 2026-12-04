@@ -12,6 +12,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { tryWebUrl } from "./browser-provider-url.mjs";
 
 const DEFAULT_TARGET_URL = "https://ai.studio/apps/fa9cb8e6-4d92-4fb6-a2b1-b947405c22ae";
 const DEFAULT_TIMEOUT_MS = 20 * 60 * 1000;
@@ -253,12 +254,9 @@ function hasGoogleAuthCookies(cookies) {
 }
 
 function isAistudioSurfaceUrl(url) {
-  const normalized = normalizeString(url)?.toLowerCase() ?? "";
-  return (
-    normalized.startsWith("https://ai.studio/") ||
-    normalized.startsWith("https://aistudio.google.com/") ||
-    normalized.startsWith("https://makersuite.google.com/")
-  );
+  const parsed = tryWebUrl(normalizeString(url));
+  return ["https://ai.studio", "https://aistudio.google.com", "https://makersuite.google.com"]
+    .includes(parsed?.origin);
 }
 
 function isAistudioAuthenticatedSignal({ url, cookies, pageSignal } = {}) {
@@ -389,7 +387,8 @@ async function main() {
     objectKey: process.env.AISTUDIO_EXPORT_OBJECT_KEY,
   });
 
-  console.log(`[aistudio-export] Opening browser at ${targetUrl}`);
+  if (!isAistudioSurfaceUrl(targetUrl)) throw new Error("Unapproved AI Studio URL");
+  console.log(`[aistudio-export] Opening browser at ${new URL(targetUrl).origin}`);
   console.log("[aistudio-export] Complete AI Studio login in the opened browser window.");
   console.log("[aistudio-export] The script will auto-detect success and export storageState.");
 
@@ -409,8 +408,6 @@ async function main() {
     const context = await browser.newContext({
       viewport: null,
       locale,
-      ignoreHTTPSErrors: true,
-      bypassCSP: true,
     });
     const page = await context.newPage();
     await page.goto(targetUrl, {
@@ -433,12 +430,11 @@ async function main() {
       ok: true,
       runtimeStateObjectKey: objectKey,
       absolutePath,
-      currentUrl: state.url,
+      currentOrigin: tryWebUrl(state.url)?.origin ?? null,
       cookieCount: state.cookies.length,
-      pageTitle: state.pageSignal?.title ?? null,
       hasPromptInput: state.pageSignal?.hasPromptInput ?? false,
       hasAistudioSurface: state.pageSignal?.hasAistudioSurface ?? false,
-      targetUrl,
+      targetOrigin: new URL(targetUrl).origin,
       note: "Generated AI Studio storageState for probe-aistudio-live-request.",
     };
 
@@ -460,12 +456,12 @@ export {
 };
 
 if (isMainModule()) {
-  main().catch((error) => {
+  main().catch(() => {
     console.error(
       JSON.stringify(
         {
           ok: false,
-          error: error instanceof Error ? error.message : String(error),
+          error: "AI Studio storage-state export failed. Check browser, login and local storage settings.",
         },
         null,
         2,

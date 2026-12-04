@@ -7,7 +7,9 @@ license = "MIT"
 publish = false
 
 [dependencies]
-sqlx-core = { version = "=0.8.6", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "json", "time"] }
-sqlx-postgres = { version = "=0.8.6", default-features = false, features = ["json", "time"] }
-sqlx-sqlite = { version = "=0.8.6", default-features = false, features = ["bundled", "json", "time"] }
-sqlx-macros = { version = "=0.8.6", default-features = false, features = ["derive"] }
+# SQLx accepts older SQLite bindings too; keep the bundle on a patched line.
+libsqlite3-sys = { version = "0.40", default-features = false }
+sqlx-core = { version = "=0.9.1", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "json"] }
+sqlx-postgres = { version = "=0.9.1", default-features = false, features = ["json", "time"] }
+sqlx-sqlite = { version = "=0.9.1", default-features = false, features = ["bundled", "json", "time"] }
+sqlx-macros = { version = "=0.9.1", default-features = false, features = ["derive"] }

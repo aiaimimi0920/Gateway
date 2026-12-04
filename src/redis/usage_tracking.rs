@@ -302,11 +302,17 @@ pub async fn enqueue_usage_report(pool: &Pool, report: &UsageReport) -> Result<(
     Ok(())
 }
 
-/// Pop up to `batch_size` usage reports from the queue (LPOP).
+const MAX_USAGE_REPORT_BATCH: usize = 10_000;
+
+/// Pop up to `batch_size` usage reports, subject to the queue's per-call limit.
 pub async fn dequeue_usage_reports(pool: &Pool, batch_size: usize) -> Result<Vec<UsageReport>> {
+    let batch_size = batch_size.min(MAX_USAGE_REPORT_BATCH);
+    if batch_size == 0 {
+        return Ok(Vec::new());
+    }
     let mut conn = pool.get().await.context("get redis connection")?;
     let key = keys::usage_reports_key();
-    let mut results = Vec::with_capacity(batch_size);
+    let mut results = Vec::new();
 
     for _ in 0..batch_size {
         let raw: Option<String> = conn.lpop(&key, None).await.context("LPOP usage report")?;

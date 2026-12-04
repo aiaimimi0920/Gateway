@@ -20,7 +20,6 @@ export { shouldExitCanvasProgramSurfaceForMediaMode } from "./gemini-canvas-brow
 import { createMediaPollingOwner } from "./gemini-canvas-browser-pool-media-polling.mjs";
 import { createBootstrapExecutionOwner } from "./gemini-canvas-browser-pool-bootstrap-execution.mjs";
 import { createBootstrapPollingOwner } from "./gemini-canvas-browser-pool-bootstrap-polling.mjs";
-import { createBootstrapPreviewResultOwner } from "./gemini-canvas-browser-pool-bootstrap-preview-result.mjs";
 import { collectButtonSnapshot, collectPageSnapshot } from "./gemini-canvas-browser-pool-page-snapshot.mjs";
 import { createDebugOperationOwner } from "./gemini-canvas-browser-pool-debug.mjs";
 import { createTextOperationOwner } from "./gemini-canvas-browser-pool-text.mjs";
@@ -54,10 +53,8 @@ import { createGoogleAuthOwner } from "./gemini-canvas-browser-pool-google-auth.
 import { installCanvasProxyPreviewAuthIndexBridge } from "./gemini-canvas-browser-pool-auth-bridge.mjs";
 import { createPreviewOwner } from "./gemini-canvas-browser-pool-preview.mjs";
 import { sanitizeCanvasProxyHeaders, sanitizeBrowserFetchHeaders } from "./gemini-canvas-browser-pool-headers.mjs";
-import { createProxyLaunchOwner } from "./gemini-canvas-browser-pool-proxy-launch.mjs";
 import { createInvokeAssemblyOwner } from "./gemini-canvas-browser-pool-invoke.mjs";
 import { createProxyDiscoveryOwner } from "./gemini-canvas-browser-pool-proxy-discovery.mjs";
-import { decodeEscapedCanvasProxyHtml, injectForcedCanvasProxyAuthIndex, extractCanvasProxyClientHtmlFromTexts } from "./gemini-canvas-browser-pool-proxy-html.mjs";
 import { createProgramRpcOwner } from "./gemini-canvas-browser-pool-rpc-candidates.mjs";
 import { createInvokeContractOwner } from "./gemini-canvas-browser-pool-invoke-merge.mjs";
 import { createMediaTargetOwner } from "./gemini-canvas-browser-pool-media-targets.mjs";
@@ -157,10 +154,6 @@ const { buildCanvasProgramInvokeContract } = createInvokeAssemblyOwner({
   collectPlayerReadyTargetCandidates, deriveCanvasProxyWsInvokeCandidate, deriveProgramRpcInvokeCandidate,
 });
 
-const { buildBootstrapPreviewResult } = createBootstrapPreviewResultOwner({
-  buildProgramHandleState, mergeInvokeContract, buildCanvasProgramInvokeContract,
-});
-
 const { pollBootstrapProgram } = createBootstrapPollingOwner({
   collectProgramHandleSnapshot, buildProgramHandleState, hasConcreteProgramHandleState,
   invokeContractIndicatesConcreteProgress, hasTransportHints,
@@ -172,10 +165,6 @@ const { startNetworkCapture } = createNetworkCaptureOwner({
   trimProgramRpcCaptureText, classifyProgramRpcCapture, pushProgramRpcCapture,
   extractRequestCookieHeader, captureCookieHeaderFromContext,
   isInterestingNetworkUrl, isLikelyAvatarUrl, inferMimeTypeFromUrl, isAudioLikeMimeType, isAudioLikeUrl, pushUniqueMediaUrl,
-});
-
-const { tryLaunchCanvasProxyClientFromCapturedHtml } = createProxyLaunchOwner({
-  collectCanvasProxyContractTexts, inferGoogleAuthUser, log,
 });
 
 const { tryOpenCanvasProxyPreview, stampCanvasProxyPreviewFrames } = createPreviewOwner({
@@ -248,10 +237,6 @@ const {
   tryOpenCanvasProxyPreview,
   stampCanvasProxyPreviewFrames,
   inferGoogleAuthUser,
-  collectCanvasProxyContractTexts,
-  canvasProxyPreviewNeedsDirectLaunch,
-  tryLaunchCanvasProxyClientFromCapturedHtml,
-  buildBootstrapPreviewResult,
   clickNewChat,
   trySelectMusicStyleCard,
   pollBootstrapProgram,
@@ -358,38 +343,6 @@ function shouldStayOnCanvasProxyDiscoverySurface(discoveryOnly, snapshot, captur
     discoveryOnly &&
     (/Browser API Proxy Client/i.test(String(snapshot?.bodyText || "")) ||
       hasCanvasProxyProgramCandidate(captureState?.handlePairs, captureState?.invokeContract))
-  );
-}
-
-function canvasProxyPreviewNeedsDirectLaunch(
-  canvasProxyPreview,
-  bodyText,
-  hasCapturedCanvasProxyHtml,
-) {
-  if (!hasCapturedCanvasProxyHtml) {
-    return false;
-  }
-  const bridgeEvents = Array.isArray(canvasProxyPreview?.bridgeEvents)
-    ? canvasProxyPreview.bridgeEvents
-    : [];
-  const reportsAuthIndexFailure = bridgeEvents.some(
-    (event) =>
-      event?.type === "error" &&
-      /authIndex postMessage timeout/i.test(String(event?.errorMessage ?? event?.messagePreview ?? "")),
-  );
-  const reportsEmbeddedWebSocketFailure = bridgeEvents.some((event) =>
-    /WebSocket initialization failed|WebSocket connection .* is not allowed in Canvas/i.test(
-      String(event?.errorMessage ?? event?.messagePreview ?? ""),
-    ),
-  );
-  const hasOnlyBootstrapBridgeTraffic =
-    Number(canvasProxyPreview?.bridge?.eventCount ?? 0) <= 1 && bridgeEvents.length <= 1;
-  const alreadyMaterialized = /System Logs Output|Connecting\.\.\.|Connected|Disconnected/i.test(
-    String(bodyText || ""),
-  );
-  return (
-    (reportsAuthIndexFailure || reportsEmbeddedWebSocketFailure || hasOnlyBootstrapBridgeTraffic) &&
-    !alreadyMaterialized
   );
 }
 

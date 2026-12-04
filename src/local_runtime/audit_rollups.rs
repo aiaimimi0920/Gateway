@@ -160,7 +160,10 @@ pub(super) async fn initialize(tx: &mut Transaction<'_, Sqlite>) -> Result<(), s
             (SELECT count(*) FROM request_audits WHERE json_extract(payload,'$.providerAccountId') IS NOT NULL)")
         .bind(MARKER).bind(VERSION).fetch_one(&mut **tx).await?;
     if !intact {
-        tx.as_mut().execute(sqlx::raw_sql(&schema_sql())).await?;
+        // The trigger DDL is assembled exclusively from internal schema constants.
+        tx.as_mut()
+            .execute(sqlx::raw_sql(sqlx::AssertSqlSafe(schema_sql())))
+            .await?;
         sqlx::query("INSERT INTO local_runtime_metadata(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
             .bind(MARKER).bind(VERSION).execute(&mut **tx).await?;
     }

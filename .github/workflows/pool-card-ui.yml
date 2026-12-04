@@ -15,10 +15,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22.22.0'
           cache: npm
@@ -37,7 +37,7 @@ jobs:
         run: npx playwright test e2e/console.pool.spec.ts e2e/console.pool-inline.spec.ts --grep 'flips a provider pool card|keeps inline editors' --workers=1
       - name: Preserve real browser screenshots and failure traces
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: provider-pool-card-ui
           path: |

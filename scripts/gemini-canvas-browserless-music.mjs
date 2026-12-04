@@ -1,4 +1,5 @@
 import path from "node:path";
+import { diagnosticUrl } from "./gemini-canvas-browserless-response.mjs";
 
 export function createBrowserlessMusicOperation({
   DEFAULT_MUSIC_WS_URL,
@@ -46,7 +47,7 @@ export function createBrowserlessMusicOperation({
     };
 
     await writeJson(path.join(context.outDir, "music.ws.request.json"), {
-      requestUrl,
+      requestUrl: diagnosticUrl(requestUrl),
       requestBody,
     });
 
