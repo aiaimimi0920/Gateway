@@ -20,10 +20,10 @@ pub async fn get_local_cost_overview(
 ) -> Result<GatewayCostOverviewView, GatewayError> {
     // Choose the fast or compatibility projection within one read snapshot.
     let mut tx = db.read_pool.begin().await.map_err(storage_error)?;
-    let exceptional: bool = sqlx::query_scalar(&format!(
+    let exceptional: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 FROM request_audits INDEXED BY audit_cost_exception_v2 WHERE {})",
         crate::local_runtime::audit_rollups::exceptional_cost_predicate()
-    ))
+    )))
     .fetch_one(&mut *tx)
     .await
     .map_err(storage_error)?;

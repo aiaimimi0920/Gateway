@@ -71,7 +71,7 @@ where
                     result = observe(frame) => result?,
                 }
             }
-            #[cfg(test)]
+            #[cfg(all(test, feature = "line-freebuff-web-reverse-api"))]
             let _ = super::super::super::TEST_BODY_STARTED.try_with(|seen| seen.notify_one());
         }
     } else if kind == "application/json"

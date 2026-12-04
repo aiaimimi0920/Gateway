@@ -13,6 +13,7 @@
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { isCanvasCaptureUrl, isGeminiMediaHostUrl, isGeminiPublicMediaUrl, tryWebUrl } from "./gemini-canvas-google-url.mjs";
 
 const WINDOWS_BROWSER_PATHS = [
   process.env.GEMINI_CANVAS_BROWSER_EXECUTABLE_PATH,
@@ -103,24 +104,13 @@ const MAX_EVENTS = 1800;
 let markerTransport = null;
 let markerResponseSeenAt = null;
 
-const interestingUrl = (url) => {
-  const lowered = url.toLowerCase();
-  return (
-    lowered.includes("gemini.google.com") ||
-    lowered.includes("googleapis.com") ||
-    lowered.includes("clients6.google.com") ||
-    lowered.includes("googleusercontent.com") ||
-    lowered.includes("googlevideo.com") ||
-    lowered.includes("gvt1.com") ||
-    lowered.includes("gstatic.com")
-  );
-};
+const interestingUrl = (url) => isCanvasCaptureUrl(url, { includeMediaHosts: true });
 
 const shouldCaptureResponseBody = (contentType, url) => {
   if (/json|text|javascript|html/i.test(contentType)) {
     return true;
   }
-  return /gg-dl|rd-gg-dl|googleusercontent/i.test(url) && /text\/plain/i.test(contentType);
+  return isGeminiPublicMediaUrl(url) && /text\/plain/i.test(contentType);
 };
 
 const pushEvent = (event) => {
@@ -307,14 +297,19 @@ while (Date.now() < mediaWaitUntil) {
   }));
 
   const hasInterestingMedia = mediaNodes.some((node) => {
-    const src = `${node.currentSrc ?? ""} ${node.src ?? ""}`;
+    const sources = [node.currentSrc ?? "", node.src ?? ""];
+    const isAccountImage = sources.some((src) => {
+      const url = tryWebUrl(src);
+      return (url?.hostname === "lh3.google.com" && url.pathname.startsWith("/u/0/ogw")) ||
+        (url?.hostname === "lh3.googleusercontent.com" && /^\/(?:a\/|u\/0\/ogw)/i.test(url.pathname));
+    });
     const isLikelyGeneratedImage =
       node.kind === "img" &&
       (
         /AI 生成/i.test(node.alt ?? "") ||
         (
-          /blob:|googleusercontent|googlevideo|gvt1|gg-dl|rd-gg-dl/i.test(src) &&
-          !/lh3\.google(?:usercontent)?\.com\/u\/0\/ogw|lh3\.googleusercontent\.com\/a\//i.test(src) &&
+          sources.some((src) => /^blob:https:\/\/gemini\.google\.com\//i.test(src) || isGeminiMediaHostUrl(src)) &&
+          !isAccountImage &&
           ((node.width ?? 0) >= 256 || (node.height ?? 0) >= 256)
         )
       );

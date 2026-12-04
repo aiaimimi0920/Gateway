@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cursorErrorCodes, exactCompletedResponse, exactRoute, safeCursorErrorCode } from "../../tools/cursor_remote/gateway_acceptance.mjs";
 import { httpOnce } from "../../tools/cursor_remote/gateway_http_acceptance.mjs";
+import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "../../tools/cursor_remote/acceptance_management.mjs";
 
 const fixture = () => ({
-  revision: { id: "r-fixture" },
+  revision: { id: "r1-deadbeefcafe" },
   document: {
     providers: [
       { id: "other", auth_mode: "api_key", credentials: [{ id: "unrelated", enabled: true }] },
@@ -20,8 +21,28 @@ const fixture = () => ({
 test("shared Gateway preserves unrelated routes while binding one authorized Cursor account", () => {
   const value = fixture(), before = JSON.stringify(value);
   assert.deepEqual(exactRoute(value, "cursor", "mine"),
-    { revision: "r-fixture", provider: "cursor", credential: "mine", enabled: true });
+    { revision: "r1-deadbeefcafe", provider: "cursor", credential: "mine", enabled: true });
   assert.equal(JSON.stringify(value), before);
+});
+
+test("acceptance evidence rejects unknown management values and safely recovers failed creation", async () => {
+  const id = "local-ak-12345678-9abc-4def-8123-456789abcdef";
+  const expected = { ownerId: "owner", displayName: "run" };
+  const lookup = (...accessKeys) => () => ({ accessKeys });
+  assert.equal(localAccessKeyId(id), id);
+  for (const invalid of [null, `${id}/revoke`, `${id}\n`, id.replace("-4def", "-3def")]) {
+    assert.equal(localAccessKeyId(invalid), null);
+  }
+  assert.deepEqual(await recoverAcceptanceKey(lookup({ ...expected, id }), "owner", "run"), { id, status: "matched_key" });
+  assert.equal((await recoverAcceptanceKey(lookup({ ...expected, id }, { ...expected, id }), "owner", "run")).id, null);
+  assert.equal((await recoverAcceptanceKey(lookup({ ...expected, id: "invalid" }), "owner", "run")).status, "invalid_key_identity");
+  assert.equal((await recoverAcceptanceKey(lookup({ ...expected, ownerId: "other", id }), "owner", "run")).status, "no_matching_key");
+  assert.equal(acceptanceErrorLabel(new Error("route_changed_before_send")), "route_changed_before_send");
+  assert.equal(acceptanceErrorLabel(new Error("remote_response_with_secret")), "acceptance_failed");
+  assert.equal(acceptanceErrorLabel({ code: "ERR_ASSERTION", message: "do not record" }), "acceptance_assertion_failed");
+  const value = fixture();
+  value.revision.id = "arbitrary-remote-text";
+  assert.throws(() => exactRoute(value, "cursor", "mine"), /route_revision_invalid/);
 });
 
 test("shared Gateway rejects ambiguity, another credential, probes and generic model declarations", () => {

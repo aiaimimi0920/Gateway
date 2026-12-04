@@ -16,9 +16,11 @@ test("media avatar and noise filtering retains existing URL markers", () => {
   for (const url of ["https://lh3.googleusercontent.com/a/fixture", "https://lh3.googleusercontent.com/u/0/ogw", "https://fixture.invalid/image=s64-c"]) {
     assert.equal(app.isLikelyAvatarUrl(url), true, url);
   }
-  for (const marker of ["googleadservices.com", "/pagead/", "1p-conversion", "doubleclick.net", "google-analytics.com"]) {
-    assert.equal(app.isLikelyNoiseMediaUrl(`https://fixture.invalid/${marker}`), true, marker);
+  for (const candidate of ["https://www.googleadservices.com/fixture", "https://ads.doubleclick.net/fixture",
+    "https://google-analytics.com/fixture", "https://fixture.invalid/pagead/pixel", "https://fixture.invalid/1p-conversion"]) {
+    assert.equal(app.isLikelyNoiseMediaUrl(candidate), true, candidate);
   }
+  assert.equal(app.isLikelyNoiseMediaUrl("https://fixture.invalid/image?host=doubleclick.net"), false);
   const asset = "https://files.googleusercontent.com/generated.png";
   assert.equal(app.isLikelyAvatarUrl(asset), false);
   assert.equal(app.isLikelyNoiseMediaUrl(asset), false);

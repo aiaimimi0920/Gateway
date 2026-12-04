@@ -20,7 +20,9 @@ jobs:
   analyze:
     name: Analyze ${{ matrix.language }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Rust extraction alone took 46 minutes on the standard hosted runner.
+    # Keep the full query suite and leave time for evaluation and SARIF upload.
+    timeout-minutes: ${{ matrix.language == 'rust' && 150 || 30 }}
     permissions:
       actions: read
       contents: read

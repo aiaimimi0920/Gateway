@@ -1,4 +1,5 @@
 import { chromium } from "playwright-core";
+import { isGoogleSignInUrl } from "./gemini-canvas-google-url.mjs";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -261,12 +262,7 @@ async function main() {
         }
 
         const finalUrl = page.url();
-        const lowered = finalUrl.toLowerCase();
-        if (
-          lowered.includes("signin") ||
-          lowered.includes("servicelogin") ||
-          lowered.includes("accounts.google.com")
-        ) {
+        if (isGoogleSignInUrl(finalUrl)) {
           printJsonAndExit({
             ok: false,
             status: 401,

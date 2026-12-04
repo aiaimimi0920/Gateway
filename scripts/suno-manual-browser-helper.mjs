@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { isUnderHost } from "./browser-provider-url.mjs";
 
 const TARGET_URL = process.env.SUNO_MANUAL_HELPER_TARGET_URL ?? "https://suno.com/create";
 const STORAGE_STATE_PATH =
@@ -56,15 +57,20 @@ async function writeJson(filePath, value) {
   await writeFile(absolutePath, JSON.stringify(value, null, 2), "utf8");
 }
 
+function isSunoCookie(cookie) {
+  const domain = cookie.domain.replace(/^\./, "").toLowerCase();
+  return isUnderHost(domain, "suno.com") || isUnderHost(domain, "suno.ai");
+}
+
 function cookieHeader(cookies) {
   return cookies
-    .filter((cookie) => cookie.domain.includes("suno.com") || cookie.domain.includes("suno.ai"))
+    .filter(isSunoCookie)
     .map((cookie) => `${cookie.name}=${cookie.value}`)
     .join("; ");
 }
 
 function isAuthenticated(cookies) {
-  return cookies.some((cookie) => cookie.name === AUTH_COOKIE_NAME && Boolean(cookie.value));
+  return cookies.some((cookie) => isSunoCookie(cookie) && cookie.name === AUTH_COOKIE_NAME && Boolean(cookie.value));
 }
 
 async function main() {

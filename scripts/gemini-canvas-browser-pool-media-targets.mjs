@@ -1,4 +1,5 @@
 import { normalizeString } from "./gemini-canvas-browser-pool-input.mjs";
+import { isGeminiMediaHostUrl } from "./gemini-canvas-google-url.mjs";
 
 export function createMediaTargetOwner({ inferMimeTypeFromUrl, isBlobLikeUrl, isAudioLikeUrl, isVideoLikeUrl }) {
   function inferProgramInvokeMediaTarget(operation, snapshot, captureState) {
@@ -33,7 +34,7 @@ export function createMediaTargetOwner({ inferMimeTypeFromUrl, isBlobLikeUrl, is
       score += 24;
     }
     if (
-      /googlevideo\.com|gvt1\.com|contribution\.usercontent\.google\.com|googleusercontent\.com/i.test(url)
+      isGeminiMediaHostUrl(url)
     ) {
       score += 45;
     }

@@ -31,7 +31,10 @@ async fn apply_script(pg: &PgPool, script: &str, schema: &str) {
     let copy =
         format!("COPY {schema}.gateway_schema_migrations (file_name, applied_at) FROM stdin;");
     let Some((before, copied)) = script.split_once(&copy) else {
-        sqlx::raw_sql(&script).execute(pg).await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(script))
+            .execute(pg)
+            .await
+            .unwrap();
         return;
     };
     let (data, after) = copied
@@ -45,11 +48,17 @@ async fn apply_script(pg: &PgPool, script: &str, schema: &str) {
     );
     // raw_sql cannot consume psql's inline COPY data. Keep the original rows via SQLx's protocol.
     let mut conn = pg.acquire().await.unwrap();
-    sqlx::raw_sql(before).execute(&mut *conn).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(before))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
     let mut input = conn.copy_in_raw(&copy).await.unwrap();
     input.send(data.as_bytes()).await.unwrap();
     assert_eq!(input.finish().await.unwrap(), data.lines().count() as u64);
-    sqlx::raw_sql(after).execute(&mut *conn).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(after))
+        .execute(&mut *conn)
+        .await
+        .unwrap();
 }
 
 impl Fixture {
@@ -82,7 +91,7 @@ impl Fixture {
         assert_eq!(guard, run);
         drop(conn);
         let schema = format!("accio_server_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(&format!("create schema {schema}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -156,10 +165,13 @@ impl Fixture {
         self.pg.close().await;
         let suffix = self.schema.strip_prefix("accio_server_").unwrap();
         assert!(suffix.len() == 32 && suffix.bytes().all(|b| b.is_ascii_hexdigit()));
-        sqlx::query(&format!("drop schema {} cascade", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "drop schema {} cascade",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
         // Keep TEMP evidence; only the caller-authorized container pair is removed.
         assert!(self.root.starts_with(std::env::temp_dir()));

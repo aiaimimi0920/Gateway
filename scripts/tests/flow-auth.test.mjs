@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bundleFromCookies, captureSession } from "../flow-auth-worker.mjs";
+import { scratchRoot } from "./test-scratch.mjs";
 
 const cookie = { name: "__Secure-1PSID", value: "fixture-private", domain: ".google.com", path: "/",
   secure: true, expires: -1, httpOnly: true, sameSite: "Lax" };
@@ -25,7 +26,7 @@ test("normal Flow login closes its owned browser even if cookie import fails", a
     return { context: { cookies: async urls => { assert.deepEqual(urls, ["https://flow.google.com/"]); return []; } },
       close: async () => { closes++; } };
   } };
-  await assert.rejects(captureSession({ tempRoot: "C:/fixture" }, dependencies), /session_missing/);
+  await assert.rejects(captureSession({ tempRoot: scratchRoot }, dependencies), /session_missing/);
   assert.equal(closes, 1);
   await assert.rejects(captureSession({ tempRoot: "relative" }, dependencies), /temp_root/);
 });

@@ -9,6 +9,8 @@
 import { chromium } from "playwright-core";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
+import { isUnderHost, tryWebUrl } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl } from "./gemini-canvas-browserless-response.mjs";
 
 const WINDOWS_BROWSER_PATHS = [
   process.env.GEMINI_CANVAS_BROWSER_EXECUTABLE_PATH,
@@ -45,14 +47,14 @@ mkdirSync(userDataDir, { recursive: true });
 const interestingRequests = [];
 const interestingResponses = [];
 
-const matchesInterestingUrl = (url) =>
-  url.includes("generativelanguage.googleapis.com") ||
-  url.includes("geminiweb-pa.clients6.google.com") ||
-  url.includes("content.googleapis.com") ||
-  url.includes("googleapis.com");
+const matchesInterestingUrl = (value) => {
+  const url = tryWebUrl(value);
+  return url?.protocol === "https:" && !url.port &&
+    (url.hostname === "geminiweb-pa.clients6.google.com" || isUnderHost(url.hostname, "googleapis.com"));
+};
 
 const isInterestingMutation = (url, method) => {
-  const lowered = url.toLowerCase();
+  const lowered = tryWebUrl(url)?.pathname.toLowerCase() ?? "";
   return (
     method === "POST" &&
     (lowered.includes("generatecontent") ||
@@ -63,20 +65,10 @@ const isInterestingMutation = (url, method) => {
   );
 };
 
-const sanitizeHeaders = (headers) =>
-  Object.fromEntries(
-    Object.entries(headers).filter(([key]) =>
-      [
-        "authorization",
-        "x-origin",
-        "x-goog-authuser",
-        "x-goog-api-key",
-        "content-type",
-        "origin",
-        "referer",
-      ].includes(key.toLowerCase()),
-    ),
-  );
+const remember = (items, item) => {
+  if (items.length === 200) items.shift();
+  items.push(item);
+};
 
 console.log("[live-probe] Opening persistent Gemini browser profile.");
 console.log(`[live-probe] Profile dir: ${userDataDir}`);
@@ -112,11 +104,9 @@ page.on("request", (request) => {
   if (!matchesInterestingUrl(url)) return;
   const item = {
     method: request.method(),
-    url,
-    headers: sanitizeHeaders(request.headers()),
-    postData: request.postData() ?? null,
+    url: diagnosticUrl(url),
   };
-  interestingRequests.push(item);
+  remember(interestingRequests, item);
   if (isInterestingMutation(url, request.method())) {
     finish({
       type: "request",
@@ -125,35 +115,21 @@ page.on("request", (request) => {
   }
 });
 
-page.on("response", async (response) => {
+page.on("response", (response) => {
   const url = response.url();
   if (!matchesInterestingUrl(url)) return;
   const request = response.request();
   const item = {
     method: request.method(),
-    url,
+    url: diagnosticUrl(url),
     status: response.status(),
-    headers: sanitizeHeaders(request.headers()),
-    responseHeaders: Object.fromEntries(
-      Object.entries(response.headers()).filter(([key]) =>
-        ["content-type", "location"].includes(key.toLowerCase()),
-      ),
-    ),
-    bodyText: null,
   };
+  remember(interestingResponses, item);
   if (isInterestingMutation(url, request.method())) {
-    try {
-      item.bodyText = await response.text();
-    } catch {
-      item.bodyText = null;
-    }
-    interestingResponses.push(item);
     finish({
       type: "response",
       item,
     });
-  } else {
-    interestingResponses.push(item);
   }
 });
 
@@ -177,7 +153,7 @@ console.log(
       ok: true,
       runtimeStateObjectKey: relativeKey,
       absolutePath: userDataDir,
-      currentUrl: page.url(),
+      currentUrl: diagnosticUrl(page.url()),
       trigger: result,
       interestingRequests,
       interestingResponses,

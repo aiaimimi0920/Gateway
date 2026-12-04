@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import vm from "node:vm";
+import { isGeminiApiKeyUrl, isGeminiPublicMediaUrl, requireGeminiSessionUrl } from "../gemini-canvas-google-url.mjs";
 
 export async function importTestableProbe() {
   const root = path.resolve(import.meta.dirname, "..");
@@ -66,7 +67,7 @@ export function requestHarness(app, options = {}) {
   const initialSession = context.session, failure = new Error("fixture request boundary failed");
   const responses = options.responses ?? [fixtureResponse()];
   const dependencies = {
-    ...app, Buffer, URL, URLSearchParams,
+    ...app, Buffer, URL, URLSearchParams, isGeminiApiKeyUrl, isGeminiPublicMediaUrl, requireGeminiSessionUrl,
     AbortSignal: { timeout(ms) { const signal = { ms }; signals.push(signal); calls.push("timeout"); return signal; } },
     async fetch(url, init) {
       calls.push("fetch");

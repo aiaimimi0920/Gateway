@@ -5,7 +5,6 @@ import {
   mergeProgramHandleHints, strongestProgramHandleHint,
 } from "./gemini-canvas-browser-pool-program-handles.mjs";
 import { mergeActionContract, extractCanvasProgramActionContractFromText } from "./gemini-canvas-browser-pool-action.mjs";
-import { extractCanvasProxyClientHtmlFromTexts } from "./gemini-canvas-browser-pool-proxy-html.mjs";
 import { hasPromptTextbox } from "./gemini-canvas-browser-pool-app.mjs";
 import { submitPrompt } from "./gemini-canvas-browser-pool-composer.mjs";
 import { createBootstrapResultOwner } from "./gemini-canvas-browser-pool-bootstrap-result.mjs";
@@ -28,10 +27,6 @@ export function createBootstrapExecutionOwner({
   tryOpenCanvasProxyPreview,
   stampCanvasProxyPreviewFrames,
   inferGoogleAuthUser,
-  collectCanvasProxyContractTexts,
-  canvasProxyPreviewNeedsDirectLaunch,
-  tryLaunchCanvasProxyClientFromCapturedHtml,
-  buildBootstrapPreviewResult,
   clickNewChat,
   trySelectMusicStyleCard,
   pollBootstrapProgram,
@@ -299,54 +294,15 @@ export function createBootstrapExecutionOwner({
           mergeSnapshot(afterStamp);
           previewSnapshot = afterStamp;
         }
-        const hasCapturedCanvasProxyHtml = Boolean(
-          extractCanvasProxyClientHtmlFromTexts(
-            collectCanvasProxyContractTexts(previewSnapshot ?? afterPreview, capture.state),
-          ),
-        );
-        const shouldAttemptDirectCanvasProxyLaunch = canvasProxyPreviewNeedsDirectLaunch(
-          canvasProxyPreview,
-          afterPreview.bodyText,
-          hasCapturedCanvasProxyHtml,
-        );
-        if (shouldAttemptDirectCanvasProxyLaunch) {
-          const directLaunch = await tryLaunchCanvasProxyClientFromCapturedHtml(
-            entry.context,
-            activePage,
-            afterPreview,
-            capture.state,
-            timeoutMs,
-          );
-          const adoptedLaunchPage = directLaunch?.page ?? null;
-          canvasProxyPreview = {
-            ...(canvasProxyPreview || {}),
-            directLaunch: directLaunch
-              ? Object.fromEntries(
-                  Object.entries(directLaunch).filter(([key]) => key !== "page"),
-                )
-              : null,
-          };
-          if (adoptedLaunchPage) {
-            await adoptActivePage(adoptedLaunchPage);
-            previewSnapshot = await collectProgramHandleSnapshot(activePage);
-          }
-        }
+        // Use the provider's embedded preview, never replay captured markup in the signed-in context.
         log(
           "canvas proxy preview probe",
           JSON.stringify({
             operation: bootstrapOperation,
-            preview: canvasProxyPreview,
-            pageUrl: previewSnapshot?.url ?? afterPreview.url,
-            bodyPreview: String((previewSnapshot?.bodyText ?? afterPreview.bodyText) || "").slice(0, 400),
+            clicked: canvasProxyPreview?.clicked === true,
+            bridgeEventCount: Number(canvasProxyPreview?.bridge?.eventCount ?? 0),
           }),
         );
-        if (discoveryOnly && canvasProxyPreview?.directLaunch?.launched) {
-          return buildBootstrapPreviewResult({
-            baseUrl, args, previewSnapshot, afterPreview, captureState: capture.state, aggregateHints,
-            bootstrapOperation, bootstrapPrompt, shareUrl, shareId, shareFollow,
-            discoveryOnly, canvasProxyPreview, shareMaterializationRetry, before,
-          });
-        }
       }
       const newChatClicked = shouldStayOnProxyDiscoverySurface ? false : await clickNewChat(activePage);
       const modeSelected = shouldStayOnProxyDiscoverySurface

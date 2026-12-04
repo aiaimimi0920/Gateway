@@ -37,7 +37,7 @@ impl Fixture {
             .unwrap();
         assert_eq!(guard, run);
         let schema = format!("accio_refresh_{}", uuid::Uuid::new_v4().simple());
-        sqlx::query(&format!("create schema {schema}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -127,10 +127,13 @@ impl Fixture {
         self.pool.close().await;
         let tail = self.schema.strip_prefix("accio_refresh_").unwrap();
         assert!(tail.len() == 32 && tail.bytes().all(|b| b.is_ascii_hexdigit()));
-        sqlx::query(&format!("drop schema {} cascade", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "drop schema {} cascade",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
     }
 }

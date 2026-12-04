@@ -122,9 +122,13 @@ export function chatPhase(value, events = null) {
 }
 
 export function phaseReceipt(phase) {
-  return { id: phase.id, textBytes: Buffer.byteLength(phase.text), textSha256: sha256(phase.text),
+  return { responseIdSha256: typeof phase.id === "string" ? sha256(phase.id) : null,
+    textBytes: Buffer.byteLength(phase.text), textSha256: sha256(phase.text),
     thinkingBytes: Buffer.byteLength(phase.thinking), thinkingSha256: sha256(phase.thinking),
-    eventCount: phase.events, calls: phase.calls.map((c) => ({ id: c.id, type: c.type, name: c.name,
+    eventCount: phase.events, calls: phase.calls.map((c) => ({
+      idSha256: typeof c.id === "string" ? sha256(c.id) : null,
+      type: c.type === "custom" || c.type === "function" ? c.type : null,
+      nameSha256: typeof c.name === "string" ? sha256(c.name) : null,
       inputBytes: Buffer.byteLength(c.input), inputSha256: sha256(c.input) })) };
 }
 

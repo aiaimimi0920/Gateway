@@ -13,7 +13,7 @@ async fn migration() {
     let reader = app(&scope, "reader", &peer).await;
     // Generated identifier, dedicated database, additive schema only; never drop a shared table.
     let schema = format!("sap_probe_{}", uuid::Uuid::new_v4().simple());
-    sqlx::raw_sql(&format!("CREATE SCHEMA {schema}"))
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(reader.pg_pool.as_ref().unwrap())
         .await
         .unwrap();

@@ -1,4 +1,5 @@
 import { normalizeString } from "./gemini-canvas-browser-pool-input.mjs";
+import { hasHttpsOrigin, isUnderHost, tryWebUrl } from "./browser-provider-url.mjs";
 
 const AUTH_COOKIE_NAMES = new Set([
   "SID",
@@ -22,10 +23,7 @@ function hasGoogleAuthCookies(cookies) {
 
 function isGoogleCookieDomain(domain) {
   const normalized = normalizeString(domain)?.replace(/^\./, "").toLowerCase() ?? "";
-  return Boolean(
-    normalized &&
-      (normalized === "google.com" || normalized.endsWith(".google.com")),
-  );
+  return isUnderHost(normalized, "google.com");
 }
 
 function isGoogleVerificationChallengeVisible({ bodyText, title } = {}) {
@@ -42,8 +40,7 @@ function isGoogleVerificationChallengeVisible({ bodyText, title } = {}) {
 }
 
 function isGeminiSurfaceUrl(url) {
-  const normalized = normalizeString(url)?.toLowerCase() ?? "";
-  return normalized.startsWith("https://gemini.google.com/");
+  return hasHttpsOrigin(url, "https://gemini.google.com");
 }
 
 async function collectGeminiPageAuthSignal(page) {
@@ -59,9 +56,6 @@ async function collectGeminiPageAuthSignal(page) {
     const avatarSources = images
       .filter((entry) => /个人资料照片|profile photo|account/i.test(entry.alt))
       .map((entry) => entry.src);
-    const hasNonDefaultAvatar = avatarSources.some(
-      (src) => typeof src === "string" && src.includes("googleusercontent.com") && !src.includes("default-user"),
-    );
     const hasConversationInput = Boolean(
       document.querySelector("textarea, [role='textbox'], rich-textarea"),
     );
@@ -92,7 +86,6 @@ async function collectGeminiPageAuthSignal(page) {
       avatarSources,
       hasAccountMenuButton,
       hasGeminiSurface,
-      hasNonDefaultAvatar,
       hasConversationInput,
       loginVisible,
       marketingVisible,
@@ -102,6 +95,11 @@ async function collectGeminiPageAuthSignal(page) {
   });
   return {
     ...pageSignal,
+    hasNonDefaultAvatar: (pageSignal.avatarSources ?? []).some((src) => {
+      const url = tryWebUrl(src);
+      return url?.protocol === "https:" && !url.port &&
+        isUnderHost(url.hostname, "googleusercontent.com") && !url.pathname.includes("default-user");
+    }),
     verificationChallengeVisible: isGoogleVerificationChallengeVisible(pageSignal),
   };
 }
@@ -157,7 +155,7 @@ function canForceCompleteGeminiCapture({ url, cookies, pageSignal } = {}) {
   return Boolean(
     pageSignal &&
       hasGoogleAuthCookies(cookies) &&
-      (isGeminiSurfaceUrl(url) || pageSignal.hasGeminiSurface) &&
+      isGeminiSurfaceUrl(url) &&
       !pageSignal.verificationChallengeVisible &&
       (
         pageSignal.hasNonDefaultAvatar ||

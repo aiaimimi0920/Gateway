@@ -21,7 +21,7 @@ function controller(edit = false): Controller {
     draftDocumentState: { document: { providers: [{ id: "renamed", preset: "lumalabs-api", base_url: "https://agents.lumalabs.ai/v1" }] } },
     credentialDialogState: { mode: edit ? "edit" : "add", initialValue: { providerId: "renamed", credentialId: edit ? "stable" : "",
       accountName: "Preserved", enabled: false, baseUrl: "", supportedModelsText: "uni-1", apiKeyOperation: edit ? "keep" : "replace", apiKeyValue: "" } },
-    credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
     editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true, hasSecretAccess: true, setSecretDialogOpen: vi.fn(),
     setCredentialDialogState: vi.fn(), applyCredentialDialogValue: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;

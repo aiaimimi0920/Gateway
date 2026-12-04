@@ -21,7 +21,7 @@ function controller(mode = "add"): Controller {
         client_id: "registered-client", redirect_uri: "http://127.0.0.1:43567/callback" } }] }] } },
     credentialDialogState: { mode, initialValue: { providerId: "renamed", credentialId: mode === "edit" ? "stable" : "",
       accountName: "", enabled: false, baseUrl: "", supportedModelsText: "", apiKeyOperation: "keep", apiKeyValue: "" } },
-    credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed", label: "Renamed" }], explicitCredentialIds: [], displayedAccountCatalog: { accounts: [] }, groupDirectory: [],
     editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true, hasSecretAccess: true,
     setCredentialDialogState: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;

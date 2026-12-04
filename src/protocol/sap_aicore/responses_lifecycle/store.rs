@@ -136,7 +136,7 @@ impl Ledger<'_> {
         let id = format!("resp_gw_{}", uuid::Uuid::new_v4().simple());
         let statement = format!("INSERT INTO gateway_sap_response_receipts (id, owner_tag, binding_tag, provider_ref, credential_ref, phase)
             VALUES ($1, $2, $3, $4, $5, 'submitting') RETURNING {COLUMNS}");
-        let row = sql!(self, conn => sqlx::query_as::<_, Receipt>(&statement).bind(&id).bind(owner).bind(binding)
+        let row = sql!(self, conn => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(statement)).bind(&id).bind(owner).bind(binding)
             .bind(provider).bind(credential).fetch_one(&mut **conn).await)?;
         sql!(self, conn => sqlx::query(
             "INSERT INTO gateway_sap_response_route_pins (response_id, public_model, source_key_ref, platform_access_ref)
@@ -157,7 +157,7 @@ impl Store<'_> {
         let sql = format!(
             "SELECT {COLUMNS} FROM gateway_sap_response_receipts WHERE id = $1 AND owner_tag = $2"
         );
-        run!(self, pool => sqlx::query_as::<_, Receipt>(&sql).bind(id).bind(owner).fetch_optional(*pool).await)
+        run!(self, pool => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(sql)).bind(id).bind(owner).fetch_optional(*pool).await)
     }
 
     /// Internal receipt reads are also used for settlement. Only this lookup
@@ -206,7 +206,7 @@ impl Store<'_> {
                   OR (phase = $2 AND phase IN ('completed', 'failed') AND settled = 0
                       AND input_tokens IS NULL AND $3 IS NOT NULL))))
             RETURNING {COLUMNS}");
-        run!(self, pool => sqlx::query_as::<_, Receipt>(&sql).bind(&upstream.0).bind(phase).bind(input).bind(output)
+        run!(self, pool => sqlx::query_as::<_, Receipt>(sqlx::AssertSqlSafe(sql)).bind(&upstream.0).bind(phase).bind(input).bind(output)
             .bind(&receipt.id).bind(&receipt.owner_tag).bind(&receipt.binding_tag).bind(receipt.revision)
             .fetch_optional(*pool).await)
     }

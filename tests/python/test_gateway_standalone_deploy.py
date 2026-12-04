@@ -12,6 +12,21 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class GatewayStandaloneDeployTests(unittest.TestCase):
+    def test_release_builder_copies_compile_time_schema_and_model_catalog(self):
+        dockerfile = (GATEWAY_ROOT / "Dockerfile").read_text(encoding="utf-8")
+        rust_stage = next(
+            stage for stage in dockerfile.split("\nFROM ")
+            if stage.splitlines()[0].endswith(" AS builder")
+        )
+        build = rust_stage.index("cargo build --locked --release --bin gateway")
+        for source in (
+            "deploy/postgres/initdb",
+            "manifests/luma-mcp-creation-models.json",
+        ):
+            with self.subTest(source=source):
+                self.assertTrue((GATEWAY_ROOT / source).exists())
+                self.assertIn(f"\nCOPY {source} ./{source}\n", rust_stage[:build])
+
     def test_service_deploy_stack_exists_for_direct_docker_deployment(self):
         dockerfile = (GATEWAY_ROOT / "Dockerfile").read_text(encoding="utf-8")
         compose = (GATEWAY_ROOT / "deploy/docker-compose.yml").read_text(

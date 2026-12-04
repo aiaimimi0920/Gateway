@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { isGeminiApiKeyUrl, isUnderHost } from "./gemini-canvas-google-url.mjs";
 
 export function createBrowserlessAuthOwner({
   DEFAULT_AUTH_USER,
@@ -312,11 +313,8 @@ export function createBrowserlessAuthOwner({
 
   function buildAuthAttempts(requestUrl, apiKey) {
     const parsed = new URL(requestUrl);
-    const host = parsed.host.toLowerCase();
     const pathname = parsed.pathname.toLowerCase();
-    const isApiHost =
-      host.includes("generativelanguage.googleapis.com") || host.includes("clients6.google.com");
-    if (apiKey && isApiHost) {
+    if (apiKey && isGeminiApiKeyUrl(parsed)) {
       const preferQueryFirst =
         pathname.includes(":predict") ||
         pathname.includes("generatecontent") && pathname.includes("image");
@@ -334,7 +332,7 @@ export function createBrowserlessAuthOwner({
         { label: "signed_session_query", kind: "signed_session", apiKeyPlacement: "query" },
       ];
     }
-    if (apiKey && host.includes("googleusercontent.com")) {
+    if (apiKey && isUnderHost(parsed.hostname, "googleusercontent.com")) {
       return [{ label: "signed_session_download", kind: "signed_session", apiKeyPlacement: "none" }];
     }
     return [{ label: "signed_session", kind: "signed_session", apiKeyPlacement: "none" }];

@@ -35,7 +35,7 @@ it("offers a real catalog entry without generic API Key, model, probe or workflo
   render(<UiLocaleProvider><ProviderCatalogDialog open existingProviderIds={[]} existingCredentialIds={[]} locked={false}
     hasSecretAccess={false} onOpenChange={vi.fn()} onRequestSecretAccess={vi.fn()} onSubmit={submit} /></UiLocaleProvider>, { wrapper: NeuroProvider });
   fireEvent.click(screen.getByRole("button", { name: /^cursor-remote/ }));
-  expect(screen.getByText(/此入口不提供官方独立模型 API/)).toHaveTextContent("也不会创建 Cloud Agent");
+  expect(CURSOR_TEMPLATE.descriptionZh).toContain("此入口不提供官方独立模型 API，也不会创建 Cloud Agent");
   expect(screen.queryByLabelText("Base URL")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("API Key")).not.toBeInTheDocument();
   expect(screen.getAllByRole("tab").map(t => t.textContent)).toEqual(["基础与账号"]);

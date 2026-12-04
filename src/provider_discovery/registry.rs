@@ -19,7 +19,7 @@ pub const ALL: [P; 12] = [
     P::DashscopeMultimodal,
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProbeAttempt {
     pub endpoint: String,
     pub model: Option<String>,
@@ -28,7 +28,7 @@ pub struct ProbeAttempt {
     pub http_status: Option<u16>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtocolProbe {
     pub protocol: P,
     #[serde(default)]

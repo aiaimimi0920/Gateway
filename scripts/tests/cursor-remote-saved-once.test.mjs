@@ -7,15 +7,11 @@ import { createProbeReporter } from "../../tools/cursor_remote/receipt.mjs";
 import { emailHash } from "../../tools/cursor_remote/qualification.mjs";
 import { endpoints, ProbeError } from "../../tools/cursor_remote/transport.mjs";
 import { expectedReply, field, frame } from "../../tools/cursor_remote/protocol.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
-const temporaryRoot = "C:/Users/Public/nas_home/AI/GameEditor/linshi";
 const json = (value) => ({ status: 200, contentType: "application/json", body: Buffer.from(JSON.stringify(value)) });
 function fixture(t, change = {}) {
-  const dir = fs.mkdtempSync(path.join(temporaryRoot, "cursor-saved-once-test-"));
-  t.after(() => {
-    assert.ok(path.resolve(dir).startsWith(path.resolve(temporaryRoot) + path.sep));
-    fs.rmSync(dir, { recursive: true });
-  });
+  const dir = createScratch(t, "cursor-saved-once-test-");
   const token = `header.${Buffer.from(JSON.stringify({
     sub: "github|fixture-user", exp: Math.floor(Date.now() / 1000) + 600,
   })).toString("base64url")}.signature`;

@@ -46,17 +46,13 @@ pub async fn get_runtime_pressure(
         Vec::new()
     } else {
         let ids = project_ids.into_iter().collect::<Vec<_>>();
-        let placeholders = (1..=ids.len())
-            .map(|index| format!("${index}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let sql =
-            format!("select id, display_name from gateway_projects where id in ({placeholders})");
-        let mut query = sqlx::query_as::<_, GatewayProjectDisplayRow>(&sql);
-        for id in &ids {
-            query = query.bind(id);
-        }
-        query.fetch_all(pool).await.map_err(map_db_error)?
+        sqlx::query_as::<_, GatewayProjectDisplayRow>(
+            "select id, display_name from gateway_projects where id = any($1)",
+        )
+        .bind(&ids)
+        .fetch_all(pool)
+        .await
+        .map_err(map_db_error)?
     };
     // Every provider the runtime can serve is reported, not only the ones holding
     // a request right now: an idle provider's concurrency is a known zero, and a

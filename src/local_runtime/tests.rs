@@ -316,7 +316,7 @@ async fn local_audit_maintenance_indexes_upgrade_schema_one_and_bound_retention(
     assert_eq!(remaining, 2);
 
     let cancel_sql = format!("EXPLAIN QUERY PLAN {}", maintenance::CANCEL_ORPHANED_AUDITS);
-    let cancel_plan = sqlx::query_as::<_, (i64, i64, i64, String)>(&cancel_sql)
+    let cancel_plan = sqlx::query_as::<_, (i64, i64, i64, String)>(sqlx::AssertSqlSafe(cancel_sql))
         .bind("fixture")
         .bind("fixture")
         .fetch_all(&db.pool)
@@ -329,7 +329,7 @@ async fn local_audit_maintenance_indexes_upgrade_schema_one_and_bound_retention(
         "{cancel_plan:?}"
     );
     let prune_sql = format!("EXPLAIN QUERY PLAN {}", maintenance::PRUNE_EXPIRED_AUDITS);
-    let prune_plan = sqlx::query_as::<_, (i64, i64, i64, String)>(&prune_sql)
+    let prune_plan = sqlx::query_as::<_, (i64, i64, i64, String)>(sqlx::AssertSqlSafe(prune_sql))
         .fetch_all(&db.pool)
         .await
         .unwrap();

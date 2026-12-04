@@ -4,14 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createProbeReporter, projectReceipt } from "../../tools/cursor_remote/receipt.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
-const temporaryRoot = "C:/Users/Public/nas_home/AI/GameEditor/linshi";
 function fixture(t, io = fs) {
-  const directory = fs.mkdtempSync(path.join(temporaryRoot, "cursor-journal-test-"));
-  t.after(() => {
-    assert.ok(path.resolve(directory).startsWith(path.resolve(temporaryRoot) + path.sep));
-    fs.rmSync(directory, { recursive: true });
-  });
+  const directory = createScratch(t, "cursor-journal-test-");
   const output = [], controller = new AbortController();
   const report = createProbeReporter({ mode: "once", directory, controller, io,
     emit: (line) => output.push(JSON.parse(line)) });

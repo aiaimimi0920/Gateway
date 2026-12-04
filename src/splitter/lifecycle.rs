@@ -41,11 +41,12 @@ impl SplitterManager {
     pub(super) async fn reload_worker(
         &self,
         request: ReloadSplitterRequest,
+        executable_path: Option<String>,
     ) -> anyhow::Result<serde_json::Value> {
         let _guard = self.inner.reload_lock.lock().await;
 
         let worker = self
-            .spawn_worker(request.executable_path.clone(), request.worker_port)
+            .spawn_worker(executable_path, request.worker_port)
             .await
             .context("failed to spawn replacement gateway worker")?;
 

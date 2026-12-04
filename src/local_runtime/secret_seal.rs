@@ -17,6 +17,7 @@ use std::{
 struct SealKeys {
     aes: aead::LessSafeKey,
     sap_response: [u8; 32],
+    imported_access_key: hmac::Hmac<Sha256>,
 }
 
 #[derive(Clone, Default)]
@@ -76,14 +77,25 @@ impl LocalSecretSeal {
             .map_err(|_| ())?;
         let mut derive = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| ())?;
         derive.update(b"neuro-gateway/sap-response-local/v1\0");
+        let mut import_index = Hmac::<Sha256>::new_from_slice(&key).map_err(|_| ())?;
+        import_index.update(b"neuro-gateway/imported-access-key-index/v1\0");
+        let imported_access_key =
+            Hmac::<Sha256>::new_from_slice(&import_index.finalize().into_bytes())
+                .map_err(|_| ())?;
         Ok(SealKeys {
             aes,
             sap_response: derive.finalize().into_bytes().into(),
+            imported_access_key,
         })
     }
 
     pub(super) fn sap_response_key(&self) -> Option<&[u8; 32]> {
         self.0.as_ref().map(|keys| &keys.sap_response)
+    }
+    pub(super) fn imported_access_key_index(&self, token: &str) -> Option<String> {
+        let mut mac = self.0.as_ref()?.imported_access_key.clone();
+        mac.update(token.as_bytes());
+        Some(format!("hmac1:{:x}", mac.finalize().into_bytes()))
     }
     pub(super) fn seal(&self, aad: &[u8], bytes: &[u8], max: usize) -> Result<String, ()> {
         if bytes.len() > max {

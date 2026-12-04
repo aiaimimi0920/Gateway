@@ -118,7 +118,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
     );
   }, 12_000);
 
-  it("reassigns an account routing pool from the account-card dropdown", async () => {
+  it("moves an individual credential between entitlement pools and autosaves membership", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
     const initialResponse = await consoleApi.getRouteConfig("management-secret");
@@ -130,6 +130,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
             {
               id: "managed-provider",
               label: "Managed OpenAI",
+              preset: "openai",
               base_url: "https://api.example.test/v1",
               credentials: [
                 { id: "acc-prod-1", account_name: "生产账号 A", enabled: true },
@@ -161,22 +162,33 @@ describe("BrowserConsoleApp entitlement pools", () => {
 
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
     await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: "生产账号 A" }));
-    await user.click(screen.getByRole("button", { name: "账号配置" }));
-    const accountLibrary = document.querySelector(".nt-credential-account-settings") as HTMLElement;
-    const commitCallCount = vi.mocked(consoleApi.commitRouteConfig).mock.calls.length;
-    await user.click(within(accountLibrary).getByRole("combobox", { name: /调整 生产账号 A 分组池/i }));
-    await user.click(screen.getByRole("option", { name: "白银级别服务" }));
+    await openWorkspace(user, /权益池/i);
+    const tabs = within(screen.getByRole("tablist", { name: "权益池列表" }));
+    const toggleMembership = async (pool: string, alreadySelected: boolean) => {
+      await user.click(tabs.getByRole("tab", { name: new RegExp(pool) }));
+      await user.click(screen.getByRole("button", { name: /^添加$/ }));
+      const dialog = within(screen.getByRole("dialog", { name: "添加凭据" }));
+      const provider = dialog.getByRole("button", { name: /^Managed OpenAI/ });
+      if (provider.getAttribute("aria-expanded") === "false") await user.click(provider);
+      const account = dialog.getByRole("checkbox", { name: /^生产账号 A/ });
+      if (alreadySelected) expect(account).toBeChecked();
+      else expect(account).not.toBeChecked();
+      await user.click(account);
+      await user.click(dialog.getByRole("button", { name: "完成" }));
+    };
+    await toggleMembership("白银级别服务", false);
+    await toggleMembership("青铜级别服务", true);
 
-    const draft = await waitForCommittedRouteDraft(consoleApi, commitCallCount);
-    const groups = draft.account_groups as Array<{
-      id: string;
-      provider_credential_ids: string[];
-    }>;
-    expect(groups.find((group) => group.id === "group-a")?.provider_credential_ids).toEqual([]);
-    expect(groups.find((group) => group.id === "group-b")?.provider_credential_ids).toEqual(["acc-prod-1"]);
-  });
+    await waitFor(() => expect(consoleApi.commitRouteConfig).toHaveBeenLastCalledWith(
+      "management-secret",
+      expect.objectContaining({ document: expect.objectContaining({
+        account_groups: expect.arrayContaining([
+          expect.objectContaining({ id: "group-a", provider_credential_ids: [] }),
+          expect.objectContaining({ id: "group-b", provider_credential_ids: ["acc-prod-1"] }),
+        ]),
+      }) }),
+    ), { timeout: 5000 });
+  }, 12_000);
 
   it("creates a pool inline, adds a whole credential pool, configures model switches and advanced rules, and autosaves", async () => {
     const consoleApi = createConsoleApi();

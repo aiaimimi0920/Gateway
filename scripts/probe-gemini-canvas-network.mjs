@@ -8,6 +8,8 @@
 import { chromium } from "playwright-core";
 import { existsSync, readFileSync } from "node:fs";
 import { resolveGeminiCanvasManualTestStorageStatePath } from "./gemini-canvas-runtime-paths.mjs";
+import { tryWebUrl } from "./gemini-canvas-google-url.mjs";
+import { diagnosticUrl } from "./gemini-canvas-browserless-response.mjs";
 
 const WINDOWS_BROWSER_PATHS = [
   process.env.GEMINI_CANVAS_BROWSER_EXECUTABLE_PATH,
@@ -44,27 +46,15 @@ try {
   });
   const page = await context.newPage();
   page.on("request", (request) => {
-    const url = request.url();
+    const url = tryWebUrl(request.url());
     if (
-      url.includes("generativelanguage.googleapis.com") ||
-      url.includes("geminiweb-pa.clients6.google.com") ||
-      url.includes("content.googleapis.com")
+      url?.protocol === "https:" && !url.port &&
+      ["generativelanguage.googleapis.com", "geminiweb-pa.clients6.google.com", "content.googleapis.com"].includes(url.hostname)
     ) {
+      if (interesting.length === 200) interesting.shift();
       interesting.push({
         method: request.method(),
-        url,
-        headers: Object.fromEntries(
-          Object.entries(request.headers()).filter(([key]) =>
-            [
-              "authorization",
-              "x-origin",
-              "x-goog-authuser",
-              "x-goog-api-key",
-              "content-type",
-              "origin",
-            ].includes(key.toLowerCase()),
-          ),
-        ),
+        url: diagnosticUrl(url.href),
       });
     }
   });
@@ -79,17 +69,16 @@ try {
   console.log(
     JSON.stringify({
       ok: true,
-      currentUrl: page.url(),
+      currentUrl: diagnosticUrl(page.url()),
       requests: interesting,
     }),
   );
   await context.close();
-} catch (error) {
+} catch {
   console.error(
     JSON.stringify({
       ok: false,
-      message: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : null,
+      message: "Gemini Canvas network probe failed.",
       requests: interesting,
     }),
   );

@@ -262,7 +262,7 @@ async fn postgres_spending_contract() {
         std::env::var("GATEWAY_TEST_BALANCE_POSTGRES_URL").expect("disposable PostgreSQL URL");
     let base = sqlx::PgPool::connect(&url).await.unwrap();
     let schema = format!("balance_contract_{}", uuid::Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&base)
         .await
         .unwrap();
@@ -290,7 +290,7 @@ async fn postgres_spending_contract() {
             .is_some()
     );
     pool.close().await;
-    sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("DROP SCHEMA {schema} CASCADE")))
         .execute(&base)
         .await
         .unwrap();

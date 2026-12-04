@@ -8,7 +8,8 @@ import { validateGitleaks, validateOsv } from "./security-report.mjs";
 export const lockfiles = ["Cargo.lock", "apps/desktop/src-tauri/Cargo.lock",
   "crates/gateway-local-data/Cargo.lock", "crates/gateway-copilot-runtime/Cargo.lock", "crates/cpa-claude-profile/Cargo.lock",
   "crates/cpa-http-transport/Cargo.lock", "crates/cpa-tls-profile/Cargo.lock",
-  "crates/http2-go-compat/Cargo.lock", "apps/desktop/package-lock.json", "scripts/package-lock.json"];
+  "crates/http2-go-compat/Cargo.lock", "apps/desktop/package-lock.json", "scripts/package-lock.json",
+  "tools/aistudio-proof/go.mod"];
 
 export function runCommand(command, args, cwd, invoke = spawnSync) {
   const result = invoke(command, args, { cwd, encoding: "utf8", windowsHide: true,
@@ -37,12 +38,16 @@ export function summary(name, count, directory) {
 
 export function scan(kind, binary, directory, root = process.cwd(), invoke) {
   assert.ok(["osv", "gitleaks"].includes(kind), "Unknown scanner");
+  const gitleaksRevision = process.env.GITLEAKS_SOURCE_SHA;
+  if (kind === "gitleaks" && gitleaksRevision !== undefined) {
+    assert.match(gitleaksRevision, /^[0-9a-f]{40}$/i, "Expected an immutable source SHA");
+  }
   mkdirSync(directory, { recursive: false });
   const sarifPath = path.join(directory, "results.sarif");
   let count;
   if (kind === "osv") {
     const jsonPath = path.join(directory, "results.json");
-    const args = ["scan", "source", "--verbosity=error", "--all-packages", "--all-vulns",
+    const args = ["scan", "source", "--verbosity=error", "--all-packages", "--all-vulns", "--no-call-analysis=go",
       ...lockfiles.map((file) => `--lockfile=./${file}`)];
     const jsonRun = scannerCommand(binary, [...args, "--format=json", `--output-file=${jsonPath}`], root, invoke);
     const report = JSON.parse(readFileSync(jsonPath, "utf8"));
@@ -52,7 +57,8 @@ export function scan(kind, binary, directory, root = process.cwd(), invoke) {
       jsonRun.status, sarifRun.status, lockfiles, root);
   } else {
     const result = scannerCommand(binary, ["git", "--redact=100", "--no-banner", "--exit-code=2",
-      "--log-level=error", "--report-format=sarif", `--report-path=${sarifPath}`, "--log-opts=HEAD"], root, invoke);
+      "--log-level=error", "--report-format=sarif", `--report-path=${sarifPath}`,
+      `--log-opts=${gitleaksRevision ?? "HEAD"}`], root, invoke);
     const report = JSON.parse(readFileSync(sarifPath, "utf8"));
     count = validateGitleaks(report, result.status);
     writeFileSync(sarifPath, `${JSON.stringify(report, null, 2)}\n`);

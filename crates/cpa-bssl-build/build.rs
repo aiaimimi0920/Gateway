@@ -28,16 +28,17 @@ fn main() {
     out.hash(&mut stamp); // Distinct Cargo target directories must never prepare the same tree concurrently.
     fs::metadata(archive).unwrap().len().hash(&mut stamp);
     println!("cargo:rerun-if-env-changed=GATEWAY_CPA_BSSL_BUILD_ROOT");
-    let local = repo.parent().unwrap().parent().unwrap().join("linshi");
     // NASM on Windows still rejects long paths; keep generated native source out of nested OUT_DIR.
+    // Standalone checkouts (including Docker's /app) need not have two ancestors.
     let base = env::var_os("GATEWAY_CPA_BSSL_BUILD_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
-            if local.is_dir() {
-                local.join("cpa-bssl")
-            } else {
-                env::temp_dir().join("gateway-cpa-bssl")
-            }
+            repo.ancestors()
+                .nth(2)
+                .map(|parent| parent.join("linshi"))
+                .filter(|local| local.is_dir())
+                .map(|local| local.join("cpa-bssl"))
+                .unwrap_or_else(|| env::temp_dir().join("gateway-cpa-bssl"))
         });
     let prepared = base.join(format!("{:x}", stamp.finish()));
     println!("cargo:rerun-if-env-changed=PYTHON");
@@ -62,7 +63,15 @@ fn main() {
     let package = prepared.join("rama-boring-sys-0.6.20");
     let source = fs::read_to_string(package.join("build/main.rs")).unwrap();
     assert_eq!(source.matches("fn main() {").count(), 1);
+    // Prefixed symbols can coexist with OpenSSL, but identically named
+    // archives in Cargo's -L paths can still shadow system -lssl/-lcrypto.
+    let search = "    if config.is_bazel {\n        println!(\n            \"cargo:rustc-link-search=native={}/lib/{}\",";
+    let libraries = "    println!(\"cargo:rustc-link-lib=static=crypto\");\n    println!(\"cargo:rustc-link-lib=static=ssl\");";
+    assert_eq!(source.matches(search).count(), 1);
+    assert_eq!(source.matches(libraries).count(), 1);
     let source = source
+        .replace(search, "    let isolate = config.target_os == \"linux\" && !config.is_bazel;\n    if isolate {\n        linux_archives::emit(bssl_dir, &build_path, &config.out_dir);\n    } else if config.is_bazel {\n        println!(\n            \"cargo:rustc-link-search=native={}/lib/{}\",")
+        .replace(libraries, "    if !isolate {\n        println!(\"cargo:rustc-link-lib=static=crypto\");\n        println!(\"cargo:rustc-link-lib=static=ssl\");\n    }")
         .replace("fn main() {", "pub fn upstream_main() {")
         .replace(
             "mod config;",

@@ -82,8 +82,8 @@ export function makeScenario(name) {
 }
 
 // Only these module-owned constants run outside Codex's OS sandbox.
-export function verifyMultiFileFixture(fixed) {
-  const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-matrix-trusted-${randomUUID()}`);
+export function verifyMultiFileFixture(fixed, scratch = "C:/Users/Public/nas_home/AI/GameEditor/linshi") {
+  const workspace = path.join(scratch, `cursor-matrix-trusted-${randomUUID()}`);
   fs.mkdirSync(workspace);
   for (const [file, text] of Object.entries({
     "sum.mjs": fixed ? sumFixed : sumOriginal, "label.mjs": fixed ? labelFixed : labelOriginal, "suite.mjs": tests,

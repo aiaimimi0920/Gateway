@@ -30,11 +30,11 @@ jobs:
     outputs:
       run_matrix: ${{ steps.plan.outputs.run_matrix }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
       - id: plan
@@ -59,23 +59,25 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
       - run: python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.0"
           cache: npm
           cache-dependency-path: |
             scripts/package-lock.json
             apps/desktop/package-lock.json
-      - uses: dtolnay/rust-toolchain@1.98.0
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
+        with:
+          toolchain: "1.98.0"
       - name: Cache feature-line build outputs
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: . -> target/line-matrix
           # Use shared-key per shard so source edits still restore all 600+ compiled external crates.
@@ -131,7 +133,7 @@ jobs:
       GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # The effective-line baseline records the pre-adoption source commit.
           fetch-depth: 0
@@ -147,7 +149,7 @@ jobs:
           "TMP=$gatewayTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
@@ -169,7 +171,7 @@ jobs:
         run: python tools/ci-previous-failures.py --workflow ci.yml --job-name "Windows product tests"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.0"
           cache: npm
@@ -186,8 +188,9 @@ jobs:
 
       - name: Setup Rust
         if: steps.tier.outputs.tier != 'skip'
-        uses: dtolnay/rust-toolchain@1.98.0
+        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
         with:
+          toolchain: "1.98.0"
           components: rustfmt
 
       - name: Setup isolated Nextest runner
@@ -198,7 +201,7 @@ jobs:
 
       - name: Cache Rust builds
         if: steps.tier.outputs.tier != 'skip'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             . -> target
@@ -215,7 +218,9 @@ jobs:
       - name: Test desktop frontend
         if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
-        run: npm test -- --run
+        # Bound concurrent jsdom renders on hosted runners. The
+        # interaction suites keep their independent waitFor assertions.
+        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
 
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py
@@ -305,14 +310,14 @@ jobs:
       GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           # The effective-line baseline records the pre-adoption source commit.
           fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
@@ -334,7 +339,7 @@ jobs:
         run: python tools/ci-previous-failures.py --workflow ci.yml --job-name "Linux product validation"
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.0"
           cache: npm
@@ -351,8 +356,9 @@ jobs:
 
       - name: Setup Rust
         if: steps.tier.outputs.tier != 'skip'
-        uses: dtolnay/rust-toolchain@1.98.0
+        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
         with:
+          toolchain: "1.98.0"
           components: rustfmt
 
       - name: Setup isolated Nextest runner
@@ -363,7 +369,7 @@ jobs:
 
       - name: Cache Rust builds
         if: steps.tier.outputs.tier != 'skip'
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             . -> target
@@ -396,7 +402,8 @@ jobs:
       - name: Test desktop frontend
         if: steps.tier.outputs.tier != 'skip'
         working-directory: apps/desktop
-        run: npm test -- --run
+        # Keep the same jsdom concurrency and per-test deadline as Windows.
+        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
 
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py

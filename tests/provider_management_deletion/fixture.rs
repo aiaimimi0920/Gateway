@@ -53,7 +53,7 @@ impl Fixture {
         assert_eq!(guard, run);
         let id = uuid::Uuid::new_v4().simple().to_string();
         let schema = format!("delete_{id}");
-        sqlx::query(&format!("create schema {schema}"))
+        sqlx::query(sqlx::AssertSqlSafe(format!("create schema {schema}")))
             .execute(&admin)
             .await
             .unwrap();
@@ -192,10 +192,13 @@ impl Fixture {
             self.schema.starts_with("delete_")
                 && self.schema[7..].bytes().all(|b| b.is_ascii_hexdigit())
         );
-        sqlx::query(&format!("drop schema {} cascade", self.schema))
-            .execute(&self.admin)
-            .await
-            .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "drop schema {} cascade",
+            self.schema
+        )))
+        .execute(&self.admin)
+        .await
+        .unwrap();
         self.admin.close().await;
         let base = self.base.clone();
         drop(self);

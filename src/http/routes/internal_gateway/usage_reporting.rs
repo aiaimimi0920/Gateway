@@ -106,7 +106,7 @@ pub async fn flush_usage_aggregates(
     let batch_size = body
         .batch_size
         .unwrap_or(state.config.usage_report_batch_size)
-        .clamp(1, 10_000);
+        .max(1);
     let bucket_seconds = body.bucket_seconds.unwrap_or(3600).max(60);
     let reports = dequeue_usage_reports(&state.redis_pool, batch_size)
         .await

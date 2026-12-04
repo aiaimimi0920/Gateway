@@ -24,7 +24,7 @@ function controller(mode = "add", preset = "freebuff"): Controller {
       providerId: "renamed-provider", credentialId: mode === "edit" ? "stable-id" : "", accountName: "", enabled: false,
       baseUrl: "", supportedModelsText: "", apiKeyOperation: mode === "edit" ? "keep" : "replace", apiKeyValue: "",
     } },
-    credentialProviderOptions: [{ id: "renamed-provider", label: "Renamed" }], explicitCredentialIds: [],
+    accountPilotSections: [], credentialProviderOptions: [{ id: "renamed-provider", label: "Renamed" }], explicitCredentialIds: [],
     displayedAccountCatalog: { accounts: [] }, groupDirectory: [], editorLocked: false, draftDirty: false, draftMatchesActiveRevision: true,
     hasSecretAccess: true, setCredentialDialogState: vi.fn(), applyCredentialDialogValue: vi.fn(), refresh: vi.fn(), t: (zh: string) => zh,
   } as unknown as Controller;
@@ -166,7 +166,7 @@ it("stages only explicitly selected stable catalog keys and the business audienc
   expect(owner.applyCredentialDialogValue).not.toHaveBeenCalled();
   expect(screen.getByRole("alertdialog", { name: "确认目录模式" })).toBeInTheDocument(); await click("确认应用");
   expect(screen.getByLabelText("手动模型列表")).toHaveValue("manual-model");
-  expect(screen.getByLabelText("拉取模型")).toHaveValue("stable");
+  expect(screen.getByLabelText("拉取模型列表")).toHaveValue("stable");
   expect(screen.getByRole("button", { name: "读取目录" })).toBeDisabled(); await click("保存");
   expect(owner.applyCredentialDialogValue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     credentialId: "stable-id", apiKeyOperation: "keep", apiKeyValue: "", fetchedModelsText: "stable", manualModelsText: "manual-model",

@@ -1,5 +1,6 @@
 import { chromium } from "playwright-core";
 import process from "node:process";
+import { isHttpsAtDomain } from "./browser-provider-url.mjs";
 import {
   validateInput, normalizeString, normalizeBaseUrl, normalizeLocale, normalizeTimeoutMs,
   normalizeTargetAssetKind, parseBoolean, extractPrompt, createError, normalizeError,
@@ -80,7 +81,7 @@ async function main() {
           .find((candidate) =>
             candidate
               .pages()
-              .some((candidatePage) => candidatePage.url().startsWith("https://suno.com")),
+              .some((candidatePage) => isHttpsAtDomain(candidatePage.url(), "suno.com")),
           ) ??
         browser.contexts()[0] ??
         (await browser.newContext());

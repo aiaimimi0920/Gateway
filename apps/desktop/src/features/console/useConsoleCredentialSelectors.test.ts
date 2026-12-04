@@ -24,9 +24,9 @@ it("uses access-qualified account options without rewriting source labels or IDs
     draftAccountCatalog: { groups: [], accounts: [], providerBuckets: [], ungroupedCount: 0 },
   }));
   expect(result.current.credentialProviderOptions).toEqual([
-    { id: "muyuan-openai", label: "Muyuan · 第三方 OpenAI 兼容-api" },
-    { id: "openrouter", label: "Old name-api" },
-    { id: "custom-relay", label: "我的自定义站点-api" },
+    { id: "muyuan-openai", label: "Muyuan · 第三方 OpenAI 兼容-api", preset: undefined },
+    { id: "openrouter", label: "Old name-api", preset: "openai" },
+    { id: "custom-relay", label: "我的自定义站点-api", preset: undefined },
   ]);
   expect(JSON.stringify(document)).toBe(before);
 });
@@ -63,8 +63,8 @@ it("distinguishes legacy ChatGPT modes using protocol metadata, not the old disp
     draftAccountCatalog: { groups: [], accounts: [], providerBuckets: [], ungroupedCount: 0 },
   }));
   expect(result.current.credentialProviderOptions).toEqual([
-    { id: "saved-codex", label: "codex-oauth" },
-    { id: "saved-web", label: "ChatGPT-web" },
-    { id: "saved-api", label: "openai-api" },
+    { id: "saved-codex", label: "codex-oauth", preset: "chatgpt-codex-oauth-official-api" },
+    { id: "saved-web", label: "ChatGPT-web", preset: undefined },
+    { id: "saved-api", label: "openai-api", preset: undefined },
   ]);
 });

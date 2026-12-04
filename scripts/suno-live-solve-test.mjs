@@ -5,13 +5,14 @@
 // Chrome window. On solve, Suno auto-submits the generate request; if it doesn't,
 // the script clicks Create once more. Finally it prints the generate result.
 import { chromium } from "playwright-core";
+import { isHttpsAtDomain } from "./browser-provider-url.mjs";
 
 const PORT = process.env.SUNO_CDP_PORT || "9226";
 const log = (m) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${m}`);
 
 const browser = await chromium.connectOverCDP(`http://127.0.0.1:${PORT}`, { timeout: 60_000 });
 const context = browser.contexts()[0];
-const page = context.pages().find((p) => p.url().startsWith("https://suno.com"));
+const page = context.pages().find((p) => isHttpsAtDomain(p.url(), "suno.com"));
 if (!page) throw new Error("no suno.com page found on CDP port " + PORT);
 
 let done = false;

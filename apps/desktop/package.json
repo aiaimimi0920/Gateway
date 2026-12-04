@@ -8,7 +8,6 @@
     "node": ">=22.22.0"
   },
   "scripts": {
-    "ui:sync": "node ../../../../../../NeuroDesign/scripts/sync-consumer.mjs --package @neuro/ui",
     "dev": "cross-env GATEWAY_UI_TARGET=tauri rsbuild dev --port 1425",
     "dev:web": "cross-env GATEWAY_UI_TARGET=web rsbuild dev --port 1425",
     "build": "npm run build:tauri",
@@ -25,7 +24,7 @@
   "dependencies": {
     "@hookform/resolvers": "^5.9.1",
     "@microsoft/fetch-event-source": "^2.0.1",
-    "@neuro/ui": "file:../../../../../../NeuroDesign/packages/react/neuro-ui",
+    "@neuro/ui": "file:vendor/neuro-ui-0.1.1.tgz",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-dialog": "^1.1.23",
     "@radix-ui/react-select": "^2.3.7",
@@ -56,6 +55,10 @@
     "jsdom": "^29.1.1",
     "msw": "^2.15.0",
     "typescript": "^5.0.0",
-    "vitest": "^4.1.10"
+    "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "cross-spawn": "^7.1.0",
+    "vite": "~8.1.6"
   }
 }

@@ -28,8 +28,10 @@ class GatewaySqlxDependencyContractTests(unittest.TestCase):
 
     def test_official_versions_and_runtime_capabilities_remain_explicit(self):
         dependencies = manifest(f"{ADAPTER}/Cargo.toml")["dependencies"]
+        sqlite = dependencies.pop("libsqlite3-sys")
+        self.assertEqual(sqlite, {"version": "0.40", "default-features": False})
         expected = {
-            "sqlx-core": {"_rt-tokio", "_tls-rustls-ring-webpki", "json", "time"},
+            "sqlx-core": {"_rt-tokio", "_tls-rustls-ring-webpki", "json"},
             "sqlx-postgres": {"json", "time"},
             "sqlx-sqlite": {"bundled", "json", "time"},
             "sqlx-macros": {"derive"},
@@ -37,7 +39,7 @@ class GatewaySqlxDependencyContractTests(unittest.TestCase):
         self.assertEqual(set(dependencies), set(expected))
         for name, features in expected.items():
             with self.subTest(dependency=name):
-                self.assertEqual(dependencies[name]["version"], "=0.8.6")
+                self.assertEqual(dependencies[name]["version"], "=0.9.1")
                 self.assertFalse(dependencies[name]["default-features"])
                 self.assertEqual(set(dependencies[name]["features"]), features)
 
@@ -49,7 +51,10 @@ class GatewaySqlxDependencyContractTests(unittest.TestCase):
         self.assertTrue({"sqlx", "sqlx-mysql", "rsa"}.isdisjoint(names))
         for package in packages:
             if package["name"].startswith("sqlx-"):
-                self.assertEqual(package["version"], "0.8.6")
+                self.assertEqual(package["version"], "0.9.1")
+        sqlite = [package["version"] for package in packages if package["name"] == "libsqlite3-sys"]
+        self.assertEqual(len(sqlite), 1)
+        self.assertGreaterEqual(tuple(map(int, sqlite[0].split("."))), (0, 39, 0))
 
     def test_local_storage_and_delivery_entrypoints_keep_their_owner(self):
         runtime = read("src/local_runtime.rs")

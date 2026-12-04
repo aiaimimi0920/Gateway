@@ -46,10 +46,19 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
+      - name: Verify the event commit is the scanned revision
+        shell: pwsh
+        env:
+          SCANNED_SHA: ${{ needs.security.outputs.source_sha }}
+        run: |
+          if ($env:SCANNED_SHA -cne $env:GITHUB_SHA) {
+            throw "Security returned a different source revision"
+          }
+
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.security.outputs.source_sha }}
+          persist-credentials: false
           # Worker tests validate the effective-line baseline's historical commit.
           fetch-depth: 0
 
@@ -63,7 +72,7 @@ jobs:
           "TMP=$gatewayTemp" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.13"
 
@@ -71,7 +80,7 @@ jobs:
         run: python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
 
       - name: Setup Node.js
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.0"
           cache: npm
@@ -80,7 +89,9 @@ jobs:
             apps/desktop/package-lock.json
 
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@1.98.0
+        uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
+        with:
+          toolchain: "1.98.0"
 
       - name: Setup isolated Nextest runner
         uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
@@ -88,7 +99,7 @@ jobs:
           tool: cargo-nextest@0.9.140
 
       - name: Cache Rust test and release candidate builds
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: windows-candidate-v2
           cache-all-crates: true
@@ -164,7 +175,7 @@ jobs:
             -OutputDir ".\release\Gateway\packages"
 
       - name: Upload Windows candidate
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gateway-windows-x64-${{ github.sha }}
           path: release/Gateway/${{ env.GATEWAY_VERSION }}
@@ -172,7 +183,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Docker deploy bundle
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gateway-docker-deploy-${{ github.sha }}
           path: |

@@ -201,7 +201,8 @@ impl PgCoordinatorState {
             let sql = build_try_acquire_sql(chunk.len());
             let result = {
                 let conn = self.ensure_connected().await?;
-                let mut query = sqlx::query_scalar::<_, Option<i64>>(&sql);
+                // Only generated placeholder indices enter the SQL; each key is bound.
+                let mut query = sqlx::query_scalar::<_, Option<i64>>(sqlx::AssertSqlSafe(sql));
                 for &key in chunk {
                     query = query.bind(key);
                 }

@@ -15,8 +15,10 @@ rotate, enable/disable, revoke and delete operations from `local/state/runtime.s
 management authorization boundary is unchanged. Issued tokens work with Bearer
 and X-API-Key authentication, including `/v1/models` and inference requests.
 
-Tokens contain cryptographically random material independent of the process's
-environment API-key secret. Authentication persists SHA-256 token digests. A separate
+Gateway-generated tokens contain 244 random bits independent of the process's
+environment API-key secret. Their authentication index remains a SHA-256 digest.
+New imports can have unknown entropy, so their index uses domain-separated
+HMAC-SHA256 with the data root's seal key. A separate
 AES-256-GCM sealed copy supports the management-only POST `access/keys/{id}/secret`
 endpoint; its response is `no-store`. Catalog and update responses never reveal it.
 The copy operation follows the console authentication and remote-access policy and
@@ -26,7 +28,12 @@ This protects a database-only disclosure, not compromise of the entire data dire
 Hash-only keys from older versions remain valid and become copyable after a verified
 client use, without rotation. Until then, copying reports that no secret has been saved;
 the operator may explicitly rotate instead. Missing/corrupt seal material fails closed
-for copy/issuance, never silently re-keys existing secrets or disables hash authentication.
+for copy/issuance and for authentication of newly imported keys. It neither silently
+re-keys existing secrets nor disables legacy SHA-256 authentication. Earlier imports
+retain their original index; rotate those tokens if their entropy is uncertain.
+The SQLite schema is unchanged, but readers predating the keyed index cannot
+authenticate imports made after this change. Preserve the matching seal during
+restore, and use a pre-upgrade backup if rolling back the reader and its data together.
 Restarting or upgrading preserves issued keys. Rotation atomically revokes the
 old key and issues a replacement retaining identity, expiry and restrictions.
 Revocation prevents subsequent authorization; already dispatched requests may finish.

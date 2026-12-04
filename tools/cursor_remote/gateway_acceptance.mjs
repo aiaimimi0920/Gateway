@@ -1,5 +1,17 @@
 // A scoped Local Key may test one remote account in a shared Gateway without
 // altering unrelated model routes. The reserved model never uses generic routing.
+import { createHash } from "node:crypto";
+
+export function auditReceipt(row) {
+  const { id, endpointKind, status, providerAccountId, upstreamStatus, responseId,
+    createdAt, completedAt, routeTrace } = row;
+  return { id, endpointKind, status, providerAccountId, upstreamStatus, createdAt, completedAt,
+    responseIdSha256: typeof responseId === "string" ? createHash("sha256").update(responseId).digest("hex") : null,
+    routeTrace: Object.fromEntries(["routeRevision", "routeAttemptCount", "realCredentialRef",
+      "selectedPipelineMode", "errorCode", "fallbackEligible", "cursorRemoteDeliveryUnknown"]
+      .filter((key) => routeTrace?.[key] !== undefined).map((key) => [key, routeTrace[key]])) };
+}
+
 export function safeCursorErrorCode(value) {
   return typeof value === "string" && /^cursor_(?:remote|acp)_[a-z][a-z0-9_]{0,95}$/.test(value)
     ? value : null;
@@ -21,7 +33,11 @@ export function exactRoute(value, provider, credential) {
       (accounts[0].supported_models?.length ?? 0)) {
     throw new Error("exact_private_account_required");
   }
-  return { revision: value.revision.id, provider, credential, enabled: true };
+  const revision = value.revision?.id;
+  if (typeof revision !== "string" || !/^r[1-9]\d{0,19}-[0-9a-f]{12}$/.test(revision)) {
+    throw new Error("route_revision_invalid");
+  }
+  return { revision, provider, credential, enabled: true };
 }
 
 // A successful snapshot may omit fallbackEligible (it describes failures).

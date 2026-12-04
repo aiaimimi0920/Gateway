@@ -32,7 +32,7 @@ it("places functional operations search/sort in the shell without submitting ser
   expect(screen.getByText("已加载记录：1 / 2")).toBeVisible();
   await user.clear(search);
   await user.type(search, "nothing-matches");
-  expect(screen.getByRole("status")).toHaveTextContent("没有匹配的请求");
+  expect(requestsTable.getByRole("status")).toHaveTextContent("没有匹配的请求");
   await user.click(screen.getByRole("button", { name: "重置" }));
   expect(screen.getByText("已加载记录：2 / 2")).toBeVisible();
   expect(search).toHaveValue("");

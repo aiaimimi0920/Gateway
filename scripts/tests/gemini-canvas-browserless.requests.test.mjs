@@ -6,6 +6,33 @@ const app = await importTestableProbe();
 const apiUrl = "https://generativelanguage.googleapis.com/v1/models/text:generateContent";
 const body = { contents: [{ parts: [{ text: "fixture" }] }] };
 
+test("Browserless rejects unapproved targets before starting a credential-bearing request", async () => {
+  const url = "https://not-approved.invalid/";
+  const h = requestHarness(app);
+  for (const [name, args] of [
+    ["sendExactMinimalApiKeyOnlyJson", [url, body]],
+    ["sendJsonWithAuthAttempts", [url, body]],
+    ["sendGetBytesWithAuthAttempts", [url]],
+    ["sendGetJsonWithAuthAttempts", [url]],
+    ["sendFormRequest", [url, "x=1"]],
+    ["sendJsonWithCustomAttempts", [[{ requestUrl: url, requestBody: body }]]],
+  ]) {
+    await assert.rejects(h.send[name](h.context, "unapproved", ...args, 1000), /approved Google HTTPS endpoint/);
+  }
+  assert.deepEqual(h.calls, []);
+});
+
+test("Browserless Google user-content download cannot read or rotate the account session", async () => {
+  const h = requestHarness(app, { responses: [fixtureResponse({ setCookie: ["SAPISID=fixture-media"] })] });
+  const publicMedia = "https://lh3.googleusercontent.com/fixture";
+  const result = await h.send.sendGetBytesWithAuthAttempts(h.context, "media", publicMedia, 1000);
+  assert.equal(result.ok, true);
+  assert.equal(h.requests[0].url, publicMedia);
+  assert.deepEqual({ ...h.requests[0].headers }, { accept: "*/*" });
+  assert.equal(h.requests[0].redirect, "manual");
+  assert.equal(h.context.session, h.initialSession);
+});
+
 test("Browserless exact request keeps minimal headers, body identity and no session rotation", async () => {
   const h = requestHarness(app, { responses: [fixtureResponse({ setCookie: ["SAPISID=rotated"] })] });
   const result = await h.send.sendExactMinimalApiKeyOnlyJson(h.context, "exact", apiUrl, body, 1234);
@@ -13,7 +40,7 @@ test("Browserless exact request keeps minimal headers, body identity and no sess
   assert.equal(h.requests[0].body, JSON.stringify(body));
   assert.equal(h.requests[0].headers, result.request.headers);
   assert.equal(h.requests[0].method, "POST");
-  assert.equal(h.requests[0].redirect, "follow");
+  assert.equal(h.requests[0].redirect, "manual");
   assert.equal(h.requests[0].signal, h.signals[0]);
   assert.equal(h.signals[0].ms, 1234);
   assert.equal(new URL(h.requests[0].url).searchParams.get("key"), "fixture-api-key");
@@ -94,6 +121,17 @@ test("Browserless custom attempts handle no candidates and return early on succe
   assert.equal(success.ok, true);
   assert.equal(h.requests.length, 1);
   assert.equal(success.request.apiKeyPlacement, "none");
+});
+
+test("Browserless custom attempt honors an explicit key opt-out", async () => {
+  const h = requestHarness(app);
+  const result = await h.send.sendJsonWithCustomAttempts(h.context, "custom", [{
+    label: "signed-only", requestUrl: apiUrl, requestBody: body, includeSignedHeaders: true, includeApiKey: false,
+  }], 1000);
+  assert.equal(result.ok, true);
+  assert.equal(result.request.apiKeyPlacement, "none");
+  assert.equal(h.requests[0].redirect, "manual");
+  assert.equal(h.requests[0].headers["x-goog-api-key"], undefined);
 });
 
 test("Browserless form retry replaces XSRF once after cookie rotation and preserves trailing delimiter", async () => {
