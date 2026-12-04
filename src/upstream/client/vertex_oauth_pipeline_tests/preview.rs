@@ -90,10 +90,11 @@ async fn vertex_oauth_preview_caller_drop_closes_partial_source_and_refunds() {
                 let server=wire::Server::stream(200,raw,true).await;let fixture=Box::pin(Fixture::new(&server)).await;
                 wire::within(&server.origin,async {
                     let mut req=public_wire::request_body(endpoint,stream);option(&mut req,json!(true));
-                    let mut call=Box::pin(fixture.open(endpoint,req));assert!(tokio::time::timeout(Duration::from_millis(200),call.as_mut()).await.is_err());
+                    let mut call=Box::pin(fixture.open(endpoint,req));
+                    server.wait_until_held(call.as_mut()).await;
                     assert_wire(&server,1);assert_eq!(fixture.remaining().await,1);drop(call);
                     assert_eq!(fixture.audit().await.status,"cancelled");assert_eq!(fixture.remaining().await,2);
-                    tokio::time::timeout(Duration::from_secs(3),async {while server.closed()==0 {tokio::task::yield_now().await;}}).await.unwrap();
+                    server.wait_until_closed().await;
                     assert_eq!(server.calls.lock().unwrap().len(),1);
                 }).await;fixture.finish().await;server.stop().await;
             }

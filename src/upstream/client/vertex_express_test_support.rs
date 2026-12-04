@@ -10,11 +10,12 @@ use axum::{
 use serde_json::Value;
 use std::{
     collections::VecDeque,
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
-    },
+    future::Future,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
+use tokio::sync::Notify;
 tokio::task_local! {static ORIGIN:String;}
 type Calls = Arc<Mutex<Vec<(String, HeaderMap, Value)>>>;
 pub(crate) async fn within<T>(origin: &str, future: impl std::future::Future<Output = T>) -> T {
@@ -57,12 +58,14 @@ struct Reply {
     calls: Calls,
     authority: String,
     hold: bool,
-    closed: Arc<AtomicUsize>,
+    held: Arc<Notify>,
+    closed: Arc<Notify>,
 }
 pub(crate) struct Server {
     pub origin: String,
     pub calls: Calls,
-    closed: Arc<AtomicUsize>,
+    held: Arc<Notify>,
+    closed: Arc<Notify>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 impl Server {
@@ -81,7 +84,8 @@ impl Server {
         let authority = listener.local_addr().unwrap().to_string();
         let origin = format!("http://{authority}");
         let calls = Arc::new(Mutex::new(Vec::new()));
-        let closed = Arc::new(AtomicUsize::new(0));
+        let held = Arc::new(Notify::new());
+        let closed = Arc::new(Notify::new());
         let app = Router::new().fallback(handler).with_state(Reply {
             status,
             bodies: Arc::new(Mutex::new(bodies.into())),
@@ -89,12 +93,14 @@ impl Server {
             calls: calls.clone(),
             authority,
             hold,
+            held: held.clone(),
             closed: closed.clone(),
         });
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         Self {
             origin,
             calls,
+            held,
             closed,
             task: Some(task),
         }
@@ -109,8 +115,23 @@ impl Server {
             .build()
             .unwrap()
     }
-    pub fn closed(&self) -> usize {
-        self.closed.load(Ordering::SeqCst)
+    pub async fn wait_until_held(&self, mut call: Pin<&mut impl Future>) {
+        tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::select! {
+                biased;
+                _ = call.as_mut() => panic!("Gateway returned before the held upstream reached EOF"),
+                _ = self.held.notified() => {}
+            }
+        })
+        .await
+        .expect("Loopback response never handed off its partial stream");
+        assert!(futures::poll!(call).is_pending());
+    }
+
+    pub async fn wait_until_closed(&self) {
+        tokio::time::timeout(Duration::from_secs(3), self.closed.notified())
+            .await
+            .expect("Gateway cancellation did not close the upstream stream");
     }
     pub async fn stop(mut self) {
         let task = self.task.take().unwrap();
@@ -155,12 +176,22 @@ async fn handler(State(reply): State<Reply>, request: Request<Body>) -> Response
         .map(bytes::Bytes::copy_from_slice)
         .collect::<Vec<_>>();
     let body = Body::from_stream(futures::stream::unfold(
-        (chunks.into_iter(), CloseProbe(reply.closed), reply.hold),
+        (
+            chunks.into_iter(),
+            CloseProbe(reply.closed),
+            reply.hold.then_some(reply.held),
+        ),
         |(mut chunks, probe, hold)| async move {
             match chunks.next() {
                 Some(bytes) => Some((Ok::<_, std::io::Error>(bytes), (chunks, probe, hold))),
-                None if hold => std::future::pending().await,
-                None => None,
+                None => match hold {
+                    // Tests cancel only after the transport has polled all partial bytes.
+                    Some(held) => {
+                        held.notify_one();
+                        std::future::pending().await
+                    }
+                    None => None,
+                },
             }
         },
     ));
@@ -178,9 +209,9 @@ async fn handler(State(reply): State<Reply>, request: Request<Body>) -> Response
         .unwrap()
 }
 
-struct CloseProbe(Arc<AtomicUsize>);
+struct CloseProbe(Arc<Notify>);
 impl Drop for CloseProbe {
     fn drop(&mut self) {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.notify_one();
     }
 }
