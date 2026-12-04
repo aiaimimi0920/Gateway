@@ -53,6 +53,8 @@ jobs:
       # Feature-coverage binaries are not release/debug artifacts; keep caches and links small.
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
+      # Match the local test runner for debug in-process relay futures.
+      RUST_MIN_STACK: "8388608"
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -131,6 +133,7 @@ jobs:
       CARGO_BUILD_JOBS: "4"
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       GATEWAY_PREBUILT_WEB_UI: "1"
+      RUST_MIN_STACK: "8388608"
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -308,6 +311,7 @@ jobs:
       CARGO_BUILD_JOBS: "4"
       RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
       GATEWAY_PREBUILT_WEB_UI: "1"
+      RUST_MIN_STACK: "8388608"
     steps:
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
