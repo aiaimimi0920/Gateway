@@ -391,6 +391,12 @@ jobs:
             patchelf \
             pkg-config
 
+      - name: Isolate system OpenSSL from BoringSSL
+        if: steps.tier.outputs.tier != 'skip'
+        run: |
+          sh tools/with-linux-openssl-link.sh "$RUNNER_TEMP/gateway-openssl-link" --github-env
+          python -m unittest discover -s tests/python -p test_gateway_docker_dependency_contract.py
+
       - name: Install browser worker dependencies
         if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix scripts --no-audit --no-fund
