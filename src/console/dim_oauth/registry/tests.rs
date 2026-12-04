@@ -8,21 +8,28 @@ use axum::{routing::get, Json, Router};
 use serde_json::json;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio::io::AsyncWriteExt;
+use tokio::{sync::Notify, time::Instant};
 #[path = "../../../../tests/console_contract_support/mod.rs"]
 mod support;
 
 struct Peer {
     origin: String,
     hits: Arc<AtomicUsize>,
+    arrived: Arc<Notify>,
     task: Option<tokio::task::JoinHandle<()>>,
 }
 impl Peer {
     async fn new(stall: bool) -> Self {
         let hits = Arc::new(AtomicUsize::new(0));
+        let arrived = Arc::new(Notify::new());
         let capture = hits.clone();
+        let notify = arrived.clone();
         let app = Router::new().route("/.well-known/openid-configuration",get(move || {
-            let hits = capture.clone(); async move {
+            let hits = capture.clone();
+            let arrived = notify.clone();
+            async move {
                 hits.fetch_add(1,Ordering::SeqCst);
+                arrived.notify_one();
                 if stall { std::future::pending::<()>().await; }
                 Json(json!({"issuer":"https://dimagent.cn","authorization_endpoint":"https://dimagent.cn/oauth/authorize",
                     "token_endpoint":"https://dimagent.cn/oauth/token","userinfo_endpoint":"https://dimagent.cn/oauth/userinfo",
@@ -36,7 +43,12 @@ impl Peer {
         let task = Some(tokio::spawn(async move {
             axum::serve(listener, app).await.unwrap();
         }));
-        Self { origin, hits, task }
+        Self {
+            origin,
+            hits,
+            arrived,
+            task,
+        }
     }
     async fn stop(mut self) {
         let task = self.task.take().unwrap();
@@ -44,13 +56,9 @@ impl Peer {
         assert!(task.await.unwrap_err().is_cancelled());
     }
     async fn wait_hits(&self, count: usize) {
-        tokio::time::timeout(Duration::from_secs(4), async {
-            while self.hits.load(Ordering::SeqCst) < count {
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .unwrap();
+        while self.hits.load(Ordering::SeqCst) < count {
+            self.arrived.notified().await;
+        }
     }
 }
 impl Drop for Peer {
@@ -106,7 +114,8 @@ async fn dim_oauth_management_discovery_is_bounded_and_shutdown_joins_and_releas
     let peer = Peer::new(true).await;
     let mut tasks = JoinSet::new();
     let mut ports = Vec::new();
-    for _ in 0..16 {
+    let admission_deadline = Instant::now() + Duration::from_secs(10);
+    for count in 1..=16 {
         let (port, redirect) = redirect();
         ports.push(port);
         let state = state.clone();
@@ -118,8 +127,19 @@ async fn dim_oauth_management_discovery_is_bounded_and_shutdown_joins_and_releas
             )
             .await
         });
+        // Discovery starts only after the fixed callback port is bound. Wait for
+        // that handoff before allocating another port; all discoveries stay in flight.
+        tokio::select! {
+            result = tasks.join_next() => {
+                let result = result.expect("discovery task exists").expect("discovery task did not panic");
+                let error = result.err().expect("the discovery peer never sends metadata");
+                panic!("discovery exited before capacity was reached: {:?}", error.code);
+            }
+            result = tokio::time::timeout_at(admission_deadline, peer.wait_hits(count)) => {
+                assert!(result.is_ok(), "discovery request {count} did not reach the peer");
+            }
+        }
     }
-    peer.wait_hits(16).await;
     let (_, uri) = redirect();
     let error = origin(
         peer.origin.clone(),
