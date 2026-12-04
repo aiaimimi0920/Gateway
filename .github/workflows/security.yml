@@ -27,9 +27,9 @@ on:
       source_sha:
         description: Immutable commit checked by every security job
         value: ${{ jobs.policy.outputs.source_sha }}
-      findings_free:
-        description: True only when both validated scanners found no issues
-        value: ${{ jobs.dependencies.outputs.findings_free == 'true' && jobs.secrets.outputs.findings_free == 'true' }}
+      release_ready:
+        description: True only when both validated reports have zero unreviewed findings
+        value: ${{ jobs.dependencies.outputs.release_ready == 'true' && jobs.secrets.outputs.release_ready == 'true' }}
 
 concurrency:
   group: gateway-security-${{ github.workflow }}-${{ github.event.pull_request.number || inputs.ref || github.ref }}
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "22.22.0"
-      - run: node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs scripts/tests/security-report.test.mjs scripts/tests/development-quality.test.mjs
+      - run: node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs scripts/tests/security-release-triage.test.mjs scripts/tests/security-report.test.mjs scripts/tests/development-quality.test.mjs
 
   dependencies:
     name: Scan all committed dependency locks
@@ -84,7 +84,7 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      findings_free: ${{ steps.scan.outputs.findings_free }}
+      release_ready: ${{ steps.scan.outputs.release_ready }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -116,7 +116,7 @@ jobs:
           path: ${{ runner.temp }}/gateway-gitleaks
           if-no-files-found: error
       - name: Enforce findings for release callers
-        if: inputs.enforce_findings && steps.scan.outputs.findings_free != 'true'
+        if: inputs.enforce_findings && steps.scan.outputs.release_ready != 'true'
         run: |
-          echo "Release blocked by validated secret findings; see redacted report."
+          echo "Release blocked by unreviewed secret findings; see redacted report."
           exit 1

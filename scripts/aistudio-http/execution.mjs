@@ -12,6 +12,9 @@ export async function runHttpRequest(input, dependencies = {}) {
   const bundle = validateBundle(input.cookies), request = buildWire(input.body, input.model);
   const encoder = audioFormat(input.outputFormat);
   const executable = dependencies.makeProof ? undefined : helperPath();
+  const waaKey = dependencies.waaKey ?? process.env.GATEWAY_AISTUDIO_WAA_API_KEY;
+  if (!waaKey) throw new Error("aistudio_http_waa_api_key_missing");
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(waaKey)) throw new Error("aistudio_http_waa_api_key_invalid");
   const send = dependencies.send ?? createTransport(input.timeoutMs);
   const makeProof = dependencies.makeProof ?? (value => nativeProof(value, executable));
   const page = await send("bootstrap", `${ORIGIN}/prompts/new_chat`, { headers: { "User-Agent": USER_AGENT,
@@ -25,7 +28,7 @@ export async function runHttpRequest(input, dependencies = {}) {
   if (!Array.isArray(models) || !models.some(row => row?.[0] === request.wire[0])) throw new Error("aistudio_http_model_unavailable");
   await send("preferences", `${RPC}GetUserPreferences`, { method: "POST", headers, body: "[]" });
   // Inline bytes work without Drive OAuth consent. Never upload persistent user files as a fallback.
-  const prepared = await prepareProof(send, bundle, page, key, visit, request.binding, input.model);
+  const prepared = await prepareProof(send, bundle, page, key, waaKey, visit, request.binding, input.model);
   request.wire[4] = await makeProof(prepared.input);
   if (typeof request.wire[4] !== "string" || !request.wire[4].startsWith("!")) throw new Error("aistudio_http_waa_failed");
   const result = await send("generate", `${RPC}GenerateContent`, { method: "POST",

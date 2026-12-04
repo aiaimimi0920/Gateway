@@ -377,17 +377,9 @@ fn gemini_canvas_direct_http_api_key_transports_prefer_header_for_googleapis() {
 }
 
 #[test]
-fn gemini_canvas_public_page_api_key_fallbacks_keep_candidate_contract() {
-    assert_eq!(GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS.len(), 6);
-    assert!(GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS
-        .iter()
-        .all(|candidate| candidate.starts_with("AIza")));
-}
-
-#[test]
 fn redact_gemini_canvas_api_key_for_logs_omits_secret_body() {
     assert_eq!(
-        redact_gemini_canvas_api_key_for_logs("REMOVED_HISTORICAL_GCP_KEY"),
+        redact_gemini_canvas_api_key_for_logs("fixture-key-not-for-network-use"),
         "<redacted>"
     );
 }

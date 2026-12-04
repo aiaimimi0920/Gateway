@@ -13,11 +13,11 @@ const callers = [
   ["docker.yml", "docker"],
 ];
 const windowsBuildGuard = "${{ needs.security.result == 'success' && " +
-  "needs.security.outputs.findings_free == 'true' && " +
+  "needs.security.outputs.release_ready == 'true' && " +
   "((github.event_name == 'push' && github.ref == 'refs/heads/main') || " +
   "(github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false')) }}";
 const dockerBuildGuard = "${{ needs.security.result == 'success' && " +
-  "(github.event_name == 'pull_request' || needs.security.outputs.findings_free == 'true') }}";
+  "(github.event_name == 'pull_request' || needs.security.outputs.release_ready == 'true') }}";
 
 function job(source, name) {
   const marker = `  ${name}:\n`;
@@ -95,7 +95,7 @@ for (const [filename, publisher] of callers) {
       assert.equal(build.match(/^    if: (.+)$/m)?.[1], dockerBuildGuard);
     } else {
       assert.ok(gate.includes("enforce_findings: true"));
-      assert.match(build, /^    if: \$\{\{ needs\.security\.result == 'success' && needs\.security\.outputs\.findings_free == 'true' \}\}$/m);
+      assert.match(build, /^    if: \$\{\{ needs\.security\.result == 'success' && needs\.security\.outputs\.release_ready == 'true' \}\}$/m);
       assert.match(build, /SCANNED_SHA: \$\{\{ needs\.security\.outputs\.source_sha \}\}/);
       assert.match(build, /\$env:SCANNED_SHA -cne \$env:GITHUB_SHA/);
       assert.match(build, /- name: Checkout release event\n\s+uses: actions\/checkout@[a-f0-9]{40}[^\n]*\n\s+with:\n\s+persist-credentials: false/);
@@ -122,7 +122,7 @@ test("Windows guard rejects bypasses and weakened input checks", () => {
   for (const unsafe of [
     build.replace("needs.security.result == 'success' &&", "always() &&"),
     build.replace("needs.security.result == 'success' &&", ""),
-    build.replace("needs.security.outputs.findings_free == 'true' &&", ""),
+    build.replace("needs.security.outputs.release_ready == 'true' &&", ""),
     build.replace("github.event_name == 'push'", "github.event_name == 'pull_request'"),
     build.replace(" && github.ref == 'refs/heads/main'", ""),
     build.replace("toJSON(inputs.scan_only) == 'false'", "inputs.scan_only == false"),
@@ -139,15 +139,15 @@ test("Windows build guard permits only successful main pushes or explicit build 
     .trim().slice(3, -2).trim().replace(/==/g, "===");
   const evaluate = new Function("needs", "github", "inputs", "toJSON", `return (${expression});`);
   for (const result of ["success", "failure", "cancelled", "skipped", ""]) {
-    for (const findings_free of ["true", "false", "", null, undefined]) {
+    for (const release_ready of ["true", "false", "", null, undefined]) {
       for (const event_name of ["pull_request", "pull_request_target", "push", "workflow_dispatch", "schedule"]) {
         for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/tags/V1.2.3", "refs/pull/19/merge"]) {
           for (const scan_only of [true, false, undefined, null, "false", "true", "", 0, 1]) {
-            const expected = result === "success" && findings_free === "true" &&
+            const expected = result === "success" && release_ready === "true" &&
               ((event_name === "push" && ref === "refs/heads/main") ||
                (event_name === "workflow_dispatch" && scan_only === false));
             const inputs = scan_only === undefined ? {} : { scan_only };
-            assert.equal(evaluate({ security: { result, outputs: { findings_free } } }, { event_name, ref }, inputs,
+            assert.equal(evaluate({ security: { result, outputs: { release_ready } } }, { event_name, ref }, inputs,
               (value) => JSON.stringify(value === undefined ? "" : value)), expected,
             JSON.stringify({ result, event_name, ref, inputs }));
           }
@@ -250,7 +250,7 @@ test("Docker contract rejects missing audits, release bypasses and advisory publ
     workflow.replace('run: node scripts/npm-audit.mjs "$NPM_AUDIT_MODE" apps/desktop ', "run: echo "),
     workflow.replace("GATEWAY_AUDIT_MODE=strict", "GATEWAY_AUDIT_MODE=advisory"),
     workflow.replace("needs.security.result == 'success' && ", ""),
-    workflow.replace(" || needs.security.outputs.findings_free == 'true'", " || true"),
+    workflow.replace(" || needs.security.outputs.release_ready == 'true'", " || true"),
     workflow.replace("enforce_findings: ${{ github.event_name != 'pull_request' }}", "enforce_findings: false"),
     workflow.replace("if: env.PUBLISH_IMAGE == 'true'", "if: always()"),
   ]) assert.throws(() => assertDockerPolicy(changed));
@@ -262,9 +262,9 @@ test("Docker findings permit PR verification only; publishing events require a c
   const evaluate = new Function("needs", "github", `return (${actual.slice(3, -2).replace(/==/g, "===")});`);
   for (const result of ["success", "failure", "cancelled", "skipped", ""]) {
     for (const event_name of ["pull_request", "pull_request_target", "push", "workflow_dispatch", "schedule"]) {
-      for (const findings_free of ["true", "false", "", null, undefined]) {
-        assert.equal(evaluate({ security: { result, outputs: { findings_free } } }, { event_name }),
-          result === "success" && (event_name === "pull_request" || findings_free === "true"));
+      for (const release_ready of ["true", "false", "", null, undefined]) {
+        assert.equal(evaluate({ security: { result, outputs: { release_ready } } }, { event_name }),
+          result === "success" && (event_name === "pull_request" || release_ready === "true"));
       }
     }
   }

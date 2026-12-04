@@ -149,7 +149,7 @@ use crate::upstream::gemini_canvas_direct_http_helpers::{
     resolve_gemini_canvas_direct_http_preflight_source_path,
     resolve_gemini_canvas_direct_http_referer,
     resolve_gemini_canvas_direct_http_stream_generate_model_header,
-    send_gemini_canvas_direct_http_json_with_options, GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS,
+    send_gemini_canvas_direct_http_json_with_options,
 };
 use crate::upstream::gemini_canvas_error_helpers::{
     classify_gemini_canvas_pure_http_error, gemini_canvas_body_indicates_context_busy,

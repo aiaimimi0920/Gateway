@@ -48,12 +48,6 @@ impl UpstreamClient {
             }
             api_key_candidates.push(harvested);
         }
-        if api_key_candidates.is_empty() {
-            api_key_candidates = GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS
-                .iter()
-                .map(|candidate| (*candidate).to_string())
-                .collect();
-        }
         enum GeminiCanvasDirectHttpImageAttemptKind {
             GenerateContent,
             ImagenPredict,

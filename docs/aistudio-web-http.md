@@ -117,6 +117,8 @@ data URI part。兼容 `inline_data` 等 snake_case 别名。不解析远程 URL
 - Live 实时双向会话尚未接入；当前 Playground 模型目录未发现 embeddings 模型，
   不借用 Build 或官方 API 来冒充 Playground 支持。未实现的原生 schema／函数等控制仍明确拒绝。
 - 显式 fixture 合同保留；fixture 通过不作为真实上游证据。
+- HTTP worker 从进程环境 `GATEWAY_AISTUDIO_WAA_API_KEY` 读取部署方获准使用的 WAA key，
+  不再内置旧网页值，也不复用 AI Studio RPC key。缺失或格式无效时，在发出网络请求前报错。
 - 正常管理 UI 的 AI Studio 专用导入已接线并有合成回归；真实交互尚未完成整体验收。手测包可通过构建宿主的
   `GATEWAY_AISTUDIO_RUNTIME_DIR` 显式选择已校验的 proof runtime；打包验证当前 Go 源码摘要、
   固定上游版本、许可清单与逐文件哈希，所有文件纳入总包 manifest／checksums。

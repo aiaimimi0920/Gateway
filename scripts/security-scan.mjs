@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { validateGitleaks, validateOsv } from "./security-report.mjs";
+import { reviewedDependencyCount, reviewedSecretCount } from "./security-release-triage.mjs";
 
 export const lockfiles = ["Cargo.lock", "apps/desktop/src-tauri/Cargo.lock",
   "crates/gateway-local-data/Cargo.lock", "crates/gateway-copilot-runtime/Cargo.lock", "crates/cpa-claude-profile/Cargo.lock",
@@ -26,13 +27,15 @@ function scannerCommand(binary, args, root, invoke) {
   return result;
 }
 
-export function summary(name, count, directory) {
-  const report = { tool: name, findings: count, findings_free: count === 0 };
+export function summary(name, count, directory, reviewed) {
+  assert.ok(Number.isSafeInteger(reviewed) && reviewed >= 0 && reviewed <= count);
+  const report = { tool: name, findings: count, findings_free: count === 0,
+    reviewed_findings: reviewed, blocking_findings: count - reviewed, release_ready: count === reviewed };
   writeFileSync(path.join(directory, "status.json"), `${JSON.stringify(report, null, 2)}\n`);
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `findings_free=${count === 0}\n`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `release_ready=${report.release_ready}\n`);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY,
-    `### ${name}\n\nValidated report: **${count} finding occurrences**. ` +
-    "Development findings are advisory; release callers remain strict. " +
+    `### ${name}\n\nValidated report: **${count} finding occurrences**, ` +
+    `${reviewed} reviewed and ${report.blocking_findings} blocking for release. ` +
     "See the complete uploaded report and repository security alerts.\n\n");
 }
 
@@ -44,7 +47,7 @@ export function scan(kind, binary, directory, root = process.cwd(), invoke) {
   }
   mkdirSync(directory, { recursive: false });
   const sarifPath = path.join(directory, "results.sarif");
-  let count;
+  let count, reviewed;
   if (kind === "osv") {
     const jsonPath = path.join(directory, "results.json");
     const args = ["scan", "source", "--verbosity=error", "--all-packages", "--all-vulns", "--no-call-analysis=go",
@@ -55,15 +58,17 @@ export function scan(kind, binary, directory, root = process.cwd(), invoke) {
     const sarifRun = scannerCommand(binary, [...args, "--format=sarif", `--output-file=${sarifPath}`], root, invoke);
     count = validateOsv(report, JSON.parse(readFileSync(sarifPath, "utf8")),
       jsonRun.status, sarifRun.status, lockfiles, root);
+    reviewed = reviewedDependencyCount(report, root);
   } else {
     const result = scannerCommand(binary, ["git", "--redact=100", "--no-banner", "--exit-code=2",
       "--log-level=error", "--report-format=sarif", `--report-path=${sarifPath}`,
       `--log-opts=${gitleaksRevision ?? "HEAD"}`], root, invoke);
     const report = JSON.parse(readFileSync(sarifPath, "utf8"));
     count = validateGitleaks(report, result.status);
+    reviewed = reviewedSecretCount(report);
     writeFileSync(sarifPath, `${JSON.stringify(report, null, 2)}\n`);
   }
-  summary(kind, count, directory);
+  summary(kind, count, directory, reviewed);
   return count;
 }
 

@@ -21,7 +21,7 @@ test("OSV covers every committed Cargo, npm and Go dependency pin with validated
   assert.ok(covered.includes("tools/aistudio-proof/go.mod"));
   assert.match(runner, /"--all-vulns", "--no-call-analysis=go"/);
   assert.ok(security.includes("uses: ./.github/workflows/osv-scan.yml"));
-  assert.match(osv, /if: inputs.enforce_findings && steps.scan.outputs.findings_free != 'true'/);
+  assert.match(osv, /if: inputs.enforce_findings && steps.scan.outputs.release_ready != 'true'/);
   assert.match(osv, /wait-for-processing: true/);
   assert.doesNotMatch(osv, /continue-on-error|if: always|if:.*cancelled/);
   assert.doesNotMatch(security, /continue-on-error: true|allow-no-lockfiles|--offline/);
@@ -30,6 +30,7 @@ test("OSV covers every committed Cargo, npm and Go dependency pin with validated
 test("OSV executes scanner code from the workflow revision and only standalone Security publishes SARIF", () => {
   assert.match(osv, /ref: \$\{\{ inputs\.ref \}\}\n\s+path: scan-target/);
   assert.match(osv, /ref: \$\{\{ github\.workflow_sha \}\}\n\s+path: scanner-code/);
+  assert.match(osv, /scripts\/security-release-triage\.mjs\n\s+scripts\/security-reviewed-history\.json/);
   assert.match(osv, /working-directory: scan-target\n\s+run: node \.\.\/scanner-code\/scripts\/security-scan\.mjs osv /);
   assert.ok(osv.includes(
     "PUBLISH_SARIF: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/security.yml@', github.repository)) && inputs.ref == github.sha && !inputs.enforce_findings }}",
@@ -113,6 +114,7 @@ test("secret scanning remains redacted and read-only", () => {
   assert.match(secrets, /gitleaks_8\.24\.3_linux_x64\.tar\.gz/);
   assert.match(secrets, /sha256sum --check --strict/);
   assert.match(runner, /"--redact=100"/);
+  assert.match(secrets, /if: inputs.enforce_findings && steps.scan.outputs.release_ready != 'true'/);
   assert.doesNotMatch(secrets, /GITHUB_TOKEN|ENABLE_COMMENTS/);
 });
 

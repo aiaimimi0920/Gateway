@@ -30,7 +30,7 @@ before rebasing; it cannot silently assume a secret remained unchanged.
 Publication callers supply the event commit. The policy job exports it as
 `source_sha`; OSV reads locks at that commit, and Gitleaks scans its history
 without loading the scanner script from the scanned revision. Publication
-requires a successful reusable workflow with `findings_free == 'true'`.
+requires a successful reusable workflow with `release_ready == 'true'`.
 Windows candidate and tagged release builds verify that the scanned commit
 equals the event commit before checkout.
 
@@ -49,7 +49,13 @@ Caller security jobs grant only `actions: read`, `contents: read`, `pull-request
 | Mode | Where Used | Behavior |
 | --- | --- | --- |
 | **Advisory reporting** | Standalone dev security runs, `build-windows.yml` PRs / `scan_only: true` dispatches, and `docker.yml` PR image/stack verification | Runs complete OSV, Gitleaks, and `npm audit` checks, validates report schemas, and uploads redacted SARIF/JSON artifacts; valid vulnerability findings are reported without failing functional PR CI, whereas scanner execution/parse/upload errors still fail the job |
-| **Strict enforcement** | `main` pushes (`scan_only: false`), `docker.yml` non-PR builds/publishes, and `release-tag.yml` (`Vx.y.z`) | Requires complete validated reports **and** `findings_free == 'true'` before any candidate upload, GHCR push, or GitHub Release publication |
+| **Strict enforcement** | `main` pushes, explicit Windows build dispatches, `docker.yml` non-PR builds/publishes, and `release-tag.yml` (`Vx.y.z`) | Requires complete validated reports and `release_ready == 'true'` (zero unreviewed findings) before any candidate upload, GHCR push, or GitHub Release publication |
+
+Review decisions affect release gating only. The original totals, including
+reviewed findings, stay in the artifacts and standalone OSV SARIF.
+`status.json` distinguishes `findings_free`, `reviewed_findings`,
+`blocking_findings`, and `release_ready`; a scanner or report validation error
+still blocks release. Do not ignore a whole scanner rule, file or directory.
 
 **Scanner integrity rules**:
 - **OSV Scanner (`2.5.1`, SHA-256 verified)**: Scans committed Cargo and npm locks and the AI Studio proof's `go.mod`. It checks all Go module findings without requiring the native proof toolchain, and validates that its JSON and SARIF reports agree. `crates/gateway-sqlx/Cargo.toml` is an internal path dependency covered by the root lock.
@@ -59,19 +65,26 @@ Caller security jobs grant only `actions: read`, `contents: read`, `pull-request
   strict gates on findings. They do not upload duplicate Code Scanning analyses:
   GitHub otherwise labels an expected release refusal as a scanner error.
 - **Gitleaks (`8.24.3`, SHA-256 verified)**: Uses `--exit-code=2` for findings vs `1` for scanner errors; uploaded SARIF retains rule, commit, and file location while redacting secret snippets and author metadata.
+- **Historical reviewed matches**: `scripts/security-reviewed-history.json`
+  records each disposition by full commit, exact file, rule, line and finding
+  count. Only proven synthetic or public data and owner-confirmed invalid values
+  belong here. New commits or different matches still block release.
 - **Desktop GTK**: Tauri 2.13 resolves GTK bindings to the newer `glib` line and removes `proc-macro-error` from the desktop lock. Keep these dependencies under the same complete, unsuppressed scan.
 - **Desktop `chrono` (`RUSTSEC-2026-0543`)**: The Tauri lock records it as
   an optional `serde_with` dependency, but the desktop build does not enable
   it. Verify with `cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features --target all -i chrono`.
-  This is an unmaintained-package advisory with no patched version. Keep full
-  lockfile coverage until the upstream dependency can be removed or replaced.
+  This informational unmaintained-package advisory has no patched version.
+  The release review is valid only for the exact advisory revision and reviewed
+  Cargo inputs, until 2027-01-05 00:00 UTC. Changed inputs, advisory revisions
+  or expired review re-block release. Keep full lockfile coverage; remove the
+  decision when the upstream dependency is removed or replaced.
 
 ---
 
 ## 4. Local Policy Contract Tests
 
 ```powershell
-node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs
+node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs scripts/tests/security-release-triage.test.mjs scripts/tests/security-report.test.mjs
 ```
 
 See also [CI validation](ci-validation.md) and [HTTP client proxy policy](http-client-proxy-policy.md).

@@ -1,0 +1,89 @@
+[
+  {
+    "commit": "8c6fc1a0f5e2c848ba53e8425fa6535af3186c25",
+    "reason": "Repository owner confirmed all old routes.yaml values are invalid.",
+    "locations": [["routes.yaml", "generic-api-key", [21]]]
+  },
+  {
+    "commit": "8e1291b9096cc38c663a6c7383b6e51168918398",
+    "reason": "Repository owner confirmed all old routes.yaml values are invalid.",
+    "locations": [["routes.yaml", "generic-api-key", [19, 80, 88, 104, 116]], ["routes.yaml", "jwt", [5]]]
+  },
+  {
+    "commit": "238d0a3011a36afe64c843a5cd274ab4f74e7af9",
+    "reason": "Generated stat-index per-source digests, evidence source digests and pinned artifact checksum.",
+    "locations": [
+      ["graphify-out/cache/stat-index.json", "generic-api-key", [1], 78],
+      ["docs/status/2026-09-15-folder-sync-deletion-owners.md", "generic-api-key", [93]],
+      ["docs/status/2026-09-15-folder-sync-status-owners.md", "generic-api-key", [89]],
+      ["docs/status/2026-09-16-folder-sync-watcher-owners.md", "generic-api-key", [77]],
+      ["scripts/effective-code-lines-runtime-artifacts.mjs", "generic-api-key", [8]]
+    ]
+  },
+  {
+    "commit": "c2f860f9406b671070d507249e0676ad8778975b",
+    "reason": "Evidence file content digests indexed by source paths, not authentication values.",
+    "locations": [
+      ["docs/evidence/luma/gateway-luma-explicit-gaps-20261121/verification.json", "generic-api-key", [145]],
+      ["docs/evidence/luma/gateway-luma-gaps-delivery-20261121/verification.json", "generic-api-key", [45]],
+      ["docs/evidence/luma/gateway-luma-mcp-creation-20261120/verification.json", "generic-api-key", [55, 56]],
+      ["docs/evidence/luma/gateway-luma-mcp-server-20261121/verification.json", "generic-api-key", [157, 158]],
+      ["docs/evidence/luma/gateway-luma-web-session-20261121/package-inspection.json", "generic-api-key", [14]],
+      ["docs/evidence/luma/gateway-luma-web-session-20261121/verification.json", "generic-api-key", [28, 31]]
+    ]
+  },
+  {
+    "commit": "e78a3b217d2c7f7d6a6f19ac7340ded38ba548cc",
+    "reason": "RFC 7636 PKCE vector, RFC 6455 handshake nonce and signed synthetic DIM test vectors.",
+    "locations": [
+      ["src/protocol/grok_oauth/tests/adversarial.rs", "generic-api-key", [8]],
+      ["src/upstream/grok_web/boundary_tests.rs", "generic-api-key", [32]],
+      ["tests/fixtures/dim_oauth/rs256-vectors.json", "jwt", [20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 72, 75]]
+    ]
+  },
+  {
+    "commit": "238d0a3011a36afe64c843a5cd274ab4f74e7af9",
+    "reason": "RFC 6455 nonce and synthetic test values for error redaction, credential normalization and provider parsing.",
+    "locations": [
+      ["scripts/tests/probe-aistudio-ws-admission.test.mjs", "generic-api-key", [31]],
+      ["src/error/tests.rs", "jwt", [4]],
+      ["src/keepalive/tests/suno.rs", "generic-api-key", [167, 297]],
+      ["src/protocol/gemini_canvas/tests/api_keys.rs", "generic-api-key", [211]],
+      ["src/protocol/gemini_canvas/tests/session_cookies.rs", "generic-api-key", [121, 124]],
+      ["src/provider_credential_folder_sync/tests/normalization_chatgpt.rs", "jwt", [42, 51]],
+      ["src/provider_credential_folder_sync/tests/normalization_web.rs", "generic-api-key", [99]]
+    ]
+  },
+  {
+    "commit": "8e1291b9096cc38c663a6c7383b6e51168918398",
+    "reason": "Loopback documentation placeholder and synthetic test values for credential boundaries.",
+    "locations": [
+      ["PERFORMANCE_BENCHMARKS.md", "curl-auth-header", [203]],
+      ["src/error.rs", "jwt", [677]],
+      ["src/http/middleware.rs", "generic-api-key", [222]],
+      ["src/keepalive.rs", "generic-api-key", [4308, 4438]],
+      ["src/protocol/gemini_canvas.rs", "generic-api-key", [7810, 7813, 8027]],
+      ["src/provider_credential_folder_sync.rs", "generic-api-key", [5482]],
+      ["src/provider_credential_folder_sync.rs", "jwt", [5894, 5903]],
+      ["tests/python/test_gateway_operations_contract.py", "generic-api-key", [461]],
+      ["tests/python/test_gateway_provider_reference_contract.py", "aws-access-token", [383]],
+      ["tests/python/test_gateway_provider_reference_contract.py", "gitlab-pat", [386]],
+      ["tests/python/test_gateway_provider_reference_contract.py", "npm-access-token", [387]],
+      ["tests/python/test_gateway_provider_reference_contract.py", "stripe-access-token", [384, 385]]
+    ]
+  },
+  {
+    "commit": "238d0a3011a36afe64c843a5cd274ab4f74e7af9",
+    "reason": "Browser hCaptcha site identifier, not the siteverify secret.",
+    "locations": [["scripts/udio-browser/captcha.mjs", "generic-api-key", [7]]]
+  },
+  {
+    "commit": "8e1291b9096cc38c663a6c7383b6e51168918398",
+    "reason": "Browser hCaptcha site identifier and Supabase anon-role project identifiers; no user or service role credential.",
+    "locations": [
+      ["scripts/udio-browser-worker.mjs", "generic-api-key", [15]],
+      ["scripts/producer-browser-worker.mjs", "jwt", [13]],
+      ["src/upstream/producer_session_helpers.rs", "jwt", [13]]
+    ]
+  }
+]

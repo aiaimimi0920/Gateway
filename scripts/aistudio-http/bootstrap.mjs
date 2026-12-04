@@ -53,14 +53,14 @@ function profile(bundle, page, model) {
       lastModified: new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai", hour12: false }).replace(",", "") } };
 }
 
-export async function prepareProof(send, bundle, page, key, visit, prompt, model) {
+export async function prepareProof(send, bundle, page, key, waaKey, visit, prompt, model) {
   const headers = requestHeaders(bundle, key, visit);
   const logging = await send("logging", `${RPC}GetLoggingContext`, { method: "POST", headers, body: "[]" });
   const extension = loggingExtension(parseWire(logging.text));
   if (extension) headers["X-Goog-Ext-519733851-Bin"] = extension;
-  // These are the public webpage WAA project/request keys, not a user's cloud API credentials.
+  // The WAA endpoint has its own key; do not send the AI Studio RPC key here.
   const challenge = await send("challenge", WAA_URL, { method: "POST",
-    headers: requestHeaders(bundle, "REMOVED_HISTORICAL_GCP_KEY", visit, WAA_URL),
+    headers: requestHeaders(bundle, waaKey, visit, WAA_URL),
     body: JSON.stringify(["lmnUSbltwc5ULv48iKLX"]) });
   const outer = parseWire(challenge.text), fields = challengeFields(outer);
   let interpreter = fields?.[1]?.find(value => typeof value === "string" && value);

@@ -48,7 +48,7 @@ jobs:
   release:
     name: Validate and build Gateway release
     needs: security
-    if: ${{ needs.security.result == 'success' && needs.security.outputs.findings_free == 'true' }}
+    if: ${{ needs.security.result == 'success' && needs.security.outputs.release_ready == 'true' }}
     runs-on: windows-latest
     env:
       CARGO_BUILD_JOBS: "4"
