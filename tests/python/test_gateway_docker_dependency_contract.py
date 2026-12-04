@@ -383,7 +383,11 @@ class GatewayDockerDependencyContractTests(unittest.TestCase):
             "GATEWAY_AUDIT_NONCE=${{ github.run_id }}-${{ github.run_attempt }}"
         )
 
-        self.assertEqual(workflow.count("uses: docker/build-push-action@v6"), 2)
+        pinned_builds = re.findall(
+            r"(?m)^\s+uses: docker/build-push-action@[a-f0-9]{40}\s+# v6\s*$",
+            workflow,
+        )
+        self.assertEqual(len(pinned_builds), 2)
         self.assertEqual(workflow.count("build-args:"), 2)
         self.assertEqual(workflow.count(nonce_argument), 2)
         self.assertIn('node scripts/npm-audit.mjs "$NPM_AUDIT_MODE" scripts', workflow)

@@ -44,6 +44,9 @@ COPY --from=ui-builder /app/apps/desktop/dist/.gateway-web-ready ./apps/desktop/
 COPY src ./src
 COPY crates ./crates
 COPY tools/prepare-cpa-bssl.py ./tools/prepare-cpa-bssl.py
+# Rust embeds these at compile time. They are not added to the runtime image as source files.
+COPY deploy/postgres/initdb ./deploy/postgres/initdb
+COPY manifests/luma-mcp-creation-models.json ./manifests/luma-mcp-creation-models.json
 
 ARG CARGO_BUILD_JOBS=1
 ENV GATEWAY_PREBUILT_WEB_UI=1 \
