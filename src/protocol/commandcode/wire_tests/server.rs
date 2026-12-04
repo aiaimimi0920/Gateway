@@ -16,7 +16,10 @@ pub(super) async fn call(state: &Arc<AppState>, path: &str, token: &str, body: V
         .unwrap();
     let status = response.status();
     let text = drain(response.into_body()).await;
-    assert_eq!(status, StatusCode::OK, "{path}: unexpected status");
+    assert!(
+        status == StatusCode::OK,
+        "unexpected CommandCode response status"
+    );
     assert!(!text.contains(KEY));
     serde_json::from_str(&text).unwrap()
 }

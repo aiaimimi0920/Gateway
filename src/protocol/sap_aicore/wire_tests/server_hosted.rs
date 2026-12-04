@@ -243,7 +243,7 @@ async fn infer(
 
 async fn manage(state: &Arc<AppState>, path: &str, payload: Value) -> Value {
     let (status, text) = call(state, path, support::MANAGEMENT_TOKEN, payload).await;
-    assert_eq!(status, StatusCode::OK, "{path}: unexpected status");
+    assert!(status == StatusCode::OK, "unexpected SAP management status");
     serde_json::from_str(&text).unwrap()
 }
 
