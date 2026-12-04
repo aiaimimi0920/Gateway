@@ -19,6 +19,12 @@ filter = 'test(=protocol::chatgpt::web_reverse::proof::tests::build_proof_token_
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 4 }
 
+# These two contracts intentionally allow a second 60-second wall-clock tick.
+# The outer watchdog must leave room for their existing 135-second assertion.
+[[profile.default.overrides]]
+filter = 'test(=provider_credential_probe_scheduler::products_tests::commandcode_sap_scheduler_real_ticks_persist_independent_plans_and_restart_slots) | test(=provider_credential_probe_scheduler::nous_tests::nous_scheduler_real_ticks_persist_independent_plans_and_restart_slots)'
+slow-timeout = { period = "45s", terminate-after = 4 }
+
 # Dispatch real-clock timer and long-deadline cases at t=0 so 30-60s sleeps overlap fast unit tests.
 [[profile.default.overrides]]
 filter = 'test(/scheduler_real_/) | test(/whole_round_deadline/) | test(/stalled_start_uses_real_supervisor_deadline/) | test(/finish_deadline_releases_capacity/) | test(/kiro_oauth_local_tcp_/) | test(/kiro_oauth_runtime_integrity_/) | test(/vertex_oauth_management_session_capacity/) | test(/lobsterai_management_cancel_shutdown/)'
@@ -39,6 +45,10 @@ final-status-level = "flaky"
 filter = 'test(=protocol::chatgpt::web_reverse::proof::tests::build_proof_token_errors_for_impossible_difficulty_window)'
 priority = 100
 slow-timeout = { period = "60s", terminate-after = 4 }
+
+[[profile.ci.overrides]]
+filter = 'test(=provider_credential_probe_scheduler::products_tests::commandcode_sap_scheduler_real_ticks_persist_independent_plans_and_restart_slots) | test(=provider_credential_probe_scheduler::nous_tests::nous_scheduler_real_ticks_persist_independent_plans_and_restart_slots)'
+slow-timeout = { period = "45s", terminate-after = 4 }
 
 [[profile.ci.overrides]]
 filter = 'test(/scheduler_real_/) | test(/whole_round_deadline/) | test(/stalled_start_uses_real_supervisor_deadline/) | test(/finish_deadline_releases_capacity/) | test(/kiro_oauth_local_tcp_/) | test(/kiro_oauth_runtime_integrity_/) | test(/vertex_oauth_management_session_capacity/) | test(/lobsterai_management_cancel_shutdown/)'
