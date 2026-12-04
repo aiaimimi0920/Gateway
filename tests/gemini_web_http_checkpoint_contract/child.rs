@@ -3,14 +3,9 @@ use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 pub fn directory() -> std::path::PathBuf {
-    #[cfg(windows)]
-    let root = std::path::PathBuf::from(
-        "C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-gemini-dual-mode-20261030-r1/r17",
-    );
-    #[cfg(not(windows))]
-    let root = std::env::temp_dir().join("gateway-gemini-http-checkpoint-tests");
-    let dir = root.join(format!("http-checkpoint-{}", uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir =
+        std::env::temp_dir().join(format!("gateway-http-checkpoint-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir(&dir).unwrap();
     dir
 }
 pub async fn invoke(
@@ -20,8 +15,10 @@ pub async fn invoke(
     seed: &str,
     expected: &str,
 ) {
+    let (_, module) = CHECKPOINT_TEST_MODULE.split_once("::").unwrap();
+    let child_test = format!("{module}::checkpoint_child");
     let result = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "checkpoint_child", "--nocapture"])
+        .args(["--exact", &child_test, "--ignored", "--nocapture"])
         .env("GATEWAY_TEST_HTTP_CHECKPOINT_BASE", base)
         .env("GATEWAY_TEST_HTTP_CHECKPOINT_MODE", mode)
         .env("GATEWAY_TEST_HTTP_CHECKPOINT_SEED", seed)
@@ -53,12 +50,11 @@ pub async fn invoke(
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     );
+    assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
 }
 
 pub async fn run() {
-    let Ok(base) = std::env::var("GATEWAY_TEST_HTTP_CHECKPOINT_BASE") else {
-        return;
-    };
+    let base = std::env::var("GATEWAY_TEST_HTTP_CHECKPOINT_BASE").unwrap();
     let mode = std::env::var("GATEWAY_TEST_HTTP_CHECKPOINT_MODE").unwrap();
     let seed = std::env::var("GATEWAY_TEST_HTTP_CHECKPOINT_SEED").unwrap();
     let payload: ProviderAccountPayload = serde_json::from_value(json!({

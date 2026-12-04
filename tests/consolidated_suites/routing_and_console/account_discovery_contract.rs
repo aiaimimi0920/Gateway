@@ -142,13 +142,9 @@ async fn account_discovery_commit_reload_bridge_and_refresh_failure() {
     let status = commit.status();
     let body = parse_json(commit).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let mut persisted: RouteConfigYaml =
-        serde_json::from_value(body["routeConfig"]["document"].clone()).unwrap();
-    persisted.providers[0].credentials[0].api_key = Some("fixture-secret".into());
-    let reloaded = RouteConfigStore::from_document(
-        serde_yaml::from_str(&serde_yaml::to_string(&persisted).unwrap()).unwrap(),
-    )
-    .unwrap();
+    let public = &body["routeConfig"]["document"]["providers"][0]["credentials"][0];
+    assert_eq!(public["discovery"]["binding"], "");
+    let reloaded = RouteConfigStore::load_from_yaml(fixture.routes_file()).unwrap();
     assert!(reloaded.resolve_candidates(Some("missing")).is_empty());
     let candidate = reloaded.resolve_candidates(Some("fixture")).remove(0);
     assert_eq!(candidate.payload.base_url, format!("{root}/v1"));

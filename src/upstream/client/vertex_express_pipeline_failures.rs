@@ -127,12 +127,7 @@ async fn vertex_express_pipeline_caller_drop_before_aggregate_completion_refunds
             wire::within(&server.origin, async {
                 let mut call =
                     Box::pin(fixture.open("chat/completions", body("chat/completions", stream)));
-                assert!(
-                    tokio::time::timeout(Duration::from_millis(200), call.as_mut())
-                        .await
-                        .is_err(),
-                    "the aggregate bridge cannot expose a result before upstream EOF"
-                );
+                server.wait_until_held(call.as_mut()).await;
                 assert_wire(&server);
                 assert_eq!(
                     fixture.remaining().await,
@@ -154,13 +149,7 @@ async fn vertex_express_pipeline_caller_drop_before_aggregate_completion_refunds
                     .await
                     .unwrap();
                 assert!(states.iter().all(|s| s.failure_count == 0), "{states:?}");
-                tokio::time::timeout(Duration::from_secs(3), async {
-                    while server.closed() == 0 {
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await
-                .unwrap();
+                server.wait_until_closed().await;
             })
             .await;
             fixture.finish().await;
