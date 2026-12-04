@@ -225,6 +225,7 @@ async fn run_server(upstream_port: u16) {
         routing_degraded: None,
         routing_breaker_open: None,
         routing_degradation_reasons: Vec::new(),
+        model_fallback_hop: 0,
     };
     let (tx, rx) = oneshot::channel::<()>();
     let ctx = ServerCtx {

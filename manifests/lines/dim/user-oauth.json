@@ -14,7 +14,7 @@
   },
   "docs": { "overviewDocPath": "docs/progress/2026-11-08-dim-local.md", "buildDocPath": "docs/devtest-build.md" },
   "verification": {
-    "recommendedCargoTargetDirSlug": "dim-user-oauth-verify", "focusedCargoFilters": ["dim_oauth", "dim_model_routing"],
+    "recommendedCargoTargetDirSlug": "dim-user-oauth-verify", "focusedCargoFilters": ["dim_oauth"],
     "fixtureSuiteId": "dim_local_fixture", "liveSuiteId": "dim_live_pending_client_registration", "useNoDefaultFeatures": true
   },
   "compilation": {

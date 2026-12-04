@@ -73,8 +73,6 @@ mod cursor_local_auto;
 #[cfg(windows)]
 #[path = "consolidated_suites/routing_and_console/cursor_official_fixed/mod.rs"]
 mod cursor_official_fixed;
-#[path = "consolidated_suites/routing_and_console/dim_model_routing_contract.rs"]
-mod dim_model_routing_contract;
 #[path = "consolidated_suites/routing_and_console/model_catalog_reasoning_contract.rs"]
 mod model_catalog_reasoning_contract;
 #[path = "consolidated_suites/routing_and_console/model_evidence_contract.rs"]

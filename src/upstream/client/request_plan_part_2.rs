@@ -473,7 +473,9 @@ impl UpstreamClient {
             };
         }
 
-        if anthropic_messages_upstream::owns_payload(payload)
+        if (anthropic_messages_upstream::owns_payload(payload)
+            || (payload.adapter == "anthropic_compatible"
+                && crate::protocol::dim_oauth::business::owns_payload(payload)))
             && !crate::protocol::minimax::owns_payload(payload)
             && payload.request_client_profile
                 != Some(crate::protocol::request_profile::RequestClientProfile::CpaClaudeCode)
@@ -502,7 +504,7 @@ impl UpstreamClient {
                 .await);
             }
 
-            return anthropic_messages_upstream::accumulate_stream(response, model).await;
+            return crate::protocol::anthropic::accumulate_anthropic_stream(response, model).await;
         }
 
         if chatgpt_official_api_modular::owns_payload(payload) {

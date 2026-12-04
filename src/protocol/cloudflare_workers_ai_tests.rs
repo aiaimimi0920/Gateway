@@ -134,7 +134,10 @@ fn cloudflare_keep_allows_metadata_but_rejects_account_id_or_consumer_changes() 
                 changed.providers[0].credentials[0].base_url =
                     Some("https://foreign.invalid".into())
             }
-            _ => changed.providers[0].preset = Some("openai".into()),
+            _ => {
+                changed.providers[0].preset = None;
+                changed.providers[0].adapter = Some("openai_compatible".into());
+            }
         }
         assert_eq!(
             resolve_secret_patches(&active, changed, &patches)

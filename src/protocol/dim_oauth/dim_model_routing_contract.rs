@@ -1,5 +1,5 @@
 //! A model directory is declaration evidence only; its exact wire family must reach the sender.
-use neuro_gateway::{routing::config::RouteConfigStore, upstream::client::UpstreamClient};
+use crate::{routing::config::RouteConfigStore, upstream::client::UpstreamClient};
 use serde_json::json;
 
 fn document() -> serde_json::Value {
@@ -52,7 +52,7 @@ fn dim_models_select_declared_wires_and_fixed_bearer_targets_without_verificatio
         let candidate = &candidates[0];
         assert_eq!(candidate.adapter, adapter);
         assert_eq!(candidate.protocol_family, family);
-        let request = neuro_gateway::protocol::openai::normalize_chat_completions(
+        let request = crate::protocol::openai::normalize_chat_completions(
             json!({"model":model,"stream":true,
             "messages":[{"role":"user","content":"hello"}]}),
         )
@@ -61,7 +61,7 @@ fn dim_models_select_declared_wires_and_fixed_bearer_targets_without_verificatio
             UpstreamClient::build_request_plan(&candidate.payload, &request, &model, true).unwrap();
         assert_eq!(plan.url, format!("https://dimagent.cn{path}"));
         assert!(plan.query.iter().all(|(key, _)| key != "key"));
-        let headers = neuro_gateway::upstream::headers::build_upstream_headers(&candidate.payload);
+        let headers = crate::upstream::headers::build_upstream_headers(&candidate.payload);
         assert_eq!(headers["authorization"], "Bearer synthetic-access");
         assert!(!headers.contains_key("x-api-key"));
         assert!(!headers.contains_key("x-goog-api-key"));

@@ -45,8 +45,24 @@ fn followup(endpoint: &str, stream: bool, calls: &[public_wire::Call], turn: Val
     req["gateway_vertex_history"] = json!([{"assistant_turn":0,"turn":turn}]);
     req
 }
-#[tokio::test]
-async fn dim_public_gemini_ordered_state_roundtrips_and_rejects_both_vertex_sources() {
+#[test]
+fn dim_public_gemini_ordered_state_roundtrips_and_rejects_both_vertex_sources() {
+    // The full runtime fixture constructs a deep async pipeline in debug builds.
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(check_ordered_state());
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+async fn check_ordered_state() {
     Box::pin(async {
         for endpoint in ENDPOINTS {
             for stream in [false, true] {
