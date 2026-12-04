@@ -305,19 +305,20 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
             encoding="utf-8"
         )
         job = self._workflow_job_block(workflow, "docker")
-        first_docker_build = "uses: docker/build-push-action@v6"
+        first_docker_build = "uses: docker/build-push-action@"
 
         self.assertIn('node-version: "22.22.0"', job)
+        self.assertRegex(job, r"uses: actions/setup-node@[a-f0-9]{40}\s+# v6")
         self._assert_markers_in_order(
             job,
-            "uses: actions/setup-node@v6",
+            "uses: actions/setup-node@",
             "npm ci --prefix scripts --no-audit --no-fund",
             'node scripts/npm-audit.mjs "$NPM_AUDIT_MODE" scripts',
             first_docker_build,
         )
         self._assert_markers_in_order(
             job,
-            "uses: actions/setup-node@v6",
+            "uses: actions/setup-node@",
             "npm ci --prefix apps/desktop --no-audit --no-fund",
             'node scripts/npm-audit.mjs "$NPM_AUDIT_MODE" apps/desktop',
             first_docker_build,
