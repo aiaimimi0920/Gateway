@@ -17,7 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  # Keep this terminal job key: GitHub uses outer workflow + job for analysis identity.
+  # Keep the terminal job key stable for the standalone Security analysis.
   osv-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -27,6 +27,10 @@ jobs:
       security-events: write
     outputs:
       findings_free: ${{ steps.scan.outputs.findings_free }}
+    env:
+      # The root workflow context identifies standalone Security even inside nested calls.
+      # Build and release workflows enforce findings, but do not own a duplicate analysis.
+      PUBLISH_SARIF: ${{ startsWith(github.workflow_ref, format('{0}/.github/workflows/security.yml@', github.repository)) && inputs.ref == github.sha && !inputs.enforce_findings }}
     steps:
       - name: Checkout the dependency scan target as data
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,15 +70,14 @@ jobs:
           path: ${{ runner.temp }}/gateway-osv
           if-no-files-found: error
       - name: Upload complete SARIF
-        # A manual scan of another commit must not replace the event ref's analysis.
-        if: inputs.ref == github.sha
+        if: env.PUBLISH_SARIF == 'true'
         uses: github/codeql-action/upload-sarif@5595ccaf912efad79be6eef63a5619ff05969be3 # v4.37.6
         with:
           sarif_file: ${{ runner.temp }}/gateway-osv/results.sarif
           checkout_path: ${{ github.workspace }}/scan-target
           wait-for-processing: true
       - name: Record processed analysis identity
-        if: inputs.ref == github.sha
+        if: env.PUBLISH_SARIF == 'true'
         run: |
           test -n "$CODEQL_ACTION_ANALYSIS_KEY"
           printf 'Processed analysis key: %s\n' "$CODEQL_ACTION_ANALYSIS_KEY"
