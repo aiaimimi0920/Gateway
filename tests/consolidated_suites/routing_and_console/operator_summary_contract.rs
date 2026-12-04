@@ -256,7 +256,10 @@ async fn operator_summary_reports_runtime_state_without_secrets() {
         "keepalive-contract-secret",
         "redis://127.0.0.1:1/15",
     ] {
-        assert!(!serialized.contains(secret), "summary leaked {secret}");
+        assert!(
+            !serialized.contains(secret),
+            "summary leaked private material"
+        );
     }
 }
 

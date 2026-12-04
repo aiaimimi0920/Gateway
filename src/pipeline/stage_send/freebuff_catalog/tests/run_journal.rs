@@ -35,7 +35,10 @@ async fn freebuff_public_run_journal_preserves_original_finish_and_archived_fact
         "clientId",
         "sealed",
     ] {
-        assert!(!journal.to_string().contains(secret), "{secret}");
+        assert!(
+            !journal.to_string().contains(secret),
+            "journal leaked private material"
+        );
     }
     let mut end = host.input();
     end["attemptId"] = journal["claim"]["attemptId"].clone();

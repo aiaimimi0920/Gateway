@@ -74,7 +74,7 @@ fn provider_error_message_sanitizer_redacts_secrets_and_bounds_output() {
     ] {
         assert!(
             !sanitized.contains(secret),
-            "sanitized provider error leaked {secret}: {sanitized}"
+            "sanitized provider error leaked private material"
         );
     }
     assert!(sanitized.contains("invalid api key"));

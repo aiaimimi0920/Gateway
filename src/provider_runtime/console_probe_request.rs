@@ -18,15 +18,19 @@ pub(crate) struct ConsoleProbeRequest {
 pub(crate) use crate::credential_test_plan::TestScope as ConsoleTestScope;
 
 impl ConsoleProbeRequest {
+    pub(crate) const MAX_BODY_BYTES: usize = 256 * 1024;
+
+    pub(crate) fn invalid_input() -> GatewayError {
+        GatewayError::bad_request("Invalid manual test: prompt 1..8192 bytes, exact model up to 2048 bytes with a target-specific product limit, and 1..128 unique credential IDs.")
+            .with_code("console_probe_input_invalid")
+    }
+
     pub fn parse(body: &[u8]) -> Result<Option<Self>, GatewayError> {
         if body.is_empty() {
             return Ok(None);
         }
-        let invalid = || {
-            GatewayError::bad_request("Invalid manual test: prompt 1..8192 bytes, exact model up to 2048 bytes with a target-specific product limit, and 1..128 unique credential IDs.")
-            .with_code("console_probe_input_invalid")
-        };
-        if body.len() > 262_144 {
+        let invalid = Self::invalid_input;
+        if body.len() > Self::MAX_BODY_BYTES {
             return Err(invalid());
         }
         let request: Self = serde_json::from_slice(body).map_err(|_| invalid())?;

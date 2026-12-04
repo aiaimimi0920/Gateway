@@ -6,9 +6,9 @@ use crate::{
     routing::candidate::ProviderAccountPayload,
 };
 use futures::StreamExt;
+use ring::{hmac, rand::SystemRandom};
 use rquest::{header::HeaderValue, Client, Response};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     sync::OnceLock,
@@ -33,6 +33,23 @@ struct Guard {
 }
 
 type Key = [u8; 32];
+
+fn credential_index(credential: &str) -> Result<Key, GatewayError> {
+    // The ledger is process-local; a fresh key keeps its buckets unlinkable across restarts.
+    static INDEX_KEY: OnceLock<hmac::Key> = OnceLock::new();
+    let key = match INDEX_KEY.get() {
+        Some(key) => key,
+        None => {
+            let generated = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+                .map_err(|_| unavailable())?;
+            INDEX_KEY.get_or_init(|| generated)
+        }
+    };
+    Ok(hmac::sign(key, credential.as_bytes())
+        .as_ref()
+        .try_into()
+        .expect("HMAC-SHA256 tags are 32 bytes"))
+}
 
 fn guard() -> &'static Guard {
     static GUARD: OnceLock<Guard> = OnceLock::new();
@@ -76,7 +93,7 @@ impl Check {
             let mut bearer =
                 HeaderValue::from_str(&format!("Bearer {key}")).map_err(|_| unavailable())?;
             bearer.set_sensitive(true);
-            Some((Sha256::digest(key.as_bytes()).into(), bearer))
+            Some((credential_index(key)?, bearer))
         };
         Ok(Some(Self {
             http: http.borrow().clone(),

@@ -1,5 +1,5 @@
 //! Sequential loopback peer; every test owns its server and joins it on normal completion.
-use axum::{body::Body, http::HeaderMap, response::Response, routing::post, Router};
+use axum::{body::Body, http::HeaderMap, response::Response, routing::post, Json, Router};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
@@ -82,11 +82,9 @@ impl Peer {
         let deleted = deletes.clone();
         let app = Router::new().route(
             "/mcp",
-            post(move |headers: HeaderMap, body: String| {
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
                 let reply = replies.lock().unwrap().pop_front();
-                seen.lock()
-                    .unwrap()
-                    .push((headers, serde_json::from_str(&body).unwrap()));
+                seen.lock().unwrap().push((headers, body));
                 let drops = dropped.clone();
                 let starts = started.clone();
                 async move {
