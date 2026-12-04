@@ -5,20 +5,39 @@ on:
     tags:
       - 'V*.*.*'
   workflow_dispatch:
-    inputs:
-      tag:
-        description: Existing Vx.y.z tag to publish
-        required: true
-        type: string
 
 permissions:
   contents: read
 
 jobs:
+  verify_source:
+    name: Verify the release event is on main
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate release tag and commit ancestry before checkout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$GITHUB_REF" =~ ^refs/tags/V[0-9]+\.[0-9]+\.[0-9]+$ || ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Release requires a Vx.y.z tag as the workflow ref." >&2
+            exit 1
+          fi
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]
+          merge_base="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...$main_sha" --jq '.merge_base_commit.sha')"
+          if [[ "$merge_base" != "$GITHUB_SHA" ]]; then
+            echo "Release tag is not on main's history." >&2
+            exit 1
+          fi
+
   security:
+    needs: verify_source
     uses: ./.github/workflows/security.yml
     with:
-      ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+      ref: ${{ github.sha }}
       enforce_findings: true
     permissions:
       actions: read
@@ -31,17 +50,24 @@ jobs:
     needs: security
     if: ${{ needs.security.result == 'success' && needs.security.outputs.findings_free == 'true' }}
     runs-on: windows-latest
-    outputs:
-      tag: ${{ steps.tag.outputs.name }}
     env:
       CARGO_BUILD_JOBS: "4"
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       GATEWAY_PREBUILT_WEB_UI: "1"
+      GATEWAY_TAG: ${{ github.ref_name }}
     steps:
-      - name: Checkout release ref
+      - name: Require Security to have checked the event commit
+        shell: powershell
+        env:
+          SCANNED_SHA: ${{ needs.security.outputs.source_sha }}
+        run: |
+          if ($env:SCANNED_SHA -cne $env:GITHUB_SHA) {
+            throw "Security did not check the release event commit."
+          }
+
+      - name: Checkout release event
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: ${{ needs.security.outputs.source_sha }}
           persist-credentials: false
           # Worker tests validate the effective-line baseline's historical commit.
           fetch-depth: 0
@@ -92,23 +118,6 @@ jobs:
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
-
-      - name: Resolve and validate release tag
-        id: tag
-        shell: powershell
-        env:
-          REQUESTED_TAG: ${{ inputs.tag }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $tag = if ($env:GITHUB_EVENT_NAME -eq "workflow_dispatch") { $env:REQUESTED_TAG } else { $env:GITHUB_REF_NAME }
-          if ([string]::IsNullOrWhiteSpace($tag)) {
-            throw "Release tag is required."
-          }
-          if ($tag -cnotmatch '^V[0-9]+\.[0-9]+\.[0-9]+$') {
-            throw "Release tag must match Vx.y.z. Received: $tag"
-          }
-          "GATEWAY_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-          "name=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
       - name: Install browser worker dependencies
         run: npm ci --prefix scripts --no-audit --no-fund
@@ -206,7 +215,7 @@ jobs:
     permissions:
       contents: write
     env:
-      GATEWAY_TAG: ${{ needs.release.outputs.tag }}
+      GATEWAY_TAG: ${{ github.ref_name }}
     steps:
       - name: Download release files from this run
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0

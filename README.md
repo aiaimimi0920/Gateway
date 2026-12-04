@@ -281,9 +281,10 @@ See [Basispoints and site health](docs/basispoints-and-site-health.md) and
   `release/Gateway`.
 - `docker.yml` builds on pull requests and publishes
   `ghcr.io/aiaimimi0920/gateway` only for `main` and `Vx.y.z` tag pushes.
-- `release-tag.yml` accepts only `Vx.y.z`, validates the tree, packages the
-  release, creates a deterministic ZIP plus SHA-256 file, and publishes a
-  GitHub Release.
+- `release-tag.yml` accepts only `Vx.y.z` tags on `main`'s history. For a manual
+  run, use the tag as the workflow ref (not a branch plus a separate tag
+  input). It validates the tree, packages the release, creates a deterministic
+  ZIP plus SHA-256 file, and publishes a GitHub Release.
 
 ## License
 
