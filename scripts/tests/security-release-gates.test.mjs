@@ -334,7 +334,7 @@ function assertDockerPolicy(workflow) {
   assert.match(publishing, /GATEWAY_AUDIT_MODE=strict/);
   assert.doesNotMatch(publishing, /GATEWAY_AUDIT_MODE=\$|advisory/);
   assert.match(workflow, /Require an isolated promotion rehearsal[\s\S]+?\[\[ "\$GITHUB_REF" == refs\/heads\/ci\/compile-optimization-validation \]\][\s\S]+?\[\[ "\$PUBLISH_IMAGE" == false && "\$NPM_AUDIT_MODE" == strict \]\]/);
-  assert.match(workflow, /candidate=127\.0\.0\.1:5000\/gateway-rehearsal:candidate/);
+  assert.match(workflow, /tags: \$\{\{ inputs\.promotion_rehearsal && '127\.0\.0\.1:5000\/gateway-rehearsal:candidate' \|\| format\(/);
   assert.match(workflow, /BUILD_DIGEST: \$\{\{ steps\.verification_image\.outputs\.digest \}\}/);
 }
 
@@ -353,7 +353,8 @@ test("Docker contract rejects missing audits, release bypasses and advisory publ
     workflow.replace("enforce_findings: ${{ github.event_name != 'pull_request' }}", "enforce_findings: false"),
     workflow.replace("if: env.PUBLISH_IMAGE == 'true'", "if: always()"),
     workflow.replace("!inputs.promotion_rehearsal && (github.event_name", "(github.event_name"),
-    workflow.replace("candidate=127.0.0.1:5000/gateway-rehearsal:candidate", "candidate=ghcr.io/aiaimimi0920/gateway:latest"),
+    workflow.replace("127.0.0.1:5000/gateway-rehearsal:candidate", "ghcr.io/aiaimimi0920/gateway:latest"),
+    workflow.replace("inputs.promotion_rehearsal && '127.0.0.1:5000/gateway-rehearsal:candidate'", "steps.registry.outputs.candidate"),
     workflow.replace('[[ "$PUBLISH_IMAGE" == false && "$NPM_AUDIT_MODE" == strict ]]', "true"),
   ]) assert.throws(() => assertDockerPolicy(changed));
 });

@@ -51,6 +51,13 @@ create a tag, and cannot create or modify a GitHub Release.
 
 Caller security jobs grant only `actions: read`, `contents: read`, `pull-requests: read`, and `security-events: write`; they never inherit publishing credentials. Separate concurrency groups prevent standalone, Windows, and Docker security runs from cancelling each other.
 
+Docker 的 `promotion_rehearsal=true` 只接受 `ci/compile-optimization-validation`
+手动分支入口。严格扫描与生产依赖审计通过后，只构建一次并写入 runner 的
+`127.0.0.1:5000` 临时 registry。按构建 digest 拉取并确认 Compose 实际运行的
+镜像 ID；健康与就绪均通过后才在同一临时 registry 晋级 `sha-*` / `latest`，
+逐一核对 manifest 原始字节及 digest。不登录或写入 GHCR；正常 `main` 和标签的自动
+交付逻辑未改。演练不等同于真实仓库推送或下游部署。
+
 ---
 
 ## 3. Advisory Development Reports vs Strict Publication Gates

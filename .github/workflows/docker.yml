@@ -114,7 +114,7 @@ jobs:
             --max-time 5 http://127.0.0.1:5000/v2/
           config="$RUNNER_TEMP/gateway-rehearsal-buildkitd.toml"
           printf '[registry."127.0.0.1:5000"]\n  http = true\n' > "$config"
-          printf 'config=%s\ncandidate=127.0.0.1:5000/gateway-rehearsal:candidate\n' "$config" >> "$GITHUB_OUTPUT"
+          printf 'config=%s\n' "$config" >> "$GITHUB_OUTPUT"
 
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -154,7 +154,7 @@ jobs:
           file: ./Dockerfile
           load: ${{ !inputs.promotion_rehearsal }}
           push: ${{ inputs.promotion_rehearsal || false }}
-          tags: ${{ steps.registry.outputs.candidate || format('{0}:{1}', env.IMAGE_NAME, steps.verify_tag.outputs.tag) }}
+          tags: ${{ inputs.promotion_rehearsal && '127.0.0.1:5000/gateway-rehearsal:candidate' || format('{0}:{1}', env.IMAGE_NAME, steps.verify_tag.outputs.tag) }}
           labels: ${{ inputs.promotion_rehearsal && steps.meta.outputs.labels || '' }}
           build-args: |
             CARGO_BUILD_JOBS=4
