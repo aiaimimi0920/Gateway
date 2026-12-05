@@ -3,7 +3,6 @@
 [文档导航](docs/README.md) | [场景驱动开发模式](docs/development-mode.md) | [服务商接入路线图](docs/providers/roadmap.md) | [架构规范](ARCHITECTURE.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
-[![Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -224,7 +223,10 @@ node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
 ## GitHub Actions
 
 - `ci.yml`：Windows/Linux、Python、Node、Rust、桌面前端和 Tauri 验证。
-- `build-windows.yml`：构建并上传 `release/Gateway` 下的 Windows 候选包。
+- Windows 候选包不随 `main` 推送自动生成。在
+  [Actions → Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
+  选择目标 ref，将 `scan_only` 设为 `false`，从成功运行的 Artifacts 下载
+  `gateway-windows-x64-<commit-sha>`。正式版另从 GitHub Releases 下载。
 - `docker.yml`：PR 只构建；只有 `main` 或 `Vx.y.z` tag push 才发布
   `ghcr.io/aiaimimi0920/gateway`，并会先用官方 Compose 栈做本地部署验证。
 - `release-tag.yml`：只接受 `Vx.y.z`，校验后生成 ZIP、SHA-256，并发布

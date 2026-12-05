@@ -1,9 +1,6 @@
 name: Build Windows
 
 on:
-  push:
-    branches:
-      - main
   # Also keep independently validated scan artifacts for candidate PRs.
   pull_request:
     branches:
@@ -24,7 +21,7 @@ jobs:
     uses: ./.github/workflows/security.yml
     with:
       ref: ${{ github.sha }}
-      enforce_findings: ${{ github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'true') }}
+      enforce_findings: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}
     permissions:
       actions: read
       contents: read
@@ -38,8 +35,7 @@ jobs:
     if: >-
       ${{ needs.security.result == 'success' &&
           needs.security.outputs.release_ready == 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-           (github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false')) }}
+          github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}
     runs-on: windows-latest
     env:
       CARGO_BUILD_JOBS: "4"

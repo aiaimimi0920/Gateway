@@ -14,8 +14,7 @@ const callers = [
 ];
 const windowsBuildGuard = "${{ needs.security.result == 'success' && " +
   "needs.security.outputs.release_ready == 'true' && " +
-  "((github.event_name == 'push' && github.ref == 'refs/heads/main') || " +
-  "(github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false')) }}";
+  "github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}";
 const dockerBuildGuard = "${{ needs.security.result == 'success' && " +
   "(github.event_name == 'pull_request' || needs.security.outputs.release_ready == 'true') }}";
 
@@ -117,10 +116,14 @@ test("Windows scans every main PR with the existing caller and no path filters",
   const workflow = readWorkflow("build-windows.yml");
   const triggers = workflow.split("\non:\n")[1].split("\npermissions:\n")[0];
   assert.match(triggers, /^  pull_request:\n    branches:\n      - main\n/m);
+  assert.doesNotMatch(triggers, /^  push:/m);
   assert.doesNotMatch(triggers, /paths(?:-ignore)?:|pull_request_target:|types:/);
   assert.match(triggers, /scan_only:\n        description: [^\n]+\n        type: boolean\n        required: false\n        default: true/);
   assert.deepEqual([...workflow.matchAll(/^  ([\w-]+):\n/gm)]
-    .map((match) => match[1]), ["push", "pull_request", "workflow_dispatch", "security", "build"]);
+    .map((match) => match[1]), ["pull_request", "workflow_dispatch", "security", "build"]);
+  assert.ok(job(workflow, "security").includes(
+    "enforce_findings: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}",
+  ));
   assert.doesNotMatch(job(workflow, "security"), /^    if:/m);
   assert.doesNotMatch(job(workflow, "security"), /continue-on-error|secrets:/);
 });
@@ -131,14 +134,14 @@ test("Windows guard rejects bypasses and weakened input checks", () => {
     build.replace("needs.security.result == 'success' &&", "always() &&"),
     build.replace("needs.security.result == 'success' &&", ""),
     build.replace("needs.security.outputs.release_ready == 'true' &&", ""),
-    build.replace("github.event_name == 'push'", "github.event_name == 'pull_request'"),
-    build.replace(" && github.ref == 'refs/heads/main'", ""),
+    build.replace("github.event_name == 'workflow_dispatch'", "github.event_name == 'push'"),
+    build.replace("github.event_name == 'workflow_dispatch' && ", ""),
     build.replace("toJSON(inputs.scan_only) == 'false'", "inputs.scan_only == false"),
     build.replace("toJSON(inputs.scan_only) == 'false'", "!inputs.scan_only"),
   ]) assert.throws(() => assertWindowsBuildGuard(unsafe));
 });
 
-test("Windows build guard permits only successful main pushes or explicit build dispatches", () => {
+test("Windows build guard permits only strictly scanned, explicit build dispatches", () => {
   const build = job(readWorkflow("build-windows.yml"), "build");
   assertWindowsBuildGuard(build);
   // Evaluate the actual expression after the exact allowlist check above. All
@@ -152,8 +155,7 @@ test("Windows build guard permits only successful main pushes or explicit build 
         for (const ref of ["refs/heads/main", "refs/heads/topic", "refs/tags/V1.2.3", "refs/pull/19/merge"]) {
           for (const scan_only of [true, false, undefined, null, "false", "true", "", 0, 1]) {
             const expected = result === "success" && release_ready === "true" &&
-              ((event_name === "push" && ref === "refs/heads/main") ||
-               (event_name === "workflow_dispatch" && scan_only === false));
+              event_name === "workflow_dispatch" && scan_only === false;
             const inputs = scan_only === undefined ? {} : { scan_only };
             assert.equal(evaluate({ security: { result, outputs: { release_ready } } }, { event_name, ref }, inputs,
               (value) => JSON.stringify(value === undefined ? "" : value)), expected,

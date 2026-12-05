@@ -1,7 +1,6 @@
 # Neuro Gateway
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
-[![Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -277,8 +276,11 @@ See [Basispoints and site health](docs/basispoints-and-site-health.md) and
   optional GHCR publish.
 - `release-tag.yml` also exports `Gateway-Vx.y.z-docker-deploy.zip` plus a
   SHA-256 checksum alongside the Windows release ZIP.
-- `build-windows.yml` creates and uploads an immutable Windows candidate under
-  `release/Gateway`.
+- Windows candidates are built on demand, not on `main` pushes. In
+  [Actions → Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml),
+  select the intended ref, set `scan_only=false`, and download
+  `gateway-windows-x64-<commit-sha>` from that successful run's Artifacts.
+  Published Windows releases are available separately in GitHub Releases.
 - `docker.yml` builds on pull requests and publishes
   `ghcr.io/aiaimimi0920/gateway` only for `main` and `Vx.y.z` tag pushes.
 - `release-tag.yml` accepts only `Vx.y.z` tags on `main`'s history. For a manual

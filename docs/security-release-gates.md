@@ -49,7 +49,7 @@ Caller security jobs grant only `actions: read`, `contents: read`, `pull-request
 | Mode | Where Used | Behavior |
 | --- | --- | --- |
 | **Advisory reporting** | Standalone dev security runs, `build-windows.yml` PRs / `scan_only: true` dispatches, and `docker.yml` PR image/stack verification | Runs complete OSV, Gitleaks, and `npm audit` checks, validates report schemas, and uploads redacted SARIF/JSON artifacts; valid vulnerability findings are reported without failing functional PR CI, whereas scanner execution/parse/upload errors still fail the job |
-| **Strict enforcement** | `main` pushes, explicit Windows build dispatches, `docker.yml` non-PR builds/publishes, and `release-tag.yml` (`Vx.y.z`) | Requires complete validated reports and `release_ready == 'true'` (zero unreviewed findings) before any candidate upload, GHCR push, or GitHub Release publication |
+| **Strict enforcement** | Explicit Windows build dispatches (`scan_only=false`), `docker.yml` non-PR builds/publishes (including `main` pushes), and `release-tag.yml` (`Vx.y.z`) | Requires complete validated reports and `release_ready == 'true'` (zero unreviewed findings) before any candidate upload, GHCR push, or GitHub Release publication |
 
 Review decisions affect release gating only. The original totals, including
 reviewed findings, stay in the artifacts and standalone OSV SARIF.
