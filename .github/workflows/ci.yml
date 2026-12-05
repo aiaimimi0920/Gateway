@@ -19,6 +19,10 @@ on:
       line_comparison_base:
         description: Optional ancestor for a manual product and feature-plan replay; omitted means full
         type: string
+      benchmark_linux_builds:
+        description: Compare full Nextest at 1, 2 and 3 build jobs without saving those caches
+        type: boolean
+        default: false
   schedule:
     - cron: "17 3 * * 0"
 
@@ -413,9 +417,13 @@ jobs:
         run: cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 
   linux:
-    name: Linux product validation
+    name: ${{ matrix.build_jobs == 1 && 'Linux product validation' || format('Linux product validation ({0} build jobs)', matrix.build_jobs) }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        build_jobs: ${{ fromJSON(inputs.benchmark_linux_builds && '[1,2,3]' || '[1]') }}
     permissions:
       contents: read
       actions: read
@@ -443,7 +451,7 @@ jobs:
       - name: Select CI test tier
         id: tier
         env:
-          FORCE_FULL: ${{ inputs.full_tests }}
+          FORCE_FULL: ${{ inputs.benchmark_linux_builds || inputs.full_tests }}
           COMPARISON_BASE: ${{ inputs.line_comparison_base }}
         run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL" --comparison-base "$COMPARISON_BASE"
 
@@ -488,6 +496,7 @@ jobs:
         if: steps.tier.outputs.tier != 'skip'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
+          save-if: ${{ !inputs.benchmark_linux_builds }}
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
@@ -575,18 +584,25 @@ jobs:
       - name: Test Rust gateway (full tier)
         id: rust-full
         if: steps.tier.outputs.tier == 'full'
+        env:
+          BUILD_JOBS: ${{ matrix.build_jobs }}
+          BENCHMARK_BUILDS: ${{ inputs.benchmark_linux_builds }}
         run: |
           # Avoid overlapping large test codegen/link jobs on the hosted runner.
           free -h
           df -h "$GITHUB_WORKSPACE"
-          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail
+          if [[ "$BENCHMARK_BUILDS" == true ]]; then
+            bash tools/measure-gateway-linux-nextest.sh "$BUILD_JOBS"
+          else
+            CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail
+          fi
           CARGO_BUILD_JOBS=1 cargo test --doc --locked -- --test-threads=1
 
       - name: Preserve Nextest inventory and timings
         if: always() && (steps.rust-slim.conclusion == 'success' || steps.rust-full.conclusion == 'success')
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: nextest-linux
+          name: nextest-linux-jobs-${{ matrix.build_jobs }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: error
 
