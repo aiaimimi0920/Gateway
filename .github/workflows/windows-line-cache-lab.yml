@@ -1,0 +1,68 @@
+name: Windows line cache lab
+
+on:
+  push:
+    branches: [ci/compile-windows-cache-lab]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Windows cache lab (${{ matrix.shard }}/6)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/ci/compile-windows-cache-lab'
+    runs-on: windows-latest
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      RUST_MIN_STACK: "8388608"
+      LAB_SHARD: ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22.22.0"
+          package-manager-cache: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
+        with:
+          toolchain: "1.98.0"
+      - run: npm ci --prefix scripts --no-audit --no-fund
+      - run: npm ci --prefix apps/desktop --no-audit --no-fund
+      - name: Fetch locked inputs (registry-only warm for all arms)
+        run: cargo fetch --locked --target x86_64-pc-windows-msvc
+      - name: Install checksum-pinned sccache for shard 1 only
+        if: matrix.shard == 1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = 'sccache-v0.18.0-x86_64-pc-windows-msvc'
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/mozilla/sccache/releases/download/v0.18.0/$name.zip" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '8965c74d5e8a225244f741e18ad2f3f504f48228dc1bac948fc22761a348363d') {
+            throw 'Unexpected sccache archive checksum'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          "LAB_SCCACHE=$(Join-Path $env:RUNNER_TEMP "$name\sccache.exe")" >> $env:GITHUB_ENV
+      - name: Compare compiler-cold, Cargo warm and dependency-only passes
+        run: python tools/ci-cache-lab/windows-line-lab.py
+      - name: Preserve bounded timing receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: windows-line-cache-lab-${{ matrix.shard }}
+          path: target/line-cache-lab-receipts/*.json
+          if-no-files-found: error
+          retention-days: 1
