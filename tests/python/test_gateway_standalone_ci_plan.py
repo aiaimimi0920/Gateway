@@ -22,50 +22,59 @@ HEAD = "b" * 40
 
 class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
     def test_only_known_ui_and_documentation_skip_feature_builds(self):
-        self.assertFalse(PLANNER.needs_matrix([
+        paths = {
             "README.md", "docs/ci-validation.md", "apps/desktop/src/console.tsx",
             "apps/desktop/src/styles.css", "apps/desktop/e2e/pool.spec.ts",
-        ]))
+        }
+        with mock.patch.object(PLANNER, "changed_files", return_value=dict.fromkeys(paths, "M")):
+            self.assertEqual(PLANNER.compare(BASE, HEAD)[:2], ("skip", []))
         for path in [
             "src/lib.rs", "tests/runtime.rs", "crates/new/Cargo.toml", "Cargo.lock",
             ".cargo/config.toml", "build_support/ui.rs", "manifests/lines/new.json",
             "tools/verify-gateway-line.ps1", ".github/workflows/ci.yml",
             "apps/desktop/src-tauri/src/lib.rs", "apps/desktop/src/embedded.rs",
-            "apps/desktop/package-lock.json", "new-owner/unknown.txt",
+            "apps/desktop/package-lock.json", "new-owner/unknown.txt", "docs/unreviewed.json",
         ]:
-            with self.subTest(path=path):
-                self.assertTrue(PLANNER.needs_matrix(["README.md", path]))
-        self.assertTrue(PLANNER.needs_matrix([]))
+            with self.subTest(path=path), mock.patch.object(
+                PLANNER, "changed_files", return_value={"README.md": "M", path: "A"},
+            ):
+                self.assertEqual(PLANNER.compare(BASE, HEAD)[:2], ("full", []))
 
     def test_pr_compares_event_base_with_checked_out_merge_revision(self):
         event = {"pull_request": {"base": {"sha": BASE}}}
-        with mock.patch.object(PLANNER, "changed_paths", return_value=["README.md"]) as diff:
-            self.assertFalse(PLANNER.plan("pull_request", event, HEAD)[0])
-        diff.assert_called_once_with(BASE, HEAD)
+        with mock.patch.object(PLANNER, "changed_files", return_value={"README.md": "M"}) as diff:
+            self.assertEqual(PLANNER.plan("pull_request", event, HEAD)[0], "skip")
+        diff.assert_called_once_with(BASE, HEAD, ROOT)
 
     def test_push_uses_before_and_full_events_do_not_need_git(self):
-        with mock.patch.object(PLANNER, "changed_paths", return_value=["src/lib.rs"]) as diff:
-            self.assertTrue(PLANNER.plan("push", {"before": BASE}, HEAD)[0])
-            diff.assert_called_once_with(BASE, HEAD)
+        with mock.patch.object(PLANNER, "changed_files", return_value={"src/lib.rs": "M"}) as diff:
+            self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD)[0], "full")
+            diff.assert_called_once_with(BASE, HEAD, ROOT)
             diff.reset_mock()
             for event in ("schedule", "workflow_dispatch", "unknown", None):
-                self.assertTrue(PLANNER.plan(event, {}, HEAD)[0])
+                self.assertEqual(PLANNER.plan(event, {}, HEAD)[0], "full")
+            self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD, force_full=True)[0], "full")
             diff.assert_not_called()
 
     def test_missing_base_git_failure_and_empty_diff_run_full_coverage(self):
-        self.assertTrue(PLANNER.plan("pull_request", {}, HEAD)[0])
+        self.assertEqual(PLANNER.plan("pull_request", {}, HEAD)[0], "full")
         for error in (OSError(), ValueError(), subprocess.TimeoutExpired("git", 30)):
-            with mock.patch.object(PLANNER, "changed_paths", side_effect=error):
-                self.assertTrue(PLANNER.plan("push", {"before": BASE}, HEAD)[0])
-        with mock.patch.object(PLANNER, "changed_paths", return_value=[]):
-            self.assertTrue(PLANNER.plan("push", {"before": BASE}, HEAD)[0])
+            with mock.patch.object(PLANNER, "changed_files", side_effect=error):
+                self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD)[0], "full")
+        with mock.patch.object(PLANNER, "changed_files", return_value={}):
+            self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD)[0], "full")
 
     def test_untrusted_revision_is_rejected_without_spawning_git(self):
         with mock.patch.object(PLANNER.subprocess, "run") as run:
             for base in (None, "--output=anything", "0" * 40, "a\n" * 20):
                 with self.assertRaises(ValueError):
-                    PLANNER.changed_paths(base, HEAD)
+                    PLANNER.changed_files(base, HEAD)
             run.assert_not_called()
+
+    def test_irregular_modes_do_not_enter_the_whitelist(self):
+        diff = b":100644 120000 aaaaaaa bbbbbbb T\0docs/symlink.md\0"
+        with mock.patch.object(PLANNER, "git", return_value=diff):
+            self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD)[0], "full")
 
     def test_rename_out_of_rust_owner_cannot_hide_deleted_path(self):
         with tempfile.TemporaryDirectory(prefix="ci-plan-") as directory:
@@ -86,9 +95,40 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
             (root / "src/old.rs").rename(root / "docs/new.md")
             git("add", "-A")
             git("commit", "-qm", "rename")
-            paths = PLANNER.changed_paths(base, git("rev-parse", "HEAD"), root)
+            head = git("rev-parse", "HEAD")
+            paths = PLANNER.changed_files(base, head, root)
             self.assertEqual(set(paths), {"src/old.rs", "docs/new.md"})
-            self.assertTrue(PLANNER.needs_matrix(paths))
+            self.assertEqual(PLANNER.compare(base, head, root)[0], "full")
+
+    def test_selects_one_line_for_additive_manifest_filter_and_preserves_old_filters(self):
+        path = "manifests/lines/jina/reader-official-vendor-api.json"
+        after = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        newer = json.loads(json.dumps(after))
+        newer["verification"]["focusedCargoFilters"].append("another_test")
+        with mock.patch.object(PLANNER, "changed_files", return_value={path: "M"}), \
+                mock.patch.object(PLANNER, "catalog", return_value={path: newer}), \
+                mock.patch.object(PLANNER, "read_json", return_value=after):
+            mode, matrix, _ = PLANNER.compare(BASE, HEAD)
+            self.assertEqual(mode, "targeted")
+            self.assertEqual(matrix, [{
+                "line": after["id"],
+                "features": f'{after["compilation"]["lineFeature"]},{PLANNER.SEARCH_FAMILY}',
+            }])
+            newer["verification"]["focusedCargoFilters"].pop(0)
+            self.assertEqual(PLANNER.compare(BASE, HEAD)[:2], ("full", []))
+
+    def test_shared_family_leaf_selects_every_declared_family_member(self):
+        files = list((ROOT / "manifests/lines").rglob("*.json"))
+        catalog = {path.relative_to(ROOT).as_posix(): json.loads(path.read_text(encoding="utf-8"))
+                   for path in files}
+        expected = sorted(line["id"] for line in catalog.values()
+                          if PLANNER.SEARCH_FAMILY in line["compilation"].get("familyCommonFeatures", []))
+        self.assertGreater(len(expected), 1)
+        with mock.patch.object(PLANNER, "changed_files", return_value={"src/upstream/jina_request_plan.rs": "M"}), \
+                mock.patch.object(PLANNER, "catalog", return_value=catalog):
+            mode, matrix, _ = PLANNER.compare(BASE, HEAD)
+            self.assertEqual(mode, "targeted")
+            self.assertEqual([entry["line"] for entry in matrix], expected)
 
     def test_outputs_are_fixed_booleans_and_summary_not_changed_file_content(self):
         with tempfile.TemporaryDirectory(prefix="ci-output-") as directory:
@@ -99,24 +139,32 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "schedule",
                 "GITHUB_OUTPUT": str(root / "output"), "GITHUB_STEP_SUMMARY": str(root / "summary"),
             }):
-                PLANNER.main()
-            self.assertEqual((root / "output").read_text(), "run_matrix=true\n")
-            self.assertIn("full feature coverage", (root / "summary").read_text())
+                PLANNER.main([])
+            output = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
+            self.assertEqual(output["line_mode"], "full")
+            self.assertEqual(output["run_matrix"], "true")
+            self.assertEqual(json.loads(output["windows_matrix"]), {"include": [{"shard": n} for n in range(6)]})
+            self.assertEqual(json.loads(output["targeted_matrix"]), {"include": []})
+            self.assertIn("Scheduled", (root / "summary").read_text())
 
     def test_product_gate_requires_both_product_and_conditional_feature_results(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         gate = self._workflow_job_block(workflow, "line-coverage")
         self.assertIn("name: Windows product validation", gate)
-        self.assertIn("needs: [line-plan, line-matrix, windows]", gate)
+        self.assertIn("needs: [line-plan, line-matrix, line-check-linux, windows, frontend-and-workers]", gate)
         self.assertIn("if: always()", gate)
         for condition in ('test "$PLAN_RESULT" = success', 'test "$PRODUCT_RESULT" = success',
-                          'test "$MATRIX_RESULT" = success', 'test "$RUN_MATRIX" = false',
-                          'test "$MATRIX_RESULT" = skipped'):
+                          'test "$FRONTEND_RESULT" = success', 'case "$LINE_MODE:$RUN_MATRIX"',
+                          'full:true) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = success:skipped',
+                          'targeted:true) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = success:success',
+                          'skip:false) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = skipped:skipped',
+                          'Invalid feature coverage plan'):
             self.assertIn(condition, gate)
         matrix = self._workflow_job_block(workflow, "line-matrix")
         self.assertIn("if: needs.line-plan.outputs.run_matrix == 'true'", matrix)
-        self.assertIn("shard: [0, 1, 2, 3, 4, 5]", matrix)
+        self.assertIn("fromJSON(needs.line-plan.outputs.windows_matrix)", matrix)
         self.assertIn("-ShardCount 6", matrix)
+        self.assertIn("-LineId $env:LINE_ID -LibOnly", matrix)
         self.assertIn("max-parallel: 6", matrix)
         self.assertIn("fail-fast: false", matrix)
         self.assertNotIn("continue-on-error", matrix)
@@ -126,6 +174,14 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
         self.assertIn("save-if: ${{ github.ref == 'refs/heads/main' }}", matrix)
         self.assertIn("schedule:", workflow)
         self.assertIn("cancel-in-progress: true", workflow)
+        frontend = self._workflow_job_block(workflow, "frontend-and-workers")
+        self.assertIn("npm test -- --run", frontend)
+        self.assertIn("npm run typecheck", frontend)
+        for os_job in ("windows", "linux"):
+            product = self._workflow_job_block(workflow, os_job)
+            self.assertIn("npm run build:web", product)
+            self.assertIn("Check Tauri wrapper", product)
+            self.assertNotIn("npm test -- --run", product)
 
 
 if __name__ == "__main__":

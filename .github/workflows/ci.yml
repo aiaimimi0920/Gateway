@@ -12,6 +12,13 @@ on:
         required: false
         default: false
         type: boolean
+      full_lines:
+        description: Force all Windows feature lines (independent of full_tests)
+        default: false
+        type: boolean
+      line_comparison_base:
+        description: Optional ancestor commit for a manual feature-plan replay; omitted means full
+        type: string
   schedule:
     - cron: "17 3 * * 0"
 
@@ -29,6 +36,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_matrix: ${{ steps.plan.outputs.run_matrix }}
+      line_mode: ${{ steps.plan.outputs.line_mode }}
+      windows_matrix: ${{ steps.plan.outputs.windows_matrix }}
+      targeted_matrix: ${{ steps.plan.outputs.targeted_matrix }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -38,10 +48,16 @@ jobs:
         with:
           python-version: "3.13"
       - id: plan
-        run: python tools/plan-gateway-line-matrix.py
+        env:
+          FULL_LINES: ${{ inputs.full_lines }}
+          LINE_COMPARISON_BASE: ${{ inputs.line_comparison_base }}
+          FULL_TESTS: ${{ inputs.full_tests }}
+        run: |
+          python tools/plan-gateway-line-matrix.py --force-full "$FULL_LINES" --comparison-base "$LINE_COMPARISON_BASE"
+          printf '\nRequested full_tests: `%s`; full_lines: `%s`\n' "${FULL_TESTS:-false}" "${FULL_LINES:-false}" >> "$GITHUB_STEP_SUMMARY"
 
   line-matrix:
-    name: Windows feature lines (${{ matrix.shard }}/6)
+    name: ${{ matrix.line && format('Windows feature line ({0})', matrix.line) || format('Windows feature lines ({0}/6)', matrix.shard) }}
     needs: line-plan
     if: needs.line-plan.outputs.run_matrix == 'true'
     runs-on: windows-latest
@@ -58,8 +74,7 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 6
-      matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+      matrix: ${{ fromJSON(needs.line-plan.outputs.windows_matrix) }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -83,12 +98,13 @@ jobs:
         with:
           workspaces: . -> target/line-matrix
           # Use shared-key per shard so source edits still restore all 600+ compiled external crates.
-          shared-key: lines-v2-shard-${{ matrix.shard }}
+          shared-key: ${{ matrix.line && format('lines-v2-target-{0}', matrix.line) || format('lines-v2-shard-{0}', matrix.shard) }}
           cache-workspace-crates: true
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: npm ci --prefix scripts --no-audit --no-fund
       - run: npm ci --prefix apps/desktop --no-audit --no-fund
       - name: Run gateway-line-matrix shard
+        if: needs.line-plan.outputs.line_mode == 'full'
         shell: powershell
         env:
           LINE_SHARD: ${{ matrix.shard }}
@@ -97,11 +113,55 @@ jobs:
           $sharedTarget = Join-Path $env:GITHUB_WORKSPACE "target/line-matrix"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-gateway-line.ps1 `
             -All -LibOnly -SharedCargoTargetDir $sharedTarget -ShardIndex $env:LINE_SHARD -ShardCount 6
+      - name: Run selected Windows feature-line contract
+        if: needs.line-plan.outputs.line_mode == 'targeted'
+        shell: powershell
+        env:
+          LINE_ID: ${{ matrix.line }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:LINE_ID -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw "Missing or invalid line ID" }
+          $sharedTarget = Join-Path $env:GITHUB_WORKSPACE "target/line-matrix"
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-gateway-line.ps1 `
+            -LineId $env:LINE_ID -LibOnly -SharedCargoTargetDir $sharedTarget
+
+  line-check-linux:
+    name: Linux feature compile probe (${{ matrix.line }})
+    needs: line-plan
+    if: needs.line-plan.outputs.line_mode == 'targeted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix: ${{ fromJSON(needs.line-plan.outputs.targeted_matrix) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
+        with:
+          toolchain: "1.98.0"
+      - name: Isolate system OpenSSL from BoringSSL
+        run: sh tools/with-linux-openssl-link.sh "$RUNNER_TEMP/gateway-openssl-link" --github-env
+      - name: Check exact line features without embedded UI or Node
+        env:
+          LINE_FEATURES: ${{ matrix.features }}
+          CARGO_BUILD_JOBS: "2"
+        run: |
+          [[ "$LINE_FEATURES" =~ ^line-[a-z0-9-]+,family-search-api-compatible-official-api$ ]]
+          cargo tree --locked --no-default-features --features "$LINE_FEATURES" \
+            -p gateway -e normal,build --prefix none > "$RUNNER_TEMP/line-tree.txt"
+          if grep -q '^gateway-embedded-ui ' "$RUNNER_TEMP/line-tree.txt"; then
+            echo 'Unexpected embedded UI dependency in a portable feature-line probe' >&2
+            exit 1
+          fi
+          cargo check --lib --locked --no-default-features --features "$LINE_FEATURES"
 
   line-coverage:
     # Preserve the existing required-check name while product tests and features run in parallel.
     name: Windows product validation
-    needs: [line-plan, line-matrix, windows]
+    needs: [line-plan, line-matrix, line-check-linux, windows, frontend-and-workers]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -111,16 +171,61 @@ jobs:
           PLAN_RESULT: ${{ needs.line-plan.result }}
           PRODUCT_RESULT: ${{ needs.windows.result }}
           RUN_MATRIX: ${{ needs.line-plan.outputs.run_matrix }}
+          LINE_MODE: ${{ needs.line-plan.outputs.line_mode }}
           MATRIX_RESULT: ${{ needs.line-matrix.result }}
+          LINUX_PROBE_RESULT: ${{ needs.line-check-linux.result }}
+          FRONTEND_RESULT: ${{ needs.frontend-and-workers.result }}
         run: |
           test "$PLAN_RESULT" = success
           test "$PRODUCT_RESULT" = success
-          if [ "$RUN_MATRIX" = true ]; then
-            test "$MATRIX_RESULT" = success
-          else
-            test "$RUN_MATRIX" = false
-            test "$MATRIX_RESULT" = skipped
-          fi
+          test "$FRONTEND_RESULT" = success
+          case "$LINE_MODE:$RUN_MATRIX" in
+            full:true) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = success:skipped ;;
+            targeted:true) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = success:success ;;
+            skip:false) test "$MATRIX_RESULT:$LINUX_PROBE_RESULT" = skipped:skipped ;;
+            *) echo "Invalid feature coverage plan" >&2; exit 1 ;;
+          esac
+
+  frontend-and-workers:
+    name: Frontend and portable worker validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.13"
+      - name: Select CI test tier
+        id: tier
+        env:
+          FORCE_FULL: ${{ inputs.full_tests }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: steps.tier.outputs.tier != 'skip'
+        with:
+          node-version: "22.22.0"
+          cache: npm
+          cache-dependency-path: |
+            scripts/package-lock.json
+            apps/desktop/package-lock.json
+      - name: Install worker and desktop dependencies
+        if: steps.tier.outputs.tier != 'skip'
+        run: |
+          npm ci --prefix scripts --no-audit --no-fund
+          npm ci --prefix apps/desktop --no-audit --no-fund
+      - name: Test desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
+        working-directory: apps/desktop
+        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
+      - name: Typecheck desktop frontend
+        if: steps.tier.outputs.tier != 'skip'
+        run: npm run typecheck --prefix apps/desktop
+      - name: Run browser-worker-tests
+        if: steps.tier.outputs.tier != 'skip'
+        run: node --test scripts/tests/*.test.mjs
 
   windows:
     name: Windows product tests
@@ -218,13 +323,6 @@ jobs:
         if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix apps/desktop --no-audit --no-fund
 
-      - name: Test desktop frontend
-        if: steps.tier.outputs.tier != 'skip'
-        working-directory: apps/desktop
-        # Bound concurrent jsdom renders on hosted runners. The
-        # interaction suites keep their independent waitFor assertions.
-        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
-
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py
 
@@ -239,14 +337,10 @@ jobs:
           $ErrorActionPreference = "Stop"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\invoke-gateway-live-provider-canary.ps1 -AsJson
 
-      - name: Run browser-worker-tests
+      # This inventory still exercises Windows-specific paths and subprocesses.
+      - name: Run Windows browser-worker contracts
         if: steps.tier.outputs.tier != 'skip'
         run: node --test scripts/tests/*.test.mjs
-
-      - name: Typecheck desktop frontend
-        if: steps.tier.outputs.tier != 'skip'
-        working-directory: apps/desktop
-        run: npm run typecheck
 
       - name: Build web console assets for embedded Rust snapshot
         if: steps.tier.outputs.tier != 'skip'
@@ -409,27 +503,12 @@ jobs:
         if: steps.tier.outputs.tier != 'skip'
         run: npm ci --prefix apps/desktop --no-audit --no-fund
 
-      - name: Test desktop frontend
-        if: steps.tier.outputs.tier != 'skip'
-        working-directory: apps/desktop
-        # Keep the same jsdom concurrency and per-test deadline as Windows.
-        run: npm test -- --run --maxWorkers=2 --testTimeout=15000
-
       - name: Validate provider manifests
         run: python tools/validate-gateway-line-manifests.py
 
       - name: Validate standalone repository contract
         if: steps.tier.outputs.tier != 'skip'
         run: python -m unittest discover -s tests/python -p "test_gateway_standalone*.py" -v
-
-      - name: Run browser-worker-tests
-        if: steps.tier.outputs.tier != 'skip'
-        run: node --test scripts/tests/*.test.mjs
-
-      - name: Typecheck desktop frontend
-        if: steps.tier.outputs.tier != 'skip'
-        working-directory: apps/desktop
-        run: npm run typecheck
 
       - name: Build web console assets for embedded Rust snapshot
         if: steps.tier.outputs.tier != 'skip'

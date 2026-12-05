@@ -8,17 +8,25 @@ const read = (name) => readFileSync(new URL(`../../${name}`, import.meta.url), "
 test("product validation is independent of advisory checks and preserves functional failures", () => {
   const workflow = read(".github/workflows/ci.yml");
   // Coverage aggregation has functional dependencies; product jobs must not depend on advisory jobs.
-  const products = ["windows", "linux"].map((job) => {
+  const jobBody = (job) => {
     const suffix = workflow.split(`\n  ${job}:\n`)[1];
     assert.ok(suffix, `missing product job: ${job}`);
     return suffix.split(/\n  [\w-]+:\n/)[0];
-  }).join("\n");
-  assert.doesNotMatch(products, /needs:|continue-on-error|cargo fmt|run audit:prod|run check:effective-lines/);
-  for (const command of ["cargo check --locked --bins --examples", "cargo nextest run --locked --profile ci",
-    "npm run typecheck", "npm run build", "npm test -- --run", "node --test scripts/tests/*.test.mjs",
-    "cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml"]) {
-    assert.ok(products.split(command).length - 1 >= 2, command);
+  };
+  for (const os of ["windows", "linux"]) {
+    const product = jobBody(os);
+    for (const command of ["cargo check --locked --bins --examples", "cargo nextest run --locked --profile ci",
+      "npm run build:web", "cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml"]) {
+      assert.ok(product.includes(command), `${os}: ${command}`);
+    }
   }
+  const frontend = jobBody("frontend-and-workers");
+  assert.doesNotMatch(["windows", "linux", "frontend-and-workers"].map(jobBody).join("\n"),
+    /needs:|continue-on-error|cargo fmt|run audit:prod|run check:effective-lines/);
+  for (const command of ["npm run typecheck", "npm test -- --run", "node --test scripts/tests/*.test.mjs"]) {
+    assert.ok(frontend.includes(command), command);
+  }
+  assert.match(jobBody("line-coverage"), /test "\$FRONTEND_RESULT" = success/);
   assert.match(workflow, /check: \[npm-scripts, npm-desktop, format, lines\]/);
   assert.match(workflow, /fail-fast: false/);
   assert.match(workflow.split("name: Setup formatter")[1], /uses: dtolnay\/rust-toolchain@[a-f0-9]{40}/);

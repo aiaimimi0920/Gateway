@@ -26,13 +26,17 @@ class GatewayStandaloneCiTests(GatewayRepositoryTextFixture, unittest.TestCase):
         )
         self.assertNotIn("verify-gateway-line.ps1", windows)
 
-    def test_both_ci_jobs_run_desktop_regressions(self):
+    def test_product_artifacts_keep_platform_builds_and_wait_for_desktop_regressions(self):
         workflow = (GATEWAY_ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        frontend = self._workflow_job_block(workflow, "frontend-and-workers")
+        self._assert_markers_in_order(
+            frontend, "npm ci --prefix apps/desktop", "npm test -- --run", "npm run typecheck"
+        )
+        self.assertIn("needs.frontend-and-workers.result", self._workflow_job_block(workflow, "line-coverage"))
         for job_name in ("windows", "linux"):
             with self.subTest(job=job_name):
                 job = self._workflow_job_block(workflow, job_name)
-                self.assertEqual(job.count("npm test -- --run"), 1)
-                self._assert_markers_in_order(job, "npm ci --prefix apps/desktop", "npm test -- --run")
+                self._assert_markers_in_order(job, "npm ci --prefix apps/desktop", "npm run build:web", "Check Tauri wrapper")
 
     def test_baseline_validating_workflows_fetch_repository_history(self):
         workflow_jobs = {
