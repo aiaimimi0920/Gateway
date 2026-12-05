@@ -193,6 +193,7 @@ jobs:
         env:
           BUILD_DIGEST: ${{ steps.verification_image.outputs.digest }}
           VERIFY_TAG: ${{ steps.verify_tag.outputs.tag }}
+          EXPECTED_IMAGE_METADATA: ${{ steps.meta.outputs.json }}
         run: python3 tools/rehearse-gateway-docker-promotion.py
 
       - name: Preserve promotion evidence

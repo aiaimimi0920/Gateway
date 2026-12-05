@@ -76,15 +76,27 @@ def run():
             raise ValueError(f"Expected a single linux/amd64 image, got {platforms}")
         child_digest = platforms[0]
         body = json.loads(read_manifest(child_digest, child_digest)[0])
-    image_id = body["config"]["digest"]
+    config_digest = body["config"]["digest"]
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", config_digest):
+        raise ValueError("Invalid config digest in the verified platform manifest")
     immutable_ref = f"{REGISTRY}/{REPOSITORY}@{digest}"
     subprocess.run(["docker", "pull", "--platform", "linux/amd64", immutable_ref], check=True, timeout=300)
-    image, = docker_inspect(immutable_ref)
-    if (image["Id"] != image_id or image["Os"] != "linux" or image["Architecture"] != "amd64"
-            or image["Config"]["Labels"]["org.opencontainers.image.revision"] != sha):
-        raise ValueError("Loaded image config/platform/source label does not match the candidate manifest")
+    image, = docker_inspect(immutable_ref, "--platform", "linux/amd64")
+    # Platform-scoped inspection describes the selected manifest, not its
+    # config blob or the enclosing index that may contain attestations.
+    descriptor_digest = (image.get("Descriptor") or {}).get("Digest")
+    if descriptor_digest != child_digest:
+        raise ValueError(f"Local image descriptor {descriptor_digest} does not match {child_digest}")
+    if (image["Os"], image["Architecture"]) != ("linux", "amd64"):
+        raise ValueError("Loaded image does not have the requested linux/amd64 platform")
+    labels = image["Config"]["Labels"]
+    expected_labels = json.loads(os.environ["EXPECTED_IMAGE_METADATA"])["labels"]
+    if (expected_labels.get("org.opencontainers.image.revision") != sha
+            or any(labels.get(key) != value for key, value in expected_labels.items())):
+        raise ValueError("Loaded image OCI labels do not match the metadata for this source SHA")
     subprocess.run(["pwsh", "-NoProfile", "-File", "./tools/verify-gateway-docker-stack.ps1",
-                    "-ImageTag", tag, "-SourceImage", immutable_ref, "-ExpectedImageId", image_id],
+                    "-ImageTag", tag, "-SourceImage", immutable_ref,
+                    "-ExpectedPlatformManifest", child_digest],
                    check=True, timeout=900)
     tags = [f"sha-{sha[:7]}", "latest"]
     for alias in tags:
@@ -92,9 +104,9 @@ def run():
         if written_digest != digest or read_manifest(alias, digest) != (candidate, media_type):
             raise ValueError(f"Promotion changed manifest for {alias}")
     receipt = {"source_sha": sha, "registry": REGISTRY, "manifest_digest": digest,
-               "platform_manifest_digest": child_digest, "image_config_digest": image_id,
+               "platform_manifest_digest": child_digest, "image_config_digest": config_digest,
                "platform": "linux/amd64", "smoke": "passed", "tags": dict.fromkeys(tags, digest),
-               "labels": image["Config"]["Labels"], "ghcr_written": False}
+               "labels": labels, "ghcr_written": False}
     path = pathlib.Path("artifacts/docker-promotion-digest.json")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")

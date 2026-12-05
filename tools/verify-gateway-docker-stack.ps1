@@ -4,7 +4,7 @@ param(
     [string]$ImageTag = "local-verify",
     [string]$SourceImage = "",
     [ValidatePattern('^sha256:[0-9a-f]{64}$')]
-    [string]$ExpectedImageId,
+    [string]$ExpectedPlatformManifest,
     [switch]$BuildImage,
     [ValidateSet("named", "local")]
     [string]$Mode = "named",
@@ -148,14 +148,15 @@ try {
     Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("up", "-d")
     Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps")
 
-    if ($ExpectedImageId) {
+    if ($ExpectedPlatformManifest) {
         $container = @(Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps", "-q", "gateway"))
         if ($container.Count -ne 1 -or $container[0] -cnotmatch '^[0-9a-f]{64}$') {
             throw "Expected one Gateway container for image verification."
         }
-        $runningImageId = Invoke-DockerCommand -Arguments @("inspect", "--format", "{{.Image}}", $container[0])
-        if ($runningImageId -cne $ExpectedImageId) {
-            throw "Gateway stack is not running the expected immutable image."
+        $runningManifest = Invoke-DockerCommand -Arguments @("container", "inspect", "--format",
+            "{{if .ImageManifestDescriptor}}{{.ImageManifestDescriptor.Digest}}{{end}}", $container[0])
+        if ($runningManifest -cne $ExpectedPlatformManifest) {
+            throw "Gateway stack manifest '$runningManifest' does not match '$ExpectedPlatformManifest'."
         }
     }
 

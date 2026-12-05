@@ -18,13 +18,16 @@ SPEC = importlib.util.spec_from_file_location(
 PROMOTION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PROMOTION)
 SHA = "1234567890abcdef" * 2 + "12345678"
-IMAGE = "sha256:" + "4" * 64
-BODY = json.dumps({"config": {"digest": IMAGE}}).encode()
+CONFIG_DIGEST = "sha256:" + "4" * 64
+BODY = json.dumps({"config": {"digest": CONFIG_DIGEST}}).encode()
 DIGEST = "sha256:" + hashlib.sha256(BODY).hexdigest()
 MEDIA = "application/vnd.oci.image.manifest.v1+json"
+INDEX_MEDIA = "application/vnd.oci.image.index.v1+json"
+LABELS = {"org.opencontainers.image.revision": SHA, "org.opencontainers.image.title": "Gateway"}
 ENV = {"GITHUB_EVENT_NAME": "workflow_dispatch", "PUBLISH_IMAGE": "false",
        "GITHUB_REF": "refs/heads/ci/compile-optimization-validation",
-       "GITHUB_SHA": SHA, "BUILD_DIGEST": DIGEST, "VERIFY_TAG": f"verify-{SHA[:12]}"}
+       "GITHUB_SHA": SHA, "BUILD_DIGEST": DIGEST, "VERIFY_TAG": f"verify-{SHA[:12]}",
+       "EXPECTED_IMAGE_METADATA": json.dumps({"labels": LABELS})}
 
 
 class PromotionTest(unittest.TestCase):
@@ -42,45 +45,76 @@ class PromotionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unverified manifest"):
                 PROMOTION.read_manifest("candidate", DIGEST)
 
-    def run_scenario(self, failed_smoke=False, failed_publish=False):
+    def run_scenario(self, *, index=False, failed_smoke=False, failed_publish=False,
+                     mismatched_image=None):
         aliases = {}
+        candidate, content_type = BODY, MEDIA
+        if index:
+            candidate = json.dumps({"manifests": [
+                {"digest": DIGEST, "platform": {"os": "linux", "architecture": "amd64"}},
+                {"digest": "sha256:" + "0" * 64,
+                 "platform": {"os": "unknown", "architecture": "unknown"}},
+            ]}).encode()
+            content_type = INDEX_MEDIA
+        candidate_digest = "sha256:" + hashlib.sha256(candidate).hexdigest()
 
         def registry(method, ref, body=None, media_type=None):
             if method == "PUT":
-                self.assertEqual((body, media_type), (BODY, MEDIA))
+                self.assertEqual((body, media_type), (candidate, content_type))
                 self.assertEqual(native.call_count, 2, "Registry writes must follow real smoke")
-                aliases[ref] = DIGEST
-                return b"", None, DIGEST if not failed_publish else IMAGE
-            return BODY, MEDIA, DIGEST if ref == "candidate" else aliases[ref]
+                aliases[ref] = candidate_digest
+                return b"", None, candidate_digest if not failed_publish else CONFIG_DIGEST
+            if ref == DIGEST:
+                return BODY, MEDIA, DIGEST
+            return candidate, content_type, candidate_digest if ref == "candidate" else aliases[ref]
 
+        immutable = f"127.0.0.1:5000/gateway-rehearsal@{candidate_digest}"
         def execute(command, **_):
             if command[0] == "pwsh":
-                self.assertEqual(command[-2:], ["-ExpectedImageId", IMAGE])
-                self.assertIn(f"127.0.0.1:5000/gateway-rehearsal@{DIGEST}", command)
+                self.assertEqual(command[-2:], ["-ExpectedPlatformManifest", DIGEST])
+                self.assertIn(immutable, command)
                 if failed_smoke:
                     raise subprocess.CalledProcessError(1, command)
 
-        image = {"Id": IMAGE, "Os": "linux", "Architecture": "amd64",
-                 "Config": {"Labels": {"org.opencontainers.image.revision": SHA}}}
-        with (tempfile.TemporaryDirectory() as output, patch.dict(os.environ, ENV, clear=True),
+        image = {"Id": DIGEST, "Descriptor": {"Digest": DIGEST},
+                 "Os": "linux", "Architecture": "amd64", "Config": {"Labels": LABELS}}
+        if mismatched_image:
+            image.update(mismatched_image)
+        with (tempfile.TemporaryDirectory() as output,
+              patch.dict(os.environ, ENV | {"BUILD_DIGEST": candidate_digest}, clear=True),
               patch.object(PROMOTION, "registry_request", side_effect=registry),
-              patch.object(PROMOTION, "docker_inspect", return_value=[image]),
+              patch.object(PROMOTION, "docker_inspect", return_value=[image]) as inspect,
               patch.object(PROMOTION.subprocess, "run", side_effect=execute) as native,
               patch.object(PROMOTION.pathlib, "Path", return_value=Path(output) / "receipt.json"),
               contextlib.redirect_stdout(io.StringIO())):
-            if failed_smoke or failed_publish:
+            if failed_smoke or failed_publish or mismatched_image:
                 with self.assertRaises(subprocess.CalledProcessError if failed_smoke else ValueError):
                     PROMOTION.run()
                 self.assertFalse((Path(output) / "receipt.json").exists())
             else:
                 PROMOTION.run()
                 receipt = json.loads((Path(output) / "receipt.json").read_text(encoding="utf-8"))
-                self.assertEqual(receipt["tags"], {f"sha-{SHA[:7]}": DIGEST, "latest": DIGEST})
+                self.assertEqual(receipt["tags"], dict.fromkeys((f"sha-{SHA[:7]}", "latest"), candidate_digest))
+                self.assertEqual(receipt["platform_manifest_digest"], DIGEST)
+                self.assertEqual(receipt["image_config_digest"], CONFIG_DIGEST)
                 self.assertFalse(receipt["ghcr_written"])
+            inspect.assert_called_once_with(immutable, "--platform", "linux/amd64")
+            if mismatched_image:
+                self.assertEqual(native.call_count, 1, "Do not start Compose for the wrong image")
         return aliases
 
     def test_only_promotes_the_post_smoke_manifest(self):
-        self.assertEqual(set(self.run_scenario()), {f"sha-{SHA[:7]}", "latest"})
+        for index in False, True:
+            with self.subTest(index=index):
+                self.assertEqual(set(self.run_scenario(index=index)), {f"sha-{SHA[:7]}", "latest"})
+
+    def test_wrong_local_descriptor_platform_or_labels_never_promote(self):
+        for mismatch in ({"Descriptor": None}, {"Descriptor": {"Digest": CONFIG_DIGEST}},
+                         {"Architecture": "arm64"}, {"Config": {"Labels": LABELS | {
+                             "org.opencontainers.image.title": "Not Gateway",
+                         }}}):
+            with self.subTest(mismatch=mismatch):
+                self.assertEqual(self.run_scenario(index=True, mismatched_image=mismatch), {})
 
     def test_failed_stack_has_no_tag_writes(self):
         self.assertEqual(self.run_scenario(failed_smoke=True), {})
