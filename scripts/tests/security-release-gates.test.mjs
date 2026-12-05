@@ -148,10 +148,25 @@ test("candidate packaging consumes exact tested same-attempt inputs, never a pri
   assert.match(pack, /\$env:BUILD_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT -or \$env:TEST_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT/);
   assert.match(pack, /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/);
   assert.match(pack, /Checkout[\s\S]+node-version: "22\.22\.0"[\s\S]+npm ci --prefix scripts --no-audit --no-fund[\s\S]+package-gateway-release\.ps1/);
-  assert.doesNotMatch(pack, /node_modules|--prefix apps\/desktop/, "no raw dependency artifact or desktop reinstall");
+  assert.doesNotMatch(pack, /path:.*node_modules|--prefix apps\/desktop/, "no raw dependency artifact or desktop reinstall");
   assert.match(pack, /-IntegrityOnly\n\s+if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/);
   assert.match(pack, /package-gateway-release\.ps1[\s\S]+Verify packaged runtime integrity[\s\S]+Upload Windows candidate/);
   assert.doesNotMatch(pack, /continue-on-error|fixtures|workflow_run/);
+});
+
+test("Windows candidate upload preserves reviewed checksummed dotfiles only", () => {
+  const pack = job(readWorkflow("build-windows.yml"), "package");
+  const [before, upload] = pack.split("      - name: Upload Windows candidate\n");
+  const reviewed = before.split("      - name: Require only reviewed dotfiles in the Windows upload\n")[1];
+  assert.ok(reviewed, "the restricted upload must have a fail-closed dotfile gate");
+  assert.match(reviewed, /Get-ChildItem -LiteralPath \$root -Force -Recurse/);
+  assert.match(reviewed, /ReparsePoint/);
+  assert.match(reviewed, /'\.env\.example',\n\s+'deploy\/\.env\.example'/);
+  assert.match(reviewed, /-cnotin \$allowed\) \{\n\s+throw "Unreviewed dotfile/);
+  const onlyWindows = upload.split("\n      - name: Upload Docker deploy bundle")[0];
+  assert.match(onlyWindows, /^          path: release\/Gateway\/\$\{\{ env\.GATEWAY_VERSION \}\}$/m);
+  assert.match(onlyWindows, /^          include-hidden-files: true$/m);
+  assert.equal((pack.match(/include-hidden-files:/g) ?? []).length, 1);
 });
 
 test("Windows guard rejects bypasses and weakened input checks", () => {
