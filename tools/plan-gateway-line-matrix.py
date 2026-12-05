@@ -7,11 +7,9 @@ import pathlib
 import re
 import subprocess
 
+from gateway_ci_diff import ROOT, SHA, changed_files, event_base, git, is_documentation
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-SHA = re.compile(r"[0-9a-f]{40}")
 TOKEN = re.compile(r"[a-z0-9][a-z0-9-]*")
-SAFE_ROOT = {"README.md", "README.zh-CN.md", "LICENSE", "AGENTS.md", "deploy/README.md"}
 SAFE_UI_ROOTS = ("apps/desktop/src/", "apps/desktop/e2e/", "apps/desktop/public/")
 SAFE_UI_SUFFIXES = {".tsx", ".ts", ".css", ".svg", ".png", ".ico"}
 SAFE_TESTS = {"scripts/tests/security-ci-policy.test.mjs"}
@@ -26,38 +24,10 @@ REVIEWED_FAMILY_MODULES = {
 }
 
 
-def git(root, *args):
-    return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, check=True, timeout=30,
-    ).stdout
-
-
-def changed_files(base, head, root=ROOT):
-    for rev in (base, head):
-        if not isinstance(rev, str) or not SHA.fullmatch(rev) or rev == "0" * 40:
-            raise ValueError("Missing or invalid comparison SHA")
-    # Do not let rename detection hide either owner, or name-only hide a symlink.
-    raw = git(root, "diff", "--raw", "--no-ext-diff", "--no-renames", "-z", base, head, "--")
-    if not raw:
-        return {}
-    entries = raw.decode("utf-8").removesuffix("\0").split("\0")
-    result = {}
-    for metadata, path in zip(entries[::2], entries[1::2], strict=True):
-        old, new, _, _, status = metadata.removeprefix(":").split()
-        if status not in {"A", "D", "M"} or {old, new} - {"100644", "000000"} or path in result:
-            raise ValueError("Irregular compared file")
-        if not path or "\\" in path or any(part in {"", ".", ".."} for part in path.split("/")):
-            raise ValueError("Invalid compared filename")
-        result[path] = status
-    return result
-
-
 def safe_path(path):
     suffix = pathlib.PurePosixPath(path).suffix
     return (
-        path in SAFE_ROOT | SAFE_TESTS
-        or (path.startswith("docs/") and suffix == ".md")
-        or (path.startswith("docs/assets/") and suffix in {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"})
+        path in SAFE_TESTS or is_documentation(path)
         or (path.startswith(SAFE_UI_ROOTS) and suffix in SAFE_UI_SUFFIXES)
     )
 
@@ -187,16 +157,13 @@ def plan(event_name, event, head, *, force_full=False, comparison_base="", root=
     if force_full:
         return "full", [], "Explicit full_lines requested."
     try:
-        if event_name == "pull_request":
-            base = event["pull_request"]["base"]["sha"]
-        elif event_name == "push" and not event.get("created") and not event.get("deleted"):
-            base = event["before"]
-        elif event_name == "workflow_dispatch" and comparison_base:
+        base = event_base(event_name, event)
+        if event_name == "workflow_dispatch" and comparison_base:
             if not SHA.fullmatch(comparison_base) or not SHA.fullmatch(head or ""):
                 raise ValueError("Invalid manual comparison revision")
             git(root, "merge-base", "--is-ancestor", comparison_base, head)
             base = comparison_base
-        else:
+        if base is None:
             return "full", [], "Scheduled, manual without comparison, or unknown event."
         return compare(base, head, root)
     except (KeyError, AttributeError, TypeError, ValueError, OSError, subprocess.SubprocessError):

@@ -95,10 +95,15 @@ test("security actions use immutable pins and every normal trigger", () => {
   }
 });
 
-test("CodeQL analyzes frontend, Rust and workflow source without building releases", () => {
-  for (const language of ["javascript-typescript", "rust", "actions"]) {
-    assert.match(codeql, new RegExp(`language: ${language}\\n\\s+build-mode: none`));
-  }
+test("CodeQL uses the immutable diff language plan and preserves query/report identity", () => {
+  const plan = codeql.split("  plan:\n")[1].split("  analyze:\n")[0];
+  assert.match(plan, /fetch-depth: 0/);
+  assert.match(plan, /persist-credentials: false/);
+  assert.match(plan, /run: python3 tools\/plan-gateway-codeql\.py/);
+  assert.doesNotMatch(plan, /: write|continue-on-error/);
+  assert.ok(codeql.includes("if: needs.plan.outputs.run_analysis == 'true'"));
+  assert.ok(codeql.includes("matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}"));
+  assert.ok(codeql.includes("build-mode: ${{ matrix.build-mode }}"));
   assert.match(codeql, /queries: security-extended/);
   assert.ok(codeql.includes("category: /language:${{ matrix.language }}"));
 });

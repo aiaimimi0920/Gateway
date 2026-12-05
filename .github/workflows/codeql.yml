@@ -13,8 +13,25 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    name: Select CodeQL languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_analysis: ${{ steps.plan.outputs.run_analysis }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        run: python3 tools/plan-gateway-codeql.py
+
   analyze:
     name: Analyze ${{ matrix.language }}
+    needs: plan
+    if: needs.plan.outputs.run_analysis == 'true'
     # A long Rust run must not delay publication of newer Actions and JS analyses.
     concurrency:
       group: gateway-codeql-${{ github.event.pull_request.number || github.ref }}-${{ matrix.language }}
@@ -29,14 +46,7 @@ jobs:
       security-events: write
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - language: javascript-typescript
-            build-mode: none
-          - language: rust
-            build-mode: none
-          - language: actions
-            build-mode: none
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

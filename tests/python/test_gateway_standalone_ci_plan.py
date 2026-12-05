@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -13,6 +14,9 @@ from gateway_repository_text_fixture import GatewayRepositoryTextFixture
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools"))
+import gateway_ci_diff as ci_diff
+
 SPEC = importlib.util.spec_from_file_location("line_plan", ROOT / "tools/plan-gateway-line-matrix.py")
 PLANNER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PLANNER)
@@ -73,7 +77,7 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
 
     def test_irregular_modes_do_not_enter_the_whitelist(self):
         diff = b":100644 120000 aaaaaaa bbbbbbb T\0docs/symlink.md\0"
-        with mock.patch.object(PLANNER, "git", return_value=diff):
+        with mock.patch.object(ci_diff, "git", return_value=diff):
             self.assertEqual(PLANNER.plan("push", {"before": BASE}, HEAD)[0], "full")
 
     def test_rename_out_of_rust_owner_cannot_hide_deleted_path(self):
