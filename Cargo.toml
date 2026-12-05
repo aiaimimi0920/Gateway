@@ -392,3 +392,5 @@ opt-level = 3
 [patch.crates-io]
 http2 = { path = "crates/http2-go-compat" }
 rama-boring-sys = { path = "crates/cpa-bssl-sys" }
+
+# CI comparison fixture
