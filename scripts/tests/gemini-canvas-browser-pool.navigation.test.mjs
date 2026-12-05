@@ -62,9 +62,11 @@ for (const configuredBase of [`${baseUrl}/u/3/app`, `${baseUrl}?authuser=3`]) {
 
 for (const ready of [false, true]) {
   test(`share navigation ${ready ? "accepts a ready surface with incidental sign-in text" : "rejects a sign-in-only surface"}`, browserTest, async (t) => {
-    const { entry } = await appFixture(t, { html: `<main>Sign in ${ready ? "Try Gemini Canvas" : "to continue"}</main>` });
-    const result = app.ensureSharePage(entry, baseUrl, "fixture", 100);
+    const { entry, state } = await appFixture(t, { html: `<main>Sign in ${ready ? "Try Gemini Canvas" : "to continue"}</main>` });
+    // This checks the loaded document, not how quickly Chromium schedules navigation on CI.
+    const result = app.ensureSharePage(entry, baseUrl, "fixture", 2000);
     if (ready) await result;
     else await assert.rejects(result, { code: "gemini_canvas_auth_required", status: 401 });
+    assert.ok(state.routes.includes("/share/fixture"));
   });
 }
