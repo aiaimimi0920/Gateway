@@ -3,6 +3,8 @@ param(
     [string]$ImageName = "ghcr.io/aiaimimi0920/gateway",
     [string]$ImageTag = "local-verify",
     [string]$SourceImage = "",
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')]
+    [string]$ExpectedImageId,
     [switch]$BuildImage,
     [ValidateSet("named", "local")]
     [string]$Mode = "named",
@@ -145,6 +147,17 @@ try {
 
     Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("up", "-d")
     Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps")
+
+    if ($ExpectedImageId) {
+        $container = @(Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps", "-q", "gateway"))
+        if ($container.Count -ne 1 -or $container[0] -cnotmatch '^[0-9a-f]{64}$') {
+            throw "Expected one Gateway container for image verification."
+        }
+        $runningImageId = Invoke-DockerCommand -Arguments @("inspect", "--format", "{{.Image}}", $container[0])
+        if ($runningImageId -cne $ExpectedImageId) {
+            throw "Gateway stack is not running the expected immutable image."
+        }
+    }
 
     $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)
     $health = Wait-GatewayEndpoint -Uri ("http://{0}:{1}/healthz" -f $BindHost, $GatewayPort) -Deadline $deadline

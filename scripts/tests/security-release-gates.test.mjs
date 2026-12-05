@@ -320,7 +320,7 @@ test("release source gate rejects non-tags, unmerged commits and invalid API res
 });
 
 function assertDockerPolicy(workflow) {
-  assert.ok(workflow.includes("PUBLISH_IMAGE: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/V')) }}"));
+  assert.ok(workflow.includes("PUBLISH_IMAGE: ${{ !inputs.promotion_rehearsal && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/V')) }}"));
   assert.equal((workflow.match(/if: env.PUBLISH_IMAGE == 'true'/g) ?? []).length, 2);
   assert.equal((workflow.match(/push: true/g) ?? []).length, 1);
   assert.ok(job(workflow, "security").includes("enforce_findings: ${{ github.event_name != 'pull_request' }}"));
@@ -333,6 +333,9 @@ function assertDockerPolicy(workflow) {
   const publishing = workflow.split("      - name: Build and optionally publish Gateway image")[1];
   assert.match(publishing, /GATEWAY_AUDIT_MODE=strict/);
   assert.doesNotMatch(publishing, /GATEWAY_AUDIT_MODE=\$|advisory/);
+  assert.match(workflow, /Require an isolated promotion rehearsal[\s\S]+?\[\[ "\$GITHUB_REF" == refs\/heads\/ci\/compile-optimization-validation \]\][\s\S]+?\[\[ "\$PUBLISH_IMAGE" == false && "\$NPM_AUDIT_MODE" == strict \]\]/);
+  assert.match(workflow, /candidate=127\.0\.0\.1:5000\/gateway-rehearsal:candidate/);
+  assert.match(workflow, /BUILD_DIGEST: \$\{\{ steps\.verification_image\.outputs\.digest \}\}/);
 }
 
 test("Docker main publication remains explicit and never enabled for pull requests", () => {
@@ -349,6 +352,9 @@ test("Docker contract rejects missing audits, release bypasses and advisory publ
     workflow.replace(" || needs.security.outputs.release_ready == 'true'", " || true"),
     workflow.replace("enforce_findings: ${{ github.event_name != 'pull_request' }}", "enforce_findings: false"),
     workflow.replace("if: env.PUBLISH_IMAGE == 'true'", "if: always()"),
+    workflow.replace("!inputs.promotion_rehearsal && (github.event_name", "(github.event_name"),
+    workflow.replace("candidate=127.0.0.1:5000/gateway-rehearsal:candidate", "candidate=ghcr.io/aiaimimi0920/gateway:latest"),
+    workflow.replace('[[ "$PUBLISH_IMAGE" == false && "$NPM_AUDIT_MODE" == strict ]]', "true"),
   ]) assert.throws(() => assertDockerPolicy(changed));
 });
 

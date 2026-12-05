@@ -8,6 +8,11 @@ on:
       - 'V*.*.*'
   pull_request:
   workflow_dispatch:
+    inputs:
+      promotion_rehearsal:
+        description: Verify and promote the same digest in a disposable loopback registry only
+        type: boolean
+        default: false
 
 concurrency:
   group: gateway-docker-${{ github.ref }}
@@ -21,7 +26,7 @@ env:
   IMAGE_NAME: ghcr.io/aiaimimi0920/gateway
   # Pull requests always build without publishing. Main/tag pushes, including
   # an explicitly dispatched run on those refs, may publish to GHCR.
-  PUBLISH_IMAGE: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/V')) }}
+  PUBLISH_IMAGE: ${{ !inputs.promotion_rehearsal && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/V')) }}
   NPM_AUDIT_MODE: ${{ github.event_name == 'pull_request' && 'advisory' || 'strict' }}
 
 jobs:
@@ -42,10 +47,20 @@ jobs:
     if: ${{ needs.security.result == 'success' && (github.event_name == 'pull_request' || needs.security.outputs.release_ready == 'true') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Require an isolated promotion rehearsal
+        if: inputs.promotion_rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]
+          [[ "$GITHUB_REF" == refs/heads/ci/compile-optimization-validation ]]
+          [[ "$PUBLISH_IMAGE" == false && "$NPM_AUDIT_MODE" == strict ]]
+
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ needs.security.outputs.source_sha }}
+          persist-credentials: false
 
       - name: Validate release tag
         if: startsWith(github.ref, 'refs/tags/')
@@ -61,7 +76,8 @@ jobs:
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "22.22.0"
-          cache: npm
+          cache: ${{ !inputs.promotion_rehearsal && 'npm' || '' }}
+          package-manager-cache: ${{ !inputs.promotion_rehearsal }}
           cache-dependency-path: |
             scripts/package-lock.json
             apps/desktop/package-lock.json
@@ -86,8 +102,25 @@ jobs:
           path: artifacts/npm-audit-*.json
           if-no-files-found: error
 
+      - name: Start disposable loopback registry
+        id: registry
+        if: inputs.promotion_rehearsal
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run -d --name gateway-rehearsal-registry --publish 127.0.0.1:5000:5000 \
+            docker.io/library/registry@sha256:0048f150f897f13caeb4874e7a9c581792c6a7a101f60b024ddec7d81835cf89
+          curl --noproxy '*' --fail --silent --show-error --retry 8 --retry-connrefused \
+            --max-time 5 http://127.0.0.1:5000/v2/
+          config="$RUNNER_TEMP/gateway-rehearsal-buildkitd.toml"
+          printf '[registry."127.0.0.1:5000"]\n  http = true\n' > "$config"
+          printf 'config=%s\ncandidate=127.0.0.1:5000/gateway-rehearsal:candidate\n' "$config" >> "$GITHUB_OUTPUT"
+
       - name: Setup Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          buildkitd-config: ${{ steps.registry.outputs.config }}
+          driver-opts: ${{ inputs.promotion_rehearsal && 'network=host' || '' }}
 
       - name: Resolve Docker verification tag
         id: verify_tag
@@ -114,25 +147,49 @@ jobs:
             type=sha,prefix=sha-
 
       - name: Build Gateway image for Docker stack verification
+        id: verification_image
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           file: ./Dockerfile
-          load: true
-          tags: ${{ env.IMAGE_NAME }}:${{ steps.verify_tag.outputs.tag }}
+          load: ${{ !inputs.promotion_rehearsal }}
+          push: ${{ inputs.promotion_rehearsal || false }}
+          tags: ${{ steps.registry.outputs.candidate || format('{0}:{1}', env.IMAGE_NAME, steps.verify_tag.outputs.tag) }}
+          labels: ${{ inputs.promotion_rehearsal && steps.meta.outputs.labels || '' }}
           build-args: |
             CARGO_BUILD_JOBS=4
             GATEWAY_AUDIT_NONCE=${{ github.run_id }}-${{ github.run_attempt }}
             GATEWAY_AUDIT_MODE=${{ env.NPM_AUDIT_MODE }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-to: ${{ !inputs.promotion_rehearsal && 'type=gha,mode=max' || '' }}
 
       - name: Verify Docker deployment stack
+        if: ${{ !inputs.promotion_rehearsal }}
         shell: pwsh
         run: |
           ./tools/verify-gateway-docker-stack.ps1 `
             -ImageTag '${{ steps.verify_tag.outputs.tag }}' `
             -StartupTimeoutSeconds 300
+
+      - name: Verify and promote the exact digest on loopback
+        if: inputs.promotion_rehearsal
+        env:
+          BUILD_DIGEST: ${{ steps.verification_image.outputs.digest }}
+          VERIFY_TAG: ${{ steps.verify_tag.outputs.tag }}
+        run: python3 tools/rehearse-gateway-docker-promotion.py
+
+      - name: Preserve promotion evidence
+        if: inputs.promotion_rehearsal
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: docker-promotion-digest
+          path: artifacts/docker-promotion-digest.json
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Remove disposable registry
+        if: ${{ always() && inputs.promotion_rehearsal && steps.registry.outcome == 'success' }}
+        run: docker rm --force --volumes gateway-rehearsal-registry
 
       - name: Build and optionally publish Gateway image
         if: env.PUBLISH_IMAGE == 'true'
