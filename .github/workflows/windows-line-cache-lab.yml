@@ -12,19 +12,20 @@ jobs:
     name: Windows cache lab (${{ matrix.shard }}/6)
     if: github.event_name == 'push' && github.ref == 'refs/heads/ci/compile-windows-cache-lab'
     runs-on: windows-latest
-    timeout-minutes: 345
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 6
       matrix:
-        # The first run already measures cold and two warm passes on six
-        # shards. Continue the package-clean / wrapper trial only on shard 1.
-        shard: [1]
+        # Replay only the missing cold / warm trials. The shard 1
+        # dependency and wrapper comparison is already running separately.
+        shard: [0, 2]
     env:
       CARGO_BUILD_JOBS: "4"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_PROFILE_TEST_DEBUG: "0"
       RUST_MIN_STACK: "8388608"
+      PYTHONIOENCODING: utf-8
       LAB_SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -45,21 +46,8 @@ jobs:
       - run: npm ci --prefix apps/desktop --no-audit --no-fund
       - name: Fetch locked inputs (registry-only warm for all arms)
         run: cargo fetch --locked --target x86_64-pc-windows-msvc
-      - name: Install checksum-pinned sccache for shard 1 only
-        if: matrix.shard == 1
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $name = 'sccache-v0.18.0-x86_64-pc-windows-msvc'
-          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
-          Invoke-WebRequest "https://github.com/mozilla/sccache/releases/download/v0.18.0/$name.zip" -OutFile $archive
-          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ine '8965c74d5e8a225244f741e18ad2f3f504f48228dc1bac948fc22761a348363d') {
-            throw 'Unexpected sccache archive checksum'
-          }
-          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
-          "LAB_SCCACHE=$(Join-Path $env:RUNNER_TEMP "$name\sccache.exe")" >> $env:GITHUB_ENV
-      - name: Compare compiler-cold, Cargo warm and dependency-only passes
-        run: python tools/ci-cache-lab/windows-line-lab.py
+      - name: Replay compiler-cold and two Cargo warm measurements
+        run: python tools/ci-cache-lab/windows-line-lab.py --cold-warm-only
       - name: Preserve bounded timing receipts
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

@@ -8,6 +8,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 
@@ -116,8 +117,12 @@ def prepare_target(target):
 
 
 def main():
+    # Hosted PowerShell may emit mixed encodings in combined native output.
+    # UTF-8 keeps an unrelated diagnostic from aborting the measured verifier.
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace", line_buffering=True)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument("--cold-warm-only", action="store_true")
+    args = parser.parse_args()
     if os.environ.get("GITHUB_REF") != "refs/heads/ci/compile-windows-cache-lab":
         raise ValueError("benchmarks are restricted to the isolated branch")
     shard = int(os.environ["LAB_SHARD"])
@@ -147,6 +152,8 @@ def main():
 
     compare("cargo-warm-1")
     compare("cargo-warm-2")
+    if args.cold_warm_only:
+        return
     clean(target, env, "-p", "gateway")
     compare("dependencies-resident")
     if shard == 1:
