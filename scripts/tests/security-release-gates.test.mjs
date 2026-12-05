@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 const readWorkflow = (name) => readFileSync(
@@ -80,7 +81,7 @@ for (const [filename, publisher] of callers) {
     }
     assert.doesNotMatch(gate, /contents: write|packages: write|secrets: inherit/);
     const build = job(workflow, publisher);
-    assert.match(build, /^    needs: security$/m);
+    assert.match(build, filename === "release-tag.yml" ? /^    needs: \[verify_source, security\]$/m : /^    needs: security$/m);
     if (filename === "build-windows.yml") {
       assertWindowsBuildGuard(build);
       assert.match(build, /SCANNED_SHA: \$\{\{ needs\.security\.outputs\.source_sha \}\}/);
@@ -191,7 +192,7 @@ test("Windows build guard permits only strictly scanned, explicit build dispatch
 
 test("tag release scans only the verified event; publishing rechecks the tag", () => {
   const workflow = readWorkflow("release-tag.yml");
-  assert.match(workflow, /^  workflow_dispatch:$/m);
+  assert.match(workflow, /^  workflow_dispatch:\n    inputs:\n      rehearsal:/m);
   assert.doesNotMatch(workflow, /inputs\.tag|pull_request(?:_target)?:/);
   assert.doesNotMatch(job(workflow, "verify_source"), /uses:|checkout@|contents: write/);
   const gate = job(workflow, "security");
@@ -199,14 +200,18 @@ test("tag release scans only the verified event; publishing rechecks the tag", (
   assert.doesNotMatch(gate, /^    if:/m);
   assert.ok(gate.includes("ref: ${{ github.sha }}"));
   const release = job(workflow, "release");
+  const archives = job(workflow, "archive-verification");
   const publish = job(workflow, "publish");
   assert.ok(release.includes("persist-credentials: false"));
   assert.doesNotMatch(release, /contents: write|action-gh-release/);
-  assert.match(publish, /needs: \[security, release\][\s\S]*contents: write/);
+  assert.doesNotMatch(archives, /contents: write|packages: write|action-gh-release/);
+  assert.match(archives, /sha256sum -- "\$asset"/);
+  assert.match(archives, /artifact-ids: \$\{\{ needs\.release\.outputs\.artifact_id \}\}/);
+  assert.match(publish, /needs: \[verify_source, security, release, archive-verification\][\s\S]*contents: write/);
+  assert.match(publish, /if: needs\.verify_source\.outputs\.mode == 'tag' && startsWith\(github\.ref, 'refs\/tags\/'\) && toJSON\(inputs\.rehearsal\) != 'true'/);
   assert.doesNotMatch(publish, /actions\/checkout/);
-  for (const consumer of [release, publish]) {
-    assert.ok(consumer.includes("GATEWAY_TAG: ${{ github.ref_name }}"));
-  }
+  assert.ok(release.includes("GATEWAY_TAG: ${{ needs.verify_source.outputs.version }}"));
+  assert.ok(publish.includes("GATEWAY_TAG: ${{ github.ref_name }}"));
   assert.match(publish, /git\/ref\/tags\/\$GATEWAY_TAG/);
   assert.ok(publish.includes('[[ "$type" == commit && "$sha" == "$SCANNED_SHA" ]]'));
   assert.ok(publish.includes("target_commitish: ${{ needs.security.outputs.source_sha }}"));
@@ -218,10 +223,14 @@ test("tag release scans only the verified event; publishing rechecks the tag", (
 const releaseTestBash = process.env.GATEWAY_TEST_BASH || (process.platform === "win32" ? "" : "bash");
 test("release source gate rejects non-tags, unmerged commits and invalid API responses", {
   skip: !releaseTestBash,
-}, () => {
+}, (t) => {
   const verify = job(readWorkflow("release-tag.yml"), "verify_source");
   const body = verify.split("        run: |\n")[1]?.replace(/^ {10}/gm, "");
   assert.ok(body);
+  const target = new URL("../../target/", import.meta.url);
+  mkdirSync(target, { recursive: true });
+  const folder = mkdtempSync(fileURLToPath(new URL("ci-release-policy-", target)));
+  t.after(() => rmSync(folder, { recursive: true }));
   const sha = "a".repeat(40);
   const main = "b".repeat(40);
   const mock = `gh() {
@@ -234,7 +243,7 @@ test("release source gate rejects non-tags, unmerged commits and invalid API res
       *) return 99 ;;
     esac
   }\n`;
-  for (const [label, ref, eventSha, head, mergeBase, expected] of [
+  for (const [label, ref, eventSha, head, mergeBase, expected, rehearsal = "false", event = "workflow_dispatch"] of [
     ["tag at main head", "refs/tags/V1.2.3", sha, sha, sha, 0],
     ["tag on older main commit", "refs/tags/V1.2.3", sha, main, sha, 0],
     ["branch dispatch", "refs/heads/main", sha, main, sha, 1],
@@ -244,14 +253,24 @@ test("release source gate rejects non-tags, unmerged commits and invalid API res
     ["invalid main head", "refs/tags/V1.2.3", sha, "", sha, 1],
     ["compare request failure", "refs/tags/V1.2.3", sha, main, "error", 1],
     ["missing merge base", "refs/tags/V1.2.3", sha, main, "", 1],
+    ["trusted branch rehearsal", "refs/heads/ci/compile-optimization-validation", sha, main, main, 0, "true"],
+    ["main rehearsal", "refs/heads/main", sha, sha, sha, 0, "true"],
+    ["divergent branch rehearsal", "refs/heads/ci/compile-optimization-validation", sha, main, sha, 1, "true"],
+    ["untrusted branch rehearsal", "refs/heads/topic", sha, main, main, 1, "true"],
+    ["rehearsal can never use a tag", "refs/tags/V1.2.3", sha, sha, sha, 1, "true"],
+    ["pushed tag production path", "refs/tags/V1.2.3", sha, main, sha, 0, "false", "push"],
   ]) {
+    const output = `${folder.replaceAll("\\", "/")}/${label.replaceAll(" ", "-")}.txt`;
     const result = spawnSync(releaseTestBash, ["--noprofile", "--norc", "-s"], {
       input: mock + body, encoding: "utf8", timeout: 5000,
       env: { ...process.env, GITHUB_REPOSITORY: "test/gateway", GITHUB_REF: ref,
-        GITHUB_SHA: eventSha, MOCK_MAIN: head, MOCK_MERGE_BASE: mergeBase },
+        GITHUB_SHA: eventSha, MOCK_MAIN: head, MOCK_MERGE_BASE: mergeBase,
+        GITHUB_EVENT_NAME: event, GITHUB_RUN_NUMBER: "42", GITHUB_REF_NAME: ref.split("/").at(-1),
+        REHEARSAL: rehearsal, GITHUB_OUTPUT: output },
     });
     assert.ifError(result.error);
     assert.equal(result.status, expected, `${label}: ${result.stderr}`);
+    if (expected === 0) assert.match(readFileSync(output, "utf8"), rehearsal === "true" ? /^mode=rehearsal/m : /^mode=tag/m);
   }
 });
 
