@@ -35,18 +35,22 @@ DOC_ROOT_FILES = {
 DOC_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 
 BASE_SLIM_CLAUSES = (
-    "package(gateway-core)",
-    "package(gateway-provider-kit)",
-    "package(gateway-cpa-http-transport)",
-    "package(gateway-cpa-claude-profile)",
     "binary(smoke)",
     "binary(prebuilt_web_ui_build_contract)",
 )
 
+UI_PREFIXES = ("apps/desktop/src/", "apps/desktop/public/", "apps/desktop/e2e/")
+UI_SUFFIXES = {".tsx", ".ts", ".css", ".svg", ".png", ".ico"}
+
+
+def ui_leaf(path: str) -> bool:
+    return path.startswith(UI_PREFIXES) and pathlib.PurePosixPath(path).suffix in UI_SUFFIXES
+
+
 DOMAIN_RULES: tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] = (
     (
-        ("apps/desktop/src/", "apps/desktop/public/", "apps/desktop/e2e/"),
-        ("console_ui_assets",),
+        UI_PREFIXES,
+        ("^http::management_ui::tests::",),
         (),
     ),
     (
@@ -190,7 +194,8 @@ def slim_filter_for_paths(paths: list[str]) -> str | None:
         for prefixes, lib_pats, bin_clauses in DOMAIN_RULES:
             if any(path.startswith(prefix) for prefix in prefixes):
                 # Security/policy scripts or package locks inside scripts/ or apps/desktop/ run full.
-                if path.endswith(("package.json", "package-lock.json", "Cargo.toml", "Cargo.lock")):
+                if (prefixes == UI_PREFIXES and not ui_leaf(path)
+                        or path.endswith(("package.json", "package-lock.json", "Cargo.toml", "Cargo.lock"))):
                     return None
                 matched = True
                 for pat in lib_pats:
@@ -219,7 +224,9 @@ def decide_tier(paths: list[str] | None, *, regular_files: bool = True, force_fu
     filt = slim_filter_for_paths(paths)
     if not filt:
         return {"tier": "full", "reason": "shared-core-or-unbounded-paths", "filter": "", "docsOnly": False}
-    return {"tier": "slim", "reason": "bounded-domain-diff", "filter": filt, "docsOnly": False}
+    narrow_ui_targets = all(is_documentation(path) or ui_leaf(path) for path in paths)
+    return {"tier": "slim", "reason": "bounded-domain-diff", "filter": filt,
+            "docsOnly": False, "uiTargets": narrow_ui_targets}
 
 
 def resolve_event_paths(event_name: str, event: dict, head_sha: str, root: pathlib.Path = ROOT) -> tuple[list[str] | None, bool]:
@@ -239,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", default="", help="Explicit 40-hex base commit SHA.")
     parser.add_argument("--head", default="", help="Explicit 40-hex head commit SHA.")
     parser.add_argument("--force-full", default="", help="Force full tier when truthy.")
+    parser.add_argument("--comparison-base", default="", help="Manual replay using a full ancestor SHA.")
     parser.add_argument("--json", action="store_true", help="Print JSON decision to stdout.")
     args = parser.parse_args(argv)
 
@@ -255,6 +263,10 @@ def main(argv: list[str] | None = None) -> int:
                 paths = local_changed_paths(ROOT)
             elif args.base and args.head:
                 paths, regular = changed_paths_between(args.base, args.head, ROOT)
+            elif event_name == "workflow_dispatch" and args.comparison_base:
+                head_sha = os.environ.get("GITHUB_SHA", "")
+                paths, regular = changed_paths_between(args.comparison_base, head_sha)
+                _git(ROOT, "merge-base", "--is-ancestor", args.comparison_base, head_sha)
             else:
                 event_path = os.environ.get("GITHUB_EVENT_PATH", "")
                 event = json.loads(pathlib.Path(event_path).read_text(encoding="utf-8")) if event_path else {}
@@ -270,9 +282,11 @@ def main(argv: list[str] | None = None) -> int:
             handle.write(f"reason={decision['reason']}\n")
             handle.write(f"docs_only={str(decision['docsOnly']).lower()}\n")
             handle.write(f"nextest_filter={decision['filter']}\n")
+            handle.write(f"ui_targets={str(decision.get('uiTargets', False)).lower()}\n")
     if gh_summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(gh_summary, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(f"## Gateway test tier\n\n- Tier: `{decision['tier']}` (`{decision['reason']}`)\n")
+            handle.write(f"## Gateway test tier\n\n- Tier: `{decision['tier']}` (`{decision['reason']}`)\n"
+                         f"- Restricted UI targets: `{str(decision.get('uiTargets', False)).lower()}`\n")
     if args.json:
         print(json.dumps(decision))
     else:

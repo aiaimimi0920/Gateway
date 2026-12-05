@@ -40,16 +40,20 @@ class GatewayCiTierAndPreflightTests(unittest.TestCase):
     def test_bounded_leaf_domains_select_slim_with_base_and_domain_clauses(self):
         proto = TIER.decide_tier(["src/protocol/openai/mod.rs", "docs/ci-validation.md"])
         self.assertEqual(proto["tier"], "slim")
-        self.assertIn("package(gateway-core)", proto["filter"])
         self.assertIn("binary(smoke)", proto["filter"])
+        self.assertFalse(proto["uiTargets"])
         self.assertIn("binary(suite_provider_contracts)", proto["filter"])
         self.assertIn("protocol::", proto["filter"])
 
         ui = TIER.decide_tier(["apps/desktop/src/App.tsx", "apps/desktop/public/favicon.svg"])
         self.assertEqual(ui["tier"], "slim")
         self.assertIn("binary(prebuilt_web_ui_build_contract)", ui["filter"])
-        self.assertIn("console_ui_assets", ui["filter"])
+        self.assertTrue(ui["uiTargets"])
+        self.assertIn("http::management_ui::tests::", ui["filter"])
         self.assertNotIn("binary(suite_provider_contracts)", ui["filter"])
+        combined = TIER.decide_tier(["apps/desktop/src/App.tsx", "src/upstream/jina_request_plan.rs"])
+        self.assertFalse(combined["uiTargets"])
+        self.assertEqual(TIER.decide_tier(["apps/desktop/src/unknown.rs"])["tier"], "full")
 
         suite_only = TIER.decide_tier(["tests/consolidated_suites/auth_and_billing/cash_billing_contract.rs"])
         self.assertEqual(suite_only["tier"], "slim")

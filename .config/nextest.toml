@@ -41,6 +41,12 @@ slow-timeout = { period = "30s", terminate-after = 3 }
 status-level = "fail"
 final-status-level = "flaky"
 
+[profile.ci.junit]
+path = "junit.xml"
+store-success-output = false
+store-failure-output = false
+report-skipped = "all"
+
 [[profile.ci.overrides]]
 filter = 'test(=protocol::chatgpt::web_reverse::proof::tests::build_proof_token_errors_for_impossible_difficulty_window)'
 priority = 100

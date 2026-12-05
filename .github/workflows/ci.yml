@@ -17,7 +17,7 @@ on:
         default: false
         type: boolean
       line_comparison_base:
-        description: Optional ancestor commit for a manual feature-plan replay; omitted means full
+        description: Optional ancestor for a manual product and feature-plan replay; omitted means full
         type: string
   schedule:
     - cron: "17 3 * * 0"
@@ -202,7 +202,8 @@ jobs:
         id: tier
         env:
           FORCE_FULL: ${{ inputs.full_tests }}
-        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+          COMPARISON_BASE: ${{ inputs.line_comparison_base }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL" --comparison-base "$COMPARISON_BASE"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: steps.tier.outputs.tier != 'skip'
         with:
@@ -266,9 +267,11 @@ jobs:
 
       - name: Select CI test tier
         id: tier
+        shell: bash
         env:
           FORCE_FULL: ${{ inputs.full_tests }}
-        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+          COMPARISON_BASE: ${{ inputs.line_comparison_base }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL" --comparison-base "$COMPARISON_BASE"
 
       - name: Find previous main-push Nextest failures
         id: previous
@@ -370,18 +373,25 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Test Rust gateway (slim tier)
+        id: rust-slim
         if: steps.tier.outputs.tier == 'slim'
         shell: powershell
         env:
           NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
+          UI_TARGETS: ${{ steps.tier.outputs.ui_targets }}
         run: |
           $ErrorActionPreference = "Stop"
           if ([string]::IsNullOrWhiteSpace($env:NEXTEST_FILTER)) {
             throw "Slim tier requires a non-empty Nextest filter."
           }
-          cargo nextest run --locked --profile ci --no-tests=fail -E $env:NEXTEST_FILTER
+          $targets = @()
+          if ($env:UI_TARGETS -eq 'true') {
+            $targets = @('-p', 'gateway', '--lib', '--test', 'smoke', '--test', 'prebuilt_web_ui_build_contract')
+          }
+          cargo nextest run --locked --profile ci --no-tests=fail @targets -E $env:NEXTEST_FILTER
 
       - name: Test Rust gateway (full tier)
+        id: rust-full
         if: steps.tier.outputs.tier == 'full'
         shell: powershell
         run: |
@@ -389,6 +399,14 @@ jobs:
           cargo nextest run --locked --profile ci --no-tests=fail
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --doc --locked -- --test-threads=1
+
+      - name: Preserve Nextest inventory and timings
+        if: always() && (steps.rust-slim.conclusion == 'success' || steps.rust-full.conclusion == 'success')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nextest-windows
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: error
 
       - name: Check Tauri wrapper
         if: steps.tier.outputs.tier != 'skip'
@@ -426,7 +444,8 @@ jobs:
         id: tier
         env:
           FORCE_FULL: ${{ inputs.full_tests }}
-        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL"
+          COMPARISON_BASE: ${{ inputs.line_comparison_base }}
+        run: python tools/plan-gateway-ci-tier.py --force-full "$FORCE_FULL" --comparison-base "$COMPARISON_BASE"
 
       - name: Find previous main-push Nextest failures
         id: previous
@@ -540,14 +559,21 @@ jobs:
           exit "$rc"
 
       - name: Test Rust gateway (slim tier)
+        id: rust-slim
         if: steps.tier.outputs.tier == 'slim'
         env:
           NEXTEST_FILTER: ${{ steps.tier.outputs.nextest_filter }}
+          UI_TARGETS: ${{ steps.tier.outputs.ui_targets }}
         run: |
           test -n "$NEXTEST_FILTER"
-          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail -E "$NEXTEST_FILTER"
+          targets=()
+          if [[ "$UI_TARGETS" == true ]]; then
+            targets=(-p gateway --lib --test smoke --test prebuilt_web_ui_build_contract)
+          fi
+          CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail "${targets[@]}" -E "$NEXTEST_FILTER"
 
       - name: Test Rust gateway (full tier)
+        id: rust-full
         if: steps.tier.outputs.tier == 'full'
         run: |
           # Avoid overlapping large test codegen/link jobs on the hosted runner.
@@ -555,6 +581,14 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
           CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail
           CARGO_BUILD_JOBS=1 cargo test --doc --locked -- --test-threads=1
+
+      - name: Preserve Nextest inventory and timings
+        if: always() && (steps.rust-slim.conclusion == 'success' || steps.rust-full.conclusion == 'success')
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: nextest-linux
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: error
 
       - name: Check Tauri wrapper
         if: steps.tier.outputs.tier != 'skip'
