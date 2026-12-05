@@ -49,6 +49,12 @@ chain, verifies the Windows and Docker bundle checksums, and does not enter the
 publisher job. It accepts `main` or the designated validation branch, does not
 create a tag, and cannot create or modify a GitHub Release.
 
+The Windows candidate upload preserves the already verified package tree,
+including both `.env.example` templates. Before enabling hidden files for
+that directory alone, it rejects reparse points and dotfiles other than the
+reviewed templates and metadata shipped by the locked worker dependency.
+The downloaded artifact must still match its packaged `checksums.sha256`.
+
 Caller security jobs grant only `actions: read`, `contents: read`, `pull-requests: read`, and `security-events: write`; they never inherit publishing credentials. Separate concurrency groups prevent standalone, Windows, and Docker security runs from cancelling each other.
 
 Docker 的 `promotion_rehearsal=true` 只接受 `ci/compile-optimization-validation`

@@ -289,11 +289,45 @@ jobs:
             -VersionId $env:GATEWAY_VERSION `
             -OutputDir ".\release\Gateway\packages"
 
+      - name: Require only reviewed dotfiles in the Windows upload
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Get-Item -LiteralPath "release/Gateway/$env:GATEWAY_VERSION" -Force
+          if (-not $package.PSIsContainer -or ($package.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            throw 'The verified candidate must be a regular directory'
+          }
+          $root = $package.FullName
+          $prefix = $root + [IO.Path]::DirectorySeparatorChar
+          # upload-artifact omits these checksummed files by default. Allow only
+          # shipped templates and known metadata from the locked worker dependency.
+          $allowed = @(
+            '.env.example',
+            'deploy/.env.example',
+            'scripts/node_modules/selfsigned/.claude/settings.local.json',
+            'scripts/node_modules/selfsigned/.github/workflows/pr-tests.yml',
+            'scripts/node_modules/selfsigned/.jshintrc',
+            'scripts/node_modules/selfsigned/.nvmrc'
+          )
+          foreach ($item in (Get-ChildItem -LiteralPath $root -Force -Recurse)) {
+            if (-not $item.FullName.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+              throw 'Candidate upload entry escaped the package directory'
+            }
+            $relative = $item.FullName.Substring($prefix.Length).Replace('\', '/')
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+              throw "Reparse point in candidate upload: $relative"
+            }
+            if (-not $item.PSIsContainer -and $relative -match '(^|/)\.' -and $relative -cnotin $allowed) {
+              throw "Unreviewed dotfile in candidate upload: $relative"
+            }
+          }
+
       - name: Upload Windows candidate
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gateway-windows-x64-${{ github.sha }}
           path: release/Gateway/${{ env.GATEWAY_VERSION }}
+          include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
 
