@@ -63,6 +63,24 @@ test("browser TLS uses the async selfsigned API without node-forge in its lock g
   assert.equal(Object.keys(lock.packages).some((name) => /(^|\/)node_modules\/node-forge$/.test(name)), false);
 });
 
+test("desktop release pins one Tauri major/minor across Rust, npm API and npm CLI", () => {
+  const cargo = read("apps/desktop/src-tauri/Cargo.toml");
+  const tauri = cargo.match(/^tauri\s*=\s*\{\s*version\s*=\s*"=(\d+\.\d+\.\d+)"/m)?.[1];
+  assert.ok(tauri, "Expected an exact Rust Tauri pin");
+  const rustLock = read("apps/desktop/src-tauri/Cargo.lock");
+  assert.equal(rustLock.match(/^\[\[package\]\]\nname = "tauri"\nversion = "([^"]+)"$/m)?.[1], tauri);
+
+  const npm = JSON.parse(read("apps/desktop/package.json"));
+  const npmLock = JSON.parse(read("apps/desktop/package-lock.json")).packages;
+  for (const [section, name] of [["dependencies", "@tauri-apps/api"], ["devDependencies", "@tauri-apps/cli"]]) {
+    const version = npm[section][name];
+    assert.match(version, /^\d+\.\d+\.\d+$/, `${name} must be pinned`);
+    assert.equal(version.split(".").slice(0, 2).join("."), tauri.split(".").slice(0, 2).join("."), name);
+    assert.equal(npmLock[""][section][name], version);
+    assert.equal(npmLock[`node_modules/${name}`].version, version);
+  }
+});
+
 test("security actions use immutable pins and every normal trigger", () => {
   for (const source of [security, codeql]) {
     const references = [...source.matchAll(/uses: ([^\s#]+)/g)].map((match) => match[1]);
