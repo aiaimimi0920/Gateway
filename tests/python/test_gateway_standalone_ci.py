@@ -41,7 +41,7 @@ class GatewayStandaloneCiTests(GatewayRepositoryTextFixture, unittest.TestCase):
     def test_baseline_validating_workflows_fetch_repository_history(self):
         workflow_jobs = {
             "ci.yml": ("windows", "linux"),
-            "build-windows.yml": ("build",),
+            "build-windows.yml": ("build", "test"),
             "release-tag.yml": ("release",),
         }
         for filename, jobs in workflow_jobs.items():
@@ -273,9 +273,8 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
                     self.assertEqual(job.count(scripts_audit), 1)
                     self.assertEqual(job.count(desktop_install), 1)
                     self.assertEqual(job.count(desktop_audit), 1)
-                    self.assertEqual(
-                        job.count("cargo nextest run --locked --profile ci --no-tests=fail"), 1
-                    )
+                    tests = self._workflow_job_block(workflow, "test") if relative_path.endswith("build-windows.yml") else job
+                    self.assertIn("cargo nextest run --locked --profile ci --no-tests=fail", tests)
                     self._assert_markers_in_order(
                         job,
                         scripts_install,
@@ -286,7 +285,7 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
                         job,
                         desktop_install,
                         desktop_audit,
-                        "run: cargo",
+                        "Build Gateway release binaries",
                     )
 
     def test_development_audits_are_independent_of_product_validation(self):

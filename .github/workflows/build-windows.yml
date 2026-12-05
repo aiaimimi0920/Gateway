@@ -29,7 +29,7 @@ jobs:
       security-events: write
 
   build:
-    name: Build and verify Windows candidate
+    name: Compile Windows candidate inputs
     needs: security
     # toJSON distinguishes boolean false from missing, null or string inputs.
     if: >-
@@ -37,12 +37,18 @@ jobs:
           needs.security.outputs.release_ready == 'true' &&
           github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}
     runs-on: windows-latest
+    timeout-minutes: 120
+    outputs:
+      artifact_id: ${{ steps.stage.outputs.artifact-id }}
+      source_sha: ${{ steps.revision.outputs.source_sha }}
+      run_attempt: ${{ steps.revision.outputs.run_attempt }}
     env:
       CARGO_BUILD_JOBS: "4"
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
       GATEWAY_PREBUILT_WEB_UI: "1"
     steps:
       - name: Verify the event commit is the scanned revision
+        id: revision
         shell: pwsh
         env:
           SCANNED_SHA: ${{ needs.security.outputs.source_sha }}
@@ -50,6 +56,8 @@ jobs:
           if ($env:SCANNED_SHA -cne $env:GITHUB_SHA) {
             throw "Security returned a different source revision"
           }
+          "source_sha=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+          "run_attempt=$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
 
       - name: Checkout
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -89,12 +97,7 @@ jobs:
         with:
           toolchain: "1.98.0"
 
-      - name: Setup isolated Nextest runner
-        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
-        with:
-          tool: cargo-nextest@0.9.140
-
-      - name: Cache Rust test and release candidate builds
+      - name: Cache Rust release candidate builds
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: windows-candidate-v2
@@ -102,13 +105,6 @@ jobs:
           workspaces: |
             . -> target
             apps/desktop/src-tauri -> target
-
-      - name: Resolve candidate version
-        shell: powershell
-        run: |
-          $ErrorActionPreference = "Stop"
-          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
-          "GATEWAY_VERSION=ci-$env:GITHUB_RUN_NUMBER-$shortSha" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Install browser worker dependencies
         run: npm ci --prefix scripts --no-audit --no-fund
@@ -132,17 +128,129 @@ jobs:
         working-directory: apps/desktop
         run: npm run build:web
 
-      - name: Test Rust gateway
-        env:
-          RUST_MIN_STACK: "8388608"
-        run: cargo nextest run --locked --profile ci --no-tests=fail
-
       - name: Build Gateway release binaries
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\build-gateway-release.ps1 -UseInstalledDependencies
 
+      - name: Stage raw build inputs (not a candidate package)
+        id: stage
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: windows-build-inputs-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            target/release/gateway.exe
+            target/release/gateway-build-provenance.json
+            apps/desktop/src-tauri/target/release/gateway-ui.exe
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Run full Windows candidate Rust tests
+    needs: security
+    if: >-
+      ${{ needs.security.result == 'success' &&
+          needs.security.outputs.release_ready == 'true' &&
+          github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_BUILD_JOBS: "4"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: "lld-link.exe"
+      GATEWAY_PREBUILT_WEB_UI: "1"
+    outputs:
+      source_sha: ${{ steps.receipt.outputs.source_sha }}
+      run_attempt: ${{ steps.receipt.outputs.run_attempt }}
+    steps:
+      - name: Verify the event commit is the scanned revision
+        shell: pwsh
+        env:
+          SCANNED_SHA: ${{ needs.security.outputs.source_sha }}
+        run: |
+          if ($env:SCANNED_SHA -cne $env:GITHUB_SHA) { throw "Security returned a different source revision" }
+          $gatewayTemp = Join-Path $env:RUNNER_TEMP "gateway-candidate-test-temp"
+          New-Item -ItemType Directory -Force -Path $gatewayTemp | Out-Null
+          "TEMP=$gatewayTemp" >> $env:GITHUB_ENV
+          "TMP=$gatewayTemp" >> $env:GITHUB_ENV
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22.22.0"
+          cache: npm
+          cache-dependency-path: |
+            scripts/package-lock.json
+            apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@516c5a67e611cdaf2ef0bb5d78620e3c7d245fe6 # Rust 1.98.0
+        with:
+          toolchain: "1.98.0"
+      - name: Setup isolated Nextest runner
+        uses: taiki-e/install-action@a6b2e2dcd845ddd7f509ce4f3ed3d922b80cc5d9 # v2.84.0
+        with:
+          tool: cargo-nextest@0.9.140
+      - name: Cache candidate test builds
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: windows-candidate-tests-v1
+      - run: npm ci --prefix scripts --no-audit --no-fund
+      - run: npm ci --prefix apps/desktop --no-audit --no-fund
+      - name: Build web console assets for embedded Rust snapshot
+        working-directory: apps/desktop
+        run: npm run build:web
+      - name: Test Rust gateway
+        env:
+          RUST_MIN_STACK: "8388608"
+        run: cargo nextest run --locked --profile ci --no-tests=fail
+      - name: Record same-attempt test success
+        id: receipt
+        shell: pwsh
+        run: |
+          "source_sha=$env:GITHUB_SHA" >> $env:GITHUB_OUTPUT
+          "run_attempt=$env:GITHUB_RUN_ATTEMPT" >> $env:GITHUB_OUTPUT
+
+  package:
+    name: Package and verify tested Windows candidate
+    needs: [security, build, test]
+    if: >-
+      ${{ needs.security.result == 'success' && needs.security.outputs.release_ready == 'true' &&
+          needs.build.result == 'success' && needs.test.result == 'success' &&
+          github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Require this commit and this attempt for both build and tests
+        shell: pwsh
+        env:
+          SCANNED_SHA: ${{ needs.security.outputs.source_sha }}
+          BUILT_SHA: ${{ needs.build.outputs.source_sha }}
+          TESTED_SHA: ${{ needs.test.outputs.source_sha }}
+          BUILD_ATTEMPT: ${{ needs.build.outputs.run_attempt }}
+          TEST_ATTEMPT: ${{ needs.test.outputs.run_attempt }}
+          BUILD_ARTIFACT_ID: ${{ needs.build.outputs.artifact_id }}
+        run: |
+          foreach ($sha in @($env:SCANNED_SHA, $env:BUILT_SHA, $env:TESTED_SHA)) {
+            if ($sha -cne $env:GITHUB_SHA) { throw "Missing or cross-commit candidate evidence" }
+          }
+          if ($env:BUILD_ATTEMPT -cne $env:GITHUB_RUN_ATTEMPT -or $env:TEST_ATTEMPT -cne $env:GITHUB_RUN_ATTEMPT) {
+            throw "Build or test evidence is from another attempt. Re-run all jobs."
+          }
+          if ($env:BUILD_ARTIFACT_ID -cnotmatch '^[1-9][0-9]*$') { throw "Missing build inputs artifact ID" }
+          $shortSha = $env:GITHUB_SHA.Substring(0, 8)
+          "GATEWAY_VERSION=ci-$env:GITHUB_RUN_NUMBER-$shortSha" >> $env:GITHUB_ENV
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download exact raw build inputs from this run
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: .
       - name: Package Gateway release candidate
         shell: powershell
         run: |
@@ -161,6 +269,7 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\smoke-gateway-packaged-runtime.ps1 `
             -ReleaseDir ".\release\Gateway\$env:GATEWAY_VERSION" `
             -IntegrityOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\smoke-gateway-ui-release.ps1 `
             -ReleaseDir ".\release\Gateway\$env:GATEWAY_VERSION"
 

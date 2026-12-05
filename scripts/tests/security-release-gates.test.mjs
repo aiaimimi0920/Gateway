@@ -105,7 +105,7 @@ for (const [filename, publisher] of callers) {
 }
 
 test("Windows candidate and tagged release run the full Rust suite with the CI test stack", () => {
-  for (const [filename, buildJob] of [["build-windows.yml", "build"], ["release-tag.yml", "release"]]) {
+  for (const [filename, buildJob] of [["build-windows.yml", "test"], ["release-tag.yml", "release"]]) {
     const build = job(readWorkflow(filename), buildJob);
     assert.match(build, /^      - name: Test Rust gateway\n        env:\n          RUST_MIN_STACK: "8388608"\n        run: cargo nextest run --locked --profile ci --no-tests=fail$/m, filename);
     assert.equal((build.match(/^\s+RUST_MIN_STACK:/gm) ?? []).length, 1, `${filename}: keep the override test-only`);
@@ -120,12 +120,34 @@ test("Windows scans every main PR with the existing caller and no path filters",
   assert.doesNotMatch(triggers, /paths(?:-ignore)?:|pull_request_target:|types:/);
   assert.match(triggers, /scan_only:\n        description: [^\n]+\n        type: boolean\n        required: false\n        default: true/);
   assert.deepEqual([...workflow.matchAll(/^  ([\w-]+):\n/gm)]
-    .map((match) => match[1]), ["pull_request", "workflow_dispatch", "security", "build"]);
+    .map((match) => match[1]), ["pull_request", "workflow_dispatch", "security", "build", "test", "package"]);
   assert.ok(job(workflow, "security").includes(
     "enforce_findings: ${{ github.event_name == 'workflow_dispatch' && toJSON(inputs.scan_only) == 'false' }}",
   ));
   assert.doesNotMatch(job(workflow, "security"), /^    if:/m);
   assert.doesNotMatch(job(workflow, "security"), /continue-on-error|secrets:/);
+});
+
+test("candidate packaging consumes exact tested same-attempt inputs, never a prior deliverable", () => {
+  const workflow = readWorkflow("build-windows.yml");
+  const build = job(workflow, "build");
+  const tests = job(workflow, "test");
+  const pack = job(workflow, "package");
+  for (const preparation of [build, tests]) {
+    assert.match(preparation, /^    needs: security$/m);
+    assertWindowsBuildGuard(preparation);
+    assert.doesNotMatch(preparation, /- name: Upload Windows candidate|package-gateway-release/);
+  }
+  assert.match(pack, /^    needs: \[security, build, test\]$/m);
+  assert.match(pack, /needs\.build\.result == 'success' && needs\.test\.result == 'success'/);
+  assert.match(pack, /needs\.security\.outputs\.release_ready == 'true'/);
+  assert.match(pack, /toJSON\(inputs\.scan_only\) == 'false'/);
+  assert.match(pack, /\$sha -cne \$env:GITHUB_SHA/);
+  assert.match(pack, /\$env:BUILD_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT -or \$env:TEST_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT/);
+  assert.match(pack, /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/);
+  assert.match(pack, /-IntegrityOnly\n\s+if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/);
+  assert.match(pack, /package-gateway-release\.ps1[\s\S]+Verify packaged runtime integrity[\s\S]+Upload Windows candidate/);
+  assert.doesNotMatch(pack, /continue-on-error|fixtures|workflow_run/);
 });
 
 test("Windows guard rejects bypasses and weakened input checks", () => {
