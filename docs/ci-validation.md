@@ -40,3 +40,5 @@ Linux 托管 runner 曾在全量 Nextest 编译、尚未运行用例时收到终
 根 Workspace 显式包含 Gateway、`gateway-core` 和 `gateway-provider-kit`。默认 package 仍是 Gateway；全量产品、Windows 候选和正式发布将成员测试一起纳入 Nextest。Tauri、已有独立锁的构建根和 vendored patch crates 不并入根 Workspace，原锁文件和 OSV 扫描入口保留。
 
 Search family feature 启用 `gateway-provider-kit/search`。协议公开函数、账号/线路 feature 判定及请求计划留在根包；wire payload 转换和 Jina Reader 输入合同由子包负责，不依赖根运行时或账号类型。未将 AWS S3 客户端从默认能力中移除。
+
+<!-- CI comparison fixture -->
