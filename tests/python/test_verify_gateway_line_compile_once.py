@@ -69,7 +69,7 @@ class GatewayLibtestReplayTests(unittest.TestCase):
             root = pathlib.Path(folder)
             manifest = root / "Cargo.toml"
             manifest.write_text(
-                '[package]\nname="gateway"\nversion="0.0.1"\nedition="2021"\n'
+                '[workspace]\n[package]\nname="gateway"\nversion="0.0.1"\nedition="2021"\n'
                 '[lib]\nname="neuro_gateway"\npath="lib.rs"\n'
                 '[features]\nselected=[]\n',
                 encoding="utf-8",

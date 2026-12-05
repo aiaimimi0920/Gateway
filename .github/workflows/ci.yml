@@ -400,7 +400,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = "Stop"
-          cargo nextest run --locked --profile ci --no-tests=fail
+          cargo nextest run --locked --workspace --profile ci --no-tests=fail
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --doc --locked -- --test-threads=1
 
@@ -594,7 +594,7 @@ jobs:
           if [[ "$BENCHMARK_BUILDS" == true ]]; then
             bash tools/measure-gateway-linux-nextest.sh "$BUILD_JOBS"
           else
-            CARGO_BUILD_JOBS=1 cargo nextest run --locked --profile ci --no-tests=fail
+            CARGO_BUILD_JOBS=1 cargo nextest run --locked --workspace --profile ci --no-tests=fail
           fi
           CARGO_BUILD_JOBS=1 cargo test --doc --locked -- --test-threads=1
 

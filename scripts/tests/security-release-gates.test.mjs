@@ -108,7 +108,7 @@ for (const [filename, publisher] of callers) {
 test("Windows candidate and tagged release run the full Rust suite with the CI test stack", () => {
   for (const [filename, buildJob] of [["build-windows.yml", "test"], ["release-tag.yml", "release"]]) {
     const build = job(readWorkflow(filename), buildJob);
-    assert.match(build, /^      - name: Test Rust gateway\n        env:\n          RUST_MIN_STACK: "8388608"\n        run: cargo nextest run --locked --profile ci --no-tests=fail$/m, filename);
+    assert.match(build, /^      - name: Test Rust gateway\n        env:\n          RUST_MIN_STACK: "8388608"\n        run: cargo nextest run --locked --workspace --profile ci --no-tests=fail$/m, filename);
     assert.equal((build.match(/^\s+RUST_MIN_STACK:/gm) ?? []).length, 1, `${filename}: keep the override test-only`);
   }
 });

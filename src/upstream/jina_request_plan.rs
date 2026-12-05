@@ -28,35 +28,11 @@ pub(super) fn build_request_plan(
             "/search",
             search_api::pack_search(req, "q"),
         ),
-        EndpointKind::Fetch => {
-            // Reader accepts one URL. Never silently truncate a multi-URL request to its first item.
-            if req
-                .raw_body
-                .get("urls")
-                .is_some_and(|urls| !urls.as_array().is_some_and(|urls| urls.len() == 1))
-                || (req.raw_body.get("url").is_some() && req.raw_body.get("urls").is_some())
-            {
-                return Err(GatewayError::bad_request(
-                    "Jina Reader requires exactly one url or a single-item urls array.",
-                ));
-            }
-            let body = search_api::pack_fetch(req, "url");
-            let url = body
-                .get("url")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|value| url::Url::parse(value).ok());
-            if !url.is_some_and(|url| {
-                matches!(url.scheme(), "http" | "https")
-                    && url.host_str().is_some()
-                    && url.username().is_empty()
-                    && url.password().is_none()
-            }) {
-                return Err(GatewayError::bad_request(
-                    "Jina Reader requires an HTTP(S) URL without embedded credentials.",
-                ));
-            }
-            (Line::JinaReaderOfficialVendorApi, "/", body)
-        }
+        EndpointKind::Fetch => (
+            Line::JinaReaderOfficialVendorApi,
+            "/",
+            gateway_provider_kit::search::pack_jina_reader(&req.raw_body)?,
+        ),
         _ => {
             return Err(GatewayError::bad_request(
                 "Jina supports only search and fetch operations.",

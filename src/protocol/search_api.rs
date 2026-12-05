@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use gateway_provider_kit::search;
 use serde_json::{Map, Value};
 
 use crate::error::GatewayError;
@@ -95,52 +96,23 @@ pub fn normalize_credits_balance() -> Result<CanonicalRelayRequest, GatewayError
 }
 
 pub fn pack_search_api(req: &CanonicalRelayRequest) -> Value {
-    let mut body = req.raw_body.clone();
-    if let Value::Object(ref mut map) = body {
-        map.remove("model");
-        map.remove("stream");
-    }
-    body
+    search::pack_api(&req.raw_body)
 }
 
 pub fn pack_search(req: &CanonicalRelayRequest, query_field: &str) -> Value {
-    let mut body = pack_search_api(req);
-    if let Value::Object(ref mut map) = body {
-        rewrite_search_query_field(map, query_field);
-    }
-    body
+    search::pack_search(&req.raw_body, query_field)
 }
 
 pub fn pack_fetch(req: &CanonicalRelayRequest, urls_field: &str) -> Value {
-    let mut body = pack_search_api(req);
-    if let Value::Object(ref mut map) = body {
-        rewrite_fetch_target_field(map, urls_field);
-    }
-    body
+    search::pack_fetch(&req.raw_body, urls_field)
 }
 
 pub fn extract_search_api_query(req: &CanonicalRelayRequest) -> Vec<(String, String)> {
-    let Value::Object(map) = &req.raw_body else {
-        return Vec::new();
-    };
-
-    map.iter()
-        .filter_map(|(key, value)| match value {
-            Value::Null => None,
-            Value::String(s) => Some((key.clone(), s.clone())),
-            Value::Bool(b) => Some((key.clone(), b.to_string())),
-            Value::Number(n) => Some((key.clone(), n.to_string())),
-            _ => None,
-        })
-        .collect()
+    search::extract_query(&req.raw_body)
 }
 
 pub fn research_id(req: &CanonicalRelayRequest) -> Option<&str> {
-    req.raw_body
-        .get("id")
-        .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
+    search::research_id(&req.raw_body)
 }
 
 fn normalize_post_request(
@@ -248,51 +220,6 @@ fn extract_required_text_field(map: &Map<String, Value>, fields: &[&str]) -> Opt
     }
 
     None
-}
-
-fn rewrite_search_query_field(map: &mut Map<String, Value>, query_field: &str) {
-    match query_field {
-        "query" => {
-            if !map.contains_key("query") {
-                if let Some(value) = map.remove("q") {
-                    map.insert("query".to_string(), value);
-                }
-            }
-        }
-        "q" => {
-            if !map.contains_key("q") {
-                if let Some(value) = map.remove("query") {
-                    map.insert("q".to_string(), value);
-                }
-            }
-        }
-        _ => {}
-    }
-}
-
-fn rewrite_fetch_target_field(map: &mut Map<String, Value>, urls_field: &str) {
-    match urls_field {
-        "urls" => {
-            if !map.contains_key("urls") {
-                if let Some(Value::String(url)) = map.remove("url") {
-                    map.insert("urls".to_string(), Value::Array(vec![Value::String(url)]));
-                }
-            }
-        }
-        "url" => {
-            if !map.contains_key("url") {
-                if let Some(Value::Array(urls)) = map.remove("urls") {
-                    if let Some(first_url) = urls.into_iter().find_map(|value| match value {
-                        Value::String(text) if !text.trim().is_empty() => Some(Value::String(text)),
-                        _ => None,
-                    }) {
-                        map.insert("url".to_string(), first_url);
-                    }
-                }
-            }
-        }
-        _ => {}
-    }
 }
 
 fn build_get_request(

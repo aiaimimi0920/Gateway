@@ -34,4 +34,4 @@ sample
 sampler=$!
 trap report EXIT
 SECONDS=0
-CARGO_BUILD_JOBS="$jobs" /usr/bin/time -v cargo nextest run --locked --profile ci --no-tests=fail
+CARGO_BUILD_JOBS="$jobs" /usr/bin/time -v cargo nextest run --locked --workspace --profile ci --no-tests=fail

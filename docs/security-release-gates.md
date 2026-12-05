@@ -10,7 +10,11 @@
 
 CodeQL remains a separate source-analysis workflow. Each language queues
 independently, so a long Rust analysis does not delay a newer Actions or
-JavaScript/TypeScript upload.
+JavaScript/TypeScript upload. Reviewed regular source-only changes select
+Rust and/or JavaScript/TypeScript; reviewed documentation can select none.
+Unknown changes, build and dependency inputs, workflow changes, a failed diff,
+scheduled runs and manual runs analyze all three languages. An omitted language
+is not a successful analysis. The query suite remains `security-extended`.
 
 Redacted console route documents keep discovery fingerprints private. On edits,
 the Gateway restores unchanged discovery evidence only for the same provider and
@@ -39,6 +43,11 @@ not a branch plus a separate tag input. Tagged releases check that the event
 commit is on `main`'s history before scanning or checking out candidate code.
 The publisher resolves the tag again and refuses to publish if it no longer
 points to the scanned commit.
+
+The explicit `rehearsal=true` dispatch runs the strict build and packaging
+chain, verifies the Windows and Docker bundle checksums, and does not enter the
+publisher job. It accepts `main` or the designated validation branch, does not
+create a tag, and cannot create or modify a GitHub Release.
 
 Caller security jobs grant only `actions: read`, `contents: read`, `pull-requests: read`, and `security-events: write`; they never inherit publishing credentials. Separate concurrency groups prevent standalone, Windows, and Docker security runs from cancelling each other.
 

@@ -274,7 +274,7 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
                     self.assertEqual(job.count(desktop_install), 1)
                     self.assertEqual(job.count(desktop_audit), 1)
                     tests = self._workflow_job_block(workflow, "test") if relative_path.endswith("build-windows.yml") else job
-                    self.assertIn("cargo nextest run --locked --profile ci --no-tests=fail", tests)
+                    self.assertIn("cargo nextest run --locked --workspace --profile ci --no-tests=fail", tests)
                     self._assert_markers_in_order(
                         job,
                         scripts_install,

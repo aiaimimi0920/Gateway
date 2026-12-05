@@ -180,7 +180,7 @@ jobs:
       - name: Test Rust gateway
         env:
           RUST_MIN_STACK: "8388608"
-        run: cargo nextest run --locked --profile ci --no-tests=fail
+        run: cargo nextest run --locked --workspace --profile ci --no-tests=fail
 
       - name: Build Gateway release binaries
         shell: powershell

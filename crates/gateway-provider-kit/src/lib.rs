@@ -6,6 +6,8 @@
 
 pub mod descriptor;
 pub mod opencode;
+#[cfg(feature = "search")]
+pub mod search;
 pub mod sse;
 
 #[cfg(test)]

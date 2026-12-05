@@ -6,6 +6,9 @@ rust-version = "1.98.0"
 license = "MIT"
 publish = false
 
+[features]
+search = []
+
 [dependencies]
 gateway-core = { path = "../gateway-core" }
 axum = { version = "0.7", features = ["macros", "multipart", "ws"] }

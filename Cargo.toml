@@ -8,6 +8,25 @@ license = "MIT"
 repository = "https://github.com/aiaimimi0920/Gateway"
 readme = "README.md"
 
+[workspace]
+resolver = "2"
+members = ["crates/gateway-core", "crates/gateway-provider-kit"]
+default-members = ["."]
+# Preserve the independently locked build roots and vendored patch crates.
+exclude = [
+    "apps/desktop/src-tauri",
+    "crates/cpa-bssl-build",
+    "crates/cpa-bssl-sys",
+    "crates/cpa-claude-profile",
+    "crates/cpa-http-transport",
+    "crates/cpa-tls-profile",
+    "crates/gateway-copilot-runtime",
+    "crates/gateway-embedded-ui",
+    "crates/gateway-local-data",
+    "crates/gateway-sqlx",
+    "crates/http2-go-compat",
+]
+
 [lib]
 name = "neuro_gateway"
 path = "src/lib.rs"
@@ -98,7 +117,7 @@ family-openai-compatible-official-api = []
 family-anthropic-compatible-official-api = []
 family-bedrock-converse-official-api = []
 family-cohere-chat-official-api = []
-family-search-api-compatible-official-api = []
+family-search-api-compatible-official-api = ["gateway-provider-kit/search"]
 line-accio-web-reverse-api = []
 line-azure-openai-official-vendor-api = ["family-openai-compatible-official-api"]
 line-gemini-web-reverse = []
