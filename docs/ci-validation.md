@@ -19,7 +19,8 @@ Linux 托管 runner 曾在全量 Nextest 编译、尚未运行用例时收到终
 - `tools/plan-gateway-line-matrix.py` 以两端 Git 文件模式及不可变树内容判定 `skip` / `targeted` / `full`。仅审过的文档、纯 UI、独立测试和固定 Tauri npm pin 更新能跳过矩阵；后一例外要求脚本、依赖结构、安装钩子与其他锁内容不变，产品和安全扫描仍会运行。
 - 已确认的 Search 私有叶子按共同 family feature 选择所有受影响线路；已知 Search manifest 只追加过滤词时可以选择单条线路。定向线路仍运行 Windows 独立 feature 测试，Linux 另跑同 feature 的编译探针而非替代测试。共享源、Windows/Tauri 构建输入、依赖结构、未知路径、异常文件类型或比较失败继续全量。
 - 周期执行全量 Windows 线路和产品套件。手动运行可设 `full_tests=true` 和 `full_lines=true` 分别强制全产品和全线路；未传 `line_comparison_base` 时，线路默认全量。`line_comparison_base` 仅用于手动重放当前 SHA 与它的确切祖先间的差异，不影响 push 的判断。
-- 完整矩阵在独立 Windows job 中均分为 6 片并行（`shard: [0..5]`），显式启用 `CARGO_BUILD_JOBS=4` 与 `lld-link.exe`。
+- 完整矩阵在 6 个 Windows job 中并行，使用 `CARGO_BUILD_JOBS=4` 与 `lld-link.exe`。各线路只做一次 Cargo 测试编译，再用该构建的库测试二进制逐项执行原过滤词；编译（含链接）、执行耗时和命中数分开记录。没有产出唯一库测试二进制、任一过滤词零次成功、失败或超时均失败。
+- 以 CI #206 的同次 59 条线路耗时为单样本，`tools/gateway-line-shard-overrides.json` 只移动 4 条线路（其余缓存归属不变）；按原耗时重放，最慢分片的线路工作估算由 81m21s 到 73m14s。它不包含队列、缓存、前置安装，也不是新分片实测。
 - `Swatinem/rust-cache@v2` 采用按分片稳定的 `shared-key: lines-v2-shard-<n>` 配合 `target/line-matrix`：任意 `.rs` 源码改动仍可命中并恢复全部 600+ 第三方依赖缓存，由 Cargo 自身指纹精确重编变更的 workspace crate。
 - `Windows product validation` 保持原检查名称，要求 Windows 产品、前端/worker、线路规划及计划指定的两端线路验证成功；失败、取消、缺失计划或非预期跳过均无法通过。
 - 独立 Linux 前端/worker job 跑 Vitest、前端类型检查和 Node worker 合同。两端 Rust job 仍在本地构建同 SHA 的 UI 资产并检查 Tauri；Windows 暂保留完整 Node worker 合同，直到平台专属行为的覆盖单独对齐。

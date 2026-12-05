@@ -5,6 +5,8 @@ param(
   [switch]$AsJson,
   [switch]$SkipCargo,
   [switch]$LibOnly,
+  [switch]$CompileOnce,
+  [switch]$BalancedShards,
   [string]$SharedCargoTargetDir,
   [ValidateRange(0, 63)][int]$ShardIndex = 0,
   [ValidateRange(1, 64)][int]$ShardCount = 1
@@ -151,23 +153,38 @@ function Invoke-GatewayLineVerification {
         $env:CARGO_TARGET_DIR = Join-Path $targetRoot $Line.CargoTargetDirSlug
       }
 
-      foreach ($filter in $Line.FocusedCargoFilters) {
-        $cargoArgs = @("cargo", "test", "--manifest-path", $CargoToml, "--locked")
-        if ($LibOnly) {
-          $cargoArgs += "--lib"
-        }
+      if ($CompileOnce) {
+        $runner = Join-Path $PSScriptRoot "run-gateway-line-libtest.py"
+        $testArgs = @("python", $runner, "--manifest-path", $CargoToml)
         if ($Line.UseNoDefaultFeatures) {
-          $cargoArgs += "--no-default-features"
+          $testArgs += "--no-default-features"
           if (-not [string]::IsNullOrWhiteSpace($featureText)) {
-            $cargoArgs += "--features"
-            $cargoArgs += $featureText
+            $testArgs += "--features", $featureText
           }
         }
-        $cargoArgs += [string]$filter
-        $cargoArgs += "--"
-        $cargoArgs += "--nocapture"
-        $cargoArgs += "--test-threads=1"
-        Invoke-CheckedCommand $cargoArgs
+        foreach ($filter in $Line.FocusedCargoFilters) {
+          $testArgs += "--filter", [string]$filter
+        }
+        Invoke-CheckedCommand $testArgs
+      } else {
+        foreach ($filter in $Line.FocusedCargoFilters) {
+          $cargoArgs = @("cargo", "test", "--manifest-path", $CargoToml, "--locked")
+          if ($LibOnly) {
+            $cargoArgs += "--lib"
+          }
+          if ($Line.UseNoDefaultFeatures) {
+            $cargoArgs += "--no-default-features"
+            if (-not [string]::IsNullOrWhiteSpace($featureText)) {
+              $cargoArgs += "--features"
+              $cargoArgs += $featureText
+            }
+          }
+          $cargoArgs += [string]$filter
+          $cargoArgs += "--"
+          $cargoArgs += "--nocapture"
+          $cargoArgs += "--test-threads=1"
+          Invoke-CheckedCommand $cargoArgs
+        }
       }
     } finally {
       $env:CARGO_TARGET_DIR = $previousTargetDir
@@ -184,6 +201,26 @@ function Invoke-GatewayLineVerification {
 
 $lines = @(Get-GatewayLineManifests)
 
+if ($CompileOnce -and -not $LibOnly) {
+  throw "-CompileOnce requires -LibOnly to preserve the same test inventory."
+}
+
+$shardOverrides = @{}
+if ($BalancedShards) {
+  $overridePath = Join-Path $PSScriptRoot "gateway-line-shard-overrides.json"
+  $plan = Get-Content -LiteralPath $overridePath -Raw -Encoding UTF8 | ConvertFrom-Json
+  if ($ShardCount -ne $plan.shardCount) { throw "Balanced shard count differs from the measured plan." }
+  $lineIds = @($lines | ForEach-Object { $_.Id })
+  foreach ($entry in $plan.shards.PSObject.Properties) {
+    if ($entry.Name -cnotin $lineIds -or $entry.Value -isnot [ValueType] -or
+        $entry.Value -is [bool] -or $entry.Value -ne [int]$entry.Value -or
+        $entry.Value -lt 0 -or $entry.Value -ge $ShardCount) {
+      throw "Invalid balanced shard override: $($entry.Name)."
+    }
+    $shardOverrides[$entry.Name] = [int]$entry.Value
+  }
+}
+
 if ($ShardIndex -ge $ShardCount) {
   throw "ShardIndex must be less than ShardCount."
 }
@@ -193,7 +230,9 @@ if ($ShardCount -gt 1 -or $ShardIndex -ne 0) {
   }
   # Stable manifest order partitions every line exactly once, including new lines.
   $lines = @(for ($index = 0; $index -lt $lines.Count; $index++) {
-    if (($index % $ShardCount) -eq $ShardIndex) { $lines[$index] }
+    $line = $lines[$index]
+    $assignedShard = if ($shardOverrides.ContainsKey($line.Id)) { $shardOverrides[$line.Id] } else { $index % $ShardCount }
+    if ($assignedShard -eq $ShardIndex) { $line }
   })
   if ($lines.Count -eq 0) { throw "The selected shard contains no gateway lines." }
 }

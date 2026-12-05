@@ -112,7 +112,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $sharedTarget = Join-Path $env:GITHUB_WORKSPACE "target/line-matrix"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-gateway-line.ps1 `
-            -All -LibOnly -SharedCargoTargetDir $sharedTarget -ShardIndex $env:LINE_SHARD -ShardCount 6
+            -All -LibOnly -CompileOnce -BalancedShards -SharedCargoTargetDir $sharedTarget -ShardIndex $env:LINE_SHARD -ShardCount 6
       - name: Run selected Windows feature-line contract
         if: needs.line-plan.outputs.line_mode == 'targeted'
         shell: powershell
@@ -123,7 +123,7 @@ jobs:
           if ($env:LINE_ID -cnotmatch '^[a-z0-9][a-z0-9-]*$') { throw "Missing or invalid line ID" }
           $sharedTarget = Join-Path $env:GITHUB_WORKSPACE "target/line-matrix"
           powershell -NoProfile -ExecutionPolicy Bypass -File .\tools\verify-gateway-line.ps1 `
-            -LineId $env:LINE_ID -LibOnly -SharedCargoTargetDir $sharedTarget
+            -LineId $env:LINE_ID -LibOnly -CompileOnce -SharedCargoTargetDir $sharedTarget
 
   line-check-linux:
     name: Linux feature compile probe (${{ matrix.line }})
