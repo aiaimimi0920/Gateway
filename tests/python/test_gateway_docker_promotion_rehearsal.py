@@ -84,7 +84,8 @@ class PromotionTest(unittest.TestCase):
         image = {"Id": CONFIG_DIGEST if classic else DIGEST,
                  "Os": "linux", "Architecture": "amd64", "Config": {"Labels": LABELS}}
         if not classic:
-            image["Descriptor"] = {"Digest": DIGEST}
+            image["Descriptor"] = {"mediaType": MEDIA, "digest": DIGEST, "size": len(BODY),
+                                   "platform": {"architecture": "amd64", "os": "linux"}}
         if mismatched_image:
             image.update(mismatched_image)
         with (tempfile.TemporaryDirectory() as output,
@@ -118,7 +119,8 @@ class PromotionTest(unittest.TestCase):
                                  {f"sha-{SHA[:7]}", "latest"})
 
     def test_wrong_local_descriptor_platform_or_labels_never_promote(self):
-        for mismatch in ({"Descriptor": {}}, {"Descriptor": {"Digest": CONFIG_DIGEST}, "Id": CONFIG_DIGEST},
+        for mismatch in ({"Descriptor": {}}, {"Descriptor": {"digest": CONFIG_DIGEST}, "Id": CONFIG_DIGEST},
+                         {"Descriptor": {"Digest": DIGEST}},
                          {"Architecture": "arm64"}, {"Config": {"Labels": LABELS | {
                              "org.opencontainers.image.title": "Not Gateway",
                          }}}):

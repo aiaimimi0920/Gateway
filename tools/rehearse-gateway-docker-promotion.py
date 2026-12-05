@@ -89,7 +89,8 @@ def run():
     if config_identity:
         if image.get("Id") != config_digest:
             raise ValueError(f"Local image config ID {image.get('Id')} does not match {config_digest}")
-    elif not isinstance(descriptor, dict) or descriptor.get("Digest") != child_digest:
+    # Descriptor is an OCI object: nested JSON keys (including digest) are lowercase.
+    elif not isinstance(descriptor, dict) or descriptor.get("digest") != child_digest:
         raise ValueError(f"Local image descriptor {descriptor} does not match {child_digest}")
     if (image["Os"], image["Architecture"]) != ("linux", "amd64"):
         raise ValueError("Loaded image does not have the requested linux/amd64 platform")

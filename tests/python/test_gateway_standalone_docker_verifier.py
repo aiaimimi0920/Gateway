@@ -131,7 +131,8 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
 
     def test_running_container_must_have_exact_platform_identity(self):
         container = {"Id": CONTAINER_ID, "Image": IMAGE_CONFIG, "State": {"Running": True}}
-        descriptor = {"ImageManifestDescriptor": {"Digest": PLATFORM_MANIFEST}}
+        descriptor = {"ImageManifestDescriptor": {"digest": PLATFORM_MANIFEST,
+                                                  "platform": {"os": "linux", "architecture": "amd64"}}}
         for label, classic, data, error in (
             ("classic missing field", True, container, ""),
             ("classic null field", True, container | {"ImageManifestDescriptor": None}, ""),
@@ -139,7 +140,7 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
             ("classic empty image", True, container | {"Image": ""}, "config ID"),
             ("classic wrong descriptor", True, container | {"ImageManifestDescriptor": {}}, "manifest descriptor"),
             ("containerd matching manifest", False, container | descriptor | {"Image": WRONG_DIGEST}, ""),
-            ("containerd wrong manifest", False, container | {"ImageManifestDescriptor": {"Digest": WRONG_DIGEST}},
+            ("containerd wrong manifest", False, container | {"ImageManifestDescriptor": {"digest": WRONG_DIGEST}},
              "manifest descriptor"),
             ("containerd missing field", False, container, "no manifest descriptor"),
             ("stopped container", True, container | {"State": {"Running": False}}, "running Gateway container"),

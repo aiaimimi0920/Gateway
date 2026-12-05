@@ -111,7 +111,7 @@ function Assert-GatewayContainerImage {
 
     $property = $running.PSObject.Properties["ImageManifestDescriptor"]
     if ($null -ne $property -and $null -ne $property.Value) {
-        $digest = $property.Value.PSObject.Properties["Digest"]
+        $digest = $property.Value.PSObject.Properties["digest"]
         if ($null -eq $digest -or $digest.Value -cne $ExpectedPlatformManifest) {
             throw "Gateway stack manifest descriptor does not match '$ExpectedPlatformManifest'."
         }
