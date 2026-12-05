@@ -9,11 +9,15 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 POWERSHELL = shutil.which("powershell.exe") if os.name == "nt" else None
+CONTAINER_ID = "b" * 64
+PLATFORM_MANIFEST = "sha256:" + "a" * 64
+IMAGE_CONFIG = "sha256:" + "4" * 64
+WRONG_DIGEST = "sha256:" + "d" * 64
 
 
 @unittest.skipUnless(POWERSHELL, "Requires Windows PowerShell native stderr semantics")
 class GatewayDockerVerifierNativeTests(unittest.TestCase):
-    def run_verifier(self, *, fail_operation="", source_image=False):
+    def run_verifier(self, *, fail_operation="", source_image=False, inspect=None, classic=False):
         with tempfile.TemporaryDirectory(prefix="gateway-docker-native-") as temp:
             root = pathlib.Path(temp)
             tools = root / "tools"
@@ -26,9 +30,12 @@ class GatewayDockerVerifierNativeTests(unittest.TestCase):
             original = b"COMPOSE_PROJECT_NAME=preserve-existing\r\n"
             env_file = deploy / ".env"
             env_file.write_bytes(original)
+            (root / "container.json").write_text(json.dumps(inspect), encoding="utf-8")
             (root / "docker.cmd").write_text(
                 '@echo off\n'
                 'echo %*>>"%FAKE_DOCKER_LOG%"\n'
+                f'if "%*" == "container inspect {CONTAINER_ID}" (type "%~dp0container.json" & exit /b 0)\n'
+                f'if "%~8" == "gateway" (echo {CONTAINER_ID}& exit /b 0)\n'
                 'echo docker progress on stderr 1>&2\n'
                 'if "%1"=="%FAKE_DOCKER_FAIL_OPERATION%" exit /b 23\n'
                 'exit /b 0\n',
@@ -53,6 +60,8 @@ if ($env:FAKE_DOCKER_SOURCE -eq '1') {
 } else {
     $arguments.BuildImage = $true
 }
+if ($env:FAKE_PLATFORM_MANIFEST) { $arguments.ExpectedPlatformManifest = $env:FAKE_PLATFORM_MANIFEST }
+if ($env:FAKE_IMAGE_CONFIG) { $arguments.ExpectedImageConfig = $env:FAKE_IMAGE_CONFIG }
 $failed = $false
 $failure = $null
 try {
@@ -72,6 +81,8 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
                 FAKE_DOCKER_LOG=str(root / "calls.log"),
                 FAKE_DOCKER_FAIL_OPERATION=fail_operation,
                 FAKE_DOCKER_SOURCE="1" if source_image else "0",
+                FAKE_PLATFORM_MANIFEST=PLATFORM_MANIFEST if inspect is not None else "",
+                FAKE_IMAGE_CONFIG=IMAGE_CONFIG if classic else "",
             )
             completed = subprocess.run(
                 [POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
@@ -117,3 +128,30 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
         self.assertEqual(result["endpoints"], [])
         self.assertTrue(any(call.endswith("logs --no-color --tail 200") for call in calls))
         self.assertTrue(any(call.endswith("down -v") for call in calls))
+
+    def test_running_container_must_have_exact_platform_identity(self):
+        container = {"Id": CONTAINER_ID, "Image": IMAGE_CONFIG, "State": {"Running": True}}
+        descriptor = {"ImageManifestDescriptor": {"Digest": PLATFORM_MANIFEST}}
+        for label, classic, data, error in (
+            ("classic missing field", True, container, ""),
+            ("classic null field", True, container | {"ImageManifestDescriptor": None}, ""),
+            ("classic wrong image", True, container | {"Image": WRONG_DIGEST}, "config ID"),
+            ("classic empty image", True, container | {"Image": ""}, "config ID"),
+            ("classic wrong descriptor", True, container | {"ImageManifestDescriptor": {}}, "manifest descriptor"),
+            ("containerd matching manifest", False, container | descriptor | {"Image": WRONG_DIGEST}, ""),
+            ("containerd wrong manifest", False, container | {"ImageManifestDescriptor": {"Digest": WRONG_DIGEST}},
+             "manifest descriptor"),
+            ("containerd missing field", False, container, "no manifest descriptor"),
+            ("stopped container", True, container | {"State": {"Running": False}}, "running Gateway container"),
+        ):
+            with self.subTest(label=label):
+                result, calls = self.run_verifier(source_image=True, inspect=[data], classic=classic)
+                self.assertEqual(result["failed"], bool(error), result["failure"])
+                if error:
+                    self.assertIn(error, result["failure"])
+                    self.assertEqual(result["endpoints"], [])
+                else:
+                    self.assertEqual(result["endpoints"], ["http://127.0.0.1:4252/healthz",
+                                                           "http://127.0.0.1:4252/readyz"])
+                self.assertIn(f"container inspect {CONTAINER_ID}", calls)
+                self.assertTrue(any(call.endswith("down -v") for call in calls))

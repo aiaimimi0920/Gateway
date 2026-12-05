@@ -45,7 +45,7 @@ class PromotionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unverified manifest"):
                 PROMOTION.read_manifest("candidate", DIGEST)
 
-    def run_scenario(self, *, index=False, failed_smoke=False, failed_publish=False,
+    def run_scenario(self, *, index=False, classic=False, failed_smoke=False, failed_publish=False,
                      mismatched_image=None):
         aliases = {}
         candidate, content_type = BODY, MEDIA
@@ -69,15 +69,22 @@ class PromotionTest(unittest.TestCase):
             return candidate, content_type, candidate_digest if ref == "candidate" else aliases[ref]
 
         immutable = f"127.0.0.1:5000/gateway-rehearsal@{candidate_digest}"
+
         def execute(command, **_):
             if command[0] == "pwsh":
-                self.assertEqual(command[-2:], ["-ExpectedPlatformManifest", DIGEST])
-                self.assertIn(immutable, command)
+                expected = ["-SourceImage", immutable, "-ExpectedPlatformManifest", DIGEST]
+                if classic:
+                    expected += ["-ExpectedImageConfig", CONFIG_DIGEST]
+                self.assertEqual(command[6:], expected)
                 if failed_smoke:
                     raise subprocess.CalledProcessError(1, command)
+            else:
+                self.assertEqual(command, ["docker", "pull", "--platform", "linux/amd64", immutable])
 
-        image = {"Id": DIGEST, "Descriptor": {"Digest": DIGEST},
+        image = {"Id": CONFIG_DIGEST if classic else DIGEST,
                  "Os": "linux", "Architecture": "amd64", "Config": {"Labels": LABELS}}
+        if not classic:
+            image["Descriptor"] = {"Digest": DIGEST}
         if mismatched_image:
             image.update(mismatched_image)
         with (tempfile.TemporaryDirectory() as output,
@@ -97,6 +104,7 @@ class PromotionTest(unittest.TestCase):
                 self.assertEqual(receipt["tags"], dict.fromkeys((f"sha-{SHA[:7]}", "latest"), candidate_digest))
                 self.assertEqual(receipt["platform_manifest_digest"], DIGEST)
                 self.assertEqual(receipt["image_config_digest"], CONFIG_DIGEST)
+                self.assertEqual(receipt["running_image_identity"], "config_id" if classic else "platform_manifest")
                 self.assertFalse(receipt["ghcr_written"])
             inspect.assert_called_once_with(immutable, "--platform", "linux/amd64")
             if mismatched_image:
@@ -104,20 +112,28 @@ class PromotionTest(unittest.TestCase):
         return aliases
 
     def test_only_promotes_the_post_smoke_manifest(self):
-        for index in False, True:
-            with self.subTest(index=index):
-                self.assertEqual(set(self.run_scenario(index=index)), {f"sha-{SHA[:7]}", "latest"})
+        for index, classic in ((False, False), (True, False), (True, True)):
+            with self.subTest(index=index, classic=classic):
+                self.assertEqual(set(self.run_scenario(index=index, classic=classic)),
+                                 {f"sha-{SHA[:7]}", "latest"})
 
     def test_wrong_local_descriptor_platform_or_labels_never_promote(self):
-        for mismatch in ({"Descriptor": None}, {"Descriptor": {"Digest": CONFIG_DIGEST}},
+        for mismatch in ({"Descriptor": {}}, {"Descriptor": {"Digest": CONFIG_DIGEST}, "Id": CONFIG_DIGEST},
                          {"Architecture": "arm64"}, {"Config": {"Labels": LABELS | {
                              "org.opencontainers.image.title": "Not Gateway",
                          }}}):
             with self.subTest(mismatch=mismatch):
                 self.assertEqual(self.run_scenario(index=True, mismatched_image=mismatch), {})
 
+    def test_classic_store_rejects_missing_or_incorrect_config_id(self):
+        for image_id in (None, "", DIGEST):
+            with self.subTest(image_id=image_id):
+                self.assertEqual(self.run_scenario(index=True, classic=True, mismatched_image={"Id": image_id}), {})
+
     def test_failed_stack_has_no_tag_writes(self):
-        self.assertEqual(self.run_scenario(failed_smoke=True), {})
+        for classic in False, True:
+            with self.subTest(classic=classic):
+                self.assertEqual(self.run_scenario(index=True, classic=classic, failed_smoke=True), {})
 
     def test_digest_mismatch_stops_before_latest(self):
         self.assertNotIn("latest", self.run_scenario(failed_publish=True))

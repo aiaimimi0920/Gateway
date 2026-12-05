@@ -346,15 +346,36 @@ function assertDockerPolicy(workflow) {
     assert.ok(workflow.includes(`run: node scripts/npm-audit.mjs "$NPM_AUDIT_MODE" ${root} `));
   }
   const publishing = workflow.split("      - name: Build and optionally publish Gateway image")[1];
+  assert.match(publishing, /^\n        if: env\.PUBLISH_IMAGE == 'true'\n/);
   assert.match(publishing, /GATEWAY_AUDIT_MODE=strict/);
   assert.doesNotMatch(publishing, /GATEWAY_AUDIT_MODE=\$|advisory/);
+  assert.match(workflow, /- name: Log in to GitHub Container Registry\n        if: env\.PUBLISH_IMAGE == 'true'\n/);
   assert.match(workflow, /Require an isolated promotion rehearsal[\s\S]+?\[\[ "\$GITHUB_REF" == refs\/heads\/ci\/compile-optimization-validation \]\][\s\S]+?\[\[ "\$PUBLISH_IMAGE" == false && "\$NPM_AUDIT_MODE" == strict \]\]/);
   assert.match(workflow, /tags: \$\{\{ inputs\.promotion_rehearsal && '127\.0\.0\.1:5000\/gateway-rehearsal:candidate' \|\| format\(/);
   assert.match(workflow, /BUILD_DIGEST: \$\{\{ steps\.verification_image\.outputs\.digest \}\}/);
 }
 
 test("Docker main publication remains explicit and never enabled for pull requests", () => {
-  assertDockerPolicy(readWorkflow("docker.yml"));
+  const workflow = readWorkflow("docker.yml");
+  assertDockerPolicy(workflow);
+  const expression = workflow.match(/^  PUBLISH_IMAGE: \$\{\{ (.+) \}\}$/m)[1];
+  const evaluate = new Function("inputs", "github", "startsWith", `return (${expression.replace(/==/g, "===")});`);
+  const main = "refs/heads/main", tag = "refs/tags/V1.2.3", candidate = "refs/heads/ci/compile-optimization-validation";
+  for (const [event_name, ref, promotion_rehearsal, publishes] of [
+    ["push", main, undefined, true],
+    ["push", tag, undefined, true],
+    ["push", candidate, undefined, false],
+    ["pull_request", main, undefined, false],
+    ["workflow_dispatch", main, false, true],
+    ["workflow_dispatch", tag, false, true],
+    ["workflow_dispatch", candidate, false, false],
+    ["workflow_dispatch", candidate, true, false],
+    ["workflow_dispatch", main, true, false],
+    ["workflow_dispatch", tag, true, false],
+  ]) {
+    assert.equal(evaluate({ promotion_rehearsal }, { event_name, ref }, (value, prefix) => value.startsWith(prefix)),
+      publishes, `${event_name} ${ref} rehearsal=${promotion_rehearsal}`);
+  }
 });
 
 test("Docker contract rejects missing audits, release bypasses and advisory publishing", () => {

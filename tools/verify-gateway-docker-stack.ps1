@@ -5,6 +5,8 @@ param(
     [string]$SourceImage = "",
     [ValidatePattern('^sha256:[0-9a-f]{64}$')]
     [string]$ExpectedPlatformManifest,
+    [ValidatePattern('^sha256:[0-9a-f]{64}$')]
+    [string]$ExpectedImageConfig,
     [switch]$BuildImage,
     [ValidateSet("named", "local")]
     [string]$Mode = "named",
@@ -88,6 +90,40 @@ function Wait-GatewayEndpoint {
     throw "Timed out waiting for $Uri"
 }
 
+function Assert-GatewayContainerImage {
+    param([string]$ComposeFile, [string]$EnvFilePath)
+
+    $ids = @(Invoke-DockerCompose -ComposeFile $ComposeFile -EnvFilePath $EnvFilePath -Arguments @("ps", "-q", "gateway"))
+    if ($ids.Count -ne 1 -or $ids[0] -cnotmatch '^[0-9a-f]{64}$') {
+        throw "Expected one Gateway container for image verification."
+    }
+
+    # Full JSON permits field detection on engines that lack the descriptor.
+    $inspected = ConvertFrom-Json -InputObject ((Invoke-DockerCommand -Arguments @("container", "inspect", $ids[0])) -join "`n")
+    $containers = @($inspected)
+    if ($containers.Count -ne 1 -or $containers[0].Id -cne $ids[0] -or $containers[0].State.Running -ne $true) {
+        throw "Expected inspect data from the running Gateway container."
+    }
+    $running = $containers[0]
+    if ($ExpectedImageConfig -and $running.Image -cne $ExpectedImageConfig) {
+        throw "Gateway stack config ID '$($running.Image)' does not match '$ExpectedImageConfig'."
+    }
+
+    $property = $running.PSObject.Properties["ImageManifestDescriptor"]
+    if ($null -ne $property -and $null -ne $property.Value) {
+        $digest = $property.Value.PSObject.Properties["Digest"]
+        if ($null -eq $digest -or $digest.Value -cne $ExpectedPlatformManifest) {
+            throw "Gateway stack manifest descriptor does not match '$ExpectedPlatformManifest'."
+        }
+    } elseif (-not $ExpectedImageConfig) {
+        throw "Gateway stack has no manifest descriptor; expected '$ExpectedPlatformManifest'."
+    }
+}
+
+if ($ExpectedImageConfig -and -not $ExpectedPlatformManifest) {
+    throw "A classic-store config ID requires a verified platform manifest."
+}
+
 $gatewayRoot = Resolve-FullPath -Path (Join-Path $PSScriptRoot "..") -RequireExisting
 $deployDir = Resolve-FullPath -Path (Join-Path $gatewayRoot "deploy") -RequireExisting
 $composeFileName = if ($Mode -eq "local") { "docker-compose.local.yml" } else { "docker-compose.yml" }
@@ -149,15 +185,7 @@ try {
     Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps")
 
     if ($ExpectedPlatformManifest) {
-        $container = @(Invoke-DockerCompose -ComposeFile $composeFile -EnvFilePath $composeEnvFile -Arguments @("ps", "-q", "gateway"))
-        if ($container.Count -ne 1 -or $container[0] -cnotmatch '^[0-9a-f]{64}$') {
-            throw "Expected one Gateway container for image verification."
-        }
-        $runningManifest = Invoke-DockerCommand -Arguments @("container", "inspect", "--format",
-            "{{if .ImageManifestDescriptor}}{{.ImageManifestDescriptor.Digest}}{{end}}", $container[0])
-        if ($runningManifest -cne $ExpectedPlatformManifest) {
-            throw "Gateway stack manifest '$runningManifest' does not match '$ExpectedPlatformManifest'."
-        }
+        Assert-GatewayContainerImage -ComposeFile $composeFile -EnvFilePath $composeEnvFile
     }
 
     $deadline = (Get-Date).AddSeconds($StartupTimeoutSeconds)

@@ -82,11 +82,15 @@ def run():
     immutable_ref = f"{REGISTRY}/{REPOSITORY}@{digest}"
     subprocess.run(["docker", "pull", "--platform", "linux/amd64", immutable_ref], check=True, timeout=300)
     image, = docker_inspect(immutable_ref, "--platform", "linux/amd64")
-    # Platform-scoped inspection describes the selected manifest, not its
-    # config blob or the enclosing index that may contain attestations.
-    descriptor_digest = (image.get("Descriptor") or {}).get("Digest")
-    if descriptor_digest != child_digest:
-        raise ValueError(f"Local image descriptor {descriptor_digest} does not match {child_digest}")
+    descriptor = image.get("Descriptor")
+    # Classic stores identify the image by its config blob; containerd stores
+    # expose the platform manifest and may use a manifest/index as the image ID.
+    config_identity = descriptor is None
+    if config_identity:
+        if image.get("Id") != config_digest:
+            raise ValueError(f"Local image config ID {image.get('Id')} does not match {config_digest}")
+    elif not isinstance(descriptor, dict) or descriptor.get("Digest") != child_digest:
+        raise ValueError(f"Local image descriptor {descriptor} does not match {child_digest}")
     if (image["Os"], image["Architecture"]) != ("linux", "amd64"):
         raise ValueError("Loaded image does not have the requested linux/amd64 platform")
     labels = image["Config"]["Labels"]
@@ -94,10 +98,11 @@ def run():
     if (expected_labels.get("org.opencontainers.image.revision") != sha
             or any(labels.get(key) != value for key, value in expected_labels.items())):
         raise ValueError("Loaded image OCI labels do not match the metadata for this source SHA")
-    subprocess.run(["pwsh", "-NoProfile", "-File", "./tools/verify-gateway-docker-stack.ps1",
-                    "-ImageTag", tag, "-SourceImage", immutable_ref,
-                    "-ExpectedPlatformManifest", child_digest],
-                   check=True, timeout=900)
+    smoke = ["pwsh", "-NoProfile", "-File", "./tools/verify-gateway-docker-stack.ps1",
+             "-ImageTag", tag, "-SourceImage", immutable_ref, "-ExpectedPlatformManifest", child_digest]
+    if config_identity:
+        smoke.extend(["-ExpectedImageConfig", config_digest])
+    subprocess.run(smoke, check=True, timeout=900)
     tags = [f"sha-{sha[:7]}", "latest"]
     for alias in tags:
         _, _, written_digest = registry_request("PUT", alias, candidate, media_type)
@@ -106,6 +111,7 @@ def run():
     receipt = {"source_sha": sha, "registry": REGISTRY, "manifest_digest": digest,
                "platform_manifest_digest": child_digest, "image_config_digest": config_digest,
                "platform": "linux/amd64", "smoke": "passed", "tags": dict.fromkeys(tags, digest),
+               "running_image_identity": "config_id" if config_identity else "platform_manifest",
                "labels": labels, "ghcr_written": False}
     path = pathlib.Path("artifacts/docker-promotion-digest.json")
     path.parent.mkdir(parents=True, exist_ok=True)
