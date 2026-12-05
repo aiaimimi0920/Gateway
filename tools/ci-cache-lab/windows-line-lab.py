@@ -16,6 +16,7 @@ VERIFY = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
           str(ROOT / "tools/verify-gateway-line.ps1")]
 BUILD = re.compile(r"^\[line-compile\] seconds=([\d.]+) executable=(\S+)$")
 FILTER = re.compile(r"^\[line-filter\] filter=(\S+) passed=(\d+) seconds=([\d.]+)$")
+CACHE_TAG = b"Signature: 8a477f597d28d172789f06886806bc55\n"
 
 
 def verify_args(shard):
@@ -103,6 +104,15 @@ def clean(target, env, *args):
         raise ValueError("refusing to clean outside the dedicated lab target")
     subprocess.run(["cargo", "clean", "--target-dir", str(target), *args],
                    cwd=ROOT, env=env, check=True)
+    if not target.exists():
+        prepare_target(target)
+
+
+def prepare_target(target):
+    # The verifier pre-creates the target directory, so Cargo does not mark
+    # it itself. Mark only a directory this experimental runner just created.
+    target.mkdir()
+    (target / "CACHEDIR.TAG").write_bytes(CACHE_TAG)
 
 
 def main():
@@ -118,6 +128,7 @@ def main():
     if target.exists():
         raise ValueError("cold target is already present")
     receipts.mkdir(parents=True)
+    prepare_target(target)
     lines = json.loads(subprocess.check_output([*VERIFY, "-ListOnly", "-AsJson", *verify_args(shard)],
                                                cwd=ROOT, encoding="utf-8"))
     linker = receipts / "timed-linker.exe"
