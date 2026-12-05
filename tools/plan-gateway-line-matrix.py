@@ -16,6 +16,7 @@ SAFE_TESTS = {"scripts/tests/security-ci-policy.test.mjs"}
 SEARCH_FAMILY = "family-search-api-compatible-official-api"
 DESKTOP_PACKAGE = "apps/desktop/package.json"
 DESKTOP_LOCK = "apps/desktop/package-lock.json"
+REFERENCE_REPORT = "docs/provider-reference-report.json"
 TAURI_PINS = {"dependencies": "@tauri-apps/api", "devDependencies": "@tauri-apps/cli"}
 # Unlisted Rust paths (including registry wiring and disabled implementations) are full.
 # These private modules are compiled under the same family gate, including for non-Jina search.
@@ -109,6 +110,16 @@ def additive_verification(before, after):
     return before == after and left == right and bool(old_filters) and set(old_filters) <= set(new_filters)
 
 
+def report_without_manifest_identity(root, revision):
+    report = read_json(root, revision, REFERENCE_REPORT)
+    digest = report.pop("sourceFingerprint")
+    if not re.fullmatch(r"[a-f0-9]{64}", digest):
+        raise ValueError("Invalid manifest fingerprint")
+    if report.pop("sourceRevision") != f"manifest-source:{digest}":
+        raise ValueError("Invalid manifest revision")
+    return report
+
+
 def portable_contract(line):
     compilation = line["compilation"]
     feature = compilation["lineFeature"]
@@ -130,6 +141,12 @@ def compare(base, head, root=ROOT):
         if project_desktop_inputs(root, base) == project_desktop_inputs(root, head):
             for path in dependency_inputs:
                 del owners[path]
+    # Additive filters require regenerating the checked-in reference fingerprint.
+    # Exempt only the two identity values; the product CI still validates the report.
+    if (owners.get(REFERENCE_REPORT) == "M"
+            and any(path.startswith("manifests/lines/") for path in owners)
+            and report_without_manifest_identity(root, base) == report_without_manifest_identity(root, head)):
+        del owners[REFERENCE_REPORT]
     if not owners:
         return "skip", [], "Only reviewed documentation, UI inputs or test fixtures."
     if any(status != "M" or not (path in REVIEWED_FAMILY_MODULES or path.startswith("manifests/lines/"))

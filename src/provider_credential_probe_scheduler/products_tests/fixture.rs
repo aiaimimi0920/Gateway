@@ -64,6 +64,11 @@ impl Fixture {
                 .fetch_one(&self.local.pool)
                 .await
                 .unwrap();
+            assert!(
+                rows.len() <= count,
+                "expected {count} audits, got {}",
+                rows.len()
+            );
             if rows.len() == count
                 && rows.iter().all(|row| row.status == "completed")
                 && results == 4

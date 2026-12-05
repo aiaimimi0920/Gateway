@@ -66,25 +66,33 @@ async fn real_ticks() {
         let peer = peer::Peer::new("chat", false, false, 200).await;
         let root = std::env::temp_dir().join(format!("product-schedule-{}", uuid::Uuid::new_v4()));
         let f = Fixture::new(&peer, &root, document(true)).await;
-        let state = f.state().clone();
-        // The worker runs unmodified: no paused clock, fake sweep, or edited next-due timestamp.
-        let worker = Box::pin(with_origin(
-            &peer.origin,
-            start_provider_credential_probe_scheduler(state),
-        ));
-        let observe = async {
-            f.wait_audits(4).await;
-            assert_eq!(peer.calls.lock().unwrap().len(), 4);
-            assert_results(f.state(), "passed").await;
-            let skipped = with_origin(
+        // Establish all four durable slots before starting the timer. If the startup
+        // sweep owns the timer too, sequential claims can land in different seconds;
+        // one plan can legitimately reach its third run before another's second.
+        let sweep = || {
+            with_origin(
                 &peer.origin,
                 sweep_scheduled_provider_credentials_once(f.state()),
             )
-            .await
-            .unwrap();
-            assert_eq!(skipped.due_count, 0);
-            assert_eq!(skipped.skipped_count, 6);
-            // Wait for the real 60-second timer and wall-clock slot expiry; allow a boundary tick.
+        };
+        let initial = sweep().await.unwrap();
+        assert_eq!(initial.due_count, 4);
+        assert_eq!(initial.passed_count, 4);
+        f.assert_audits(4, "completed", Some(5)).await;
+        assert_eq!(peer.calls.lock().unwrap().len(), 4);
+        assert_results(f.state(), "passed").await;
+        let skipped = sweep().await.unwrap();
+        assert_eq!(skipped.due_count, 0);
+        assert_eq!(skipped.skipped_count, 6);
+        let first_slots = f.slots().await;
+        assert_eq!(first_slots.len(), 4);
+        // Exercise the real 60-second timer, wall clock, loopback and SQL without
+        // rewriting slot timestamps or injecting a shorter production interval.
+        let worker = Box::pin(with_origin(
+            &peer.origin,
+            start_provider_credential_probe_scheduler(f.state().clone()),
+        ));
+        let observe = async {
             f.wait_audits(8).await;
             f.state().shutdown.request("scheduler-contract-finished");
         };
@@ -100,6 +108,10 @@ async fn real_ticks() {
         assert_eq!(peer.oauth.lock().unwrap().len(), 1);
         let saved_slots = f.slots().await;
         assert_eq!(saved_slots.len(), 4);
+        for ((first_id, first_due), (saved_id, saved_due)) in first_slots.iter().zip(&saved_slots) {
+            assert_eq!(first_id, saved_id);
+            assert!(*saved_due >= *first_due + 60, "{saved_id}: slot ran early");
+        }
         f.close().await;
         let restarted = Fixture::new(&peer, &root, document(true)).await;
         assert_results(restarted.state(), "passed").await;

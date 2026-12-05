@@ -121,6 +121,30 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
             newer["verification"]["focusedCargoFilters"].pop(0)
             self.assertEqual(PLANNER.compare(BASE, HEAD)[:2], ("full", []))
 
+    def test_regenerated_reference_identity_does_not_hide_report_or_manifest_changes(self):
+        path = "manifests/lines/jina/reader-official-vendor-api.json"
+        report_path = PLANNER.REFERENCE_REPORT
+        before = json.loads((ROOT / path).read_text(encoding="utf-8"))
+        after = json.loads(json.dumps(before))
+        after["verification"]["focusedCargoFilters"].append("another_test")
+        reference = {"schema": "fixture"}
+
+        def read(root, revision, owner):
+            if owner == path:
+                return before if revision == BASE else after
+            fingerprint = revision[0] * 64
+            return {**reference, "sourceFingerprint": fingerprint,
+                    "sourceRevision": f"manifest-source:{fingerprint}",
+                    **({"actualChange": True} if mutated and revision == HEAD else {})}
+
+        with mock.patch.object(PLANNER, "changed_files", return_value={path: "M", report_path: "M"}), \
+                mock.patch.object(PLANNER, "catalog", return_value={path: after}), \
+                mock.patch.object(PLANNER, "read_json", side_effect=read):
+            mutated = False
+            self.assertEqual(PLANNER.compare(BASE, HEAD)[0], "targeted")
+            mutated = True
+            self.assertEqual(PLANNER.compare(BASE, HEAD)[0], "full")
+
     def test_shared_family_leaf_selects_every_declared_family_member(self):
         files = list((ROOT / "manifests/lines").rglob("*.json"))
         catalog = {path.relative_to(ROOT).as_posix(): json.loads(path.read_text(encoding="utf-8"))
