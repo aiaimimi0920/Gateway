@@ -23,25 +23,29 @@ async fn real_ticks() {
         let peer = peer::Peer::new("chat", false, false, 200).await;
         let root = std::env::temp_dir().join(format!("product-schedule-{}", uuid::Uuid::new_v4()));
         let f = Fixture::new(&peer, &root, document(true)).await;
-        let state = f.state().clone();
-        // The worker runs unmodified: no paused clock, fake sweep, or edited next-due timestamp.
-        let worker = Box::pin(with_origin(
-            &peer.origin,
-            start_provider_credential_probe_scheduler(state),
-        ));
-        let observe = async {
-            f.wait_audits(4).await;
-            assert_eq!(peer.calls.lock().unwrap().len(), 4);
-            assert_results(f.state(), "passed").await;
-            let skipped = with_origin(
+        // Initialize the durable slots before anchoring the real timer. Sequential
+        // startup claims can straddle a second and mature on different ticks.
+        let sweep = || {
+            with_origin(
                 &peer.origin,
                 sweep_scheduled_provider_credentials_once(f.state()),
             )
-            .await
-            .unwrap();
-            assert_eq!(skipped.due_count, 0);
-            assert_eq!(skipped.skipped_count, 6);
-            // Wait for the real 60-second timer and wall-clock slot expiry; allow a boundary tick.
+        };
+        let initial = sweep().await.unwrap();
+        assert_eq!((initial.due_count, initial.passed_count), (4, 4));
+        f.assert_audits(4, "completed", Some(5)).await;
+        assert_eq!(peer.calls.lock().unwrap().len(), 4);
+        assert_results(f.state(), "passed").await;
+        let skipped = sweep().await.unwrap();
+        assert_eq!((skipped.due_count, skipped.skipped_count), (0, 6));
+        let first_slots = f.slots().await;
+        assert_eq!(first_slots.len(), 4);
+        let worker = Box::pin(with_origin(
+            &peer.origin,
+            start_provider_credential_probe_scheduler(f.state().clone()),
+        ));
+        let observe = async {
+            // Real 60-second timer and persisted due times; no clock or SQL edits.
             f.wait_audits(8).await;
             f.state().shutdown.request("scheduler-contract-finished");
         };
@@ -53,17 +57,18 @@ async fn real_ticks() {
         assert_eq!(peer.calls.lock().unwrap().len(), 8);
         f.assert_audits(8, "completed", Some(5)).await;
         assert_wire(&peer, 8);
+        let saved_slots = f.slots().await;
+        assert_eq!(saved_slots.len(), 4);
+        for ((first_id, first_due), (saved_id, saved_due)) in first_slots.iter().zip(&saved_slots) {
+            assert_eq!(first_id, saved_id);
+            assert!(*saved_due >= *first_due + 60, "{saved_id}: slot ran early");
+        }
         f.close().await;
         let restarted = Fixture::new(&peer, &root, document(true)).await;
         assert_results(restarted.state(), "passed").await;
-        let summary = with_origin(
-            &peer.origin,
-            sweep_scheduled_provider_credentials_once(restarted.state()),
-        )
-        .await
-        .unwrap();
         assert_eq!(
-            summary.due_count, 0,
+            restarted.slots().await,
+            saved_slots,
             "restart must not reset persisted interval slots"
         );
         assert_eq!(peer.calls.lock().unwrap().len(), 8);

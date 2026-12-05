@@ -68,6 +68,12 @@ impl Fixture {
     pub fn state(&self) -> &Arc<AppState> {
         &self.inner.state
     }
+    pub async fn slots(&self) -> Vec<(String, i64)> {
+        sqlx::query_as("SELECT id, next FROM credential_test_slots ORDER BY id")
+            .fetch_all(&self.local.pool)
+            .await
+            .unwrap()
+    }
     pub async fn wait_audits(&self, count: usize) {
         loop {
             let rows = self
@@ -75,6 +81,7 @@ impl Fixture {
                 .list_audits(&db::RequestAuditFilters::default())
                 .await
                 .unwrap();
+            assert!(rows.len() <= count, "scheduler exceeded {count} audits");
             let results: i64 = sqlx::query_scalar("SELECT count(*) FROM credential_test_results")
                 .fetch_one(&self.local.pool)
                 .await
