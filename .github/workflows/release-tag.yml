@@ -268,10 +268,18 @@ jobs:
       - name: Verify both named ZIP files against their SHA-256 receipts
         working-directory: release/Gateway/packages
         run: |
+          set -euo pipefail
           for suffix in windows-x64 docker-deploy; do
             asset="Gateway-$VERSION-$suffix.zip"
-            hash="$(sha256sum -- "$asset")"
-            [[ "$(tr -d '\r' < "$asset.sha256")" == "$hash" ]]
+            computed="$(sha256sum -- "$asset")"
+            # The two existing producers use GNU text and binary record markers.
+            marker=' '
+            if [[ "$suffix" == docker-deploy ]]; then marker='*'; fi
+            receipt="$(tr -d '\r' < "$asset.sha256")"
+            if [[ "$receipt" != "${computed%% *} $marker$asset" ]]; then
+              printf 'SHA-256 receipt mismatch for %s\n' "$asset" >&2
+              exit 1
+            fi
           done
           if [[ "$MODE" == rehearsal ]]; then
             printf 'Rehearsal reached the publish boundary for `%s`. No tag, release, or GHCR write was attempted.\n' "$SCANNED_SHA" >> "$GITHUB_STEP_SUMMARY"

@@ -251,6 +251,14 @@ jobs:
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: .
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22.22.0"
+          cache: npm
+          cache-dependency-path: scripts/package-lock.json
+      - name: Install locked browser worker inputs on the packaging runner
+        # The packager verifies and copies the installed production dependency graph.
+        run: npm ci --prefix scripts --no-audit --no-fund
       - name: Package Gateway release candidate
         shell: powershell
         run: |

@@ -33,7 +33,7 @@ Linux 托管 runner 曾在全量 Nextest 编译、尚未运行用例时收到终
   - 集成测试顶层二进制收敛为 `smoke`、`prebuilt_web_ui_build_contract`、`gemini_web_disabled_execution_contract` 与 7 个 `suite_*.rs` 聚合入口，避免重复链接数百 MB 测试可执行文件。
   - 各工作流在 Cargo 步骤前单次执行 `npm run build:web` 并注入 `GATEWAY_PREBUILT_WEB_UI=1`，`build-windows.yml` 与 `release-tag.yml` 在完成独立 `npm ci` + `audit:prod` 后向 `build-gateway-release.ps1` 传入 `-UseInstalledDependencies`，并共享 `windows-candidate-v2` 全量 crate 缓存，避免在 Windows NTFS 上二次清空重装 `node_modules` 或重复编译 Release 依赖。
   - 安全门禁（`security.yml`、OSV 全锁文件扫描、Gitleaks 历史扫描、不可变 `source_sha` 交接与打包哈希回执校验）保持严格不变。
-  - 手动 Windows 候选以同一严格扫描为入口，完整 Windows Nextest 与正式配置编译在独立 runner 并行。编译暂存的 EXE 与 provenance 不是候选包；同一 attempt 的测试与编译均成功后，打包 job 按确切 artifact ID 接收临时输入，重验源指纹和 EXE 哈希，运行包校验后才上传原名候选包。需要重试时选 **Re-run all jobs**。
+  - 手动 Windows 候选以同一严格扫描为入口，完整 Windows Nextest 与正式配置编译在独立 runner 并行。编译暂存的 EXE 与 provenance 不是候选包；同一 attempt 的测试与编译均成功后，打包 job 按确切 artifact ID 接收临时输入，按锁重新安装浏览器 worker 的包输入，不跨 runner 传 `node_modules`，重验源指纹和 EXE 哈希，运行包校验后才上传原名候选包。需要重试时选 **Re-run all jobs**。
 
 ## 4. Workspace 与独立锁
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
@@ -146,6 +147,8 @@ test("candidate packaging consumes exact tested same-attempt inputs, never a pri
   assert.match(pack, /\$sha -cne \$env:GITHUB_SHA/);
   assert.match(pack, /\$env:BUILD_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT -or \$env:TEST_ATTEMPT -cne \$env:GITHUB_RUN_ATTEMPT/);
   assert.match(pack, /artifact-ids: \$\{\{ needs\.build\.outputs\.artifact_id \}\}/);
+  assert.match(pack, /Checkout[\s\S]+node-version: "22\.22\.0"[\s\S]+npm ci --prefix scripts --no-audit --no-fund[\s\S]+package-gateway-release\.ps1/);
+  assert.doesNotMatch(pack, /node_modules|--prefix apps\/desktop/, "no raw dependency artifact or desktop reinstall");
   assert.match(pack, /-IntegrityOnly\n\s+if \(\$LASTEXITCODE -ne 0\) \{ exit \$LASTEXITCODE \}/);
   assert.match(pack, /package-gateway-release\.ps1[\s\S]+Verify packaged runtime integrity[\s\S]+Upload Windows candidate/);
   assert.doesNotMatch(pack, /continue-on-error|fixtures|workflow_run/);
@@ -221,6 +224,48 @@ test("tag release scans only the verified event; publishing rechecks the tag", (
 });
 
 const releaseTestBash = process.env.GATEWAY_TEST_BASH || (process.platform === "win32" ? "" : "bash");
+test("archive gate accepts both producer receipt formats and rejects damaged assets", {
+  skip: !releaseTestBash,
+}, (t) => {
+  const archives = job(readWorkflow("release-tag.yml"), "archive-verification");
+  const body = archives.match(/working-directory: release\/Gateway\/packages\n\s+run: \|\n([\s\S]+)$/)?.[1]
+    ?.replace(/^ {10}/gm, "");
+  assert.ok(body);
+  const target = new URL("../../target/", import.meta.url);
+  mkdirSync(target, { recursive: true });
+  const folder = mkdtempSync(fileURLToPath(new URL("ci-archive-policy-", target)));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const version = "rehearsal-42-aaaaaaaa";
+  const windows = `Gateway-${version}-windows-x64.zip`;
+  const docker = `Gateway-${version}-docker-deploy.zip`;
+  const run = () => {
+    const result = spawnSync(releaseTestBash, ["--noprofile", "--norc", "-eo", "pipefail", "-s"], {
+      cwd: folder, input: body, encoding: "utf8", timeout: 5000,
+      env: { ...process.env, VERSION: version, MODE: "rehearsal", SCANNED_SHA: "a".repeat(40),
+        GITHUB_STEP_SUMMARY: "summary.txt" },
+    });
+    assert.ifError(result.error);
+    return result;
+  };
+  for (const [asset, marker, newline] of [[windows, " ", "\r\n"], [docker, "*", "\n"]]) {
+    const bytes = Buffer.from(`archive bytes: ${asset}`);
+    const hash = createHash("sha256").update(bytes).digest("hex");
+    writeFileSync(`${folder}/${asset}`, bytes);
+    writeFileSync(`${folder}/${asset}.sha256`, `${hash} ${marker}${asset}${newline}`);
+  }
+  const valid = run();
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.match(readFileSync(`${folder}/summary.txt`, "utf8"), /No tag, release, or GHCR write/);
+  writeFileSync(`${folder}/${docker}.sha256`, readFileSync(`${folder}/${docker}.sha256`, "utf8").replace(docker, windows));
+  const wrongName = run();
+  assert.equal(wrongName.status, 1);
+  assert.ok(wrongName.stderr.includes(`SHA-256 receipt mismatch for ${docker}`));
+  writeFileSync(`${folder}/${windows}`, "changed archive bytes");
+  const corruptWindows = run();
+  assert.equal(corruptWindows.status, 1);
+  assert.ok(corruptWindows.stderr.includes(`SHA-256 receipt mismatch for ${windows}`));
+});
+
 test("release source gate rejects non-tags, unmerged commits and invalid API responses", {
   skip: !releaseTestBash,
 }, (t) => {
