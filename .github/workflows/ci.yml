@@ -360,8 +360,13 @@ jobs:
         run: npm run build
 
       - name: Check Rust targets
-        if: steps.tier.outputs.tier != 'skip'
+        if: steps.tier.outputs.tier == 'slim' && steps.tier.outputs.ui_targets != 'true'
         run: cargo check --locked --bins --examples
+
+      # Full Nextest and the UI slim target set build the CLI via integration tests.
+      - name: Check Rust examples
+        if: steps.tier.outputs.tier == 'full' || (steps.tier.outputs.tier == 'slim' && steps.tier.outputs.ui_targets == 'true')
+        run: cargo check --locked --examples
 
       - name: Retest prior failed Nextest cases before normal tier
         if: steps.tier.outputs.tier != 'skip' && steps.previous.outputs.filter != ''
@@ -549,8 +554,13 @@ jobs:
         run: npm run build
 
       - name: Check Rust targets
-        if: steps.tier.outputs.tier != 'skip'
+        if: steps.tier.outputs.tier == 'slim' && steps.tier.outputs.ui_targets != 'true'
         run: cargo check --locked --bins --examples
+
+      # Full Nextest and the UI slim target set build the CLI via integration tests.
+      - name: Check Rust examples
+        if: steps.tier.outputs.tier == 'full' || (steps.tier.outputs.tier == 'slim' && steps.tier.outputs.ui_targets == 'true')
+        run: cargo check --locked --examples
 
       - name: Retest prior failed Nextest cases before normal tier
         if: steps.tier.outputs.tier != 'skip' && steps.previous.outputs.filter != ''

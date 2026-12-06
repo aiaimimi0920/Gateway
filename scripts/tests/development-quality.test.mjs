@@ -15,10 +15,13 @@ test("product validation is independent of advisory checks and preserves functio
   };
   for (const os of ["windows", "linux"]) {
     const product = jobBody(os);
-    for (const command of ["cargo check --locked --bins --examples", "cargo nextest run --locked --profile ci",
+    for (const command of ["cargo check --locked --examples", "cargo nextest run --locked --profile ci",
       "npm run build:web", "cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml"]) {
       assert.ok(product.includes(command), `${os}: ${command}`);
     }
+    assert.match(product, /if: steps\.tier\.outputs\.tier == 'slim' && steps\.tier\.outputs\.ui_targets != 'true'\s+run: cargo check --locked --bins --examples/);
+    assert.match(product, /if: steps\.tier\.outputs\.tier == 'full' \|\| \(steps\.tier\.outputs\.tier == 'slim' && steps\.tier\.outputs\.ui_targets == 'true'\)\s+run: cargo check --locked --examples/);
+    assert.match(product, /--test[' ]+smoke/);
   }
   const frontend = jobBody("frontend-and-workers");
   assert.doesNotMatch(["windows", "linux", "frontend-and-workers"].map(jobBody).join("\n"),
