@@ -228,10 +228,16 @@ pub(super) fn parse_raw_event(raw: &Value) -> Vec<ParsedEvent> {
                         .unwrap_or_else(|| "{}".into()),
                 });
             }
-            events.push(ParsedEvent::Finish {
-                reason: map_finish_reason(choice.get("finish_reason").and_then(|v| v.as_str())),
-                usage: raw.get("usage").and_then(|v| usage_from_value(Some(v))),
-            });
+            let reason = map_finish_reason(choice.get("finish_reason").and_then(|v| v.as_str()));
+            let usage = raw.get("usage").and_then(|v| usage_from_value(Some(v)));
+            // A streaming delta isn't a finish. Keep the implicit finish for buffered choices.
+            if reason.is_some()
+                || raw.get("object").and_then(Value::as_str) != Some("chat.completion.chunk")
+            {
+                events.push(ParsedEvent::Finish { reason, usage });
+            } else if usage.is_some() {
+                events.push(ParsedEvent::Start { model: None, usage });
+            }
         }
         return events;
     }

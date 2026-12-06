@@ -126,12 +126,17 @@ test("operation UI music style evaluation failures propagate without settling", 
   await assert.rejects(app.trySelectMusicStyleCard(page, 1000), (error) => error === failure);
 });
 
-test("operation UI mode fallback serializes DOM clicks and requires subsequent selected evidence", async () => {
-  const control = new ElementFixture({ tagName: "BUTTON", innerText: "Create image", clickable: true });
-  const { page, document } = domPage({ controls: [control] }), missing = missingLocator();
-  control.onClick = () => { document.body.innerText = "Choose a style for your image"; };
-  page.getByRole = (role, { name }) => name.test("Tools") ? locator() : missing;
-  page.locator = page.getByText = () => missing;
-  assert.equal(await app.clickOperationMode(page, "image", 10), true);
-  assert.deepEqual(control.events, ["pointerdown", "mousedown", "mouseup", "click"]);
-});
+for (const selected of [true, false]) {
+  test(`operation UI mode DOM fallback clicks but only reports observed selection (${selected})`, async (t) => {
+    let now = 0;
+    t.mock.method(Date, "now", () => now);
+    const control = new ElementFixture({ tagName: "BUTTON", innerText: "Create image", clickable: true });
+    const { page, document } = domPage({ controls: [control] }), missing = missingLocator();
+    if (selected) control.onClick = () => { document.body.innerText = "Choose a style for your image"; };
+    page.getByRole = (role, { name }) => name.test("Tools") ? locator() : missing;
+    page.locator = page.getByText = () => missing;
+    page.waitForTimeout = async (ms) => { now += ms; };
+    assert.equal(await app.clickOperationMode(page, "image", 10), selected);
+    assert.deepEqual(control.events, ["pointerdown", "mousedown", "mouseup", "click"]);
+  });
+}

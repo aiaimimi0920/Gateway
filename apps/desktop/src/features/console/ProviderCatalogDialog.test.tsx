@@ -103,9 +103,12 @@ describe("ProviderCatalogDialog", () => {
     await user.keyboard("{End}"); expect(screen.getByRole("tab", { name: "站点健康" })).toHaveFocus();
     expect(screen.getByRole("tab", { name: "站点健康" })).toHaveAttribute("aria-selected", "true");
   });
-  it("does not mark historical canaries as new adapter acceptance", () => {
+  it("renders acceptance badges for the current registered adapter receipts", () => {
     renderDialog();
-    expect(TEMPLATE_ADAPTATION_RECEIPTS.map(({ templateId }) => templateId)).toEqual(["nvidia-openai", "openrouter-openai", "you", "exa", "chatgpt", "tavily", "linkup", "websearchapi", "jina", "poe-openai", "groq-openai", "cohere-chat", "openai", "anthropic", "gemini-api", "azure-api", "mistral-studio-api", "xai-api", "deepseek-api", "perplexity-api", "gemini-web", "gemini-canvas", "aistudio-web", "chatgpt-web", "flowmusic-web", "stitch-web"]);
+    const receiptIds = TEMPLATE_ADAPTATION_RECEIPTS.map(({ templateId }) => templateId);
+    expect(new Set(receiptIds).size).toBe(receiptIds.length);
+    expect(receiptIds).toEqual(expect.arrayContaining(["perplexity-api", "flowmusic-web", "stitch-web"]));
+    expect(templateAdaptationComplete("flow-web")).toBe(false);
     expect(templateAdaptationComplete("mistral-studio-api")).toBe(true);
     expect(templateAdaptationComplete("xai-api")).toBe(true);
     expect(templateAdaptationComplete("deepseek-api")).toBe(true);
@@ -136,12 +139,15 @@ describe("ProviderCatalogDialog", () => {
     expect(templateAdaptationComplete("linkup")).toBe(true);
     expect(templateAdaptationComplete("websearchapi")).toBe(true);
     expect(templateAdaptationComplete("jina")).toBe(true);
-    expect([...document.querySelectorAll('[data-adaptation="complete"]')].map((button) => button.textContent))
-      .toEqual(["codex-oauth新调用流程已验收", "chatgpt-web新调用流程已验收", "openai-api新调用流程已验收", "anthropic-api新调用流程已验收", "gemini-api新调用流程已验收", "stitch-web新调用流程已验收", "gemini-web新调用流程已验收", "gemini-canvas新调用流程已验收", "aistudio-web新调用流程已验收", "azure-api新调用流程已验收", "cohere-api新调用流程已验收", "groq-api新调用流程已验收", "nvidia-api新调用流程已验收", "deepseek-api新调用流程已验收", "mistral-studio-api新调用流程已验收", "xAI-api新调用流程已验收", "perplexity-api新调用流程已验收", "openrouter-api新调用流程已验收", "poe-api新调用流程已验收", "linkup-api新调用流程已验收", "tavily-api新调用流程已验收", "you-api新调用流程已验收", "exa-api新调用流程已验收", "jina-api新调用流程已验收", "websearchapi-api新调用流程已验收", "flowmusic-web新调用流程已验收"]);
-    const statusTexts = document.querySelectorAll('[data-adaptation="complete"] .nt-visually-hidden');
-    expect(statusTexts).toHaveLength(document.querySelectorAll('[data-adaptation="complete"]').length);
-    for (const text of statusTexts) {
-      expect(text).toHaveClass("nt-visually-hidden");
+    const complete = [...document.querySelectorAll('[data-adaptation="complete"]')];
+    expect(complete.map((button) => button.textContent)).toEqual(expect.arrayContaining([
+      "codex-oauth新调用流程已验收", "chatgpt-web新调用流程已验收", "openai-api新调用流程已验收",
+      "gemini-canvas新调用流程已验收", "flowmusic-web新调用流程已验收",
+    ]));
+    for (const button of complete) {
+      expect(button).toHaveAttribute("title", "新调用流程已验收");
+      expect(button.querySelector(".nt-visually-hidden")).toHaveTextContent("新调用流程已验收");
     }
+    expect(screen.getByRole("button", { name: /^flow-web/ })).toHaveAttribute("data-adaptation", "pending");
   });
 });

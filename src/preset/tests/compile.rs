@@ -50,7 +50,7 @@ fn compile_codex_account_has_correct_headers_and_extra_body() {
 }
 
 #[test]
-fn compile_second_codex_site_only_differs_in_base_url() {
+fn compile_second_codex_site_keeps_profile_with_its_own_url_and_key() {
     let preset = codex_preset();
 
     let site_a = AccountOverrides {
@@ -94,8 +94,10 @@ fn compile_second_codex_site_only_differs_in_base_url() {
     assert_eq!(a.extra_body, b.extra_body);
 
     // Different account-specific config
-    assert_ne!(a.base_url, b.base_url);
-    assert_ne!(a.api_key, b.api_key);
+    assert_eq!(a.base_url, site_a.base_url);
+    assert_eq!(b.base_url, site_b.base_url);
+    assert_eq!(a.api_key, site_a.api_key);
+    assert_eq!(b.api_key, site_b.api_key);
 }
 
 #[test]
@@ -247,4 +249,8 @@ fn preset_serialization_roundtrip() {
     assert_eq!(preset.id, restored.id);
     assert_eq!(preset.adapter, restored.adapter);
     assert_eq!(preset.headers, restored.headers);
+    assert_eq!(preset.extra_body, restored.extra_body);
+    assert_eq!(preset.auth_mode, restored.auth_mode);
+    assert_eq!(preset.auth_header_name, restored.auth_header_name);
+    assert_eq!(preset.responses_path, restored.responses_path);
 }

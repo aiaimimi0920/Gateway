@@ -142,10 +142,12 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
 
     const confirm = await screen.findByRole("alertdialog", { name: "Change multiplier" });
     expect(confirm).toHaveTextContent("1.5× → 2.4×");
+    expect(props.onUpdateField).not.toHaveBeenCalled();
     const saveBtn = within(confirm).getByRole("button", { name: "Save" });
     expect(saveBtn).toHaveClass("n-button--primary");
     expect(saveBtn).not.toHaveClass("n-button--danger");
     await user.click(saveBtn);
+    expect(props.onUpdateField).toHaveBeenCalledTimes(1);
     expect(props.onUpdateField).toHaveBeenCalledWith("row-premium", "billingMultiplier", "2.4");
   });
 

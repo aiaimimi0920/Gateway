@@ -60,9 +60,11 @@ test("network events retain the most recent 160 entries", async (t) => {
 
 test("network capture ignores unrelated request and response URLs before reading payloads", async (t) => {
   const { state, emit } = networkFixture(t);
-  const forbidden = () => { throw new Error("unrelated payload read"); };
+  let reads = 0;
+  const forbidden = () => { reads++; throw new Error("unrelated payload read"); };
   await emit("request", { url: () => "https://fixture.invalid/data", method: forbidden });
   await emit("response", { url: () => "https://fixture.invalid/data", request: forbidden });
+  assert.equal(reads, 0);
   assert.deepEqual(state.events, []);
   assert.deepEqual(state.rpcCaptures, []);
 });
@@ -180,10 +182,15 @@ test("network capture keeps URL-only image fallback when the declared body is ov
 
 test("network capture deduplicates video URLs without reading the video body", async (t) => {
   const { state, emit } = networkFixture(t, "video"), url = "https://files.googleusercontent.com/fixture.mp4";
-  const forbidden = () => { throw new Error("video body read"); };
-  const response = responseFixture({ request: requestFixture({ url, method: "GET" }), mime: "video/mp4", body: forbidden, text: forbidden });
+  let reads = 0;
+  const forbidden = () => { reads++; throw new Error("video body read"); };
+  const response = responseFixture({
+    request: requestFixture({ url, method: "GET" }), mime: "video/mp4",
+    headers: { "content-length": "64" }, body: forbidden, text: forbidden,
+  });
   await emit("response", response);
   await emit("response", response);
+  assert.equal(reads, 0);
   assert.deepEqual(state.videoUrls, [{ url, mimeType: "video/mp4" }]);
 });
 

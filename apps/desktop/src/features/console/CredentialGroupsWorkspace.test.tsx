@@ -156,7 +156,7 @@ describe("CredentialGroupsWorkspace V10 directory", () => {
     expect(table.queryByText("gpt-5")).not.toBeInTheDocument();
   });
 
-  it("keeps the top tabs bar overflow-visible so WebView2 never renders a vertical scrollbar beside + New", () => {
+  it("keeps the pool tabs bar overflow visible while the tab list hides vertical overflow", () => {
     const css = readFileSync(resolve(process.cwd(), "src/features/console/EntitlementPoolWorkspace.css"), "utf8");
     expect(css).toMatch(/\.nt-ep-tabs-bar\s*\{[^}]*overflow:\s*visible;/);
     expect(css).toMatch(/\.nt-ep-tabs-list\s*\{[^}]*overflow-y:\s*hidden;[^}]*scrollbar-width:\s*none;/);

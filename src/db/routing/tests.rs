@@ -92,6 +92,20 @@ fn route_policy_filters_provider_and_protocol() {
         ..GatewayRoutePolicyConfig::default()
     };
     assert!(provider_allowed_by_route_policy(&row, Some(&config)));
+    for (provider_ids, protocol_families) in [
+        (vec!["provider-b".to_string()], vec!["openai".to_string()]),
+        (
+            vec!["provider-a".to_string()],
+            vec!["anthropic".to_string()],
+        ),
+    ] {
+        let restricted = GatewayRoutePolicyConfig {
+            allowed_provider_account_ids: Some(provider_ids),
+            allowed_protocol_families: Some(protocol_families),
+            ..GatewayRoutePolicyConfig::default()
+        };
+        assert!(!provider_allowed_by_route_policy(&row, Some(&restricted)));
+    }
 }
 
 #[test]

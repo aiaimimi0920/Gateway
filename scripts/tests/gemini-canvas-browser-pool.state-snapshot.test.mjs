@@ -29,9 +29,10 @@ test("local state snapshot admits BOM JSON and rejects invalid UTF-8, shape and 
 });
 
 test("relative JSON paths cannot traverse the storage root or create missing directories", async t => {
-  storageFixture(t);
+  const root = storageFixture(t);
   await assert.rejects(loadContextStateSnapshot("../outside.json"), error => error.code === "gemini_canvas_runtime_state_invalid_path");
   await assert.rejects(loadContextStateSnapshot("missing/deleted.json"), error => error.code === "gemini_canvas_runtime_state_read_failed");
+  assert.equal(fs.existsSync(path.join(root, "missing")), false);
 });
 
 test("remote malformed JSON is classified without writing a mirror or exposing its body", async t => {
@@ -44,17 +45,28 @@ test("remote malformed JSON is classified without writing a mirror or exposing i
 
 test("declared and streamed remote size limits destroy bodies and remain bounded", async t => {
   remoteFixture(t);
-  let body = Readable.from(["unused"]), declaredLength = 16 * 1024 * 1024 + 1;
+  let reads = 0, destroyed = false;
+  const chunk = Buffer.alloc(65536, 32);
+  const countedBody = {
+    destroy() { destroyed = true; },
+    async *[Symbol.asyncIterator]() {
+      for (let i = 0; i < 300; i++) { reads++; yield chunk; }
+    },
+  };
+  let declaredLength = 16 * 1024 * 1024 + 1;
+  const body = countedBody;
   t.mock.method(S3Client.prototype, "send", async () => ({ Body: body, ContentLength: declaredLength }));
   await assert.rejects(loadContextStateSnapshot("state.json"), error => error.status === 413);
-  assert.equal(body.destroyed, true);
-  const chunk = Buffer.alloc(65536, 32);
-  body = Readable.from(Array(257).fill(chunk)); declaredLength = undefined;
+  assert.equal(destroyed, true);
+  assert.equal(reads, 0);
+  destroyed = false;
+  declaredLength = undefined;
   await assert.rejects(loadContextStateSnapshot("state.json"), error => error.status === 413);
-  assert.equal(body.destroyed, true);
+  assert.equal(destroyed, true);
+  assert.equal(reads, 257);
 });
 
-test("remote deadlines abort the SDK operation rather than serving old credentials", async t => {
+test("remote read deadlines abort the pending SDK operation and report a timeout", async t => {
   remoteFixture(t);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let signal;

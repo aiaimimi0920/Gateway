@@ -47,7 +47,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Could not bind fixture run identity" }
     $env:GATEWAY_LUMA_TEST_DATABASE_URL = "postgres://postgres:luma-fixture-only@127.0.0.1:$port/gateway_luma_fixture"
     $env:GATEWAY_LUMA_TEST_RUN_ID = $run
-    $filter = "luma_reconciliation_postgres"
+    $test = "luma_reconciliation::postgres_tests::luma_reconciliation_postgres_preserves_finalization_and_fences_competing_claims"
     if ($ServerRestart -or $McpCreation -or $McpRestart) {
         & docker image inspect $redisImage --format '{{.Id}}'
         if ($LASTEXITCODE -ne 0) { throw "Cached fixture image required: $redisImage" }
@@ -65,13 +65,13 @@ try {
         if (-not $redisReady) { throw "Redis fixture did not become ready" }
         $env:GATEWAY_LUMA_TEST_REDIS_URL = "redis://127.0.0.1:$redisPort/0"
         $env:GATEWAY_LUMA_TEST_PROCESS_ROOT = Join-Path $outputPath "restart-fixture"
-        $filter = if ($McpCreation) { "luma_mcp_creation_server_durable_owner" } `
-            elseif ($McpRestart) { "luma_mcp_server_restart_after_os_kill" } `
-            else { "luma_reconciliation_server_restart_after_os_kill" }
+        $test = if ($McpCreation) { "protocol::luma_mcp::creation_tests::server_tests::luma_mcp_creation_server_durable_owner" } `
+            elseif ($McpRestart) { "protocol::luma_mcp::creation_tests::server_tests::process_tests::luma_mcp_server_restart_after_os_kill" } `
+            else { "luma_reconciliation::server_recovery_tests::luma_reconciliation_server_restart_after_os_kill" }
     }
     & python (Join-Path $PSScriptRoot "run-check.py") --output $outputPath -- `
-        cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 `
-        $filter -- --ignored --test-threads=1 --nocapture
+        cargo nextest run --locked --offline --lib --no-default-features --features runtime-defaults `
+        --run-ignored only --no-tests fail -E "test(=$test)" --no-capture
     if ($LASTEXITCODE -ne 0) { throw "Luma PostgreSQL contract failed; see $outputPath" }
 } finally {
     foreach ($name in $owned) {

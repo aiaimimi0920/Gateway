@@ -9,6 +9,13 @@ import test from "node:test";
 const verifier = fileURLToPath(new URL("../../tools/package-release/verify-browser-runtime.mjs", import.meta.url));
 const json = async (file, value) => { await mkdir(path.dirname(file), { recursive: true }); await writeFile(file, JSON.stringify(value)); };
 
+function assertVerifierRejected(result, diagnostic) {
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stderr, diagnostic);
+}
+
 async function fixture(t) {
   const root = await mkdtemp(path.join(os.tmpdir(), "gateway-worker-package-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -58,15 +65,24 @@ test("copies nested production closure once and excludes dev and extraneous nest
   f.lock.packages["node_modules/ws"].dependencies = { child: "^2" };
   f.lock.packages["node_modules/ws/node_modules/child"] = { version: "2.1.0", dependencies: { ws: "*" } };
   f.lock.packages["node_modules/dev-only"] = { version: "1.0.0", dev: true };
+  await json(path.join(f.source, "node_modules/dev-only/package.json"), { name: "dev-only", version: "1.0.0" });
   await json(path.join(f.source, "node_modules/ws/node_modules/child/package.json"), { name: "child", version: "2.1.0" });
   await json(path.join(f.source, "node_modules/ws/node_modules/unlocked/package.json"), { name: "unlocked", version: "1" });
   const result = await f.run();
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(await readFile(path.join(f.destination, "node_modules/ws/node_modules/child/package.json"))).version, "2.1.0");
   await assert.rejects(readFile(path.join(f.destination, "node_modules/ws/node_modules/unlocked/package.json")), { code: "ENOENT" });
+  await assert.rejects(readFile(path.join(f.destination, "node_modules/dev-only/package.json")), { code: "ENOENT" });
 });
 
-for (const scenario of ["missing", "version", "dev", "unlocked", "traversal", "unresolved-worker-import"]) {
+for (const [scenario, diagnostic] of [
+  ["missing", /ENOENT:.*node_modules[/\\]ws/],
+  ["version", /installed worker package version differs from lock/],
+  ["dev", /worker runtime must be a locked production package/],
+  ["unlocked", /required worker dependency is absent from lock: missing/],
+  ["traversal", /invalid locked dependency name/],
+  ["unresolved-worker-import", /Cannot find package 'not-shipped-runtime'/],
+]) {
   test(`rejects unsafe or incomplete production closure: ${scenario}`, async (t) => {
     const f = await fixture(t);
     if (scenario === "missing") await rm(path.join(f.source, "node_modules/ws"), { recursive: true });
@@ -75,8 +91,7 @@ for (const scenario of ["missing", "version", "dev", "unlocked", "traversal", "u
     if (scenario === "unlocked") f.lock.packages["node_modules/ws"].dependencies = { missing: "^1" };
     if (scenario === "traversal") f.lock.packages["node_modules/ws"].dependencies = { "../outside": "^1" };
     if (scenario === "unresolved-worker-import") await writeFile(path.join(f.destination, "gemini-canvas-browser-pool.mjs"), "import 'not-shipped-runtime';\n");
-    const result = await f.run();
-    assert.notEqual(result.status, 0, result.stdout);
+    assertVerifierRejected(await f.run(), diagnostic);
   });
 }
 
@@ -86,8 +101,7 @@ test("rejects junctions in scoped package ancestry", async (t) => {
   await mkdir(outside);
   await rm(path.join(f.source, "node_modules/@aws-sdk"), { recursive: true });
   await symlink(outside, path.join(f.source, "node_modules/@aws-sdk"), "junction");
-  const result = await f.run();
-  assert.notEqual(result.status, 0, result.stdout);
+  assertVerifierRejected(await f.run(), /worker runtime contains a linked path/);
 });
 
 test("optional absent packages and peers stay optional; installed peers join the closure", async (t) => {
@@ -103,19 +117,19 @@ test("optional absent packages and peers stay optional; installed peers join the
   assert.equal(JSON.parse(await readFile(path.join(f.destination, "node_modules/peer/package.json"))).name, "peer");
 });
 
-test("a missing required peer fails rather than resolving from a development ancestor", async (t) => {
+test("a required peer missing from the lock prevents packaging", async (t) => {
   const f = await fixture(t);
   f.lock.packages["node_modules/ws"].peerDependencies = { missing: "^1" };
-  assert.notEqual((await f.run()).status, 0);
+  assertVerifierRejected(await f.run(), /required worker dependency is absent from lock: missing/);
 });
 
-test("manifest drift and nonexact production versions fail closed", async (t) => {
+test("nonexact production versions fail even when the manifest matches the lock root", async (t) => {
   const f = await fixture(t);
   const manifest = JSON.parse(await readFile(path.join(f.source, "package.json")));
   manifest.dependencies.ws = "^8.21.0";
   f.lock.packages[""].dependencies.ws = "^8.21.0";
   await json(path.join(f.source, "package.json"), manifest);
-  assert.notEqual((await f.run()).status, 0);
+  assertVerifierRejected(await f.run(), /worker production roots must be exact locked versions/);
 });
 
 test("a manifest and lock root disagreement blocks packaging", async (t) => {
@@ -123,7 +137,7 @@ test("a manifest and lock root disagreement blocks packaging", async (t) => {
   const manifest = JSON.parse(await readFile(path.join(f.source, "package.json")));
   delete manifest.dependencies.selfsigned;
   await json(path.join(f.source, "package.json"), manifest);
-  assert.notEqual((await f.run()).status, 0);
+  assertVerifierRejected(await f.run(), /worker manifest differs from lockfile/);
 });
 
 test("linked destination ancestry cannot receive runtime files", async (t) => {
@@ -131,16 +145,16 @@ test("linked destination ancestry cannot receive runtime files", async (t) => {
   const outside = path.join(f.root, "outside");
   await mkdir(outside);
   await symlink(outside, path.join(f.destination, "node_modules"), "junction");
-  assert.notEqual((await f.run()).status, 0);
+  assertVerifierRejected(await f.run(), /worker runtime contains a linked path/);
   await assert.rejects(readFile(path.join(outside, "playwright-core/package.json")), { code: "ENOENT" });
 });
 
-test("symlinked installed runtime files fail instead of leaking adjacent content", async (t) => {
+test("linked entries inside an installed package prevent copying", async (t) => {
   const f = await fixture(t);
   const outside = path.join(f.root, "outside");
   await mkdir(outside);
   await symlink(outside, path.join(f.source, "node_modules/ws/linked-directory"), "junction");
-  assert.notEqual((await f.run()).status, 0);
+  assertVerifierRejected(await f.run(), /worker runtime contains a linked path/);
 });
 
 test("reduced fixtures without runtime dependencies remain supported", async (t) => {
@@ -148,4 +162,5 @@ test("reduced fixtures without runtime dependencies remain supported", async (t)
   await json(path.join(f.source, "package.json"), { name: "reduced-fixture" });
   const result = await f.run();
   assert.equal(result.status, 0, result.stderr);
+  await assert.rejects(readFile(path.join(f.destination, "node_modules/ws/package.json")), { code: "ENOENT" });
 });

@@ -57,19 +57,27 @@ test("Fetch browser callback cancels a streamed text body at the text limit", as
   assertFetchReleased(assert, h);
 });
 
-test("Fetch browser callback ignores representation length for a bodyless response", async (t) => {
-  const h = fetchOperationHarness(t, app, {
-    status: 304,
-    contentLength: BROWSER_POOL_TEXT_BODY_LIMIT_BYTES + 1,
-    noBody: true,
+for (const { method, status, noBody } of [
+  { method: "HEAD", status: 200, noBody: true },
+  { method: "GET", status: 304, noBody: false },
+]) {
+  test(`Fetch browser callback ignores representation length for ${method} ${status}`, async (t) => {
+    // The 304 fixture leaves the body property non-null so it tests the status
+    // short circuit independently of a native Response with a null body.
+    const h = fetchOperationHarness(t, app, {
+      status,
+      contentLength: BROWSER_POOL_TEXT_BODY_LIMIT_BYTES + 1,
+      noBody,
+    });
+    const result = await h.run({ googleFetchMode: "", requireAppPage: false }, { method });
+    assert.equal(result.status, status);
+    assert.equal(result.bodyText, "");
+    assert.equal(result.bodyBase64, "");
+    assert.equal(fetchCalls(h, "fetch")[0][2].method, method);
+    assert.equal(fetchCalls(h, "body").length, 0);
+    assertFetchReleased(assert, h);
   });
-  const result = await h.run({ googleFetchMode: "", requireAppPage: false }, { method: "HEAD" });
-  assert.equal(result.status, 304);
-  assert.equal(result.bodyText, "");
-  assert.equal(result.bodyBase64, "");
-  assert.equal(fetchCalls(h, "body").length, 0);
-  assertFetchReleased(assert, h);
-});
+}
 
 for (const fixture of [true, false]) {
   test(`Fetch ${fixture ? "fixture" : "browser"} fallback refuses unknown length before arrayBuffer`, async (t) => {
@@ -96,11 +104,13 @@ for (const message of ["Execution context was destroyed", "frame was detached", 
     const h = fetchOperationHarness(t, app, { programUrl: fetchProgramUrl, evaluateFailures: [new Error(message)] });
     assert.equal((await h.run({ googleFetchMode: "canvas_page_no_key" })).status, 201);
     assert.deepEqual(fetchCalls(h, "wait"), [["wait", 1200]]);
-    assert.equal(fetchCalls(h, "evaluate").length, 2);
-    const input = fetchCalls(h, "evaluate")[0][1];
-    assert.equal(input.headers["x-origin"], undefined);
-    assert.equal(input.headers["x-goog-authuser"], "1");
-    assert.equal(input.referrer, fetchProgramUrl);
+    const attempts = fetchCalls(h, "evaluate");
+    assert.equal(attempts.length, 2);
+    for (const [, input] of attempts) {
+      assert.equal(input.headers["x-origin"], undefined);
+      assert.equal(input.headers["x-goog-authuser"], "1");
+      assert.equal(input.referrer, fetchProgramUrl);
+    }
     assertFetchReleased(assert, h);
   });
 }

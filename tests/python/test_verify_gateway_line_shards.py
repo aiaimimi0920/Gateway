@@ -38,7 +38,7 @@ class GatewayLineShardTests(unittest.TestCase):
     def test_default_single_shard_is_backwards_compatible(self):
         self.assertEqual(self.listing(), self.listing("-ShardIndex", "0", "-ShardCount", "1"))
 
-    def test_measured_shard_overrides_cover_all_lines_once_and_leave_other_caches_in_place(self):
+    def test_shard_overrides_cover_all_lines_once_and_keep_unassigned_lines_in_their_shards(self):
         baseline = self.listing()
         plan = json.loads((ROOT / "tools/gateway-line-shard-overrides.json").read_text(encoding="utf-8"))
         count = plan["shardCount"]

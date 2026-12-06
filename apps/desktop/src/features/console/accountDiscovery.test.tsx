@@ -46,7 +46,8 @@ it("retains all protocol evidence through schema parsing and account refresh", (
   expect(accountDiscoverySchema.parse(discovery).protocols).toBeUndefined();
 });
 
-function catalog(onDiscover = vi.fn().mockResolvedValue(discovery)) {
+function catalog() {
+  const onDiscover = vi.fn(() => new Promise<AccountDiscovery>(() => {}));
   const onSubmit = vi.fn(); const onOpenChange = vi.fn();
   render(<UiLocaleProvider><ProviderCatalogDialog open existingProviderIds={[]} existingCredentialIds={[]}
     locked={false} hasSecretAccess onOpenChange={onOpenChange} onRequestSecretAccess={vi.fn()}
@@ -59,26 +60,20 @@ function catalog(onDiscover = vi.fn().mockResolvedValue(discovery)) {
   return { onSubmit, onOpenChange, onDiscover };
 }
 
-it("submits only the provider immediately without running discovery", async () => {
+it("submits only the provider immediately without running discovery", () => {
   const props = catalog();
   expect(screen.queryByLabelText("支持模型与聚合路由")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "添加" }));
-  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-    baseUrl: discovery.source_url, supportedModels: [],
-  })));
-  expect(props.onDiscover).not.toHaveBeenCalled();
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
-});
-
-it("does not wait for a slow discovery request before closing creation", () => {
-  const props = catalog(vi.fn(() => new Promise(() => { })));
-  fireEvent.click(screen.getByRole("button", { name: "添加" }));
   expect(props.onSubmit).toHaveBeenCalledTimes(1);
-  expect(props.onOpenChange).toHaveBeenCalledWith(false);
+  expect(props.onSubmit).toHaveBeenCalledWith(expect.objectContaining({
+    baseUrl: discovery.source_url, supportedModels: [],
+  }));
   expect(props.onDiscover).not.toHaveBeenCalled();
+  expect(props.onOpenChange).toHaveBeenCalledTimes(1);
+  expect(props.onOpenChange).toHaveBeenCalledWith(false);
 });
 
-it("cancels a closed dialog and discards a late discovery result", async () => {
+it("discards a discovery result that arrives after the dialog closes", async () => {
   let resolve!: (value: AccountDiscovery) => void;
   const discover = vi.fn(() => new Promise<AccountDiscovery>((done) => { resolve = done; }));
   const done = vi.fn();

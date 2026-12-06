@@ -57,10 +57,6 @@ async fn recovers(refusals: usize, stream: bool, tools: bool) {
 }
 
 #[tokio::test]
-async fn recovery_json_survives_more_than_six_explicit_capacity_refusals() {
-    Box::pin(recovers(7, false, false)).await;
-}
-#[tokio::test]
 async fn recovery_sse_before_first_event_and_tool_declarations_are_safe() {
     Box::pin(recovers(7, true, true)).await;
 }

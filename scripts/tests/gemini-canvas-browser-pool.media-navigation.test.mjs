@@ -5,7 +5,7 @@ import { dismissMediaModeOnboarding } from "../gemini-canvas-browser-pool-media-
 import { locator, missingLocator } from "./gemini-canvas-browser-pool.operation-ui-fixtures.mjs";
 
 for (const labels of [["Tools", "More tools", "Create music"], ["上传和工具", "更多工具", "制作音乐"]]) {
-  test(`media navigation reveals the bounded additional-tools menu: ${labels[1]}`, async (t) => {
+  test(`media navigation opens the nested additional-tools menu: ${labels[1]}`, async (t) => {
     let now = 0, stage = "closed", selected = false;
     const clicks = [];
     t.mock.method(Date, "now", () => now);
@@ -51,10 +51,15 @@ test("video onboarding waits for the asynchronously mounted informational dialog
 });
 
 test("video onboarding never acknowledges a delayed subscription dialog", async () => {
-  let mounted = false;
-  const acknowledge = locator({ async waitFor() { mounted = true; }, async isVisible() { return mounted; },
-    async click() { throw new Error("must not accept subscription"); } });
+  let mounted = false, acknowledged = 0;
+  const acknowledge = locator({
+    async waitFor({ state }) { if (state === "visible") mounted = true; },
+    async isVisible() { return mounted; },
+    async click() { acknowledged += 1; },
+  });
   const dialog = locator({ async count() { return mounted ? 1 : 0; }, async isVisible() { return mounted; },
     async innerText() { return "创作视频\nGemini Omni 加持\n升级订阅 $20"; }, getByRole() { return acknowledge; } });
   assert.equal(await dismissMediaModeOnboarding({ getByRole: role => role === "button" ? acknowledge : dialog }, "video", 5000), false);
+  assert.equal(mounted, true);
+  assert.equal(acknowledged, 0);
 });

@@ -13,6 +13,10 @@ fn normalization_errors_preserve_status_and_exact_messages() {
             "missing or invalid `messages` array",
         ),
         (
+            normalize_chat_completions(json!({"model": "gpt-4o"})).unwrap_err(),
+            "missing or invalid `messages` array",
+        ),
+        (
             normalize_chat_completions(json!({"messages": "invalid"})).unwrap_err(),
             "missing or invalid `messages` array",
         ),
@@ -367,12 +371,6 @@ fn normalize_captures_extra_fields() {
     assert_eq!(req.extra.get("temperature"), Some(&json!(0.7)));
     assert_eq!(req.extra.get("max_tokens"), Some(&json!(1000)));
     assert_eq!(req.extra.get("top_p"), Some(&json!(0.9)));
-}
-
-#[test]
-fn normalize_missing_messages_returns_error() {
-    let body = json!({"model": "gpt-4o"});
-    assert!(normalize_chat_completions(body).is_err());
 }
 
 #[test]

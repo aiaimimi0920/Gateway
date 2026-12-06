@@ -1,15 +1,17 @@
 """Keep PS5 publication tests independent of the parent PowerShell version."""
 
-import os
 import pathlib
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 try:
     from . import gateway_release_publication_fixture as fixture
+    from . import powershell_test_utils
     from .powershell_test_utils import powershell_environment
 except ImportError:
     import gateway_release_publication_fixture as fixture
+    import powershell_test_utils
     from powershell_test_utils import powershell_environment
 
 
@@ -27,11 +29,11 @@ class PowerShellEnvironmentTests(unittest.TestCase):
         self.assertEqual({}, result)
 
     def test_default_environment_is_copied_and_parent_is_not_changed(self):
-        with mock.patch.dict(os.environ, {"PSModulePath": "parent-modules"}):
-            with mock.patch("os.name", "nt"):
-                result = powershell_environment("powershell")
-            self.assertNotIn("PSModulePath", result)
-            self.assertEqual("parent-modules", os.environ["PSModulePath"])
+        environment = {"PSModulePath": "parent-modules"}
+        with mock.patch.object(powershell_test_utils, "os", SimpleNamespace(name="nt", environ=environment)):
+            result = powershell_environment("powershell")
+        self.assertNotIn("PSModulePath", result)
+        self.assertEqual(environment, {"PSModulePath": "parent-modules"})
 
     def test_pwsh_and_non_windows_children_keep_their_module_path(self):
         environment = {"PSModulePath": "modules"}

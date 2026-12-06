@@ -34,7 +34,7 @@ fn independent_api_format_and_fingerprint_keep_authentication() {
 }
 
 #[test]
-fn specialized_executor_has_canonical_input_and_session_fingerprint() {
+fn specialized_executor_preserves_its_input_adapter_and_owns_the_fingerprint() {
     for (adapter, special) in [
         ("gemini_web_compatible", "gemini_web"),
         ("gemini_canvas_web_reverse_compatible", "gemini_canvas"),
@@ -48,6 +48,8 @@ fn specialized_executor_has_canonical_input_and_session_fingerprint() {
         let plan = prepare(&p).unwrap();
         assert!(plan.executor_owns_fingerprint);
         assert_eq!(plan.executor, adapter);
+        assert_eq!(plan.call_adapter, p.canonical_adapter());
+        assert!(matches!(plan.payload, std::borrow::Cow::Borrowed(_)));
     }
 }
 

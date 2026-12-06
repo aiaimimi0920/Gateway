@@ -28,7 +28,12 @@ it("stages Web metadata and all secret patches through the normal editor owner",
   expect(JSON.stringify(result.current.document)).not.toContain("web-session-private-fixture");
   expect(JSON.stringify(result.current.document)).not.toContain("discovery_job");
   const secretPatches = buildCredentialSecretPatches({ activeDocument: active, draftDocument: result.current.document, activeSecrets: [], credentialSecretEdits: result.current.edits });
-  expect(secretPatches).toHaveLength(3);
+  const account = "/providers/0/credentials/0";
+  expect(secretPatches).toEqual([
+    { path: `${account}/api_key`, operation: "replace", value: "web-persistence-fixture" },
+    { path: `${account}/extra_body/sessionId`, operation: "replace", value: "web-session-private-fixture" },
+    { path: `${account}/headers/Cookie`, operation: "replace", value: "session=web-cookie-fixture" },
+  ]);
   // Explicit opt-in export contains only synthetic fixtures for the isolated restart verifier.
   const path = process.env.GATEWAY_WEB_MATERIAL_FIXTURE_PATH;
   if (path) writeFileSync(path, JSON.stringify({ document: result.current.document, secretPatches }), "utf8");

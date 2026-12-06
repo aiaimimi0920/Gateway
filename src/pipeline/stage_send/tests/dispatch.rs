@@ -127,7 +127,14 @@ async fn empty_candidates_returns_error() {
     };
 
     let mut ctx = PipelineContext::new(req, None);
-    // candidates is empty by default
-    let result = run(&mut ctx, &state).await;
-    assert!(result.is_err());
+    let error = run(&mut ctx, &state)
+        .await
+        .err()
+        .expect("dispatch rejects an empty candidate queue");
+    assert_eq!(error.http_status, Some(500));
+    assert_eq!(
+        error.message,
+        "no provider candidates available for this request"
+    );
+    assert_eq!(ctx.route_attempt_count(), 0);
 }

@@ -15,7 +15,10 @@ it("confirms and automatically saves whole-pool removal with secret/reference pr
       { id: "other", preset: "openai", label: "Keep Pool", credentials: [{ id: "keep" }] },
     ], model_routes: [{ pattern: "a", provider_ids: ["pool", "other"] }],
     account_groups: [{ id: "group", name: "Group", provider_credential_ids: ["one", "two", "keep"] }], aliases: {},
-  }, mutationSupported: true } });
+  }, secrets: [
+    { path: "/providers/0/credentials/1/api_key", configured: true, preview: "removed-***" },
+    { path: "/providers/1/credentials/0/api_key", configured: true, preview: "kept-***" },
+  ], mutationSupported: true } });
   const user = userEvent.setup();
   renderWithProviders(<BrowserConsoleApp consoleApi={api} />, {
     session: { secretAccessGranted: true }, secretGrant: { grant: "grant-1", expiresAt: "2099-01-01T00:00:00Z" },
@@ -34,4 +37,8 @@ it("confirms and automatically saves whole-pool removal with secret/reference pr
   expect(draft.providers).toEqual([expect.objectContaining({ id: "other" })]);
   expect(draft.model_routes).toEqual([{ pattern: "a", provider_ids: ["other"] }]);
   expect(draft.account_groups).toEqual([expect.objectContaining({ provider_credential_ids: ["keep"] })]);
+  const commit = vi.mocked(api.commitRouteConfig).mock.lastCall?.[1];
+  expect(commit?.secretPatches).toEqual([
+    { path: "/providers/0/credentials/0/api_key", operation: "keep" },
+  ]);
 });

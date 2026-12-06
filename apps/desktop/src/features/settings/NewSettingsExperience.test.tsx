@@ -1,6 +1,8 @@
 import { act, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import { beforeEach, expect, it, vi } from "vitest";
+import { server } from "../../test/server";
 import { UiThemeProvider } from "../../theme/UiThemeProvider";
 import { renderWithProviders } from "../console/BrowserConsoleApp.render-fixture";
 import { ConsoleSettingsWorkspace } from "./ConsoleSettingsWorkspace";
@@ -29,6 +31,12 @@ function setup() {
 
 it("locates a static setting across categories by keyboard, handles no results and Escape", async () => {
   const user = userEvent.setup();
+  const root = `${location.origin}/v1/internal/gateway/console`;
+  server.use(
+    http.get(`${root}/proxy/settings`, () =>
+      HttpResponse.json({ mode: "auto", url: "", effectiveMode: "off", restartRequired: false })),
+    http.get(`${root}/lan-sharing`, () => HttpResponse.json({ enabled: false })),
+  );
   setup();
   const search = screen.getByRole("combobox", { name: "查找设置" });
   await user.type(search, "接入地址");

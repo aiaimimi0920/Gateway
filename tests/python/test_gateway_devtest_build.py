@@ -96,6 +96,7 @@ class GatewayDevtestTests(GatewayPackageFixture):
         result = self.run_ps("-File", REPO_ROOT / "tools/package-gateway-devtest.ps1",
                              "-DryRun", "-VersionId", "gateway-release-wrong")
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid devtest VersionId", result.stdout + result.stderr)
 
     def test_release_packager_rejects_devtest_receipt(self):
         with tempfile.TemporaryDirectory() as directory:

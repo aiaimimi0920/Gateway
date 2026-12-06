@@ -188,12 +188,13 @@ fn sse_caps_buffer_growth_and_releases_large_storage_after_completion_or_errors(
     assert_eq!(bad_utf8.buffer_capacity(), 0);
 
     let mut bom_empty = BoundedSseDecoder::new(1024);
+    let mut frames = Vec::new();
     for byte in b"\xef\xbb\xbf\r\n\r\ndata: next\n\n" {
-        let out = bom_empty.push_chunk(&[*byte]).unwrap();
-        if !out.is_empty() {
-            assert_eq!(out[0].data, "next");
-        }
+        frames.extend(bom_empty.push_chunk(&[*byte]).unwrap());
     }
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].data, "next");
+    assert!(bom_empty.finish().unwrap().is_none());
     let mut bom_only_eof = BoundedSseDecoder::new(1024);
     assert!(bom_only_eof.push_chunk(b"\xef\xbb\xbf").unwrap().is_empty());
     assert!(bom_only_eof.finish().unwrap().is_none());

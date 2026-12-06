@@ -18,7 +18,7 @@ fn get_builtin_preset_accepts_qwen_web_historical_aliases() {
 }
 
 #[test]
-fn builtin_presets_contains_all() {
+fn builtin_presets_include_required_ids_and_exclude_retired_ids() {
     let presets = builtin_presets();
     assert!(presets.contains_key("codex"));
     assert!(presets.contains_key("openai"));

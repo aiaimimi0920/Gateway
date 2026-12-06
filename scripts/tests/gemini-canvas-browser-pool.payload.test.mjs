@@ -220,8 +220,10 @@ test("payload navigation capture initialization failure still stops owner and cl
 test("payload navigation capture cleanup failure cannot skip temporary page close", async () => {
   const { entry, calls } = navigationFixture();
   const result = await app.downloadBinaryViaNavigation(entry, navigationUrl, 25, page => ({
-    ...fixtureNavigationCapture(page), async stop() { throw new Error("detach failure"); },
+    ...fixtureNavigationCapture(page),
+    async stop() { calls.push(["capture-stop"]); throw new Error("detach failure"); },
   }));
   assert.equal(result.ok, true);
-  assert.deepEqual(calls.at(-1), ["close"]);
+  assert.equal(calls.filter(([stage]) => stage === "capture-stop").length, 1);
+  assert.deepEqual(calls.slice(-2), [["capture-stop"], ["close"]]);
 });

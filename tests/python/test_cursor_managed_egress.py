@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import ssl
 import subprocess
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -43,12 +44,15 @@ class ManagedProbe(unittest.TestCase):
             conn.close.assert_called_once()
 
     def test_connect_200_and_plain_http_403_do_not_establish_https_denial(self):
+        environment = {"PROBE_TEST_SENTINEL": "discard"}
         with patch.object(probe.sys, "argv", ["probe", "allow-official"]), \
-             patch.dict(probe.os.environ, clear=True), patch.object(probe, "check_worker"), \
+             patch.object(probe, "os", SimpleNamespace(environ=environment)), \
+             patch.object(probe, "check_worker"), \
              patch.object(probe, "public_trust"), patch.object(probe, "cli_controls", return_value=True), \
              patch.object(probe, "head", return_value=200), patch.object(probe, "report"), \
              patch.object(probe, "denied_probe", return_value=({"example.invalid": 200}, 403)):
             self.assertFalse(probe.main())
+        self.assertEqual(environment, {})
 
     def test_command_echo_is_not_successful_helper_output(self):
         result = lambda rc, text: subprocess.CompletedProcess([], rc, text, b"")
@@ -63,7 +67,8 @@ class ManagedProbe(unittest.TestCase):
         for direct in ("ConnectionRefusedError", 200, "TimeoutError", "SSLCertVerificationError"):
             with self.subTest(direct=direct), \
                  patch.object(probe.sys, "argv", ["probe", "allow-official"]), \
-                 patch.dict(probe.os.environ, clear=True), patch.object(probe, "check_worker"), \
+                 patch.object(probe, "os", SimpleNamespace(environ={})), \
+                 patch.object(probe, "check_worker"), \
                  patch.object(probe, "public_trust"), patch.object(probe, "cli_controls", return_value=True), \
                  patch.object(probe, "report"), \
                  patch.object(probe, "denied_probe", return_value=({"example.invalid": 403}, 403)), \

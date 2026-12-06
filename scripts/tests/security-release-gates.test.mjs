@@ -271,10 +271,13 @@ test("archive gate accepts both producer receipt formats and rejects damaged ass
   const valid = run();
   assert.equal(valid.status, 0, valid.stderr);
   assert.match(readFileSync(`${folder}/summary.txt`, "utf8"), /No tag, release, or GHCR write/);
-  writeFileSync(`${folder}/${docker}.sha256`, readFileSync(`${folder}/${docker}.sha256`, "utf8").replace(docker, windows));
+  const dockerReceipt = `${folder}/${docker}.sha256`;
+  const validDockerReceipt = readFileSync(dockerReceipt, "utf8");
+  writeFileSync(dockerReceipt, validDockerReceipt.replace(docker, windows));
   const wrongName = run();
   assert.equal(wrongName.status, 1);
   assert.ok(wrongName.stderr.includes(`SHA-256 receipt mismatch for ${docker}`));
+  writeFileSync(dockerReceipt, validDockerReceipt);
   writeFileSync(`${folder}/${windows}`, "changed archive bytes");
   const corruptWindows = run();
   assert.equal(corruptWindows.status, 1);

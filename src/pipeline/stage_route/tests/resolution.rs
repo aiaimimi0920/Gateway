@@ -4,9 +4,13 @@ use super::*;
 async fn route_stage_errors_when_no_candidates() {
     let state = make_state();
     let mut ctx = PipelineContext::new(make_request(), None);
-    // With an empty RouteConfigStore and no Redis credentials → should error.
-    let result = run(&mut ctx, &state).await;
-    assert!(result.is_err());
+    let error = run(&mut ctx, &state).await.unwrap_err();
+    assert_eq!(error.http_status, Some(400));
+    assert!(error
+        .message
+        .starts_with("No providers configured for model "));
+    assert!(ctx.candidates.is_empty());
+    assert_eq!(ctx.route_attempt_count(), 0);
 }
 
 #[tokio::test]

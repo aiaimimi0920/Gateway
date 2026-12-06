@@ -279,15 +279,22 @@ mod tests {
     }
 
     #[test]
-    fn request_id_rejects_unsafe_or_oversized_inbound_value() {
+    fn request_id_rejects_oversized_inbound_value() {
         let mut headers = HeaderMap::new();
-        let oversized = "a".repeat(256);
+        let oversized = "a".repeat(129);
         headers.insert("x-request-id", oversized.parse().unwrap());
         let generated = resolve_request_id(&headers);
         assert_ne!(generated, oversized);
-        assert!(generated.len() >= 16);
+        Uuid::parse_str(&generated).expect("generate a replacement request ID");
     }
 
+    #[test]
+    fn request_id_rejects_unsafe_characters_in_a_valid_header() {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-request-id", "client/request".parse().unwrap());
+        let generated = resolve_request_id(&headers);
+        Uuid::parse_str(&generated).expect("generate a replacement request ID");
+    }
     #[test]
     fn secret_preview_rejects_partial_unicode_boundaries() {
         for value in ["1234567\u{00e9}abcdefghij", "1234567890123\u{00e9}xyz"] {

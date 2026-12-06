@@ -224,6 +224,11 @@ fn account_groups_accept_explicit_and_provider_default_account_members() {
         .and_then(Value::as_array)
         .expect("account_groups should serialize");
     assert_eq!(groups.len(), 1);
+    assert_eq!(groups[0]["id"], "group-vip");
+    assert_eq!(
+        groups[0]["provider_credential_ids"],
+        serde_json::json!(["acc-prod-1", "fallback-provider::default"])
+    );
 }
 
 #[test]

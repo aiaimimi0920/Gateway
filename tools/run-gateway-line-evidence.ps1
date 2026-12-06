@@ -420,8 +420,7 @@ try {
         -StdoutPath $inventoryGeneratorStdout `
         -StderrPath $inventoryGeneratorStderr
     if ($inventoryGeneratorResult.exitCode -ne 0) {
-        $message = Get-Content -LiteralPath $inventoryGeneratorStderr -Raw -ErrorAction SilentlyContinue
-        throw "Provider inventory generation failed: $message"
+        throw "Provider inventory generation failed (exit $($inventoryGeneratorResult.exitCode)); see inventory-generator.json and inventory-generator.stderr.log in artifactRoot."
     }
 
     $inventoryValidatorStdout = Join-Path $RunArtifactRoot "inventory-validator.json"
@@ -436,8 +435,7 @@ try {
         -StdoutPath $inventoryValidatorStdout `
         -StderrPath $inventoryValidatorStderr
     if ($inventoryValidatorResult.exitCode -ne 0) {
-        $message = Get-Content -LiteralPath $inventoryValidatorStderr -Raw -ErrorAction SilentlyContinue
-        throw "Provider inventory validation failed: $message"
+        throw "Provider inventory validation failed (exit $($inventoryValidatorResult.exitCode)); see inventory-validator.json and inventory-validator.stderr.log in artifactRoot."
     }
 
     $inventoryJson = Get-Content -LiteralPath $ResolvedInventoryPath -Raw -Encoding UTF8

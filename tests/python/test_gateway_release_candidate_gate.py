@@ -75,7 +75,25 @@ class GatewayReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("-LibOnly", workflow)
         self.assertIn("-SharedCargoTargetDir", workflow)
 
-    def test_release_candidate_runtime_smoke_forces_standalone_role(self):
+    def test_runtime_smoke_binds_loopback_restores_environment_and_does_not_log_redis_password(self):
+        repo_root = pathlib.Path(__file__).resolve().parents[2]
+        fixture = repo_root / "tests/powershell/test-release-candidate-runtime.ps1"
+        with tempfile.TemporaryDirectory() as directory:
+            result = subprocess.run(
+                [
+                    powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass",
+                    "-File", str(fixture), "-FixtureRoot", directory,
+                ],
+                cwd=repo_root, capture_output=True, text=True, timeout=30,
+            )
+        self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
+        self.assertEqual(json.loads(result.stdout), {
+            "bindHost": "127.0.0.1", "role": "standalone",
+            "redisPassedToChild": True, "environmentRestored": True,
+            "redisSourceReported": True, "redisPasswordLogged": False,
+        })
+
+    def test_release_candidate_runtime_smoke_uses_native_http_and_canary_preflight(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]
         script = read_release_candidate_script(repo_root)
 
@@ -87,13 +105,11 @@ class GatewayReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("allowLiveProviderCalls", script)
         self.assertIn('"skipped"', script)
         self.assertIn("$env:GATEWAY_API_KEY", script)
-        self.assertIn("$env:GATEWAY_RUNTIME_ROLE", script)
         self.assertIn("$env:RUST_LOG", script)
         self.assertIn("curl.exe", script)
         self.assertIn("--noproxy", script)
         self.assertIn('$PSBoundParameters.ContainsKey("Body")', script)
         self.assertIn("Authorization", script)
-        self.assertIn('"standalone"', script)
         self.assertNotIn('"bash"', script)
 
     def test_release_candidate_live_canary_preflight_cannot_enable_live_calls(self):

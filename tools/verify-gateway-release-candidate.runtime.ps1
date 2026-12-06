@@ -189,6 +189,7 @@ function Invoke-GatewayRuntimeSmoke {
   $lines = [System.Collections.Generic.List[string]]::new()
   $previousGatewayBin = $env:GATEWAY_BIN
   $previousRuntimeRole = $env:GATEWAY_RUNTIME_ROLE
+  $previousBindHost = $env:GATEWAY_BIND_HOST
   $previousPort = $env:PORT
   $previousRedisUrl = $env:GATEWAY_REDIS_URL
   $previousRustLog = $env:RUST_LOG
@@ -208,12 +209,14 @@ function Invoke-GatewayRuntimeSmoke {
 
     Write-ProgressLine ">>> [$name] $commandText"
     $lines.Add("runtime-smoke baseUrl=$baseUrl") | Out-Null
-    $lines.Add("runtime-smoke redisUrl=$redisUrl") | Out-Null
+    $redisSource = if ([string]::IsNullOrWhiteSpace($previousRedisUrl)) { "local default" } else { "environment" }
+    $lines.Add("runtime-smoke redisSource=$redisSource") | Out-Null
     $lines.Add("runtime-smoke binary=$ReleaseBinary") | Out-Null
     $lines.Add("runtime-smoke gatewayApiKey=temporary-local") | Out-Null
 
     $env:GATEWAY_BIN = $ReleaseBinary
     $env:GATEWAY_RUNTIME_ROLE = "standalone"
+    $env:GATEWAY_BIND_HOST = "127.0.0.1"
     $env:PORT = $runtimePort
     $env:GATEWAY_REDIS_URL = $redisUrl
     $env:GATEWAY_API_KEY = $smokeGatewayApiKey
@@ -315,6 +318,7 @@ function Invoke-GatewayRuntimeSmoke {
     }
     $env:GATEWAY_BIN = $previousGatewayBin
     $env:GATEWAY_RUNTIME_ROLE = $previousRuntimeRole
+    $env:GATEWAY_BIND_HOST = $previousBindHost
     $env:PORT = $previousPort
     $env:GATEWAY_REDIS_URL = $previousRedisUrl
     $env:RUST_LOG = $previousRustLog

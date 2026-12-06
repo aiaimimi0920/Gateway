@@ -52,8 +52,7 @@ async fn records_first_token_latency() {
 
 #[tokio::test]
 async fn started_at_includes_elapsed_before_stream_construction() {
-    let started_at = Instant::now();
-    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    let started_at = Instant::now() - std::time::Duration::from_millis(25);
     let chunks = vec![Ok(Bytes::from("first"))];
     let (cap, cb) = capture_callback();
     let mut stream = TrackedStream::new_with_started_at(make_bytes_stream(chunks), started_at, cb);

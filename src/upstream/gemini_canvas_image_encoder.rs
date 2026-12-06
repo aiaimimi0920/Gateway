@@ -20,6 +20,19 @@ pub(crate) async fn reencode_gemini_canvas_image_edit_input(
     source_bytes: &[u8],
     source_mime_type: &str,
 ) -> GeminiCanvasImageEncoding {
+    reencode_using(
+        source_bytes,
+        source_mime_type,
+        std::env::var_os("GEMINI_CANVAS_IMAGE_ENCODER_FORCE_BROWSER").is_some(),
+    )
+    .await
+}
+
+async fn reencode_using(
+    source_bytes: &[u8],
+    source_mime_type: &str,
+    force_browser: bool,
+) -> GeminiCanvasImageEncoding {
     let mut encoded_bytes = None;
     let mut browser_reencode_meta = None;
     if source_bytes.is_empty() || source_bytes.len() > MAX_SOURCE_BYTES {
@@ -28,7 +41,7 @@ pub(crate) async fn reencode_gemini_canvas_image_edit_input(
             metadata: None,
         };
     }
-    if std::env::var_os("GEMINI_CANVAS_IMAGE_ENCODER_FORCE_BROWSER").is_none() {
+    if !force_browser {
         if let Some((bytes, meta)) =
             native::encode_closest_jpeg(source_bytes, TARGET_REENCODE_BYTES).await
         {

@@ -204,10 +204,25 @@ fn unpack_reads_cohere_tool_calls() {
 }
 
 #[test]
-fn translate_bedrock_stream_tool_use_to_openai_chunk() {
+fn parse_bedrock_stream_tool_start_preserves_identity() {
     let line = br#"data: {"type":"contentBlockStart","index":0,"start":{"toolUse":{"toolUseId":"toolu_1","name":"weather"}}}"#;
     let outputs = parse_sse_line(line).unwrap();
-    assert!(matches!(&outputs[0], ParsedEvent::ToolStart { .. }));
+    assert!(matches!(
+        outputs.as_slice(),
+        [ParsedEvent::ToolStart { index: 0, id, name }] if id == "toolu_1" && name == "weather"
+    ));
+}
+
+fn completed_openai_frames(output: &str) -> Vec<Value> {
+    let mut frames: Vec<_> = output
+        .lines()
+        .filter_map(|line| line.strip_prefix("data: "))
+        .collect();
+    assert_eq!(frames.pop(), Some("[DONE]"), "terminal event must be last");
+    frames
+        .into_iter()
+        .map(|frame| serde_json::from_str(frame).expect("JSON before the single terminal event"))
+        .collect()
 }
 
 #[tokio::test]
@@ -247,46 +262,83 @@ async fn translate_eventstream_bedrock_frames_to_openai_chunks() {
         "bedrock-claude".to_string(),
     ));
 
-    let mut collected = Vec::new();
-    while let Some(Ok(bytes)) = translated.next().await {
-        collected.push(String::from_utf8(bytes.to_vec()).unwrap());
+    let mut collected = String::new();
+    while let Some(chunk) = translated.next().await {
+        collected.push_str(std::str::from_utf8(&chunk.expect("translate EventStream")).unwrap());
     }
 
-    let full_output = collected.join("");
-    assert!(full_output.contains("\"tool_calls\""));
-    assert!(full_output.contains("\"weather\""));
-    assert!(
-        full_output.contains("\"tool_calls\"")
-            || full_output.contains("\"finish_reason\":\"tool_calls\"")
+    let frames = completed_openai_frames(&collected);
+    let tool_frames: Vec<_> = frames
+        .iter()
+        .enumerate()
+        .filter_map(|(index, frame)| {
+            frame["choices"][0]["delta"]["tool_calls"]
+                .as_array()
+                .map(|calls| (index, calls))
+        })
+        .collect();
+    let [(tool_index, calls)] = tool_frames.as_slice() else {
+        panic!("expected a single tool delta");
+    };
+    assert_eq!(
+        calls.as_slice(),
+        &[json!({
+            "index": 0, "id": "toolu_1", "type": "function",
+            "function": {"name": "weather", "arguments": "{\"city\":\"Hangzhou\"}"}
+        })]
     );
+    let finish_index = frames
+        .iter()
+        .position(|frame| frame["choices"][0]["finish_reason"] == "tool_calls")
+        .expect("tool-call finish frame");
+    assert!(*tool_index < finish_index);
 }
 
 #[tokio::test]
 async fn translate_stream_synthesizes_done_on_eof_after_finish() {
     use futures::StreamExt;
 
-    let chunks = vec![
-        Ok(Bytes::from_static(
-            br#"data: {"choices":[{"delta":{"content":"Hello"},"index":0}],"object":"chat.completion.chunk","created":1,"model":"MiniMax-M2.5","id":"chatcmpl-test"}"#,
-        )),
-        Ok(Bytes::from_static(
-            br#"data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"object":"chat.completion.chunk","created":1,"model":"MiniMax-M2.5","id":"chatcmpl-test"}"#,
-        )),
-    ];
+    let text = Bytes::from_static(
+        b"data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null,\"index\":0}],\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"MiniMax-M2.5\",\"id\":\"chatcmpl-test\"}\n\n",
+    );
+    let finish = Bytes::from_static(
+        b"data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\",\"index\":0}],\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"MiniMax-M2.5\",\"id\":\"chatcmpl-test\"}\n\n",
+    );
 
-    let mut translated = Box::pin(translate_anthropic_like_stream_to_openai(
-        futures::stream::iter(chunks),
-        "MiniMax-M2.5".to_string(),
-    ));
+    for finished in [false, true] {
+        let mut chunks = vec![Ok(text.clone())];
+        if finished {
+            chunks.push(Ok(finish.clone()));
+        }
+        let mut translated = Box::pin(translate_anthropic_like_stream_to_openai(
+            futures::stream::iter(chunks),
+            "MiniMax-M2.5".to_string(),
+        ));
 
-    let mut collected = String::new();
-    while let Some(Ok(bytes)) = translated.next().await {
-        collected.push_str(&String::from_utf8(bytes.to_vec()).unwrap());
+        let mut collected = String::new();
+        while let Some(chunk) = translated.next().await {
+            collected.push_str(std::str::from_utf8(&chunk.expect("translate SSE")).unwrap());
+        }
+        if finished {
+            let frames = completed_openai_frames(&collected);
+            let [text, finish] = frames.as_slice() else {
+                panic!("expected text then finish, got {frames:?}");
+            };
+            assert_eq!(text["choices"][0]["delta"]["content"], "Hello");
+            assert_eq!(finish["choices"][0]["finish_reason"], "stop");
+        } else {
+            let [line] = collected
+                .lines()
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("only the text delta may be emitted before an unfinished EOF");
+            };
+            let frame: Value = serde_json::from_str(line.strip_prefix("data: ").unwrap()).unwrap();
+            assert_eq!(frame["choices"][0]["delta"]["content"], "Hello");
+            assert!(frame["choices"][0]["finish_reason"].is_null());
+        }
     }
-
-    assert!(collected.contains("\"content\":\"Hello\""));
-    assert!(collected.contains("\"finish_reason\":\"stop\""));
-    assert!(collected.contains("data: [DONE]"));
 }
 
 #[test]

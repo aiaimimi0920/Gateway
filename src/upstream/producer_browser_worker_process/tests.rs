@@ -7,9 +7,14 @@ use super::*;
 const FIXTURE_MODE_ENV: &str = "NEURO_GATEWAY_PRODUCER_WORKER_PROCESS_FIXTURE";
 
 fn fixture_command(mode: &str) -> Command {
+    let fixture = module_path!().split_once("::").unwrap().1;
     let mut command = Command::new(std::env::current_exe().expect("current test executable"));
     command
-        .arg("producer_browser_worker_process_fixture")
+        .arg(format!(
+            "{fixture}::producer_browser_worker_process_fixture"
+        ))
+        .arg("--exact")
+        .arg("--ignored")
         .arg("--nocapture")
         .arg("--test-threads=1")
         .env(FIXTURE_MODE_ENV, mode);
@@ -32,10 +37,9 @@ async fn execute_fixture(
 }
 
 #[test]
+#[ignore = "executed by the isolated worker supervision tests"]
 fn producer_browser_worker_process_fixture() {
-    let Ok(mode) = std::env::var(FIXTURE_MODE_ENV) else {
-        return;
-    };
+    let mode = std::env::var(FIXTURE_MODE_ENV).expect("worker fixture mode");
     match mode.as_str() {
         "output" => {
             print!("producer-worker-stdout-marker");

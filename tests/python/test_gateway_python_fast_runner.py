@@ -10,7 +10,7 @@ RUNNER = runpy.run_path(str(ROOT / "tools" / "run-python-tests-fast.py"))
 
 
 class PythonFastRunnerTests(unittest.TestCase):
-    def test_module_timeout_reports_partial_output_without_aborting_the_runner(self):
+    def test_module_timeout_returns_code_124_and_reports_partial_output(self):
         for stdout, stderr in ((b"partial \xff", b"failure"), ("partial \ufffd", "failure")):
             with self.subTest(stdout_type=type(stdout)):
                 error = subprocess.TimeoutExpired("unittest", 2, output=stdout, stderr=stderr)

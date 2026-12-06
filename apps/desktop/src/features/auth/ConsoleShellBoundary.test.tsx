@@ -13,7 +13,7 @@ describe("ConsoleShellBoundary", () => {
     delete window.__GATEWAY_WINDOW_CHROME__;
   });
 
-  it("allows opening Settings and adjusting native network connection without management sign-in", async () => {
+  it("opens native network settings without management sign-in", async () => {
     const user = userEvent.setup();
     const send = vi.fn();
     const showSettings = vi.fn();
@@ -85,24 +85,62 @@ describe("ConsoleShellBoundary", () => {
     expect(window.__gatewayPendingSettings).toBeUndefined();
   });
 
-  it("preserves the chosen workspace when transitioning from unauthenticated to authenticated", async () => {
+  it("localizes the real sign-in surface when switching the shell language", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ConsoleShellBoundary renderAuthenticated={() => null} />,
+      { phase: "unauthenticated", session: null, managementToken: null },
+    );
+
+    expect(screen.getByRole("heading", { name: "登录" })).toBeVisible();
+    expect(screen.getByLabelText("管理密钥")).toBeVisible();
+    expect(screen.getByRole("button", { name: "登录" })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: "设置" }));
+    const languages = screen.getByRole("radiogroup", { name: "语言" });
+    expect(within(languages).getByRole("radio", { name: "简体中文" })).toBeChecked();
+    await user.click(within(languages).getByRole("radio", { name: "English" }));
+    expect(screen.getByRole("radio", { name: "English" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Credential pool" }));
+
+    expect(screen.getByRole("heading", { name: "Sign in" })).toBeVisible();
+    expect(screen.getByLabelText("Management token")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+  });
+
+  it("shows administrator setup checks without accepting sign-in", () => {
+    const renderAuthenticated = vi.fn();
+    renderWithProviders(
+      <ConsoleShellBoundary renderAuthenticated={renderAuthenticated} />,
+      { phase: "checking", session: null, managementToken: null },
+    );
+
+    expect(screen.getByRole("heading", { name: "正在检查状态" })).toBeVisible();
+    expect(screen.getByText("正在检查 Gateway 管理员初始化状态...")).toBeVisible();
+    expect(screen.queryByLabelText("管理密钥")).not.toBeInTheDocument();
+    expect(renderAuthenticated).not.toHaveBeenCalled();
+  });
+
+  it("hands the selected workspace and collapsed sidebar to the authenticated console", async () => {
     const user = userEvent.setup();
     const login = vi.fn().mockResolvedValue(undefined);
     const view = renderWithProviders(
       <ConsoleShellBoundary
-        renderAuthenticated={({ initialWorkspace }) => (
-          <div data-testid="authed-workspace">{initialWorkspace}</div>
+        renderAuthenticated={({ initialWorkspace, initialRailCollapsed }) => (
+          <div data-testid="authed-workspace" data-collapsed={initialRailCollapsed}>{initialWorkspace}</div>
         )}
       />,
       { phase: "unauthenticated", session: null, managementToken: null, login },
     );
 
     await user.click(screen.getByRole("button", { name: "模型池" }));
+    await user.click(screen.getByRole("button", { name: "收起侧栏" }));
     await user.type(screen.getByLabelText("管理密钥"), "secret-123");
     await user.click(screen.getByRole("button", { name: "登录" }));
     expect(login).toHaveBeenCalledWith("secret-123");
 
     view.rerenderWithProviders({ phase: "authenticated" });
     expect(screen.getByTestId("authed-workspace")).toHaveTextContent("models");
+    expect(screen.getByTestId("authed-workspace")).toHaveAttribute("data-collapsed", "true");
   });
 });

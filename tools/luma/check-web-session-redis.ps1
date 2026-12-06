@@ -17,10 +17,18 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Could not create isolated Redis fixture" }
     $started = $true
     $port = ((& docker port $container 6379/tcp).Trim() -split ':')[-1]
+    $ready = $false
+    for ($i = 0; $i -lt 60; $i++) {
+        $pong = & docker exec $container redis-cli ping 2>$null
+        if ($LASTEXITCODE -eq 0 -and $pong -eq "PONG") { $ready = $true; break }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $ready) { throw "Redis fixture did not become ready" }
     $env:GATEWAY_LUMA_TEST_REDIS_URL = "redis://127.0.0.1:$port/0"
+    $test = "luma_web_session::tests::luma_web_session_redis_cas_survives_owner_restart"
     & python (Join-Path $PSScriptRoot "run-check.py") --output $Output -- `
-        cargo test --locked --offline --lib --no-default-features --features runtime-defaults `
-        --config 'profile.test.package.gateway.debug=0' -j 4 -- luma_web_session_redis_cas --ignored --test-threads=1
+        cargo nextest run --locked --offline --lib --no-default-features --features runtime-defaults `
+        --run-ignored only --no-tests fail -E "test(=$test)" --no-capture
     if ($LASTEXITCODE -ne 0) { throw "Luma Web Redis contract failed" }
 } finally {
     if ($started) {

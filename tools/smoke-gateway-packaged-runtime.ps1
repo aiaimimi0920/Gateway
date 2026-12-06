@@ -70,6 +70,7 @@ $stderrPath = Join-Path $logRoot "gateway.stderr.log"
 
 $environmentKeys = @(
     "GATEWAY_RUNTIME_ROLE",
+    "GATEWAY_BIND_HOST",
     "PORT",
     "GATEWAY_REDIS_URL",
     "GATEWAY_API_KEY",
@@ -107,6 +108,7 @@ try {
     }
 
     $env:GATEWAY_RUNTIME_ROLE = "standalone"
+    $env:GATEWAY_BIND_HOST = "127.0.0.1"
     $env:PORT = [string]$Port
     $env:GATEWAY_REDIS_URL = $RedisUrl
     $env:GATEWAY_API_KEY = $gatewayApiKey

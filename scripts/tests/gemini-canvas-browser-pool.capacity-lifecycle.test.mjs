@@ -5,20 +5,21 @@ import { browserSession, contextArgs, contextFixture, deferred, pool } from "./g
 
 test("capacity evicts the least recently used idle entry while retaining a busy entry", async (t) => {
   contextFixture(t);
-  process.env.GEMINI_CANVAS_BROWSER_MAX_CONTEXTS = "2";
+  process.env.GEMINI_CANVAS_BROWSER_MAX_CONTEXTS = "3";
   const sessions = [];
   t.mock.method(chromium, "connectOverCDP", async () => {
     const session = browserSession(); sessions.push(session); return session.browser;
   });
+  const recent = await pool.ensureContext(contextArgs("recent"));
   const old = await pool.ensureContext(contextArgs("old"));
   const busy = await pool.ensureContext(contextArgs("busy"));
+  recent.lastUsedAt = 2;
   old.lastUsedAt = 1;
   busy.lastUsedAt = 0;
   busy.busy = true;
   await pool.ensureContext(contextArgs("new"));
-  assert.deepEqual([...pool.contexts.keys()], ["busy", "new"]);
-  assert.deepEqual(sessions[0].closes, ["browser"]);
-  assert.deepEqual(sessions[1].closes, []);
+  assert.deepEqual([...pool.contexts.keys()], ["recent", "busy", "new"]);
+  assert.deepEqual(sessions.map(({ closes }) => closes), [[], ["browser"], [], []]);
 });
 
 test("all-busy capacity rejects without launching or retaining a pending registry entry", async (t) => {
@@ -45,7 +46,7 @@ test("in-flight creation consumes capacity before a browser enters the registry"
   const first = pool.ensureContext(contextArgs("first"));
   try {
     await ready.promise;
-    await assert.rejects(pool.ensureContext(contextArgs("second")), (error) => error.status === 429);
+    await assert.rejects(pool.ensureContext(contextArgs("second")), (error) => error.status === 429 && error.code === "gemini_canvas_context_busy");
     assert.equal(connect.mock.callCount(), 1);
     assert.equal(pool.contexts.size, 0);
     assert.equal(pool.initializingContexts.size, 1);

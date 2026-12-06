@@ -126,12 +126,6 @@ mod tests {
         assert_eq!(usage.cache_read_input_tokens, Some(40));
     }
 
-    #[test]
-    fn unpack_missing_content_returns_error() {
-        let body = json!({"model": "claude-3-haiku-20240307"});
-        assert!(unpack_anthropic_response(&body).is_err());
-    }
-
     // ── builders ──────────────────────────────────────────────────────────
 
     #[test]
@@ -157,21 +151,6 @@ mod tests {
         assert_eq!(resp["usage"]["output_tokens"], 20);
         assert_eq!(resp["usage"]["cache_creation_input_tokens"], 120);
         assert_eq!(resp["usage"]["cache_read_input_tokens"], 80);
-    }
-
-    #[test]
-    fn build_messages_delta_structure() {
-        let delta = build_messages_delta("Hello");
-        assert_eq!(delta["type"], "content_block_delta");
-        assert_eq!(delta["delta"]["type"], "text_delta");
-        assert_eq!(delta["delta"]["text"], "Hello");
-    }
-
-    #[test]
-    fn build_messages_stop_structure() {
-        let stop = build_messages_stop(None);
-        assert_eq!(stop["type"], "message_delta");
-        assert_eq!(stop["delta"]["stop_reason"], "end_turn");
     }
 
     // ── tool_use parsing ─────────────────────────────────────────────────

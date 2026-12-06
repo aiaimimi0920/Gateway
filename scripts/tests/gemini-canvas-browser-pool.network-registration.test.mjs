@@ -1,32 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { EventEmitter } from "node:events";
-import { app, networkFixture, responseFixture, deferred, pairText } from "./gemini-canvas-browser-pool.network-fixtures.mjs";
+import { app, networkFixture } from "./gemini-canvas-browser-pool.network-fixtures.mjs";
 
-test("failed network capture startup rolls back listeners and revokes an in-flight response", async (t) => {
+test("failed network capture startup rolls back partially registered listeners", async (t) => {
   const previous = networkFixture(t);
-  previous.capture.stop();
+  await previous.capture.stop();
   const state = previous.state, snapshot = JSON.stringify(state);
   const page = new EventEmitter(), inherited = () => {};
-  const text = deferred(), startupError = new Error("page registration failed");
+  const startupError = new Error("page registration failed");
   const subscribe = page.on.bind(page);
-  let response;
+  const attempted = [];
   for (const event of ["request", "response", "websocket"]) subscribe(event, inherited);
   page.on = (event, listener) => {
+    attempted.push(event);
     subscribe(event, listener);
-    if (event === "response") response = listener(responseFixture({
-      headers: { "content-length": String(Buffer.byteLength(pairText)) }, text: () => text.promise,
-    }));
     if (event === "websocket") throw startupError;
     return page;
   };
-  try {
-    assert.throws(() => app.startNetworkCapture(page, "bootstrap_program", state), (error) => error === startupError);
-    for (const event of ["request", "response", "websocket"]) assert.deepEqual(page.listeners(event), [inherited]);
-  } finally {
-    text.resolve(pairText);
-    await response;
-  }
+  assert.throws(() => app.startNetworkCapture(page, "bootstrap_program", state), (error) => error === startupError);
+  assert.deepEqual(attempted, ["request", "websocket"]);
+  for (const event of ["request", "response", "websocket"]) assert.deepEqual(page.listeners(event), [inherited]);
   assert.equal(JSON.stringify(state), snapshot);
 });
 

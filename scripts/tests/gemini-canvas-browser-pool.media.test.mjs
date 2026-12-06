@@ -447,6 +447,8 @@ test("video quota text does not hide an already completed result", async () => {
     "Videos will be available again tomorrow.",
   ].join("\n");
   const providerGate = detectMediaProviderGate("video", bodyText);
+  assert.equal(providerGate?.status, 429);
+  assert.equal(providerGate?.code, "gemini_canvas_video_quota_reached");
 
   assert.equal(
     shouldBlockMediaProviderGate(

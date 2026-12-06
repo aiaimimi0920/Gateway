@@ -28,7 +28,6 @@ describe("desktop window chrome", () => {
       ["最大化或还原", "toggle-maximize"], ["关闭", "close"],
     ]) {
       await userEvent.click(screen.getByRole("button", { name: label }));
-      expect(screen.getByRole("button", { name: label })).toHaveClass("n-icon-button");
       expect(send).toHaveBeenLastCalledWith(action);
     }
   });
@@ -36,14 +35,19 @@ describe("desktop window chrome", () => {
   it("preserves native shortcuts and removes listeners when unmounted", () => {
     const send = vi.fn();
     window.__GATEWAY_WINDOW_CHROME__ = { send };
-    const { unmount } = render(<DesktopWindowChrome />);
+    const { rerender } = render(<><DesktopWindowChrome /><div data-gateway-drag-region data-testid="drag-surface" /></>);
+    const surface = screen.getByTestId("drag-surface");
     fireEvent.keyDown(document, { key: "G", ctrlKey: true, shiftKey: true });
     expect(send).toHaveBeenLastCalledWith("connection");
     fireEvent.keyDown(document, { key: "q", ctrlKey: true });
     expect(send).toHaveBeenLastCalledWith("quit");
-    unmount();
+    expect(fireEvent.mouseDown(surface, { detail: 1 })).toBe(false);
+    expect(send).toHaveBeenLastCalledWith("drag");
+    rerender(<>{null}<div data-gateway-drag-region data-testid="drag-surface" /></>);
+    expect(screen.getByTestId("drag-surface")).toBe(surface);
     send.mockClear();
     expect(fireEvent.keyDown(document, { key: "g", ctrlKey: true, shiftKey: true })).toBe(true);
+    expect(fireEvent.mouseDown(surface, { detail: 1 })).toBe(true);
     expect(send).not.toHaveBeenCalled();
   });
 

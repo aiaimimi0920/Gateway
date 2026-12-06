@@ -1,4 +1,5 @@
 use super::*;
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 
 #[test]
 fn songs_ready_requires_audio_url_even_when_ready_to_stream() {
@@ -107,7 +108,9 @@ fn image_responses_support_b64_output_mode() {
         &[("image/png".to_string(), vec![1, 2, 3, 4])],
     );
     assert_eq!(response["data"][0]["mime_type"], "image/png");
-    assert!(response["data"][0]["b64_json"].as_str().is_some());
+    let encoded = response["data"][0]["b64_json"].as_str().unwrap();
+    assert_eq!(STANDARD.decode(encoded).unwrap(), [1, 2, 3, 4]);
+    assert!(response["data"][0].get("url").is_none());
 }
 
 #[test]

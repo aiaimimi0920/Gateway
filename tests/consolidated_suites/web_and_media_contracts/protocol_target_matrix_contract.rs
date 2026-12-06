@@ -2,14 +2,14 @@
 use axum::{
     body::Body,
     http::{Request, StatusCode},
-    response::IntoResponse,
-    routing::post,
-    Json, Router,
 };
+#[cfg(all(feature = "dev-protocol-override", debug_assertions))]
+use axum::{response::IntoResponse, routing::post, Json, Router};
 use neuro_gateway::{
     http::router::build_router, provider_discovery::binding, routing::config::RouteConfigYaml,
 };
 use serde_json::{json, Value};
+#[cfg(all(feature = "dev-protocol-override", debug_assertions))]
 use std::sync::{Arc, Mutex};
 use tower::ServiceExt;
 #[path = "../../console_contract_support/mod.rs"]
@@ -60,11 +60,9 @@ fn config(root: &str) -> RouteConfigYaml {
             ]}}]}],"model_routes":[]})).unwrap()
 }
 
+#[cfg(not(all(feature = "dev-protocol-override", debug_assertions)))]
 #[tokio::test]
 async fn override_is_closed_without_development_build_gate() {
-    if cfg!(all(feature = "dev-protocol-override", debug_assertions)) {
-        return;
-    }
     let fixture = ConsoleStateFixture::new(config("https://fixture.test"), true);
     let response = build_router(fixture.state.clone())
         .oneshot(

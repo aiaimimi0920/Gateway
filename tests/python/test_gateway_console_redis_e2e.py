@@ -8,17 +8,18 @@ import uuid
 
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
+RUST_TEST = "console_redis_live_contract::real_redis_runtime_commit_and_replica_reconcile"
 
 
 def _wait_until(probe, timeout_seconds: float, description: str):
-    deadline = time.time() + timeout_seconds
+    deadline = time.monotonic() + timeout_seconds
     last_error = None
-    while time.time() < deadline:
+    while time.monotonic() < deadline:
         try:
             value = probe()
             if value:
                 return value
-        except Exception as error:  # pragma: no cover - diagnostic only
+        except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
             last_error = error
         time.sleep(0.25)
     if last_error is not None:
@@ -40,6 +41,7 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            timeout=15,
         )
         if docker_info.returncode != 0:
             raise unittest.SkipTest(
@@ -60,6 +62,8 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                     "--rm",
                     "--name",
                     container_name,
+                    "--pull",
+                    "never",
                     "--publish",
                     "127.0.0.1::6379",
                     "redis:7-alpine",
@@ -72,6 +76,7 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                 cwd=REPO_ROOT,
                 text=True,
                 stderr=subprocess.STDOUT,
+                timeout=30,
             ).strip()
             self.assertTrue(container_id)
 
@@ -81,6 +86,7 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                     cwd=REPO_ROOT,
                     text=True,
                     stderr=subprocess.DEVNULL,
+                    timeout=5,
                 ).strip(),
                 10.0,
                 "Docker Redis port mapping",
@@ -93,6 +99,7 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                     text=True,
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
+                    timeout=5,
                 ).stdout.strip()
                 == "PONG",
                 15.0,
@@ -113,16 +120,20 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                     "--manifest-path",
                     str(REPO_ROOT / "Cargo.toml"),
                     "--locked",
+                    "--offline",
                     "--test",
-                    "console_redis_live_contract",
+                    "suite_routing_and_console",
+                    RUST_TEST,
                     "--",
-                    "--nocapture",
+                    "--ignored",
+                    "--exact",
                 ],
                 cwd=REPO_ROOT,
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 env=environment,
+                timeout=1800,
             )
             if result.returncode != 0:
                 raise AssertionError(
@@ -130,6 +141,7 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                     f"stdout:\n{result.stdout}\n"
                     f"stderr:\n{result.stderr}"
                 )
+            self.assertIn(f"test {RUST_TEST} ... ok", result.stdout)
         finally:
             subprocess.run(
                 ["docker", "rm", "--force", container_name],
@@ -137,4 +149,11 @@ class GatewayConsoleRedisE2ETests(unittest.TestCase):
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                timeout=15,
             )
+            remaining = subprocess.check_output(
+                ["docker", "ps", "--all", "--filter", f"name=^/{container_name}$",
+                 "--format", "{{.Names}}"],
+                cwd=REPO_ROOT, text=True, timeout=15,
+            )
+            self.assertEqual(remaining.strip(), "", "disposable Redis container survived cleanup")

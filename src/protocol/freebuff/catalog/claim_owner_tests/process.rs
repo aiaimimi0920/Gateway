@@ -2,10 +2,9 @@
 use super::*;
 const CHILD_ROOT: &str = "GATEWAY_TEST_FREEBUFF_CLAIM_CHILD_ROOT";
 #[tokio::test]
+#[ignore = "exact child entry for the parent crash-recovery contract"]
 async fn freebuff_claim_process_writer() {
-    let Some(root) = std::env::var_os(CHILD_ROOT) else {
-        return;
-    };
+    let root = std::env::var_os(CHILD_ROOT).expect("parent-owned Freebuff fixture root");
     let root = PathBuf::from(root);
     assert!(root.starts_with(std::env::temp_dir()));
     assert!(root
@@ -27,10 +26,18 @@ async fn freebuff_claim_process_writer() {
 #[tokio::test]
 async fn freebuff_claim_actual_process_crash_keeps_identity_and_releases_fence() {
     let (root, db) = setup().await;
-    let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
-        .arg("--exact").arg("protocol::freebuff::catalog::claim_owner_tests::process::freebuff_claim_process_writer")
-        .arg("--nocapture").env(CHILD_ROOT, &root).kill_on_drop(true)
-        .stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let child_test = concat!(module_path!(), "::freebuff_claim_process_writer");
+    let (_, child_test) = child_test.split_once("::").unwrap();
+    let mut command = tokio::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args(["--ignored", "--exact", child_test, "--nocapture"])
+        .env(CHILD_ROOT, &root)
+        .kill_on_drop(true)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null());
+    #[cfg(windows)]
+    command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    let mut child = command.spawn().unwrap();
     let ready = root.join("child-ready.txt");
     let id = tokio::time::timeout(Duration::from_secs(15), async {
         loop {

@@ -66,15 +66,19 @@ for (const [label, prefix, execute] of variants) {
     assert.equal(f.timers.size, 0);
   });
   test(`no-key ${label} music guards delayed audio after timeout`, async () => {
-    const f = executorFixture(), pending = run(f), socket = f.sockets[0];
+    let decodes = 0;
+    const f = executorFixture({ atob(value) { decodes++; return atob(value); } });
+    const pending = run(f), socket = f.sockets[0];
     let releaseText;
     const late = socket.emit("message", { data: { text: () => new Promise((resolve) => { releaseText = resolve; }) } });
+    assert.equal(typeof releaseText, "function");
     await f.fire(4500);
     const result = await pending;
     releaseText('{"server_content":{"audio_chunks":[{"data":"AQI="}]}}');
     await late;
     assert.equal(result.errorName, prefix + "Timeout");
     assert.equal(result.bodyBase64, undefined);
+    assert.equal(decodes, 0);
     assert.equal(f.timers.size, 0);
     assert.equal(socket.closeCalls, 1);
   });

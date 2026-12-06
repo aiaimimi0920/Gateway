@@ -95,7 +95,7 @@ fn extract_usage_anthropic_shape() {
 }
 
 #[test]
-fn extract_usage_missing_returns_zeros() {
+fn extract_usage_missing_remains_unknown() {
     let body = json!({ "choices": [] });
     assert!(extract_usage(&body, &Some("openai_compatible".to_string())).is_none());
 }

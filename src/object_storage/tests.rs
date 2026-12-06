@@ -287,6 +287,7 @@ async fn local_object_storage_rejects_junction_escape() {
 #[test]
 fn local_list_objects_terminates_on_junction_cycle() {
     const CHILD_ROOT_ENV: &str = "NEURO_GATEWAY_OBJECT_STORAGE_CYCLE_ROOT";
+    const CHILD_COMPLETE: &str = "object storage cycle listing verified";
 
     if let Some(root) = std::env::var_os(CHILD_ROOT_ENV) {
         let storage = GatewayObjectStorage {
@@ -302,6 +303,7 @@ fn local_list_objects_terminates_on_junction_cycle() {
             .block_on(storage.list_objects(""))
             .expect("junction cycle must not break object listing");
         assert_eq!(objects, vec!["object.json"]);
+        println!("\n{CHILD_COMPLETE}");
         return;
     }
 
@@ -356,10 +358,11 @@ fn local_list_objects_terminates_on_junction_cycle() {
     std::fs::remove_dir(&junction).expect("remove cycle-test junction");
     std::fs::remove_dir_all(&base).expect("remove cycle-test root");
 
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        completed && output.status.success(),
+        completed && output.status.success() && stdout.lines().any(|line| line == CHILD_COMPLETE),
         "junction cycle listing did not terminate successfully\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
+        stdout,
         String::from_utf8_lossy(&output.stderr)
     );
 }

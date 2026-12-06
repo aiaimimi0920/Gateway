@@ -311,12 +311,12 @@ mod tests {
 
     #[test]
     fn expired_entries_are_evicted() {
-        let cache = CredentialMemoryCache::new(0); // 0-second TTL = immediate expiry
+        let cache = CredentialMemoryCache::new(30);
         cache.put("proj-1", "gpt-4o", vec![make_entry("c1")]);
+        cache.cache.get_mut("proj-1:gpt-4o").unwrap().value_mut().1 -= Duration::from_secs(31);
+        assert_eq!(cache.entry_count(), 1);
 
-        // With 0s TTL, the entry should be expired by the time we read it
-        // (elapsed > 0)
-        std::thread::sleep(std::time::Duration::from_millis(1));
         assert!(cache.get("proj-1", "gpt-4o").is_none());
+        assert_eq!(cache.entry_count(), 0);
     }
 }

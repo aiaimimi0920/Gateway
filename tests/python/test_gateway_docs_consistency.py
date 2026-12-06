@@ -150,7 +150,7 @@ class GatewayDocsConsistencyTests(unittest.TestCase):
                 ):
                     self.assertIn(current_contract, doc)
 
-    def test_gateway_doc_copies_are_identical_for_release_status_designs(self):
+    def test_gateway_release_status_design_documents_exist(self):
         for name in (
             "REQUEST_BODY_LIMIT_DESIGN.md",
             "PROMPT_CACHE_MONITORING_DESIGN.md",

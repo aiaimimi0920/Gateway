@@ -1,34 +1,7 @@
 use super::*;
 
 #[test]
-fn media_web_reverse_protocol_profiles_compile_when_feature_enabled() {
-    let cases = [
-        (
-            ["suno", "suno-music", "suno-videos"].as_slice(),
-            cfg!(feature = "line-suno-web-reverse-api"),
-        ),
-        (
-            ["udio", "udio-music", "udio-videos"].as_slice(),
-            cfg!(feature = "line-udio-web-reverse-api"),
-        ),
-        (
-            ["lumalabs", "luma-labs", "lumalabs-videos"].as_slice(),
-            cfg!(feature = "line-lumalabs-web-reverse-api"),
-        ),
-    ];
-    for (profiles, enabled) in cases {
-        if !enabled {
-            continue;
-        }
-        for profile in profiles {
-            assert!(is_protocol_profile_compiled_in(profile), "{profile}");
-            ensure_protocol_profile_compiled(profile).expect("media platform line enabled");
-        }
-    }
-}
-
-#[test]
-fn media_web_reverse_protocol_profiles_fail_compile_check_when_feature_disabled() {
+fn media_web_reverse_protocol_profiles_match_their_build_features() {
     let cases = [
         (
             ["suno", "suno-music", "suno-videos"].as_slice(),
@@ -50,19 +23,25 @@ fn media_web_reverse_protocol_profiles_fail_compile_check_when_feature_disabled(
         ),
     ];
     for (profiles, line, feature, enabled) in cases {
-        if enabled {
-            continue;
-        }
         for profile in profiles {
-            assert!(!is_protocol_profile_compiled_in(profile), "{profile}");
-            let error = ensure_protocol_profile_compiled(profile)
-                .expect_err("media platform line disabled");
             assert_eq!(
-                error.code.as_deref(),
-                Some("gateway_provider_line_compiled_out")
+                is_protocol_profile_compiled_in(profile),
+                enabled,
+                "{profile}"
             );
-            assert!(error.message.contains(line));
-            assert!(error.message.contains(feature));
+            let result = ensure_protocol_profile_compiled(profile);
+            if enabled {
+                result.unwrap_or_else(|error| panic!("{profile} requires {feature}: {error:?}"));
+            } else {
+                let error = result.expect_err(profile);
+                assert_eq!(
+                    error.code.as_deref(),
+                    Some("gateway_provider_line_compiled_out"),
+                    "{profile}"
+                );
+                assert!(error.message.contains(line), "{profile}");
+                assert!(error.message.contains(feature), "{profile}");
+            }
         }
     }
 }

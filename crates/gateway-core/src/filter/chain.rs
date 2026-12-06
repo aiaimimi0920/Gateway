@@ -248,38 +248,32 @@ mod tests {
         assert_eq!(result.verdict, FilterVerdict::Block);
     }
 
-    // ── duration is recorded ─────────────────────────────────────────────
-
-    #[test]
-    fn duration_ms_is_non_negative() {
-        let config = make_chain(vec![]);
-        let result = run_filter_chain("anything", &config);
-        // duration_ms is u64 — always non-negative; just verify it doesn't panic
-        let _ = result.duration_ms;
-    }
-
     // ── early exit on block ──────────────────────────────────────────────
 
     #[test]
     fn block_verdict_stops_after_first_blocker() {
-        // Two filters: first produces Critical match, second would match too.
-        // We verify that the result has matches from the first filter
-        // (early exit means the second filter may or may not run — what matters
-        // is that the verdict is Block and no panic occurs).
+        struct UnreachableFilter;
+        impl ContentFilter for UnreachableFilter {
+            fn name(&self) -> &str {
+                "unreachable"
+            }
+            fn scan(&self, _: &str) -> Vec<FilterMatch> {
+                panic!("chain scanned a filter after a blocking match");
+            }
+        }
+
         let config = make_chain(vec![
             Box::new(KeywordFilter::new(
                 vec!["create malware".to_string()],
                 Severity::Critical,
                 false,
             )),
-            Box::new(KeywordFilter::new(
-                vec!["also bad".to_string()],
-                Severity::Critical,
-                false,
-            )),
+            Box::new(UnreachableFilter),
         ]);
-        let result = run_filter_chain("create malware also bad", &config);
+        let result = run_filter_chain("create malware", &config);
         assert_eq!(result.verdict, FilterVerdict::Block);
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].matched, "create malware");
     }
 
     // ── default chain ────────────────────────────────────────────────────

@@ -1,9 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDER_CATALOG_TEMPLATES, type ProviderCatalogTemplate } from "./providerCatalog";
 import { addCatalogProvider } from "./providerCatalogCreation";
-import { catalogHealthAdapter, defaultCatalogWorkflow } from "./providerCatalogWorkflow";
+import { defaultCatalogWorkflow } from "./providerCatalogWorkflow";
 import { vertexTargetBase } from "./vertexOAuth";
 import { sapBase } from "./sapAiCoreTestFixtures";
+
+// Template IDs are intentionally independent of the runtime's preset-to-reader mapping.
+const expectedAdapters = {
+  chatgpt: "openai-status", anthropic: "anthropic-status", "gemini-api": "gemini-status",
+  "azure-api": "azure-status", "cohere-chat": "cohere-status", "groq-openai": "groq-status",
+  "nvidia-openai": "nvidia-status", "together-api": "together-status", "deepseek-api": "deepseek-status",
+  "mistral-studio-api": "mistral-status", "mistral-vibe-api": "mistral-status", "xai-api": "xai-status",
+  "perplexity-api": "perplexity-status", "openrouter-openai": "openrouter-status", "poe-openai": "poe-status",
+  linkup: "linkup-status", tavily: "tavily-status", "perplexity-search": "perplexity-status",
+  you: "you-status", exa: "exa-status", jina: "jina-status", "custom-api-provider": "auto",
+};
+
+function registeredTemplate(id: string) {
+  const template = PROVIDER_CATALOG_TEMPLATES.find((entry) => entry.id === id);
+  if (!template) throw new Error(`Missing monitoring template: ${id}`);
+  return template;
+}
 
 function create(template: ProviderCatalogTemplate, enabled?: boolean) {
   const workflow = defaultCatalogWorkflow(template);
@@ -21,22 +38,23 @@ function create(template: ProviderCatalogTemplate, enabled?: boolean) {
 }
 
 describe("provider template site-health defaults", () => {
-  const supported = PROVIDER_CATALOG_TEMPLATES.filter((template) => catalogHealthAdapter(template));
-  it.each(supported)("enables supported $id monitoring without account tests or secrets", (template) => {
+  it.each(Object.entries(expectedAdapters))("enables %s monitoring without account tests or secrets", (id, adapter) => {
+    const template = registeredTemplate(id);
     const workflow = defaultCatalogWorkflow(template);
-    expect(workflow.health).toMatchObject({ enabled: true, adapter: catalogHealthAdapter(template),
+    expect(workflow.health).toMatchObject({ enabled: true, adapter,
       mode: "advisory", unknown_policy: "allow", refresh_interval_secs: 300, max_age_secs: 900,
       allow_private_network: false, auth: { kind: "none" } });
     expect(workflow.testPolicy.automaticEnabled).toBe(false);
     expect(create(template)).toMatchObject({ site_health: workflow.health,
       explicit_credentials_only: true, credentials: [], test_policy: { automaticEnabled: false } });
   });
-  it.each(supported)("honors explicitly disabling $id monitoring", (template) => {
+  it.each(Object.keys(expectedAdapters))("honors explicitly disabling %s monitoring", (id) => {
+    const template = registeredTemplate(id);
     expect(create(template, false)).not.toHaveProperty("site_health");
     expect(defaultCatalogWorkflow(template).health.enabled).toBe(true);
   });
   it("does not invent official health support for unmatched products", () => {
-    const unsupported = PROVIDER_CATALOG_TEMPLATES.filter((template) => !catalogHealthAdapter(template));
+    const unsupported = PROVIDER_CATALOG_TEMPLATES.filter((template) => !Object.hasOwn(expectedAdapters, template.id));
     expect(unsupported.map((template) => template.id)).toContain("websearchapi");
     for (const template of unsupported) {
       expect(defaultCatalogWorkflow(template).health.enabled).toBe(false);

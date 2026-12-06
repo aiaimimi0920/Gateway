@@ -7,6 +7,13 @@ import unittest
 from powershell_test_utils import powershell_executable
 
 
+def manifest_ids(repo_root):
+    return [
+        json.loads(path.read_text(encoding="utf-8"))["id"]
+        for path in (repo_root / "manifests/lines").rglob("*.json")
+    ]
+
+
 class VerifyGatewayLineListOnlyTests(unittest.TestCase):
     def test_list_only_reports_manifest_line_ids(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]
@@ -21,11 +28,13 @@ class VerifyGatewayLineListOnlyTests(unittest.TestCase):
                 "-File",
                 str(script_path),
                 "-ListOnly",
+                "-AsJson",
             ],
             cwd=repo_root,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            timeout=45,
         )
 
         self.assertEqual(
@@ -33,13 +42,10 @@ class VerifyGatewayLineListOnlyTests(unittest.TestCase):
             0,
             msg=f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}",
         )
-        self.assertIn("xai-openai-official-vendor-api", result.stdout)
-        self.assertIn("perplexity-chat-official-vendor-api", result.stdout)
-        self.assertIn("freebuff-web-reverse-api", result.stdout)
-        self.assertIn("xfyun-native-websocket-official-vendor-api", result.stdout)
-        self.assertIn("producer-web-reverse-api", result.stdout)
-        self.assertIn("kiro-official-vendor-api", result.stdout)
-        self.assertIn("nous-portal-oauth", result.stdout)
+        observed = [line["Id"] for line in json.loads(result.stdout)]
+        self.assertGreater(len(observed), 0)
+        self.assertCountEqual(observed, manifest_ids(repo_root))
+        self.assertEqual(len(observed), len(set(observed)))
 
     def test_all_mode_reports_every_manifest_without_running_cargo_when_skipped(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]
@@ -65,6 +71,7 @@ class VerifyGatewayLineListOnlyTests(unittest.TestCase):
                 text=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
+                timeout=90,
             )
 
         self.assertEqual(
@@ -86,12 +93,10 @@ class VerifyGatewayLineListOnlyTests(unittest.TestCase):
 
         self.assertIsNotNone(payload, msg=f"missing JSON payload:\n{result.stdout}")
         self.assertEqual(payload["status"], "pass")
-        manifest_ids = {
-            json.loads(path.read_text(encoding="utf-8"))["id"]
-            for path in (repo_root / "manifests/lines").rglob("*.json")
-        }
-        self.assertIn("nous-portal-oauth", manifest_ids)
-        self.assertEqual(payload["lineCount"], len(manifest_ids))
+        observed = [line["lineId"] for line in payload["results"]]
+        self.assertCountEqual(observed, manifest_ids(repo_root))
+        self.assertEqual(len(observed), len(set(observed)))
+        self.assertEqual(payload["lineCount"], len(observed))
         self.assertIs(payload["cargoSkipped"], True)
 
 

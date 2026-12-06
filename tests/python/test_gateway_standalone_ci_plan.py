@@ -2,11 +2,11 @@
 
 import importlib.util
 import json
-import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -163,10 +163,10 @@ class GatewayCiPlanTests(GatewayRepositoryTextFixture, unittest.TestCase):
             root = pathlib.Path(directory)
             event = root / "event.json"
             event.write_text(json.dumps({}), encoding="utf-8")
-            with mock.patch.dict(os.environ, {
+            with mock.patch.object(PLANNER, "os", SimpleNamespace(environ={
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "schedule",
                 "GITHUB_OUTPUT": str(root / "output"), "GITHUB_STEP_SUMMARY": str(root / "summary"),
-            }):
+            })):
                 PLANNER.main([])
             output = dict(line.split("=", 1) for line in (root / "output").read_text().splitlines())
             self.assertEqual(output["line_mode"], "full")

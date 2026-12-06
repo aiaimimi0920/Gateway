@@ -10,6 +10,7 @@ async function openCredentialDirectory(page: Page) {
 }
 
 test("opens provider pool settings from the credential table and restores focus", async ({ page }, testInfo) => {
+  await page.clock.install();
   const state = await installConsoleApiMocks(page);
   const fixture = state.routeConfig.routeConfig.document.providers[0];
   if (!fixture || typeof fixture !== "object") throw new Error("Provider fixture is missing");
@@ -71,13 +72,16 @@ test("opens provider pool settings from the credential table and restores focus"
   await archive.getByRole("button", { name: "取消", exact: true }).click();
   await expect(archive).toHaveCount(0);
   await expect(archiveOpener).toBeFocused();
-  await expect.poll(() => state.lastCommitRequest).toBeNull();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
+  // Run past the route draft's 1,200 ms autosave, not just until the dialog closes.
+  await page.clock.runFor(1_500);
+  expect(state.commitRequests).toEqual([]);
 });
 
 test("bounds provider rows, preserves expansion across pages and finds providers outside the current page", async ({ page }) => {
+  await page.clock.install();
   const state = await installConsoleApiMocks(page);
   const providersFixture = Array.from({ length: 49 }, (_, index) => {
     const serial = String(index + 1).padStart(2, "0");
@@ -138,5 +142,6 @@ test("bounds provider rows, preserves expansion across pages and finds providers
   await expect(first).toHaveAttribute("aria-expanded", "true");
   await expect(firstCredential).toBeVisible();
   await expect(page.getByRole("button", { name: "1", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect.poll(() => state.lastCommitRequest).toBeNull();
+  await page.clock.runFor(1_500);
+  expect(state.commitRequests).toEqual([]);
 });

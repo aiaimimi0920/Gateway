@@ -184,7 +184,12 @@ fn random_returns_all_candidates() {
         make_candidate("c", 1, 10),
     ];
     let q = build_candidate_queue(&candidates, "random", None, &HashMap::new(), None);
-    assert_eq!(q.len(), 3);
+    let mut ids: Vec<_> = q
+        .iter()
+        .map(|entry| entry.provider_account_id.as_str())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["a", "b", "c"]);
 }
 
 #[test]

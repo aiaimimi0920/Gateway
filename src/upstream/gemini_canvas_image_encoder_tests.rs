@@ -66,7 +66,7 @@ async fn gemini_canvas_image_encoder_native_round_trip_without_browser() {
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
 
-    let encoding = reencode_gemini_canvas_image_edit_input(png.get_ref(), "image/png").await;
+    let encoding = reencode_using(png.get_ref(), "image/png", false).await;
     let bytes = encoding
         .bytes
         .expect("native encoder should return JPEG bytes");
@@ -95,9 +95,9 @@ async fn gemini_canvas_image_encoder_native_round_trip_without_browser() {
         assert!(actual.abs_diff(expected) <= 8);
     }
 
-    let empty = reencode_gemini_canvas_image_edit_input(&[], "image/png").await;
+    let empty = reencode_using(&[], "image/png", false).await;
     assert!(empty.bytes.is_none());
-    let invalid = reencode_gemini_canvas_image_edit_input(b"not-an-image", "image/png").await;
+    let invalid = reencode_using(b"not-an-image", "image/png", false).await;
     assert!(invalid.bytes.is_none());
 }
 
@@ -105,13 +105,12 @@ async fn gemini_canvas_image_encoder_native_round_trip_without_browser() {
 #[ignore = "requires local Node, playwright-core and an installed Chromium-compatible browser"]
 async fn gemini_canvas_image_encoder_live_browser_round_trip() {
     use sha2::{Digest, Sha256};
-    std::env::set_var("GEMINI_CANVAS_IMAGE_ENCODER_FORCE_BROWSER", "1");
     let source = image::RgbImage::from_pixel(32, 24, image::Rgb([180, 70, 30]));
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgb8(source)
         .write_to(&mut png, image::ImageFormat::Png)
         .unwrap();
-    let encoding = reencode_gemini_canvas_image_edit_input(png.get_ref(), "image/png").await;
+    let encoding = reencode_using(png.get_ref(), "image/png", true).await;
     let bytes = encoding
         .bytes
         .expect("real browser did not return encoded bytes");

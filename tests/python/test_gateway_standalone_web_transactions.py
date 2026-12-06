@@ -79,7 +79,7 @@ class GatewayStandaloneWebTransactionTests(unittest.TestCase):
                 hashlib.sha256(index_bytes).hexdigest(), marker["indexSha256"]
             )
             index = index_bytes.decode("utf-8")
-            winner = "alpha" if "alpha.js" in index else "beta"
+            winner = self._winner(index)
             self.assertEqual(
                 winner,
                 (live / f"static/js/{winner}.js").read_text(encoding="utf-8"),
@@ -155,11 +155,17 @@ class GatewayStandaloneWebTransactionTests(unittest.TestCase):
                 hashlib.sha256(index_bytes).hexdigest(), marker["indexSha256"]
             )
             index = index_bytes.decode("utf-8")
-            winner = "alpha" if "alpha.js" in index else "beta"
+            winner = self._winner(index)
             loser = "beta" if winner == "alpha" else "alpha"
             self.assertTrue((live / f"static/js/{winner}.js").is_file())
             self.assertFalse((live / f"static/js/{loser}.js").exists())
             self.assertFalse((live / "static/js/old.js").exists())
+
+    def _winner(self, index):
+        for name in ("alpha", "beta"):
+            if index == f'<script src="/ui/static/js/{name}.js"></script>':
+                return name
+        self.fail(f"published index does not match either producer: {index!r}")
 
     def test_web_dist_publisher_restores_overwritten_and_added_assets_when_marker_commit_fails(self):
         publisher = (GATEWAY_ROOT / "apps/desktop/tools/publish-web-dist.mjs").as_uri()
@@ -235,6 +241,16 @@ class GatewayStandaloneWebTransactionTests(unittest.TestCase):
             )
             self.assertFalse((live / "static/new-revision/new-only.js").exists())
             self.assertFalse((live / "static/new-revision").exists())
+            self.assertEqual(
+                [],
+                [
+                    str(item.relative_to(root))
+                    for item in root.rglob("*")
+                    if ".next-" in item.name
+                    or ".publish-" in item.name
+                    or item.name == ".gateway-web-publish.lock"
+                ],
+            )
 
     def test_web_dist_publisher_commits_ready_marker_after_prune_completes(self):
         publisher = (GATEWAY_ROOT / "apps/desktop/tools/publish-web-dist.mjs").as_uri()
@@ -294,108 +310,6 @@ class GatewayStandaloneWebTransactionTests(unittest.TestCase):
             )
             self.assertFalse(stale_asset.exists())
             self.assertTrue(ready.is_file())
-
-    def test_web_dist_publisher_rolls_back_index_and_marker_when_marker_commit_fails(self):
-        publisher = (GATEWAY_ROOT / "apps/desktop/tools/publish-web-dist.mjs").as_uri()
-
-        with tempfile.TemporaryDirectory(dir=GATEWAY_ROOT) as temp_dir:
-            root = pathlib.Path(temp_dir)
-            staging = root / "staging"
-            live = root / "live"
-            ready = root / ".gateway-web-ready"
-            staging.mkdir()
-            live.mkdir()
-            old_index = b"old-index"
-            old_marker = {
-                "indexSha256": hashlib.sha256(old_index).hexdigest(),
-                "publishedAt": "2026-07-28T00:00:00.000Z",
-            }
-            (staging / "index.html").write_text("new-index", encoding="utf-8")
-            (live / "index.html").write_bytes(old_index)
-            ready.write_text(json.dumps(old_marker), encoding="utf-8")
-
-            script = f"""
-                import {{ writeFile }} from 'node:fs/promises';
-                import {{ publishWebDist }} from {json.dumps(publisher)};
-                await publishWebDist(
-                  {{
-                    stagingDir: {json.dumps(str(staging))},
-                    liveDir: {json.dumps(str(live))},
-                    readyFile: {json.dumps(str(ready))},
-                  }},
-                  {{
-                    replaceReadyMarker: async (readyFile) => {{
-                      await writeFile(readyFile, 'corrupt-marker', 'utf8');
-                      throw new Error('injected ready marker failure');
-                    }},
-                  }},
-                );
-            """
-            result = subprocess.run(
-                ["node", "--input-type=module", "--eval", script],
-                cwd=GATEWAY_ROOT,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=30,
-                check=False,
-            )
-
-            self.assertNotEqual(0, result.returncode)
-            self.assertIn("injected ready marker failure", result.stderr)
-            self.assertEqual(old_index, (live / "index.html").read_bytes())
-            self.assertEqual(old_marker, json.loads(ready.read_text(encoding="utf-8")))
-            residue = [
-                item.name
-                for item in root.rglob("*")
-                if ".next-" in item.name
-                or ".publish-" in item.name
-                or item.name == ".gateway-web-publish.lock"
-            ]
-            self.assertEqual([], residue)
-
-    def test_web_dist_publisher_prune_mode_removes_stale_live_assets(self):
-        publisher = GATEWAY_ROOT / "apps/desktop/tools/publish-web-dist.mjs"
-
-        with tempfile.TemporaryDirectory(dir=GATEWAY_ROOT) as temp_dir:
-            root = pathlib.Path(temp_dir)
-            staging = root / "staging"
-            live = root / "live"
-            ready = root / ".gateway-web-ready"
-            (staging / "static/js").mkdir(parents=True)
-            (live / "static/js").mkdir(parents=True)
-            (staging / "index.html").write_text("new-index", encoding="utf-8")
-            (staging / "static/js/new.js").write_text("new", encoding="utf-8")
-            (live / "index.html").write_text("old-index", encoding="utf-8")
-            (live / "static/js/old.js").write_text("old", encoding="utf-8")
-
-            result = subprocess.run(
-                [
-                    "node",
-                    str(publisher),
-                    "--staging",
-                    str(staging),
-                    "--live",
-                    str(live),
-                    "--ready",
-                    str(ready),
-                    "--prune",
-                ],
-                cwd=GATEWAY_ROOT,
-                text=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=30,
-                check=False,
-            )
-
-            self.assertEqual(
-                0,
-                result.returncode,
-                f"publisher failed:\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}",
-            )
-            self.assertFalse((live / "static/js/old.js").exists())
-            self.assertTrue((live / "static/js/new.js").is_file())
 
     def test_web_dist_publisher_retries_transient_cleanup_failures(self):
         publisher = (

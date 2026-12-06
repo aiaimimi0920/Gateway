@@ -77,13 +77,19 @@ it.each(["provider", "endpoint", "credential"])("requires fresh consent for boun
     media: { operation: "music", confirmCharge: true, parameters: {} } }, "suno");
 });
 
-it.each(["callFlow", "credential-auto"])("uses provider flow for %s without inventing a credential override", async scenario => {
+it.each(["callFlow", "credential-auto"])("confirms and sends the exact music request with %s", async scenario => {
   const props = sunoProbeProps(), user = userEvent.setup();
   const provider = props.testPolicyDocument!.providers[0] as Record<string, unknown>;
   if (scenario === "callFlow") { provider.callFlow = provider.call_flow; delete provider.call_flow; }
   else (provider.credentials as Record<string, unknown>[])[0].call_flow = { special_adapter: "auto" };
   render(<PilotActionDialog {...props} />, { wrapper: NeuroProvider });
+  await user.selectOptions(screen.getByRole("combobox", { name: "模型" }), "my-song");
   await user.type(screen.getByRole("textbox", { name: "提示词" }), "合成");
-  expect(screen.getByRole("button", { name: "运行测试" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "运行测试" }));
   expect(props.startProviderProbe).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "确认生成" }));
+  expect(props.startProviderProbe).toHaveBeenCalledExactlyOnceWith({
+    prompt: "合成", model: "my-song", credentialIds: ["exact"],
+    media: { operation: "music", confirmCharge: true, parameters: {} },
+  }, "suno");
 });

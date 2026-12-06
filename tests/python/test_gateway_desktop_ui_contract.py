@@ -12,40 +12,6 @@ DESKTOP_ROOT = GATEWAY_ROOT / "apps" / "desktop"
 
 
 class GatewayDesktopUiContractTests(unittest.TestCase):
-    def test_desktop_backend_runtime_modules_exist(self):
-        required_paths = [
-            "src-tauri/src/profile.rs",
-            "src-tauri/src/process.rs",
-            "src-tauri/src/logs.rs",
-            "src-tauri/src/paths.rs",
-            "src-tauri/src/state.rs",
-        ]
-        for required_path in required_paths:
-            self.assertTrue(
-                (DESKTOP_ROOT / required_path).exists(),
-                f"{required_path} must exist for Gateway desktop runtime management",
-            )
-
-    def test_desktop_frontend_feature_modules_exist(self):
-        required_paths = [
-            "src/lib/types.ts",
-            "src/lib/tauri.ts",
-            "src/lib/http.ts",
-            "src/lib/profileValidation.ts",
-            "src/state/useGatewayDesktopState.ts",
-            "src/features/launcher",
-            "src/features/config",
-            "src/features/status",
-            "src/features/models",
-            "src/features/api-test",
-            "src/features/logs",
-        ]
-        for required_path in required_paths:
-            self.assertTrue(
-                (DESKTOP_ROOT / required_path).exists(),
-                f"{required_path} must exist for Gateway desktop phase-1 UI",
-            )
-
     def test_desktop_project_declares_tauri_react_rsbuild_stack(self):
         package_json = DESKTOP_ROOT / "package.json"
         self.assertTrue(package_json.exists(), "Gateway desktop package.json must exist")

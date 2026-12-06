@@ -136,14 +136,6 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
             with self.subTest(path=relative_path):
                 self.assertIn("docker-deploy.sh", content)
 
-    def test_verify_docker_stack_script_avoids_unbraced_image_tag_interpolation(self):
-        script = (
-            GATEWAY_ROOT / "tools/verify-gateway-docker-stack.ps1"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn('("{0}:{1}" -f $ImageName, $ImageTag)', script)
-        self.assertNotIn('"$ImageName:$ImageTag"', script)
-
     def test_docker_helper_scripts_are_powershell_parseable(self):
         probe = (
             "$ErrorActionPreference='Stop'; "
@@ -177,6 +169,7 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
             script = (GATEWAY_ROOT / relative_path).read_text(encoding="utf-8")
             with self.subTest(script=relative_path):
                 if relative_path.endswith("deploy-gateway-docker.ps1"):
+                    self.assertIn('[ValidateSet("named", "local", "dev")]', script)
                     self.assertIn(
                         '$composeFileName = if ($Mode -eq "local") { "docker-compose.local.yml" } elseif ($Mode -eq "dev") { "docker-compose.dev.yml" } else { "docker-compose.yml" }',
                         script,
@@ -187,26 +180,6 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
                         script,
                     )
                 self.assertNotIn("Join-Path $deployDir (", script)
-
-    def test_deploy_helper_supports_dev_mode_for_source_mounted_gateway_stack(self):
-        script = (GATEWAY_ROOT / "tools/deploy-gateway-docker.ps1").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn('[ValidateSet("named", "local", "dev")]', script)
-        self.assertIn(
-            '$composeFileName = if ($Mode -eq "local") { "docker-compose.local.yml" } elseif ($Mode -eq "dev") { "docker-compose.dev.yml" } else { "docker-compose.yml" }',
-            script,
-        )
-
-    def test_verify_docker_stack_script_restores_compose_env_file(self):
-        script = (
-            GATEWAY_ROOT / "tools/verify-gateway-docker-stack.ps1"
-        ).read_text(encoding="utf-8")
-
-        self.assertIn('$composeEnvFile = Join-Path $deployDir ".env"', script)
-        self.assertIn("Copy-Item -LiteralPath $composeEnvFile -Destination $composeEnvBackupPath -Force", script)
-        self.assertIn("Move-Item -LiteralPath $composeEnvBackupPath -Destination $composeEnvFile -Force", script)
 
     def test_docker_helper_env_writers_accept_blank_lines_from_env_templates(self):
         for relative_path in (

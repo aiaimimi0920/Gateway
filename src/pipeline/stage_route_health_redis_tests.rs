@@ -51,16 +51,34 @@ fn credential_scoped_keys_take_precedence_over_account_keys() {
 
 #[tokio::test]
 async fn empty_batches_do_not_open_a_redis_connection() {
-    let pool = Config::from_url("redis://127.0.0.1:1")
-        .create_pool(Some(Runtime::Tokio1))
-        .expect("create lazy Redis pool");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind Redis connection trap");
+    listener
+        .set_nonblocking(true)
+        .expect("set trap nonblocking");
+    let pool = Config::from_url(format!(
+        "redis://{}",
+        listener.local_addr().expect("Redis trap address")
+    ))
+    .create_pool(Some(Runtime::Tokio1))
+    .expect("create lazy Redis pool");
     let empty: &[(&str, Option<&str>)] = &[];
 
-    assert!(read_cached_quota_snapshots(&pool, empty)
-        .await
-        .expect("empty quota batch")
-        .is_empty());
-    assert!(read_breakers_open(&pool, empty).await.is_empty());
+    let result = tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        assert!(read_cached_quota_snapshots(&pool, empty)
+            .await
+            .expect("empty quota batch")
+            .is_empty());
+        assert!(read_breakers_open(&pool, empty).await.is_empty());
+    })
+    .await;
+    assert_eq!(
+        listener
+            .accept()
+            .expect_err("unexpected Redis TCP connection")
+            .kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+    result.expect("empty batches must return without waiting on Redis");
 }
 
 #[tokio::test]

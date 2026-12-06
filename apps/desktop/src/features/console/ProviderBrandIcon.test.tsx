@@ -19,7 +19,12 @@ const brands = [
 describe("provider trademark icons", () => {
   it.each([...providerBrandAssets.keys()])("uses a local image for the known %s brand", (iconKey) => {
     const { container } = render(<ProviderBrandIcon iconKey={iconKey} fallback="?" />);
-    expect(container.querySelector("img")).toHaveAttribute("src", providerBrandAssets.get(iconKey));
+    const mark = container.querySelector("img");
+    expect(mark).toHaveAttribute("src", providerBrandAssets.get(iconKey));
+    const source = new URL(mark!.src, window.location.href);
+    if (!source.href.startsWith("data:image/")) {
+      expect(source.origin).toBe(window.location.origin);
+    }
     expect(container.querySelector("[data-provider-icon]")).toHaveAttribute("aria-hidden", "true");
   });
 

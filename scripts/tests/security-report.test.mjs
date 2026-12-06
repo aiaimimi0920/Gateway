@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { validateExit, validateGitleaks, validateNpm, validateOsv } from "../security-report.mjs";
-import { lockfiles, runCommand, scan } from "../security-scan.mjs";
+import { lockfiles, scan } from "../security-scan.mjs";
 import { auditNpm } from "../npm-audit.mjs";
 
 const root = process.cwd();
@@ -26,7 +26,7 @@ function reports(vulnerable = true) {
 const check = ({ report, sarif: value }, code = 1, other = code) =>
   validateOsv(report, value, code, other, lockfiles, root);
 
-test("complete clean and vulnerable OSV reports retain findings without failing development", () => {
+test("complete OSV reports count clean scans, vulnerabilities and advisory aliases", () => {
   assert.equal(check(reports()), 1);
   assert.equal(check(reports(false), 0), 0);
   const alias = reports();
@@ -72,7 +72,6 @@ test("duplicate package version cannot hide a different version with the same ad
 
 test("scanner runner rejects missing or corrupt output, execution errors and stale report directories", () => {
   const temporary = mkdtempSync(path.join(tmpdir(), "gateway-scan-test-"));
-  let index = 0;
   try {
     const invoke = (_binary, args) => {
       const output = args.find((arg) => arg.startsWith("--output-file=")).slice(14);
@@ -83,15 +82,24 @@ test("scanner runner rejects missing or corrupt output, execution errors and sta
     const good = path.join(temporary, "good");
     assert.equal(scan("osv", "fake", good, root, invoke), 0);
     assert.equal(JSON.parse(readFileSync(path.join(good, "status.json"))).findings_free, true);
-    assert.throws(() => scan("osv", "fake", good, root, invoke));
-    for (const bad of [
-      () => ({ status: 1, stderr: "" }),
-      (_binary, args) => { writeFileSync(args.find((arg) => arg.startsWith("--output-file=")).slice(14), "{"); return { status: 1 }; },
-      (...args) => ({ ...invoke(...args), status: 127 }),
-      (...args) => ({ ...invoke(...args), stderr: "failed to parse one input" }),
-      () => ({ status: null, signal: "SIGTERM" }),
-      () => ({ status: null, error: new Error("ENOENT") }),
-    ]) assert.throws(() => scan("osv", "fake", path.join(temporary, `bad-${index++}`), root, bad));
+    assert.throws(() => scan("osv", "fake", good, root, invoke), { code: "EEXIST" });
+    const badScans = [
+      ["no-report", () => ({ status: 0 }), { code: "ENOENT" }],
+      ["bad-json", (_binary, args) => {
+        writeFileSync(args.find((arg) => arg.startsWith("--output-file=")).slice(14), "{");
+        return { status: 0 };
+      }, SyntaxError],
+      ["bad-exit", (...args) => ({ ...invoke(...args), status: 127 }), /Scanner execution failed/],
+      ["stderr", (...args) => ({ ...invoke(...args), stderr: "failed to parse one input" }),
+        /Scanner reported an execution error/],
+      ["signal", () => ({ status: null, signal: "SIGTERM" }), /Tool could not complete/],
+      ["missing-binary", () => ({ status: null, error: new Error("ENOENT") }), /Tool could not complete/],
+    ];
+    for (const [name, bad, failure] of badScans) {
+      const output = path.join(temporary, name);
+      assert.throws(() => scan("osv", "fake", output, root, bad), failure, name);
+      assert.equal(existsSync(path.join(output, "status.json")), false, name);
+    }
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 });
 
@@ -127,23 +135,23 @@ test("npm distinguishes high-severity audit exit from low-severity findings and 
     { ...npmReport(), error: { code: "ENETUNREACH" } },
     { ...npmReport(), vulnerabilities: {} }]) assert.throws(() => validateNpm(report, 1));
   assert.throws(() => validateExit(1, 0));
-  assert.throws(() => runCommand("missing", [], root, () => ({ status: null, error: new Error("ENOENT") })));
 });
 
-test("Docker npm audit preserves strict default semantics and validates advisory findings", () => {
+test("Docker npm audit writes findings in strict and advisory modes but rejects execution failures", () => {
   const temporary = mkdtempSync(path.join(tmpdir(), "gateway-npm-audit-test-"));
   try {
-    const file = path.join(temporary, "report.json");
     const invoke = () => ({ status: 1, stdout: JSON.stringify(npmReport()), stderr: "" });
-    assert.equal(auditNpm("strict", root, file, invoke).exitCode, 1);
-    assert.equal(auditNpm("advisory", root, file, invoke).exitCode, 0);
-    assert.equal(JSON.parse(readFileSync(file)).metadata.vulnerabilities.high, 1);
-    for (const mode of ["strict", "advisory"]) {
-      assert.throws(() => auditNpm(mode, root, file, () => ({ status: 1, stdout: "{}", stderr: "" })));
-      assert.throws(() => auditNpm(mode, root, file, () => ({ ...invoke(), stderr: "npm error network failure" })));
-      assert.throws(() => auditNpm(mode, root, file, () => ({ ...invoke(), stderr: "npm ERR! request failed" })));
-      assert.throws(() => auditNpm(mode, root, file, () => ({ ...invoke(), status: 2 })));
+    for (const [mode, exitCode] of [["strict", 1], ["advisory", 0]]) {
+      const file = path.join(temporary, `${mode}.json`);
+      assert.equal(auditNpm(mode, root, file, invoke).exitCode, exitCode);
+      assert.equal(JSON.parse(readFileSync(file)).metadata.vulnerabilities.high, 1);
+      const failed = path.join(temporary, `${mode}-failed.json`);
+      assert.throws(() => auditNpm(mode, root, failed, () => ({ status: 1, stdout: "{}", stderr: "" })));
+      assert.throws(() => auditNpm(mode, root, failed, () => ({ ...invoke(), stderr: "npm error network failure" })));
+      assert.throws(() => auditNpm(mode, root, failed, () => ({ ...invoke(), stderr: "npm ERR! request failed" })));
+      assert.throws(() => auditNpm(mode, root, failed, () => ({ ...invoke(), status: 2 })));
+      assert.equal(existsSync(failed), false);
     }
-    assert.throws(() => auditNpm("", root, file, invoke));
+    assert.throws(() => auditNpm("", root, path.join(temporary, "unknown.json"), invoke));
   } finally { rmSync(temporary, { recursive: true, force: true }); }
 });

@@ -2,11 +2,14 @@
 use super::stream_error::{ProtocolStreamError, StreamError};
 use super::stream_error_test_support::{http_body_error, probe, source_messages};
 use super::{bedrock_converse, cohere, kiro, openai};
-use crate::upstream::stream::TrackedStream;
+use crate::upstream::stream::{StreamTermination, TrackedStream};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 
 type Error = StreamError<std::io::Error>;
 type ByteStream = Pin<Box<dyn Stream<Item = Result<Bytes, Error>> + Send>>;
@@ -55,13 +58,22 @@ async fn endpoint_encoders_preserve_typed_transport_errors_until_tracking() {
                 ),
             ),
         };
-        let mut tracked = TrackedStream::new_with_error(translated, |_, success| assert!(!success));
+        let terminal_calls = Arc::new(AtomicUsize::new(0));
+        let terminal = terminal_calls.clone();
+        let mut tracked = TrackedStream::new_with_error(translated, move |metrics, success| {
+            assert!(!success);
+            assert_eq!(metrics.termination, Some(StreamTermination::Interrupted));
+            terminal.fetch_add(1, Ordering::SeqCst);
+        });
         let error = tracked.next().await.unwrap().unwrap_err();
         assert!(
             matches!(error, Error::Transport(ref value) if value.kind() == std::io::ErrorKind::BrokenPipe)
         );
         assert_eq!(error.to_string(), "wire failed");
+        assert_eq!(terminal_calls.load(Ordering::SeqCst), 1);
         assert!(tracked.next().await.is_none());
+        drop(tracked);
+        assert_eq!(terminal_calls.load(Ordering::SeqCst), 1);
         assert_eq!(state.polls.load(Ordering::SeqCst), 1);
         assert_eq!(state.drops.load(Ordering::SeqCst), 1);
     }

@@ -141,20 +141,26 @@ mod build_script {
 
             let error = validate_prebuilt_web_ui().expect_err("active publish must be rejected");
 
-            assert!(error.contains("publish lock"), "error={error}");
+            assert!(
+                error.starts_with("web publish lock is active:"),
+                "error={error}"
+            );
         }
 
         #[test]
         fn rejects_a_marker_that_omits_an_index_referenced_asset() {
             let _cwd_guard = lock_current_dir();
             let index = br#"<script src="/ui/static/js/app.js"></script>"#;
-            let fixture = Fixture::new(index, &[]);
+            let fixture = Fixture::new(index, &[("static/js/app.js", b"console.log('ready');")]);
             fixture.write_marker(&[("index.html", index)]);
 
             let error = validate_prebuilt_web_ui()
                 .expect_err("marker without referenced asset must be rejected");
 
-            assert!(error.contains("static/js/app.js"), "error={error}");
+            assert!(
+                error.contains("has no digest for published file static/js/app.js"),
+                "error={error}"
+            );
         }
 
         #[test]
@@ -169,7 +175,12 @@ mod build_script {
             let error =
                 validate_prebuilt_web_ui().expect_err("asset digest mismatch must be rejected");
 
-            assert!(error.contains("static/js/app.js"), "error={error}");
+            assert!(
+                error.contains("describes static/js/app.js digest")
+                    && error.contains(&sha256_hex(expected_asset))
+                    && error.contains(&sha256_hex(published_asset)),
+                "error={error}"
+            );
         }
 
         #[test]

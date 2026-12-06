@@ -6,6 +6,7 @@ const notification = `https://example.invalid/${"refill/".repeat(40)}tasks/claim
 const inquiry = `https://example.invalid/${"inquiry/".repeat(40)}provider`;
 
 test("validates pool bounds, keeps secrets out of cancelled drafts and copies complete endpoints", async ({ page }, testInfo) => {
+  await page.clock.install();
   await page.setViewportSize({ width: testInfo.project.use.isMobile ? 320 : 1024, height: 900 });
   const state = await installConsoleApiMocks(page);
   const fixture = state.routeConfig.routeConfig.document.providers[0];
@@ -48,7 +49,8 @@ test("validates pool bounds, keeps secrets out of cancelled drafts and copies co
   await minimum.fill("-1");
   await minimum.press("Enter");
   await expect(refill.getByRole("alert")).toContainText("最小池须为 0–100 的整数");
-  expect(state.lastCommitRequest).toBeNull();
+  await page.clock.runFor(1_500);
+  expect(state.commitRequests).toEqual([]);
   // Long URLs must still fit and the copy buttons must remain usable even with a validation error.
   for (const [label, expected] of [["补号通知", notification], ["信息查询", inquiry]]) {
     const display = refill.getByTitle(expected, { exact: true });
@@ -93,6 +95,8 @@ test("validates pool bounds, keeps secrets out of cancelled drafts and copies co
   await expect(storageOpener).toBeFocused();
   await storageOpener.click();
   await expect(path).toHaveValue(storagePath);
+  await page.clock.runFor(1_500);
+  expect(state.commitRequests).toHaveLength(1);
   await path.fill(`${storagePath}-saved`);
   await storage.getByRole("button", { name: "保存", exact: true }).click();
   await expect(storage).toHaveCount(0);
@@ -101,8 +105,10 @@ test("validates pool bounds, keeps secrets out of cancelled drafts and copies co
   await expect.poll(() => state.lastCommitRequest?.document.providers[0]).toMatchObject({
     id: "managed-provider", credential_storage_connection: { type: "local", path: `${storagePath}-saved` },
   });
-  expect(JSON.stringify(state.lastCommitRequest)).not.toContain(syntheticPassword);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(opener).toBeFocused();
+  await page.clock.runFor(1_500);
+  expect(state.commitRequests).toHaveLength(2);
+  expect(JSON.stringify(state.commitRequests)).not.toContain(syntheticPassword);
 });

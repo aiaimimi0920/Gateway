@@ -13,7 +13,7 @@ POWERSHELL = shutil.which("powershell.exe") if os.name == "nt" else None
 
 @unittest.skipUnless(POWERSHELL, "Requires Windows PowerShell native stderr semantics")
 class GatewayDockerVerifierNativeTests(unittest.TestCase):
-    def run_verifier(self, *, fail_operation="", source_image=False):
+    def run_verifier(self, *, fail_operation="", source_image=False, existing_env=True):
         with tempfile.TemporaryDirectory(prefix="gateway-docker-native-") as temp:
             root = pathlib.Path(temp)
             tools = root / "tools"
@@ -25,7 +25,8 @@ class GatewayDockerVerifierNativeTests(unittest.TestCase):
             (deploy / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
             original = b"COMPOSE_PROJECT_NAME=preserve-existing\r\n"
             env_file = deploy / ".env"
-            env_file.write_bytes(original)
+            if existing_env:
+                env_file.write_bytes(original)
             (root / "docker.cmd").write_text(
                 '@echo off\n'
                 'echo %*>>"%FAKE_DOCKER_LOG%"\n'
@@ -84,7 +85,10 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
                 check=False,
             )
             self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
-            self.assertEqual(env_file.read_bytes(), original)
+            if existing_env:
+                self.assertEqual(env_file.read_bytes(), original)
+            else:
+                self.assertFalse(env_file.exists(), "generated Compose .env was not removed")
             result = json.loads((root / "result.json").read_text(encoding="utf-8"))
             calls = (root / "calls.log").read_text().splitlines()
             return result, calls
@@ -92,16 +96,19 @@ $result = @{ failed = $failed; failure = $failure; endpoints = @($global:fixture
     def test_successful_build_and_compose_stderr_does_not_fail_verification(self):
         result, calls = self.run_verifier()
         self.assertFalse(result["failed"], result["failure"])
-        self.assertEqual(len(result["endpoints"]), 2)
+        self.assertEqual(result["endpoints"], [
+            "http://127.0.0.1:4252/healthz", "http://127.0.0.1:4252/readyz",
+        ])
         self.assertTrue(any(call.startswith("build ") for call in calls))
         self.assertTrue(any(call.endswith("up -d") for call in calls))
         self.assertTrue(any(call.endswith("down -v") for call in calls))
 
     def test_successful_tag_stderr_does_not_fail_verification(self):
-        result, calls = self.run_verifier(source_image=True)
+        result, calls = self.run_verifier(source_image=True, existing_env=False)
         self.assertFalse(result["failed"], result["failure"])
         self.assertEqual(len(result["endpoints"]), 2)
-        self.assertTrue(calls[0].startswith("tag fixture/source:original "))
+        self.assertEqual(calls[0], "tag fixture/source:original ghcr.io/aiaimimi0920/gateway:native-stderr-test")
+        self.assertFalse(any(call.startswith("build ") for call in calls))
 
     def test_nonzero_build_exit_still_fails_before_compose(self):
         result, calls = self.run_verifier(fail_operation="build")

@@ -115,6 +115,30 @@ class GatewayProviderEvidenceRunnerTests(EvidenceRunnerFixture, unittest.TestCas
         self.assertNotIn("OPENAI_API_KEY", serialized)
         self.assertNotIn("GATEWAY_API_KEY", serialized)
 
+    def test_inventory_generation_failure_points_to_structured_artifact(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = pathlib.Path(temp_dir)
+            blocked_output = root / "inventory.json"
+            blocked_output.mkdir()
+            result = self.run_runner(
+                "-LineId", "anthropic-messages-official-model-api",
+                "-SkipCargo",
+                "-EvidenceRoot", root / "evidence",
+                "-ArtifactRoot", root / "artifacts",
+                "-InventoryPath", blocked_output,
+                "-AsJson",
+            )
+            self.assertEqual(result.returncode, 1, result.stderr)
+            summary = json.loads(result.stdout)
+            self.assertEqual(summary["status"], "fail")
+            self.assertIn("Provider inventory generation failed (exit 1)", summary["reason"])
+            self.assertIn("inventory-generator.json", summary["reason"])
+            artifacts = pathlib.Path(summary["artifactRoot"])
+            failure = json.loads((artifacts / "inventory-generator.json").read_text(encoding="utf-8"))
+            self.assertEqual(failure["status"], "fail")
+            self.assertIn(blocked_output.name, failure["error"])
+            self.assertTrue(blocked_output.is_dir())
+
     def test_live_mode_is_explicit_and_delegates_to_the_existing_canary(self):
         script = RUNNER.read_text(encoding="utf-8")
         provider_doc = (GATEWAY_ROOT / "docs" / "provider-evidence.md").read_text(

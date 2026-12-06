@@ -13,7 +13,8 @@ async fn fixture() -> (ConsoleStateFixture, PathBuf, fs::File) {
         document("backup-provider", "model", "synthetic-provider-secret"),
         false,
     );
-    let root = std::env::temp_dir().join(format!("gateway-backup-{}", uuid::Uuid::new_v4()));
+    // SQLite appends journal suffixes to nested snapshot paths on Windows.
+    let root = std::env::temp_dir().join(format!("gb-{}", uuid::Uuid::new_v4().simple()));
     std::env::set_var("AI_GATEWAY_OBJECT_STORAGE_LOCAL_DIR", root.join("objects"));
     let lease = gateway_local_data::prepare(&root).unwrap();
     fs::create_dir_all(root.join("local/state")).unwrap();
@@ -166,8 +167,15 @@ fn complete_backup_preserves_key_seal_balance_material_and_requires_restart() {
             None,
         )
         .await;
-        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::OK,
+            "backup export failed (fixture path length: {})",
+            source_root.as_os_str().len()
+        );
+        assert_eq!(response.headers()["cache-control"], "no-store");
         let body = parse_json(response).await;
+        assert_eq!(body["fileName"], "gateway-backup.ngbk");
         let encrypted = service::decode_file(body["content"].as_str().unwrap()).unwrap();
         material.close().await;
         assert!(!encrypted

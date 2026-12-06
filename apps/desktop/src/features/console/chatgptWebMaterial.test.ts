@@ -24,17 +24,20 @@ describe("independent ChatGPT Web session import", () => {
   });
 
   it.each([
-    { access_token: "codex-token", refresh_token: "codex-refresh" },
-    { ...sample(), cookieHeader: "x=y\r\nInjected: yes" },
-    { ...sample(), expiresAt: "not-a-date" },
-    { ...sample(), expiresAt: undefined, expires: "2099-01-01T00:00:00Z" },
-    { ...sample(), userAgent: "" },
-    { ...sample(), authToken: "a".repeat(131073) },
-  ])("rejects incomplete/unsafe material without echoing input", (input) => {
-    expect(() => parseChatgptWebMaterial(JSON.stringify(input))).toThrow();
-    try { parseChatgptWebMaterial(JSON.stringify(input)); } catch (error) {
-      expect(String(error)).not.toContain("codex-token");
-      expect(String(error)).not.toContain("Injected");
+    { name: "OAuth material", input: { access_token: "codex-token", refresh_token: "codex-refresh" }, sentinels: ["codex-token", "codex-refresh"], reason: /OAuth/ },
+    { name: "multiline Cookie", input: { ...sample(), cookieHeader: "x=cookie-fixture\r\nInjected: yes" }, sentinels: ["cookie-fixture", "Injected"], reason: /Cookie/ },
+    { name: "invalid token expiry", input: { ...sample(), expiresAt: "not-a-date" }, sentinels: ["not-a-date"], reason: /到期时间无效/ },
+    { name: "session expiry only", input: { ...sample(), expiresAt: undefined, expires: "2099-01-01T00:00:00Z" }, sentinels: ["2099-01-01T00:00:00Z"], reason: /缺少有效的 token 到期时间/ },
+    { name: "missing User-Agent", input: { ...sample(), userAgent: "" }, sentinels: [], reason: /User-Agent/ },
+    { name: "oversized import", input: { ...sample(), authToken: "oversized-fixture".repeat(8193) }, sentinels: ["oversized-fixture"], reason: /128 KiB/ },
+  ])("rejects $name without echoing input", ({ input, sentinels, reason }) => {
+    let failure: unknown;
+    try { parseChatgptWebMaterial(JSON.stringify(input)); } catch (error) { failure = error; }
+    expect(failure).toBeInstanceOf(Error);
+    const diagnostic = String(failure);
+    expect(diagnostic).toMatch(reason);
+    for (const sentinel of [...sentinels, sample().authToken, "web-cookie-fixture"]) {
+      expect(diagnostic).not.toContain(sentinel);
     }
   });
 

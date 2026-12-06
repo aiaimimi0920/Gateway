@@ -91,15 +91,18 @@ it("rejects keep retargeting before mutating either document or staged secrets",
 });
 
 it("changes a Key without retaining old catalog evidence, preserving unrelated account and route ownership", () => {
+  const otherAccount = { id: "b", supported_models: ["fetched", "other"], model_selection: { fetched: ["fetched"], manual: ["other"] } };
   const active = routeDocument([{ id: "renamed", preset: "qwen-official-api", base_url: base, supported_models: ["fetched", "manual", "other"],
     credentials: [{ id: "a", supported_models: ["fetched", "manual"], model_selection: { fetched: ["fetched"], manual: ["manual"] } },
-      { id: "b", supported_models: ["fetched", "other"], model_selection: { fetched: ["fetched"], manual: ["other"] } }] }]);
+      otherAccount] }]);
   active.model_routes = [{ pattern: "fetched", provider_ids: ["renamed"], priority: 42 }, { pattern: "manual", provider_ids: ["renamed"], enabled: false }];
   const h = setup(active); act(() => h.result.current.setMode("edit"));
   const previous = credentialDialogValueFromDocument(active, "renamed", "a")!;
   act(() => h.result.current.editor.applyCredentialDialogValue({ ...previous, apiKeyOperation: "replace", apiKeyValue: "synthetic-new-key" }));
   const provider = h.result.current.document.providers[0] as Record<string, unknown>;
-  expect((provider.credentials as Record<string, unknown>[])[0]).toMatchObject({ supported_models: ["manual"], model_selection: { fetched: [], manual: ["manual"] } });
+  const accounts = provider.credentials as Record<string, unknown>[];
+  expect(accounts[0]).toMatchObject({ id: "a", supported_models: ["manual"], model_selection: { fetched: [], manual: ["manual"] } });
+  expect(accounts.find(({ id }) => id === "b")).toEqual(otherAccount);
   expect(provider.supported_models).toEqual(expect.arrayContaining(["manual", "fetched", "other"]));
   expect(h.result.current.document.model_routes).toEqual(active.model_routes);
   h.unmount();

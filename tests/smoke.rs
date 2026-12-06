@@ -134,6 +134,16 @@ async fn parse_body(resp: axum::response::Response) -> Value {
     })
 }
 
+async fn assert_model_has_no_route(resp: axum::response::Response, model: &str) {
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let body = parse_body(resp).await;
+    let message = body["error"]["message"].as_str().unwrap_or_default();
+    assert!(
+        message.starts_with(&format!("No providers configured for model '{model}'.")),
+        "expected the authenticated request to reach route selection, got {body}"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -310,8 +320,7 @@ async fn legacy_completions_route_exists_and_accepts_alias_auth() {
         )
         .await
         .unwrap();
-    assert_ne!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(resp.status(), StatusCode::NOT_FOUND);
+    assert_model_has_no_route(resp, "test").await;
 }
 
 #[tokio::test]
@@ -333,8 +342,7 @@ async fn embeddings_route_exists_and_accepts_api_key_auth() {
         )
         .await
         .unwrap();
-    assert_ne!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(resp.status(), StatusCode::NOT_FOUND);
+    assert_model_has_no_route(resp, "test").await;
 }
 
 #[tokio::test]
@@ -356,8 +364,7 @@ async fn audio_speech_route_exists_and_accepts_api_key_auth() {
         )
         .await
         .unwrap();
-    assert_ne!(resp.status(), StatusCode::UNAUTHORIZED);
-    assert_ne!(resp.status(), StatusCode::NOT_FOUND);
+    assert_model_has_no_route(resp, "tts-1").await;
 }
 
 #[tokio::test]
@@ -401,18 +408,7 @@ async fn valid_auth_but_no_routes_returns_error() {
         )
         .await
         .unwrap();
-    // Should get 400 or 503 (no providers for model), not 500.
-    let status = resp.status().as_u16();
-    assert!(
-        status == 400 || status == 503,
-        "expected 400 or 503, got {}",
-        status
-    );
-    let body = parse_body(resp).await;
-    assert!(
-        body["error"].is_object(),
-        "error response should be an object"
-    );
+    assert_model_has_no_route(resp, "nonexistent").await;
 }
 
 #[tokio::test]
@@ -436,12 +432,7 @@ async fn x_api_key_auth_works() {
         )
         .await
         .unwrap();
-    // Should NOT be 401 (auth should pass via x-api-key).
-    assert_ne!(
-        resp.status(),
-        StatusCode::UNAUTHORIZED,
-        "x-api-key auth should succeed"
-    );
+    assert_model_has_no_route(resp, "test").await;
 }
 
 #[tokio::test]
@@ -450,12 +441,14 @@ async fn error_response_is_json_not_html() {
     let resp = app
         .oneshot(
             Request::post("/v1/chat/completions")
+                .header("authorization", "Bearer test-key")
                 .header("content-type", "application/json")
                 .body(Body::from("not json"))
                 .unwrap(),
         )
         .await
         .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     let ct = resp
         .headers()
         .get("content-type")
@@ -465,6 +458,13 @@ async fn error_response_is_json_not_html() {
         ct.contains("json"),
         "error should be JSON, got content-type: {}",
         ct
+    );
+    let body = parse_body(resp).await;
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.starts_with("Invalid JSON body:")),
+        "expected an extractor rejection, got {body}"
     );
 }
 
@@ -519,5 +519,5 @@ async fn search_uses_smaller_body_limit_than_chat() {
         )
         .await
         .unwrap();
-    assert_ne!(chat_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    assert_model_has_no_route(chat_resp, "test").await;
 }

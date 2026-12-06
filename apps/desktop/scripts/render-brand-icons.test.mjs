@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { after, before, test } from "node:test";
+import { after, test } from "node:test";
 import { chromium } from "playwright";
 
 const root = resolve(import.meta.dirname, "..");
@@ -10,12 +10,15 @@ const svg = readFileSync(resolve(root, "public/favicon.svg"), "utf8");
 const ico = readFileSync(resolve(root, "src-tauri/icons/icon.ico"));
 const png = readFileSync(resolve(root, "src-tauri/icons/icon.png"));
 let browser;
-let page;
+let pagePromise;
 
-before(async () => {
-  browser = await chromium.launch();
-  page = await browser.newPage();
-});
+function browserPage() {
+  pagePromise ??= (async () => {
+    browser = await chromium.launch();
+    return browser.newPage();
+  })();
+  return pagePromise;
+}
 after(async () => { await browser?.close(); });
 
 function frames() {
@@ -34,6 +37,7 @@ function frames() {
 }
 
 async function pixels(data, type = "image/png") {
+  const page = await browserPage();
   return page.evaluate(async ({ base64, type }) => {
     const image = new Image();
     image.src = `data:${type};base64,${base64}`;
@@ -84,6 +88,7 @@ test("every Windows DPI frame retains transparent background and brand strokes",
 test("512px PNG is transparent and matches the SVG source", async () => {
   const actual = await pixels(png);
   assertTransparentMark(actual, 512);
+  const page = await browserPage();
   await page.setViewportSize({ width: 512, height: 512 });
   await page.setContent(`<!doctype html><style>
     html,body{margin:0;padding:0;background:transparent}

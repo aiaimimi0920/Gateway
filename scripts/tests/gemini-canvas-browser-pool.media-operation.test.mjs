@@ -80,11 +80,14 @@ for (const failureAt of ["mode", "submit", "snapshot", "action", "invoke", "sele
 }
 
 test("Media timeout preserves last snapshot and capture state with bounded waits", async (t) => {
-  const h = mediaOperationHarness(t, app, { snapshots: [{ pageState: { url: mediaPageUrl, bodyText: "waiting" }, assets: [] }] });
+  const snapshots = ["first snapshot", "second snapshot", "last snapshot"].map((bodyText) => ({
+    pageState: { url: mediaPageUrl, bodyText }, assets: [],
+  }));
+  const h = mediaOperationHarness(t, app, { snapshots });
   await assert.rejects(h.run(), (error) => {
     assert.equal(error.status, 504);
     assert.equal(error.code, "gemini_canvas_media_timeout");
-    assert.equal(error.bodyText, "waiting");
+    assert.equal(error.bodyText, "last snapshot");
     assert.equal(error.captureState, h.state);
     return true;
   });
@@ -95,7 +98,8 @@ test("Media timeout preserves last snapshot and capture state with bounded waits
 
 test("Media resume skips mode and submission while retaining reset and capture ownership", async (t) => {
   const h = mediaOperationHarness(t, app);
-  await h.run({ resumeExistingMedia: true });
+  const result = await h.run({ resumeExistingMedia: true });
+  assert.deepEqual(result.media, [{ ...imageAsset, bodyBase64: "Zml4dHVyZQ==" }]);
   assert.deepEqual([stages(h, "mode"), stages(h, "submit")], [[], []]);
   assert.equal(stages(h, "reset").length, 1);
   assertReleased(h);

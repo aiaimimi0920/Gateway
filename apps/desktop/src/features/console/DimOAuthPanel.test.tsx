@@ -54,7 +54,7 @@ it("unlocks the login form after the server reclaims an unsaved session", async 
   expect(api.create).toHaveBeenCalledOnce();
 });
 
-it("does not reopen login or saving when an accepted save receipt disappears", async () => {
+it("does not reopen login or saving when a save response is lost and its receipt is unavailable", async () => {
   api.create.mockResolvedValueOnce(session("ready"));
   api.act.mockRejectedValueOnce(new Error("response lost"));
   const original = props(); render(<DimOAuthPanel {...original} site="china" />); fill();

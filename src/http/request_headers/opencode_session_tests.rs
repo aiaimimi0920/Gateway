@@ -55,24 +55,23 @@ fn opencode_cli_entrance_identity_is_kept_verbatim() {
 
 #[test]
 fn opencode_cli_identity_requires_a_consistent_cli_user_agent() {
-    for (ua, client) in [
-        ("opencode/latest/2.4.2/desktop", "cli"),
-        ("codex_cli_rs/0.200.0", "cli"),
-        ("opencode/latest/2.4.2/cli\u{1}", "cli"),
-    ] {
-        let Ok(ua_value) = axum::http::HeaderValue::from_str(ua) else {
-            continue;
-        };
-        let mut ctx =
-            PipelineContext::new(normalize_responses(json!({"input":"hi"})).unwrap(), None);
-        let mut headers = HeaderMap::new();
-        headers.insert("user-agent", ua_value);
-        headers.insert("x-opencode-client", client.parse().unwrap());
-        headers.insert("b3", B3_VALUE.parse().unwrap());
-        capture(&mut ctx, &headers);
-        assert!(!ctx.request_headers.contains_key(USER_AGENT), "{ua}");
-        assert!(!ctx.request_headers.contains_key(B3), "{ua}");
+    for ua in ["opencode/latest/2.4.2/desktop", "codex_cli_rs/0.200.0"] {
+        let ctx = run(
+            json!({"input": "hi"}),
+            &[
+                ("user-agent", ua),
+                ("x-opencode-client", "cli"),
+                ("b3", B3_VALUE),
+                ("traceparent", TP_VALUE),
+            ],
+        );
+        for key in [USER_AGENT, B3, TRACEPARENT] {
+            assert!(!ctx.request_headers.contains_key(key), "{ua}: {key}");
+        }
     }
+    let invalid = "opencode/latest/2.4.2/cli\u{1}";
+    assert!(axum::http::HeaderValue::from_str(invalid).is_err());
+    assert!(!cli_user_agent(invalid, "cli"));
 }
 
 #[test]

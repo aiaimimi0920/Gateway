@@ -39,8 +39,10 @@ fn kiro_oauth_runtime_empty_template_pool_compiles_without_inventing_registratio
         .is_empty());
 }
 
+#[cfg(feature = "line-kiro-official-vendor-api")]
 #[test]
 fn kiro_oauth_runtime_rejects_missing_registration_and_cross_product_overrides() {
+    assert!(compile(document()).is_ok(), "valid registered baseline");
     for (name, value) in [
         ("kiro_oauth", Value::Null),
         ("auth_mode", json!("kiro_api_key")),
@@ -48,12 +50,18 @@ fn kiro_oauth_runtime_rejects_missing_registration_and_cross_product_overrides()
     ] {
         let mut value_document = document();
         value_document["providers"][0]["credentials"][0][name] = value;
-        assert!(compile(value_document).is_err(), "{name}");
+        let error = compile(value_document).err().expect(name);
+        assert!(
+            format!("{error:#}").contains("Invalid Kiro registered OAuth runtime declaration"),
+            "{name}: {error:#}"
+        );
     }
 }
 
+#[cfg(feature = "line-kiro-official-vendor-api")]
 #[test]
 fn kiro_oauth_runtime_requires_explicit_matching_profile_and_fixed_audience() {
+    assert!(compile(document()).is_ok(), "valid registered baseline");
     for (name, value) in [
         ("extra_body", json!({})),
         (
@@ -98,6 +106,6 @@ fn kiro_oauth_runtime_profile_keep_is_bound_even_with_the_same_region() {
 
 #[cfg(not(feature = "line-kiro-official-vendor-api"))]
 #[test]
-fn kiro_oauth_runtime_compiled_out_cannot_create_a_sender() {
+fn kiro_oauth_runtime_compiled_out_rejects_a_registered_configuration() {
     assert!(compile(document()).is_err());
 }

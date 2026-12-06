@@ -2,11 +2,11 @@
 
 import importlib.util
 import json
-import os
 import pathlib
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
@@ -76,10 +76,10 @@ class CodeQlPlanTests(unittest.TestCase):
             event = root / "event.json"
             event.write_text("{}", encoding="utf-8")
             output = root / "output"
-            with mock.patch.dict(os.environ, {
+            with mock.patch.object(PLANNER, "os", SimpleNamespace(environ={
                 "GITHUB_EVENT_PATH": str(event), "GITHUB_EVENT_NAME": "workflow_dispatch",
                 "GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(root / "summary"),
-            }):
+            })):
                 PLANNER.main()
             results = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
             self.assertEqual(results["run_analysis"], "true")

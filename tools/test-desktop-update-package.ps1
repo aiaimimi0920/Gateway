@@ -32,21 +32,38 @@ function Fixture([string]$name, [string]$kind = 'release', [bool]$unsafe = $fals
     [IO.File]::WriteAllText($path,($request|ConvertTo-Json),$utf8)
     return $path
 }
-function Run-Case([string]$request, [bool]$success) {
+function Run-Case([string]$request, [string]$expectedError) {
     $directory = Split-Path -Parent $request
-    $process = Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$script+'"'),'-RequestPath',('"'+$request+'"')) `
-        -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $directory 'stdout.log') -RedirectStandardError (Join-Path $directory 'stderr.log')
+    $success = !$expectedError
+    $stderrPath = Join-Path $directory 'stderr.log'
+    $windowsPowerShell = Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0'
+    $previousModulePath = $env:PSModulePath
+    try {
+        # A PowerShell 7 parent can supply a path that omits Windows PowerShell's own modules.
+        $env:PSModulePath = Join-Path $windowsPowerShell 'Modules'
+        $process = Start-Process -FilePath (Join-Path $windowsPowerShell 'powershell.exe') `
+            -ArgumentList @('-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',('"'+$script+'"'),'-RequestPath',('"'+$request+'"')) `
+            -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput (Join-Path $directory 'stdout.log') -RedirectStandardError $stderrPath
+    } finally {
+        $env:PSModulePath = $previousModulePath
+    }
     if (($process.ExitCode -eq 0) -ne $success) { throw "Unexpected verifier outcome: $directory" }
     if ((Test-Path -LiteralPath (Join-Path $directory 'prepared')) -ne $success) { throw 'Verification marker is incorrect' }
+    if (!$success -and !(Get-Content -LiteralPath $stderrPath -Raw).Contains($expectedError)) {
+        throw "Expected verifier diagnostic '$expectedError': $directory"
+    }
 }
-Run-Case (Fixture 'valid') $true
-Run-Case (Fixture 'devtest' 'devtest') $false
-Run-Case (Fixture 'traversal' 'release' $true) $false
-Run-Case (Fixture 'file-hash' 'release' $false $true) $false
+Run-Case (Fixture 'valid') ''
+Run-Case (Fixture 'devtest' 'devtest') 'Not a compatible official desktop release'
+$traversal = Fixture 'traversal' 'release' $true
+Run-Case $traversal 'Unsafe update path'
+$traversalDirectory = Split-Path -Parent $traversal
+if ((Test-Path -LiteralPath (Join-Path $traversalDirectory 'escaped.txt')) -or
+    (Test-Path -LiteralPath (Join-Path $traversalDirectory 'package'))) { throw 'Unsafe archive wrote before rejection' }
+Run-Case (Fixture 'file-hash' 'release' $false $true) 'Package file checksum mismatch'
 $wrong = Fixture 'archive-hash'
 $request = Get-Content -LiteralPath $wrong -Raw | ConvertFrom-Json
 $request.sha256 = '0' * 64
 [IO.File]::WriteAllText($wrong,($request|ConvertTo-Json),$utf8)
-Run-Case $wrong $false
-if (Test-Path -LiteralPath (Join-Path $root 'escaped.txt')) { throw 'Archive escaped its directory' }
+Run-Case $wrong 'Release checksum mismatch'
 Write-Output "5 update package cases passed. Synthetic fixtures retained at $root. No application was installed or started."

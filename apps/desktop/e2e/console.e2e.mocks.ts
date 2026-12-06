@@ -11,7 +11,8 @@ export type MockConsoleState = {
   bootstrapRequired: boolean;
   routeConfig: ConsoleRouteConfigResponse;
   revisions: ConsoleRouteRevisionListResponse;
-  lastCommitRequest: ConsoleRouteConfigCommitRequest | null;
+  commitRequests: ConsoleRouteConfigCommitRequest[];
+  readonly lastCommitRequest: ConsoleRouteConfigCommitRequest | undefined;
   bootstrappedTokens: string[];
   verifiedTokens: string[];
 };
@@ -127,7 +128,8 @@ function createMockConsoleState(bootstrapRequired = false): MockConsoleState {
     bootstrapRequired,
     routeConfig: createRouteConfigResponse(),
     revisions: createRevisionListResponse(),
-    lastCommitRequest: null,
+    commitRequests: [],
+    get lastCommitRequest() { return this.commitRequests.at(-1); },
     bootstrappedTokens: [],
     verifiedTokens: [],
   };
@@ -224,7 +226,7 @@ export async function installConsoleApiMocks(page: Page, bootstrapRequired = fal
 
     if (path.endsWith("/route-config") && request.method() === "PUT") {
       const body = request.postDataJSON() as ConsoleRouteConfigCommitRequest;
-      state.lastCommitRequest = body;
+      state.commitRequests.push(body);
       state.routeConfig = {
         routeConfig: {
           ...state.routeConfig.routeConfig,

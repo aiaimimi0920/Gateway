@@ -3,7 +3,6 @@ import { NeuroProvider } from "@neuro/ui";
 import { expect, it, vi } from "vitest";
 import { EntitlementGroupScopeBoard } from "./EntitlementGroupScopeBoard";
 import { ModelPoolChainBoard } from "./ModelPoolChainBoard";
-import { ModelPoolServingAccountsPanel } from "./ModelPoolServingAccountsPanel";
 
 const t = (_zh: string, en: string) => en;
 
@@ -26,12 +25,4 @@ it("uses a compact empty chain without inventing a provider or triggering an act
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   expect(change).not.toHaveBeenCalled();
   expect(move).not.toHaveBeenCalled();
-});
-
-it.each([false, true])("preserves the serving-account scope explanation (narrowed: %s)", (narrowed) => {
-  render(<ModelPoolServingAccountsPanel t={t} model="model" accountPanelId="empty" selectedLinks={[]}
-    scopedAccountIds={[]} chainNarrowed={narrowed} editorLocked={false} />);
-  const empty = screen.getByText(narrowed ? "No accounts fall inside the selected provider scope." : "No account serves this model yet.");
-  expect(empty.closest(".n-empty")).toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "model serving accounts" })).toContainElement(empty);
 });

@@ -16,6 +16,7 @@ describe("management rotation through the real API client", () => {
     let acceptedToken = "synthetic-old";
     let rotations = 0;
     const candidates: string[] = [];
+    const confirmations: Array<{ header: string | null; body: unknown }> = [];
     const root = `${location.origin}/v1/internal/gateway/console`;
     server.use(
       http.get(`${root}/bootstrap/status`, () => HttpResponse.json({
@@ -27,6 +28,18 @@ describe("management rotation through the real API client", () => {
         expect(request.url).not.toContain(token);
         return token === acceptedToken ? HttpResponse.json(authenticatedSession)
           : HttpResponse.json({ error: { message: "Rejected" } }, { status: 401 });
+      }),
+      http.post(`${root}/session/confirm-secret-access`, async ({ request }) => {
+        const header = request.headers.get("x-management-token");
+        const body = await request.json();
+        confirmations.push({ header, body });
+        if (header !== acceptedToken) {
+          return HttpResponse.json({ error: { message: "Rejected" } }, { status: 401 });
+        }
+        return HttpResponse.json({
+          grant: `grant-for-${header}`,
+          expiresAt: new Date(Date.now() + 300_000).toISOString(),
+        });
       }),
       http.post(`${root}/session/rotate`, async ({ request }) => {
         rotations += 1;
@@ -42,7 +55,7 @@ describe("management rotation through the real API client", () => {
         <ManagementSessionProvider>{children}</ManagementSessionProvider>
       </HostProvider>,
     });
-    await waitFor(() => expect(result.current.phase).toBe("authenticated"));
+    await waitFor(() => expect(result.current.secretGrant?.grant).toBe("grant-for-synthetic-old"));
     let failure: unknown;
     await act(async () => { await result.current.rotate("synthetic-new").catch(error => { failure = error; }); });
     expect(rotations).toBe(1);
@@ -50,6 +63,11 @@ describe("management rotation through the real API client", () => {
     expect(result.current.phase).toBe("authenticated");
     expect(result.current.managementToken).toBe(acceptedToken);
     expect(readManagementSessionToken()).toBe(acceptedToken);
+    await waitFor(() => expect(result.current.secretGrant?.grant).toBe(`grant-for-${acceptedToken}`));
+    expect(confirmations).toEqual([
+      { header: "synthetic-old", body: { token: "synthetic-old" } },
+      ...(committed ? [{ header: "synthetic-new", body: { token: "synthetic-new" } }] : []),
+    ]);
     expect(Boolean(failure)).toBe(!committed);
     expect(localStorage.length).toBe(0);
   });

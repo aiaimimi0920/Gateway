@@ -99,18 +99,38 @@ fn roundtrip_content_part_image_url() {
     let json = serde_json::to_string(&part).unwrap();
     assert!(json.contains(r#""type":"image_url""#));
     let decoded: ContentPart = serde_json::from_str(&json).unwrap();
-    assert_eq!(decoded.as_text(), None);
+    let ContentPart::ImageUrl { image_url, detail } = decoded else {
+        panic!("round-tripped content must remain an image URL");
+    };
+    assert_eq!(image_url, "https://example.com/img.png");
+    assert_eq!(detail.as_deref(), Some("high"));
 }
 
 #[test]
-fn roundtrip_full_request() {
+fn roundtrip_chat_request_preserves_message_roles_and_text() {
     let req = make_request(vec![
         text_msg(MessageRole::System, "You are a helpful assistant."),
         text_msg(MessageRole::User, "Hello!"),
     ]);
     let json = serde_json::to_string(&req).unwrap();
     let decoded: CanonicalRelayRequest = serde_json::from_str(&json).unwrap();
-    assert_eq!(decoded.messages.len(), 2);
+    let messages: Vec<_> = decoded
+        .messages
+        .iter()
+        .map(|message| (message.role, message.text_content()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (
+                MessageRole::System,
+                "You are a helpful assistant.".to_string()
+            ),
+            (MessageRole::User, "Hello!".to_string())
+        ]
+    );
+    assert_eq!(decoded.protocol_family, ProtocolFamily::OpenAi);
+    assert_eq!(decoded.endpoint_kind, EndpointKind::ChatCompletions);
     assert_eq!(decoded.requested_model.as_deref(), Some("gpt-4o"));
     assert!(!decoded.stream);
 }
@@ -180,19 +200,21 @@ fn messages_text_skips_non_text_parts() {
 }
 
 #[test]
-fn messages_text_empty_when_no_messages_or_whitespace_only() {
+fn messages_byte_count_ignores_whitespace_only_without_removing_it_from_text() {
     let req = make_request(vec![]);
     assert_eq!(req.messages_text(), "");
     assert_eq!(req.messages_non_whitespace_byte_len(), 0);
     let ws = make_request(vec![text_msg(MessageRole::User, "  \n\t ")]);
+    assert_eq!(ws.messages_text(), "  \n\t ");
     assert_eq!(ws.messages_non_whitespace_byte_len(), 0);
 }
 
 #[test]
 fn system_message_finds_first_system() {
     let req = make_request(vec![
-        text_msg(MessageRole::System, "Be concise."),
         text_msg(MessageRole::User, "Hello?"),
+        text_msg(MessageRole::System, "Be concise."),
+        text_msg(MessageRole::System, "Use another style."),
     ]);
     assert_eq!(req.system_message(), Some("Be concise."));
 }
@@ -318,7 +340,7 @@ fn as_text_returns_none_for_other_variants() {
 }
 
 #[test]
-fn raw_audio_upload_zero_copy_scope_and_legacy_fallback_contract() {
+fn raw_audio_upload_preserves_original_bytes_and_rebuilds_only_for_new_model() {
     use crate::protocol::canonical::audio::{
         lookup_prepared_raw_body, register_raw_audio_upload, RAW_AUDIO_UPLOAD_ID_KEY,
     };
@@ -364,6 +386,7 @@ fn raw_audio_upload_zero_copy_scope_and_legacy_fallback_contract() {
     let (ct, decoded_bytes) = decode_raw_request_body(&passthrough_desc).unwrap();
     assert_eq!(ct, "multipart/form-data; boundary=orig");
     assert_eq!(decoded_bytes, raw_multipart);
+    assert_eq!(decoded_bytes.as_ptr(), raw_multipart.as_ptr());
 
     let rebuilt_desc = build_audio_transcription_request_body(&req, "whisper-large-v3").unwrap();
     assert!(rebuilt_desc.get("__gateway_raw_body_base64").is_none());

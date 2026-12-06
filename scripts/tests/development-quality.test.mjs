@@ -85,14 +85,20 @@ test("line audit requires a complete report agreeing with an independent source 
 });
 
 test("advisory scanners upload evidence before evaluating strict release findings", () => {
-  for (const file of ["security.yml", "osv-scan.yml"]) {
+  const assertBeforeEnforcement = (job, upload) => {
+    const uploadIndex = job.indexOf(upload);
+    const enforceIndex = job.indexOf("- name: Enforce findings for release callers");
+    assert.ok(uploadIndex >= 0 && enforceIndex > uploadIndex, `missing or misplaced ${upload}`);
+  };
+  for (const [file, jobName] of [["security.yml", "secrets"], ["osv-scan.yml", "osv-scan"]]) {
     const workflow = read(`.github/workflows/${file}`);
-    assert.ok(workflow.indexOf("uses: actions/upload-artifact@") < workflow.indexOf("name: Enforce findings"));
+    const job = workflow.split(`\n  ${jobName}:\n`)[1]?.split(/\n  \S/)[0] ?? "";
+    assertBeforeEnforcement(job, "uses: actions/upload-artifact@");
+    if (jobName === "osv-scan") assertBeforeEnforcement(job, "uses: github/codeql-action/upload-sarif@");
     assert.match(workflow, /enforce_findings:[\s\S]*type: boolean\n        default: true/);
     assert.doesNotMatch(workflow, /continue-on-error/);
   }
   const osv = read(".github/workflows/osv-scan.yml");
-  assert.ok(osv.indexOf("uses: github/codeql-action/upload-sarif@") < osv.indexOf("name: Enforce findings"));
   assert.match(osv, /wait-for-processing: true/);
   assert.match(osv, /test -n "\$CODEQL_ACTION_ANALYSIS_KEY"/);
   for (const match of osv.matchAll(/uses: (\S+)/g)) assert.match(match[1], /@[a-f0-9]{40}$/);

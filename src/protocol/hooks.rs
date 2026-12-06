@@ -208,8 +208,10 @@ mod tests {
     #[test]
     fn mistral_hook_noop_when_no_messages() {
         let hook = MistralToolIdHook;
-        let mut body = json!({"model": "mistral-7b"});
-        hook.after_pack(&ctx("mistral"), &mut body); // should not panic
+        let original = json!({"model": "mistral-7b"});
+        let mut body = original.clone();
+        hook.after_pack(&ctx("mistral"), &mut body);
+        assert_eq!(body, original);
     }
 
     // ── HeaderInjectionHook ───────────────────────────────────────────────

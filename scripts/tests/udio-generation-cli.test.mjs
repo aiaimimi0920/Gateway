@@ -16,10 +16,19 @@ test("Udio CLI waits for the entire original track set and restores order", () =
   const r = run("partial"); assert.equal(r.value.ok, true); assert.equal(r.polls, 2);
   assert.deepEqual(r.value.result.songs.map(s => s.id), ["A", "B"]);
 });
-for (const mode of ["bad-ids", "bad-song", "failed", "foreign"]) {
+for (const [mode, code, polls] of [
+  ["bad-ids", "udio_browser_song_identity", 0],
+  ["bad-song", "udio_browser_song_identity", 0],
+  ["failed", "udio_browser_generation_failed", 1],
+  ["foreign", "udio_browser_song_identity", 1],
+]) {
   test(`Udio CLI rejects ${mode} instead of completing unrelated or malformed songs`, () => {
-    const r = run(mode, mode !== "bad-ids" && mode !== "bad-song"); assert.equal(r.value.ok, false);
+    const r = run(mode);
+    assert.equal(r.value.ok, false);
+    assert.equal(r.value.error.status, 502);
+    assert.equal(r.value.error.code, code);
     assert.equal(r.submits, 1);
+    assert.equal(r.polls, polls);
   });
 }
 for (const mode of ["disjoint", "timeout"]) {

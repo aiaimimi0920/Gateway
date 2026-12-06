@@ -75,7 +75,7 @@ fn build_success_emits_tool_only_content_and_tool_stop_reason() {
 }
 
 #[test]
-fn build_success_preserves_invalid_arguments_and_finish_mapping() {
+fn build_success_defaults_invalid_arguments_to_empty_object_and_maps_finish_reason() {
     let invalid = build_messages_success(
         "msg_invalid",
         "claude-contract",
@@ -122,6 +122,17 @@ fn builders_preserve_usage_cache_fields_and_delta_wire() {
             "type": "content_block_delta",
             "index": 0,
             "delta": {"type": "text_delta", "text": "delta"}
+        })
+    );
+}
+
+#[test]
+fn build_stop_omits_usage_when_not_recorded() {
+    assert_eq!(
+        build_messages_stop(None),
+        json!({
+            "type": "message_delta",
+            "delta": {"stop_reason": "end_turn", "stop_sequence": null}
         })
     );
 }

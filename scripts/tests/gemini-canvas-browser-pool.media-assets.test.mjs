@@ -65,10 +65,14 @@ test("asset invoke audio applies explicit finite score and filters non-audio tar
   ] }), { url: "https://fixture.invalid/winner", mimeType: "audio/ogg", durationSeconds: null });
 });
 
-test("asset invoke audio uses shared scorer for unscored network candidates", () => {
-  assert.equal(app.selectAudioAssetFromInvokeContract({ target: audio, targetCandidates: [
-    { url: "https://fixture.invalid/network.wav", source: "network_download", score: Infinity },
-  ] }).url, "https://fixture.invalid/network.wav");
+test("asset invoke audio falls back to a finite shared score when a network score is missing or non-finite", () => {
+  const network = { url: "https://fixture.invalid/network.wav", source: "network_download" };
+  const winner = { url: "https://fixture.invalid/winner.wav", score: 9999 };
+  for (const score of [undefined, Infinity]) {
+    const candidate = { ...network, score };
+    assert.equal(app.selectAudioAssetFromInvokeContract({ target: audio, targetCandidates: [candidate] }).url, network.url);
+    assert.equal(app.selectAudioAssetFromInvokeContract({ target: audio, targetCandidates: [candidate, winner] }).url, winner.url);
+  }
 });
 
 test("asset invoke audio preserves direct target on equal score", () => {

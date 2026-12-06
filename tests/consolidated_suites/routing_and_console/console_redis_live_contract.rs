@@ -25,21 +25,23 @@ aliases:
 }
 
 #[tokio::test]
+#[ignore = "requires the disposable Redis fixture started by test_gateway_console_redis_e2e.py"]
 async fn real_redis_runtime_commit_and_replica_reconcile() {
-    let Ok(redis_url) = std::env::var("GATEWAY_CONSOLE_REDIS_TEST_URL") else {
-        return;
-    };
+    let redis_url =
+        std::env::var("GATEWAY_CONSOLE_REDIS_TEST_URL").expect("missing disposable Redis URL");
     let namespace = std::env::var("GATEWAY_CONSOLE_REDIS_TEST_NAMESPACE")
-        .unwrap_or_else(|_| format!("console_live_{}", uuid::Uuid::new_v4().simple()));
-    let pool = deadpool_redis::Config::from_url(redis_url.clone())
+        .expect("missing disposable Redis namespace");
+    let port = redis_url
+        .strip_prefix("redis://127.0.0.1:")
+        .and_then(|server| server.strip_suffix("/0"))
+        .and_then(|port| port.parse::<u16>().ok());
+    assert!(port.is_some_and(|port| port != 0 && port != 6379));
+    let nonce = namespace.strip_prefix("console_e2e_").unwrap_or_default();
+    assert!(nonce.len() == 12 && nonce.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    // Each run owns a fresh namespace; never flush a whole Redis database.
+    let pool = deadpool_redis::Config::from_url(redis_url)
         .create_pool(Some(deadpool_redis::Runtime::Tokio1))
         .unwrap();
-    let mut connection = pool.get().await.unwrap();
-    let _: () = redis::cmd("FLUSHDB")
-        .query_async(&mut connection)
-        .await
-        .unwrap();
-    drop(connection);
 
     let old = document("old-provider", "old-model");
     let new = document("new-provider", "new-model");

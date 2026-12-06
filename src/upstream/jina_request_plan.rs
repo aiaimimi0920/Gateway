@@ -147,24 +147,36 @@ mod tests {
     }
 
     #[test]
-    fn reader_rejects_invalid_or_multiple_targets_before_any_send() {
-        for body in [
-            json!({"urls":["https://example.com/","https://example.org/"]}),
-            json!({"url":"file:///private"}),
-            json!({"url":"https://user:password@example.com/"}),
-            json!({"url":"javascript:alert(1)"}),
-            json!({"url":"https://example.com/","urls":["https://example.com/"]}),
+    fn reader_validates_target_before_checking_the_line_gate() {
+        let one_target = "Jina Reader requires exactly one url or a single-item urls array.";
+        let public_url = "Jina Reader requires an HTTP(S) URL without embedded credentials.";
+        for (body, expected) in [
+            (
+                json!({"urls":["https://example.com/","https://example.org/"]}),
+                one_target,
+            ),
+            (json!({"url":"file:///private"}), public_url),
+            (
+                json!({"url":"https://user:password@example.com/"}),
+                public_url,
+            ),
+            (json!({"url":"javascript:alert(1)"}), public_url),
+            (
+                json!({"url":"https://example.com/","urls":["https://example.com/"]}),
+                one_target,
+            ),
         ] {
             let request = search_api::normalize_fetch(body).unwrap();
-            assert!(build_request_plan(&payload("https://s.jina.ai"), &request).is_err());
+            let error = build_request_plan(&payload("https://s.jina.ai"), &request)
+                .err()
+                .expect("invalid Jina target must not produce a request plan");
+            assert_eq!(error.message, expected);
         }
     }
 
+    #[cfg(feature = "line-jina-reader-official-vendor-api")]
     #[test]
     fn custom_origins_are_not_rewritten_to_a_different_host() {
-        if !Line::JinaReaderOfficialVendorApi.compiled_in() {
-            return;
-        }
         let request = search_api::normalize_fetch(json!({"url":"https://example.com/"})).unwrap();
         for base in [
             "http://127.0.0.1:12345",

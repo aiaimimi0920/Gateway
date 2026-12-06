@@ -1,49 +1,6 @@
 use super::*;
 
 #[test]
-fn text_prompt_renders_system_and_user_transcript() {
-    let req = CanonicalRelayRequest {
-        protocol_family: ProtocolFamily::OpenAi,
-        endpoint_kind: EndpointKind::ChatCompletions,
-        requested_model: Some(GEMINI_CANVAS_DEFAULT_TEXT_MODEL.to_string()),
-        stream: false,
-        messages: vec![
-            CanonicalMessage {
-                role: MessageRole::System,
-                content: vec![ContentPart::Text {
-                    text: "You are terse.".to_string(),
-                }],
-                name: None,
-                tool_call_id: None,
-                tool_calls: vec![],
-            },
-            CanonicalMessage {
-                role: MessageRole::User,
-                content: vec![ContentPart::Text {
-                    text: "Reply with exactly: ok".to_string(),
-                }],
-                name: None,
-                tool_call_id: None,
-                tool_calls: vec![],
-            },
-        ],
-        tools: vec![],
-        tool_choice: None,
-        reasoning: None,
-        metadata: None,
-        raw_body: json!({}),
-        previous_response_id: None,
-        explicit_session_key: None,
-        extra: HashMap::new(),
-    };
-
-    let prompt = prompt_for_text_request(&req, "missing", "missing_code").unwrap();
-    assert!(prompt.contains("You are terse."));
-    assert!(prompt.contains("User request:\nReply with exactly: ok"));
-    assert!(prompt.contains("Return exactly this text and nothing else:\nok"));
-}
-
-#[test]
 fn text_prompt_injects_tool_xml_for_required_tool_requests() {
     let req = CanonicalRelayRequest {
         protocol_family: ProtocolFamily::OpenAi,

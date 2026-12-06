@@ -7,8 +7,8 @@ import { buildCredentialSecretPatches, type CredentialSecretEdit } from "./crede
 import { routeDocument } from "./credentialDocumentTestFixtures";
 import { bedrockEndpoint, type BedrockMaterial } from "./bedrockMaterial";
 
-it("runs the ordinary editor and secret patch chain for all modes, including a later metadata-only edit", () => {
-  const fixtures = ["bedrock_bearer", "aws_sigv4", "aws_sigv4_temporary"].map((mode) => {
+it("preserves the exact mode-specific Bedrock patches through a metadata-only edit", () => {
+  const fixtures = (["bedrock_bearer", "aws_sigv4", "aws_sigv4_temporary"] as const).map((mode) => {
     const active = routeDocument([{ id: "renamed", preset: "bedrock-converse", base_url: bedrockEndpoint("us-east-1", false), explicit_credentials_only: true, credentials: [] }]);
     const setError = vi.fn();
     const { result, unmount } = renderHook(() => {
@@ -20,18 +20,34 @@ it("runs the ordinary editor and secret patch chain for all modes, including a l
     });
     const common = { providerId: "renamed", credentialId: "a", accountName: "", enabled: true, baseUrl: "", supportedModelsText: "fixture-model",
       fetchedModelsText: "", manualModelsText: "fixture-model", apiKeyValue: "" };
-    const material: BedrockMaterial = { authMode: mode as BedrockMaterial["authMode"], region: "us-west-2", fips: false,
+    const material: BedrockMaterial = { authMode: mode, region: "us-west-2", fips: false,
       apiKey: mode === "bedrock_bearer" ? "synthetic-new-bearer" : "", accessKeyId: mode !== "bedrock_bearer" ? "synthetic-new-access" : "",
       secretAccessKey: mode !== "bedrock_bearer" ? "synthetic-new-secret" : "", sessionToken: mode === "aws_sigv4_temporary" ? "synthetic-new-sts" : "" };
     act(() => result.current.editor.applyCredentialDialogValue({ ...common, apiKeyOperation: "replace", bedrockMaterial: material }));
     expect(setError).toHaveBeenLastCalledWith(null);
     act(() => result.current.setMode("edit"));
     act(() => result.current.editor.applyCredentialDialogValue({ ...common, baseUrl: bedrockEndpoint("us-west-2", false), accountName: "Metadata edit", apiKeyOperation: "keep" }));
-    expect(result.current.edits.some((e) => e.operation === "replace")).toBe(true);
+    expect(setError).toHaveBeenLastCalledWith(null);
+    expect(result.current.document.providers[0]).toMatchObject({
+      credentials: [{ id: "a", account_name: "Metadata edit", auth_mode: mode, base_url: bedrockEndpoint("us-west-2", false) }],
+    });
     expect(JSON.stringify(result.current.document)).not.toContain("synthetic-");
     expect(JSON.stringify(result.current.document)).not.toContain("discovery_job");
     expect(result.current.document.model_routes).toContainEqual(expect.objectContaining({ pattern: "fixture-model", provider_ids: ["renamed"], enabled: true }));
     const secretPatches = buildCredentialSecretPatches({ activeDocument: active, draftDocument: result.current.document, activeSecrets: [], credentialSecretEdits: result.current.edits });
+    const fields = [
+      ["api_key", material.apiKey],
+      ["extra_body/awsAccessKeyId", material.accessKeyId],
+      ["extra_body/awsSecretAccessKey", material.secretAccessKey],
+      ["extra_body/awsSessionToken", material.sessionToken],
+      ["auth_token", ""], ["headers/Authorization", ""], ["headers/Cookie", ""], ["refresh_token", ""],
+    ] as const;
+    const expected = fields.map(([field, value]) => {
+      const path = `/providers/0/credentials/0/${field}`;
+      return value ? { path, operation: "replace", value } : { path, operation: "clear" };
+    });
+    expect(secretPatches, mode).toHaveLength(expected.length);
+    expect(secretPatches, mode).toEqual(expect.arrayContaining(expected));
     const fixture = { mode, active, document: result.current.document, secretPatches };
     unmount();
     return fixture;

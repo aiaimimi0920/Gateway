@@ -73,10 +73,20 @@ it("locks an account-card entry and cannot select another account or scope", asy
 
 it("selects one account from a pool entry and never sends calls merely by switching", async () => {
   const user = userEvent.setup(); const p = props(); render(<CredentialTestDialog {...p} />);
+  const account = { kind: "account", providerId: "p", id: "one" } as const;
   await user.selectOptions(screen.getByRole("combobox", { name: "策略配置对象" }), "account");
-  await user.selectOptions(screen.getByRole("combobox", { name: "选择账户" }), testScopeKey({ kind: "account", providerId: "p", id: "one" }));
+  const selectAccount = screen.getByRole("combobox", { name: "选择账户" });
+  await user.selectOptions(selectAccount, testScopeKey(account));
+  expect(selectAccount).toHaveValue(testScopeKey(account));
   expect(screen.queryByText(/^测试账户/)).not.toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "Two" })).not.toBeInTheDocument();
   expect(screen.queryByText(/仅代表|不会发起模型|关闭不撤回|最多准入|自动保存成功后/)).not.toBeInTheDocument();
+  expect(p.onSave).not.toHaveBeenCalled();
+  expect(p.onProbe).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("checkbox", { name: "继承" }));
+  expect(p.onSave).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(p.onSave).toHaveBeenCalledTimes(1);
+  expect(p.onSave).toHaveBeenCalledWith(account, expect.anything());
   expect(p.onProbe).not.toHaveBeenCalled();
 });
