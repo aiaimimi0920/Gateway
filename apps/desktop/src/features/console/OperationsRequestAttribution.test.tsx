@@ -155,8 +155,9 @@ it("keeps the request table fluid at default desktop widths so no horizontal scr
   );
   expect(css).not.toMatch(/\.nt-operations-table--requests[^{]*th\s*\{[^}]*background:\s*transparent/);
   expect(css).toMatch(
-    /\.nt-operations \.nt-operations-table--requests thead th\s*\{[^}]*background:\s*var\(--n-panel\);/,
+    /\.nt-operations \.nt-operations-table--requests thead th\s*\{[^}]*background:\s*var\(--u-head\);/,
   );
+  expect(css).not.toContain("--operations-table-width: 800px");
 });
 
 it("paginates request tables at 25 rows per page, supports direct page jump, and resets when filtered rows change", async () => {
@@ -231,7 +232,7 @@ it("places loaded-record summary and pagination on the same row and fetches unlo
   expect(summary.closest(".nt-operations-ledger-bar")).toBe(
     pager.closest(".nt-operations-ledger-bar"),
   );
-  expect(pager).toHaveTextContent("25 / page");
+  expect(pager).not.toHaveTextContent("25 / page");
 
   await user.click(within(pager).getByRole("button", { name: "Next page" }));
   await waitFor(() =>
@@ -375,8 +376,23 @@ it("displays HH:mm:ss time inline with full date on hover, flags mismatched mode
     ),
   );
   const modelTip = screen.getByRole("tooltip");
+  expect(modelTip).toHaveTextContent("Mismatch");
   expect(modelTip).toHaveTextContent("gpt-6.2-astra");
   expect(modelTip).toHaveTextContent("gpt-6.2-sol");
+  await user.keyboard("{Escape}");
+
+  // Completed status cell and top KPI strip cells also expose V2 diagnostic hover micro-cards.
+  const completedStatus = screen.getAllByText("✓ Completed")[0];
+  await user.hover(completedStatus);
+  await waitFor(() =>
+    expect(screen.getByRole("tooltip")).toHaveTextContent("HTTP 200"),
+  );
+  await user.keyboard("{Escape}");
+
+  await user.hover(screen.getByText("1 model mismatch"));
+  await waitFor(() =>
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Request breakdown"),
+  );
   await user.keyboard("{Escape}");
 
   // Cache, Speed (988 / 20s = 49.4 t/s), and Cost ($0.0142) render accurately.

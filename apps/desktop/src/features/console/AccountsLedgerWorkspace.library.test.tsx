@@ -80,13 +80,54 @@ describe("AccountsLedgerWorkspace account library", () => {
     await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(within(screen.getByRole("table", { name: "凭据池列表" })).getByText("free@example.com")).toBeInTheDocument();
     expect(within(screen.getByRole("table", { name: "凭据池列表" })).getByText("plus@example.com")).toBeInTheDocument();
+    const freeRow = document.querySelector('[data-account-row="free-1"]') as HTMLElement;
+    expect(freeRow.querySelectorAll(".nt-cp-pill")).toHaveLength(2);
     await user.click(screen.getByRole("button", { name: "plus@example.com" }));
     await user.click(screen.getByRole("tab", { name: "账号配置" }));
     expect(screen.getByRole("combobox", { name: "调整 plus@example.com 分组池" })).toHaveTextContent("青铜级别服务");
     expect(screen.queryByRole("combobox", { name: "调整 free@example.com 分组池" })).not.toBeInTheDocument();
   });
 
-  it("shows all accounts under expanded provider and filters via search", async () => {
+  it("deduplicates default library/group pills and aligns child status columns across varying text lengths", async () => {
+    const user = userEvent.setup();
+    renderWorkspace(
+      workspaceProps({
+        pilotSections: [
+          pilotSection({
+            directAccounts: [
+              pilotAccount({
+                accountId: "acc-short",
+                displayName: "百倍 API 1",
+                enabled: false,
+                libraryName: "default",
+                logicalLabels: ["default"],
+              }),
+              pilotAccount({
+                accountId: "acc-long",
+                displayName: "百倍 API 3 备用长名称账号",
+                enabled: true,
+                statusLabel: "待观测",
+                libraryName: "default",
+                logicalLabels: ["default"],
+              }),
+            ],
+          }),
+        ],
+      }),
+    );
+
+    await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
+    const shortRow = document.querySelector('[data-account-row="acc-short"]') as HTMLElement;
+    const longRow = document.querySelector('[data-account-row="acc-long"]') as HTMLElement;
+    expect(within(shortRow).getAllByText("default")).toHaveLength(1);
+    expect(within(longRow).getAllByText("default")).toHaveLength(1);
+    expect(shortRow.querySelector(".nt-cp-status-main--child")).not.toBeNull();
+    expect(longRow.querySelector(".nt-cp-status-main--child")).not.toBeNull();
+    expect(within(shortRow).getByText("停用")).toBeInTheDocument();
+    expect(within(longRow).getByText("待观测")).toBeInTheDocument();
+  });
+
+  it("paginates >10 accounts per expanded provider and filters via search", async () => {
     const user = userEvent.setup();
     const accounts = Array.from({ length: 21 }, (_, index) =>
       pilotAccount({
@@ -97,6 +138,9 @@ describe("AccountsLedgerWorkspace account library", () => {
     );
     renderWorkspace(workspaceProps({ pilotSections: [pilotSection({ directAccounts: accounts })] }));
     await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
+    expect(screen.getByRole("button", { name: "account-10@example.com" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "account-21@example.com" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "3" }));
     expect(screen.getByRole("button", { name: "account-21@example.com" })).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "搜索凭据" }), "account-1@");
     expect(screen.getByRole("button", { name: "account-1@example.com" })).toBeInTheDocument();
@@ -243,7 +287,7 @@ describe("AccountsLedgerWorkspace account library", () => {
     await user.click(screen.getByRole("button", { name: "关闭" }));
 
     await user.click(within(childRow).getByRole("button", { name: "删除账号 Account 1" }));
-    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    await user.click(screen.getByRole("button", { name: "删除" }));
     expect(onRemove).toHaveBeenCalledWith("managed-provider", "acct-1", "Account 1");
   });
 

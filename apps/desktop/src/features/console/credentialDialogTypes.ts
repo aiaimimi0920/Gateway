@@ -10,6 +10,7 @@ import type { SessionProduct } from "./providerSessionProducts";
 import type { WebBrowserCapture } from "./ChatgptWebBrowserImport";
 import type { QwenEndpointDraft } from "./qwenEndpoint";
 import type { FreebuffBusinessTarget } from "./freebuffBusiness";
+import type { AccountCardGroupOption } from "./accountCardTypes";
 import type { DimModelCatalog } from "./dimModelCatalog";
 import type { LobsterAiModelCatalog } from "./lobsteraiModelCatalog";
 
@@ -34,6 +35,7 @@ export type CredentialDialogValue = {
   providerId: string;
   credentialId: string;
   accountName: string;
+  routingGroupId?: string;
   maxConcurrentRequestsText?: string;
   enabled: boolean;
   baseUrl: string;
@@ -60,6 +62,9 @@ export type CredentialDialogProps = {
     displayName?: string;
   } | null;
   renderBillingRow?: (providerId: string, credentialId: string, disabled: boolean) => ReactNode;
+  routingGroupOptions?: readonly AccountCardGroupOption[];
+  routingGroupId?: string;
+  onRoutingGroupChange?: (groupId: string) => void;
   lumaInferenceProvider?: (providerId: string) => Record<string, unknown> | undefined;
   modelPolicy?: (providerId: string) => import("./providerModelId").ModelIdPolicy | undefined;
   sapProvider?: (providerId: string) => Record<string, unknown> | undefined;

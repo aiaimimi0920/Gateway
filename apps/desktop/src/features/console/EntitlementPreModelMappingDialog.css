@@ -1,51 +1,6 @@
-/* Minimal secondary modal and Portal dropdown styles for Entitlement Pre-Model Mapping. */
-.nt-ep-premap-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
-  border: 1px solid var(--n-line);
-  border-radius: 6px;
-  background: var(--n-panel);
-  color: var(--n-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.nt-ep-premap-trigger:hover:not(:disabled) {
-  background: var(--n-surface);
-  border-color: var(--n-signal-line);
-}
-
-.nt-ep-premap-trigger:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.nt-ep-premap-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  flex-shrink: 0;
-  background: color-mix(in srgb, var(--n-muted) 50%, transparent);
-}
-
-.nt-ep-premap-dot[data-active="true"] {
-  background: var(--n-success);
-}
-
-.nt-ep-premap-count {
-  font-family: var(--nt-font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--n-muted);
-}
-
+/* Minimal secondary 460px modal and Portal dropdown styles for Entitlement Pre-Model Mapping. */
 .n-dialog.nt-ep-premap-dialog {
-  width: min(560px, 94vw);
+  width: min(460px, calc(100vw - 32px));
   overflow: visible;
 }
 
@@ -180,44 +135,4 @@
 .nt-ep-premap-error {
   color: var(--n-danger);
   font-size: 12px;
-}
-
-.nt-ep-premap-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.nt-ep-premap-footer-left,
-.nt-ep-premap-footer-right {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.nt-ep-premap-enable-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1px solid var(--n-line);
-  border-radius: 6px;
-  background: var(--n-bg);
-  color: var(--n-text);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.nt-ep-premap-enable-btn:hover:not(:disabled) {
-  background: var(--n-surface);
-}
-
-.nt-ep-premap-enable-btn[data-enabled="true"] {
-  border-color: var(--n-success);
-  background: color-mix(in srgb, var(--n-success) 12%, var(--n-panel));
-  font-weight: 600;
 }

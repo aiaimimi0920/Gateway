@@ -1,4 +1,4 @@
-/* Loom-aligned NAccount workspace card and left-rail avatar badge. */
+/* V2 centered 860px Account overview workspace + left-rail avatar badge. */
 .nt-rail__account-divider {
   margin-top: 4px;
   padding-top: 6px;
@@ -49,94 +49,137 @@
 }
 
 .nt-account-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   flex: 0 0 auto;
-  align-self: flex-start;
-  width: min(100%, 920px);
+  align-self: start;
+  justify-self: center;
+  margin-inline: auto;
+  padding-top: 6px;
+  width: min(100%, 860px);
   min-width: 0;
+  font-size: 12px;
 }
 
 .nt-account-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 16px;
-  border: 1px solid var(--nt-border);
-  border-radius: 7px;
-  background: var(--nt-color-panel);
+  gap: 10px;
+  padding: 16px 18px;
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-panel);
 }
 
 .nt-account-card__row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
+  gap: 16px;
+  min-height: 42px;
   flex-wrap: wrap;
 }
 
 .nt-account-card__person {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
-  flex: 1 1 200px;
+  flex: 1 1 240px;
 }
 
 .nt-account-card__avatar-wrap {
   position: relative;
   display: inline-flex;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
 }
 
 .nt-account-card__avatar {
   display: inline-flex;
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--nt-signal) 20%, var(--nt-color-control));
-  border: 1px solid color-mix(in srgb, var(--nt-signal) 45%, var(--nt-border));
-  color: var(--nt-text);
-  font-size: 0.8rem;
-  font-weight: 600;
+  background: color-mix(in srgb, var(--n-signal) 18%, var(--n-control));
+  border: 1px solid color-mix(in srgb, var(--n-signal) 42%, var(--n-line));
+  color: var(--n-text);
+  font-size: 14px;
+  font-weight: 700;
   flex-shrink: 0;
 }
 
 .nt-account-card__avatar--placeholder {
-  width: 28px;
-  height: 28px;
-  background: var(--nt-color-control);
-  border-color: var(--nt-border);
-  color: var(--nt-text-muted);
+  background: var(--n-control);
+  border-color: var(--n-line);
+  color: var(--n-muted);
 }
 
 .nt-account-card__online-dot {
-  width: 8px;
-  height: 8px;
-  border-color: var(--nt-color-panel);
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--n-panel);
+}
+
+.nt-account-card__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
 }
 
 .nt-account-card__inline {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-width: 0;
   flex-wrap: wrap;
 }
 
 .nt-account-card__inline strong {
-  font-size: 0.84375rem;
+  font-size: 14px;
   font-weight: 600;
+  color: var(--n-text);
   overflow-wrap: anywhere;
 }
 
-.nt-account-card__email {
-  font-size: 0.75rem;
-  color: var(--nt-text-muted);
+.nt-account-card__email,
+.nt-account-card__sub {
+  font-size: 12px;
+  color: var(--n-muted);
+}
+
+.nt-account-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nt-account-badge--ok {
+  background: var(--u-soft);
+  border: 1px solid var(--u-soft-line);
+  color: var(--u-ok);
+}
+
+.nt-account-badge--pending {
+  background: var(--u-warn-soft);
+  border: 1px solid var(--u-warn-line);
+  color: var(--u-warn);
+}
+
+.nt-account-badge--muted {
+  background: var(--u-sub);
+  border: 1px solid var(--n-line);
+  color: var(--n-muted);
 }
 
 .nt-account-card__actions {
@@ -146,14 +189,126 @@
   flex-wrap: wrap;
 }
 
-.nt-account-card__actions .n-button.n-compact {
+.nt-account-card__actions .n-button.n-compact:not(.u-btn-52) {
   min-height: 28px;
   height: 28px;
-  padding: 0 10px;
-  font-size: 0.75rem;
+  padding: 0 11px;
+  font-size: 12px;
   font-weight: 500;
 }
 
-.nt-account-card__actions .n-button.n-button--quiet {
-  color: var(--nt-signal);
+.nt-account-portal-btn.n-button {
+  background: var(--u-sub);
+  border-color: var(--n-line);
+  color: var(--n-text);
+}
+
+.nt-account-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 680px) {
+  .nt-account-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.nt-account-panel {
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
+  background: var(--n-panel);
+  overflow: hidden;
+}
+
+.nt-account-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--n-line);
+  background: var(--u-head);
+  color: var(--n-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nt-account-panel__icon {
+  color: var(--u-ok);
+  flex-shrink: 0;
+}
+
+.nt-account-sync-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 7px;
+  border: 1px solid var(--n-line);
+  border-radius: 6px;
+  background: var(--n-control);
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.nt-account-sync-btn:hover:not(:disabled) {
+  color: var(--n-text);
+  border-color: var(--n-signal-line);
+}
+
+.nt-account-sync-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nt-account-kv {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--u-subtle);
+}
+
+.nt-account-kv:last-child {
+  border-bottom: 0;
+}
+
+.nt-account-kv__k {
+  color: var(--n-muted);
+  white-space: nowrap;
+}
+
+.nt-account-kv__v {
+  color: var(--n-text);
+  text-align: right;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-account-kv__v--mono {
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
+}
+
+.nt-account-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-signal);
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.nt-account-link-btn:hover {
+  text-decoration: underline;
 }

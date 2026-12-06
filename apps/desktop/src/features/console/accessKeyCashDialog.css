@@ -2,40 +2,28 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+  max-height: calc(100dvh - 40px);
   overflow: hidden;
 }
-.nt-cash-dialog--key-bills > .n-dialog-title,
-.nt-cash-dialog--key-bills > .n-dialog-description {
+.nt-cash-dialog--key-bills > .n-dialog-title {
   flex-shrink: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.neuro-root .n-dialog.nt-cash-dialog--key-bills:has(.u-modal-head-right) > .n-dialog-title {
+  display: block;
+  line-height: 40px;
+  padding-right: 268px;
 }
 .nt-key-bills-body {
+  display: grid;
+  gap: 10px;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
-.nt-key-bills-toolbar,
-.nt-key-bills-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  font-size: 0.78rem;
-  color: var(--nt-text-muted);
-}
-.nt-key-bills-toolbar {
-  margin-bottom: 12px;
-}
-.nt-key-bills-toolbar select {
-  width: auto;
-}
-.nt-key-bills-footer {
-  flex-shrink: 0;
-  padding-top: 14px;
-  margin-top: 16px;
-  border-top: 1px solid var(--nt-border);
-}
-.nt-cash-dialog--key-bills .n-table :is(th, td):nth-child(n+3) {
-  text-align: right;
+.nt-cash-dialog--key-bills .n-table :is(th, td) {
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }

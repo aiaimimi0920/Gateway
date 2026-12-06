@@ -78,11 +78,23 @@ export function AccessKeyQuotaFields({
       : []),
   ];
 
-  const presets = cash
-    ? ["5", "20", "100"]
+  const presets: [string, string][] = cash
+    ? [
+        ["$5", "5"],
+        ["$20", "20"],
+        ["$100", "100"],
+      ]
     : token
-      ? ["100000", "1000000", "10000000"]
-      : ["1000", "5000", "50000"];
+      ? [
+          ["100K", "100000"],
+          ["1M", "1000000"],
+          ["10M", "10000000"],
+        ]
+      : [
+          ["1K", "1000"],
+          ["5K", "5000"],
+          ["50K", "50000"],
+        ];
 
   const unitLabel = cash ? "USD" : token ? "Tokens" : t("次", "reqs");
 
@@ -100,39 +112,34 @@ export function AccessKeyQuotaFields({
         : null;
 
   return (
-    <div className="nt-key-field-stack">
-      <div className="nt-key-field-head">
-        <span className="nt-key-field-label">{t("额度限制", "Quota")}</span>
-        {usageSummary ? (
-          <small id={`${id}-usage`} className="n-muted">
-            {usageSummary}
-          </small>
-        ) : null}
-      </div>
-
-      <div
-        className="n-segmented nt-key-seg-grid"
-        role="radiogroup"
-        aria-label={t("额度限制", "Quota")}
-      >
-        {modes.map((option) => (
-          <label className="n-segment" key={option.value}>
-            <input
-              type="radio"
-              name={`${id}-quota-mode`}
-              value={option.value}
-              checked={draft.quotaMode === option.value}
-              disabled={option.disabled}
-              onChange={() => selectMode(option.value)}
-            />
-            <span>{option.label}</span>
-          </label>
-        ))}
+    <div className="nt-key-quota-group">
+      <div className="u-prefix-field nt-key-prefix-segments">
+        <span className="u-prefix-field__label">{t("限额", "Quota")}</span>
+        <div
+          className="nt-key-inline-radios"
+          role="radiogroup"
+          aria-label={t("额度限制", "Quota")}
+        >
+          {modes.map((option) => (
+            <label className="nt-key-radio-pill" key={option.value}>
+              <input
+                type="radio"
+                name={`${id}-quota-mode`}
+                value={option.value}
+                checked={draft.quotaMode === option.value}
+                disabled={option.disabled}
+                onChange={() => selectMode(option.value)}
+              />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
       </div>
 
       {limited ? (
-        <div className="nt-key-quota-detail">
-          <div className="nt-key-quota-input-row">
+        <div className="nt-key-quota-single-row">
+          <div className="u-prefix-field nt-key-quota-capsule">
+            <span className="u-prefix-field__label">{t("额度", "Limit")}</span>
             <Input
               aria-label={
                 cash
@@ -154,32 +161,37 @@ export function AccessKeyQuotaFields({
               required
               placeholder={
                 cash
-                  ? t("输入金额上限，例如 10.00", "e.g. 10.00")
+                  ? t("例如 10.00", "e.g. 10.00")
                   : token
-                    ? t("输入最大 Token 额度，例如 1000000", "e.g. 1000000")
-                    : t("输入最大请求次数，例如 5000", "e.g. 5000")
+                    ? t("例如 1000000", "e.g. 1000000")
+                    : t("例如 5000", "e.g. 5000")
               }
               value={draft.quotaLimit}
               onChange={(event) => onChange({ quotaLimit: event.target.value })}
             />
-            <span className="nt-key-quota-unit" aria-hidden="true">
+            <span className="nt-key-quota-unit-slot" aria-hidden="true">
               {unitLabel}
             </span>
           </div>
           <div className="nt-key-quota-presets">
-            <small className="n-muted">{t("快捷填入：", "Presets:")}</small>
-            {presets.map((preset) => (
+            {presets.map(([label, preset]) => (
               <button
                 key={preset}
                 type="button"
                 className="nt-key-preset-btn"
                 onClick={() => onChange({ quotaLimit: preset })}
               >
-                {Number(preset).toLocaleString()} {unitLabel}
+                {label}
               </button>
             ))}
           </div>
         </div>
+      ) : null}
+
+      {usageSummary ? (
+        <small id={`${id}-usage`} className="nt-key-quota-usage">
+          {usageSummary}
+        </small>
       ) : null}
     </div>
   );

@@ -62,12 +62,12 @@ describe("ConsoleShellBoundary", () => {
       { phase: "error", session: null, managementToken: null, error: "Backend unreachable" },
     );
 
-    expect(screen.getByRole("heading", { name: "会话不可用" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "连接不可用" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "网络设置" }));
     expect(screen.getByRole("tab", { name: "网络" })).toHaveAttribute("aria-selected", "true");
 
     await user.click(screen.getByRole("button", { name: "凭据池" }));
-    expect(screen.getByRole("heading", { name: "会话不可用" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "连接不可用" })).toBeVisible();
 
     act(() => {
       window.dispatchEvent(new CustomEvent("gateway:open-settings", { detail: "network" }));

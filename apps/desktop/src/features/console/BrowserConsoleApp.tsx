@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { listenForTraySettings } from "../../platform/trayIntents";
 import { Notice } from "@neuro/ui";
 import { DEFAULT_OPERATIONS_LIST_VIEW } from "./operationsListView";
-import { AccessKeyHeaderProvider, AccessKeyHeaderSlot } from "./AccessKeyHeader";
+import { ConsoleTitlebarProvider, ConsoleTitlebarSlot } from "./ConsoleTitlebarSlots";
 import type { ProviderPoolView } from "./providerPoolView";
 import { useConsoleController } from "./useConsoleController";
 import { useNAccountSession } from "../account/useNAccountSession";
@@ -95,13 +95,19 @@ function BrowserConsoleContent({
     telemetryError,
   } = controller;
 
+  const openIncidentsCount = operations.panels.incidentSummary.data?.openIncidents ?? 0;
   const { workspaceItems, utilityItems, accountItem, activeWorkspaceLabel } =
-    buildConsoleNavigation(activeWorkspace, t, {
-      signedIn: accountSession.signedIn,
-      displayName: accountSession.displayName,
-      avatarUrl: accountSession.avatarUrl,
-      avatarInitial: accountSession.avatarInitial,
-    });
+    buildConsoleNavigation(
+      activeWorkspace,
+      t,
+      {
+        signedIn: accountSession.signedIn,
+        displayName: accountSession.displayName,
+        avatarUrl: accountSession.avatarUrl,
+        avatarInitial: accountSession.avatarInitial,
+      },
+      openIncidentsCount,
+    );
   useConsoleFeedbackToasts({
     routeLoaded: Boolean(routeConfig),
     mutationSupported,
@@ -132,7 +138,7 @@ function BrowserConsoleContent({
   }, [setActiveWorkspace, settingsNav]);
 
   return (
-    <AccessKeyHeaderProvider>
+    <ConsoleTitlebarProvider>
       <ModelNameProvider document={draftDocumentState.document}>
         <AppShell<ConsoleWorkspaceId>
           productName="Gateway"
@@ -146,27 +152,47 @@ function BrowserConsoleContent({
           onToggleRailCollapsed={() => setConsoleRailCollapsed((current) => !current)}
           title={activeWorkspaceLabel}
           headerLeading={
-            activeWorkspace === "settings" ? <SettingsHeaderSlot /> : undefined
+            activeWorkspace === "settings" ? (
+              <SettingsHeaderSlot />
+            ) : activeWorkspace === "account" ? undefined : (
+              <ConsoleTitlebarSlot slot="leading" />
+            )
           }
           headerActions={null}
-          onRefresh={() => {
-            if (activeWorkspace === "account") {
-              void accountSession.refreshSession();
-            }
-            void refresh();
-          }}
-          refreshBusy={busy || (activeWorkspace === "account" && accountSession.busy)}
+          titlebarActions={
+            activeWorkspace === "settings" || activeWorkspace === "account" ? null : (
+              <ConsoleTitlebarSlot slot="search" />
+            )
+          }
+          onRefresh={
+            activeWorkspace === "settings"
+              ? undefined
+              : () => {
+                  if (activeWorkspace === "operations") {
+                    void operations.refresh();
+                    return;
+                  }
+                  if (activeWorkspace === "access") {
+                    void access.refresh();
+                    return;
+                  }
+                  if (activeWorkspace === "account") {
+                    void accountSession.refreshSession();
+                  }
+                  void refresh();
+                }
+          }
+          refreshBusy={
+            activeWorkspace === "operations"
+              ? operations.refreshing
+              : activeWorkspace === "access"
+                ? access.refreshing
+                : busy || (activeWorkspace === "account" && accountSession.busy)
+          }
           showLocaleToggle
           shellClassName={`nt-shell--console${consoleRailCollapsed ? " nt-shell--console-rail-collapsed" : ""}`}
           stageClassName="nt-stage--console"
-          beforeStage={
-            activeWorkspace === "access" ? (
-              <div className="nt-credential-pool-header nt-key-pool-header">
-                <AccessKeyHeaderSlot slot="leading" />
-                <AccessKeyHeaderSlot slot="actions" />
-              </div>
-            ) : null
-          }
+          beforeStage={null}
         >
           {routeConfigIndependent ? (
             <ConsoleIndependentWorkspace
@@ -198,6 +224,6 @@ function BrowserConsoleContent({
         </AppShell>
         <ConsoleGlobalDialogs controller={controller} />
       </ModelNameProvider>
-    </AccessKeyHeaderProvider>
+    </ConsoleTitlebarProvider>
   );
 }

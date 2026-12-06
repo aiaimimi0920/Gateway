@@ -1,8 +1,8 @@
 /* Keep the same shell and fixed action bar on narrow windows. */
 @media (max-width: 900px) {
   .nt-provider-catalog{
-  grid-template-columns: 196px minmax(0, 1fr);
-  gap: 10px;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 0;
 }
   .nt-catalog-settings-grid{
   grid-template-columns: minmax(0, 1fr);

@@ -93,11 +93,10 @@ describe("BrowserConsoleApp", () => {
     await openWorkspace(user, /凭据池/i);
 
     const providerRow = await openProviderSettings(user, /Managed OpenAI/i);
-    expect(within(providerRow).getByText(/^可用池$/)).toBeInTheDocument();
-    expect(within(providerRow).getByText(/^补号$/)).toBeInTheDocument();
-    expect(within(providerRow).getByText(/^删除（\d+）$/)).toBeInTheDocument();
+    expect(within(providerRow).getByText(/^号池驱动$/)).toBeInTheDocument();
+    expect(within(providerRow).getByText(/^自动补号$/)).toBeInTheDocument();
+    expect(within(providerRow).getByText(/^失效清理/)).toBeInTheDocument();
 
-    await user.click(within(providerRow).getByRole("button", { name: /编辑 Managed OpenAI 最大可用池/ }));
     const targetInput = within(providerRow).getByRole("spinbutton", { name: /Managed OpenAI 最大可用池/ });
     const autoRefillSwitch = within(providerRow).getByRole("switch", {
       name: /Managed OpenAI 自动补号|Managed OpenAI auto refill/i,
@@ -111,12 +110,11 @@ describe("BrowserConsoleApp", () => {
     expect(autoPruneSwitch).not.toBeChecked();
 
     await user.clear(targetInput);
-    await user.type(targetInput, "80");
-    await user.click(within(providerRow).getByRole("button", { name: /保存 Managed OpenAI 最大可用池/ }));
+    await user.type(targetInput, "80{Enter}");
     await user.click(autoRefillSwitch);
     await user.click(autoPruneSwitch);
 
-    expect(within(providerRow).getByText("80")).toBeInTheDocument();
+    expect(targetInput).toHaveValue(80);
     expect(autoRefillSwitch).toBeChecked();
     expect(autoPruneSwitch).toBeChecked();
 

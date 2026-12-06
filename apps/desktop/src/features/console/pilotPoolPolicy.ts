@@ -12,6 +12,7 @@ export type PilotIdentityCategoryDefinition = {
 
 export type PilotProviderPolicyDefinition = {
   requestClientProfile?: RequestClientProfile;
+  automationDriverId?: string;
   poolMinSize: number;
   poolTargetSize: number;
   autoRefillEnabled: boolean;
@@ -60,6 +61,7 @@ export function readPilotProviderPolicy(
   provider: Record<string, unknown>,
 ): PilotProviderPolicyDefinition {
   return {
+    automationDriverId: optionalString(provider, "credential_automation_driver_id") ?? undefined,
     poolTargetSize: normalizePilotPoolTargetSize(provider.pool_target_size, DEFAULT_PROVIDER_POOL_MAX_SIZE),
     poolMinSize: typeof provider.pool_min_size === "number" && Number.isSafeInteger(provider.pool_min_size) && provider.pool_min_size >= 0
       ? provider.pool_min_size : DEFAULT_PROVIDER_POOL_MIN_SIZE,

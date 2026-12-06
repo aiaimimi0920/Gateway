@@ -96,6 +96,9 @@ it("autosaves long upstream targets from the mapping dialog unchanged", () => {
   render(<NeuroProvider><UiLocaleProvider><ProviderModelMappingDialog open providerId="renamed" providerLabel="Bedrock" locked={false}
     modelPolicy="bedrock" modelOptions={["alias"]} upstreamModelOptions={[]} initialEntries={[]}
     onOpenChange={vi.fn()} onSubmit={onSubmit} /></UiLocaleProvider></NeuroProvider>);
+  fireEvent.change(screen.getByLabelText("请求模型"), { target: { value: "alias" } });
+  fireEvent.blur(screen.getByLabelText("请求模型"));
+  fireEvent.click(screen.getByRole("button", { name: "选择映射目标 · alias" }));
   fireEvent.change(screen.getByLabelText("自定义映射模型"), { target: { value: arn } });
   fireEvent.click(screen.getByRole("button", { name: "添加映射模型" }));
   expect(onSubmit).toHaveBeenCalledWith([{ model: "alias", upstreamModel: arn }]);

@@ -12,6 +12,21 @@ import {
 
 export type AccessKeyStatus = "active" | "expired" | "revoked" | "inactive";
 
+export type AccessKeySort =
+  | "active-first"
+  | "newest"
+  | "oldest"
+  | "name"
+  | "name-desc";
+
+export type AccessKeyStatusCounts = {
+  all: number;
+  active: number;
+  inactive: number;
+  expired: number;
+  revoked: number;
+};
+
 export function accessKeyStatus(
   key: ConsoleAccessKey,
   now = Date.now(),
@@ -29,8 +44,36 @@ export function accessKeyStatusLabel(
     active: t("生效", "Active"),
     expired: t("已过期", "Expired"),
     revoked: t("已吊销", "Revoked"),
-    inactive: t("已停用", "Disabled"),
+    inactive: t("停用", "Disabled"),
   }[status];
+}
+
+function statusOrder(status: AccessKeyStatus): number {
+  if (status === "active") return 0;
+  if (status === "inactive") return 1;
+  if (status === "expired") return 2;
+  return 3;
+}
+
+/** Sort public metadata only; never read or expose a key's secret. */
+export function compareAccessKeys(
+  left: ConsoleAccessKey,
+  right: ConsoleAccessKey,
+  sort: AccessKeySort,
+) {
+  if (sort === "active-first") {
+    const rankDiff =
+      statusOrder(accessKeyStatus(left)) - statusOrder(accessKeyStatus(right));
+    if (rankDiff !== 0) return rankDiff;
+    return right.createdAt.localeCompare(left.createdAt);
+  }
+  if (sort === "oldest") return left.createdAt.localeCompare(right.createdAt);
+  if (sort === "newest") return right.createdAt.localeCompare(left.createdAt);
+  const order = left.displayName.localeCompare(right.displayName, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  });
+  return sort === "name-desc" ? -order : order;
 }
 
 export function newAccessKeyDraft(

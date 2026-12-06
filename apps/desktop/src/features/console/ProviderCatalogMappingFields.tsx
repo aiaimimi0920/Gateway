@@ -1,47 +1,194 @@
-import { Button, Checkbox, EmptyState, Input, Notice } from "@neuro/ui";
-import { useState } from "react";
-import { CatalogField, type CatalogFieldsProps } from "./ProviderCatalogFields";
+import { Notice } from "@neuro/ui";
+import { useRef, useState } from "react";
+import type { CatalogFieldsProps } from "./ProviderCatalogFields";
+import { ProviderModelMappingRow, type ModelMappingRowItem } from "./ProviderModelMappingRow";
+import "./ProviderModelMappingDialog.css";
 
-export function ProviderCatalogMappingFields({ t, workflow, update, locked, models }: CatalogFieldsProps & { models: string[] }) {
-  const [source, setSource] = useState("");
-  const [target, setTarget] = useState("");
-  const [selected, setSelected] = useState("");
+function validCatalogModelName(value: string): boolean {
+  return (
+    value.trim() === value &&
+    value.length > 0 &&
+    new TextEncoder().encode(value).length <= 256 &&
+    !/[*?\u0000-\u001f\u007f-\u009f]/u.test(value)
+  );
+}
+
+function initialCatalogMappingRows(mappings: Record<string, string[]>): ModelMappingRowItem[] {
+  const entries = Object.entries(mappings);
+  if (entries.length === 0) {
+    return [{ id: "cat-map-0", source: "", targets: [] }];
+  }
+  return entries.map(([source, targets], idx) => ({
+    id: `cat-map-${idx}`,
+    source,
+    targets: [...targets],
+  }));
+}
+
+/** V2 single-row 1 -> N model mapping editor inside ProviderCatalogDialog. */
+export function ProviderCatalogMappingFields({
+  t,
+  workflow,
+  update,
+  locked,
+  models,
+}: CatalogFieldsProps & { models: string[] }) {
+  const seqRef = useRef(1);
+  const [rows, setRows] = useState<ModelMappingRowItem[]>(() =>
+    initialCatalogMappingRows(workflow.mappings),
+  );
+  const [knownTargets, setKnownTargets] = useState<string[]>(() =>
+    Object.values(workflow.mappings).flat(),
+  );
   const [error, setError] = useState("");
-  // Options belong to the dialog session, not the current set of checked links.
-  const [knownTargets, setKnownTargets] = useState(() => Object.values(workflow.mappings).flat());
-  const mappings = workflow.mappings;
-  // Model IDs are data, including names such as __proto__ and constructor.
-  const mappedTargets = (name: string) => Object.hasOwn(mappings, name) ? mappings[name] : [];
-  const sources = [...new Set([...models, ...Object.keys(mappings)])];
-  const targets = [...new Set([...models, ...knownTargets, ...Object.values(mappings).flat()])];
-  const valid = (value: string) => value.trim() === value && value.length > 0 && new TextEncoder().encode(value).length <= 256 && !/[*?\u0000-\u001f\u007f-\u009f]/u.test(value);
-  const associate = (value: string, checked: boolean) => {
-    const values = mappedTargets(selected);
-    if (!selected) return;
-    if (checked && values.length >= 32) { setError(t("每个模型最多关联 32 个目标。", "At most 32 targets per model.")); return; }
-    if (checked) setKnownTargets(current => current.includes(value) ? current : [...current, value]);
-    update({ mappings: { ...mappings, [selected]: checked ? [...new Set([...values, value])] : values.filter((entry) => entry !== value) } });
+
+  const syncRows = (nextRows: ModelMappingRowItem[]): boolean => {
+    const namedRows = nextRows.filter((row) => row.source.length > 0);
+    if (namedRows.length > 512) {
+      setError(t("最多保存 512 个映射。", "At most 512 mappings."));
+      return false;
+    }
     setError("");
+    setRows(nextRows);
+    // Object.fromEntries safely defines prototype-like keys such as __proto__ and constructor.
+    const nextMappings = Object.fromEntries(
+      namedRows.map((row) => [row.source, [...row.targets]]),
+    );
+    update({ mappings: nextMappings });
+    return true;
   };
-  return <div className="nt-catalog-mapping">
-    <section><h3>{t("用户模型", "Requested model")}</h3>
-      <div className="nt-catalog-option-list">{sources.length ? sources.map((name) => <Button variant="quiet" compact key={name} aria-pressed={selected === name}
-        onClick={() => setSelected(name)}>{name}</Button>) : <EmptyState title={t("暂无模型", "No models")} />}</div>
-      <CatalogField name={t("自定义模型", "Custom model")}><Input value={source} maxLength={256} disabled={locked} onChange={(event) => setSource(event.target.value)} /></CatalogField>
-      <Button disabled={locked || !source.trim()} onClick={() => {
-        if (!valid(source) || sources.length >= 512) { setError(t("请输入精确模型名，最多 512 个映射。", "Enter an exact model name, at most 512 mappings.")); return; }
-        update({ mappings: { ...mappings, [source]: mappedTargets(source) } }); setSelected(source); setSource(""); setError("");
-      }}>{t("加入", "Add")}</Button>
-    </section>
-    <section><h3>{t("上游模型", "Upstream model")}</h3>
-      <div className="nt-catalog-option-list">{targets.length ? targets.map((name) => <Checkbox key={name} label={name} disabled={locked || !selected}
-        checked={mappedTargets(selected).includes(name)} onChange={(event) => associate(name, event.target.checked)} />) : <EmptyState title={t("暂无目标", "No targets")} />}</div>
-      <CatalogField name={t("自定义目标", "Custom target")}><Input value={target} maxLength={256} disabled={locked || !selected} onChange={(event) => setTarget(event.target.value)} /></CatalogField>
-      <Button disabled={locked || !selected || !target.trim()} onClick={() => {
-        if (!valid(target)) { setError(t("请输入精确模型名。", "Enter an exact model name.")); return; } associate(target, true); setTarget("");
-      }}>{t("关联", "Link")}</Button>
-      <Button disabled={locked || !mappedTargets(selected).length} onClick={() => update({ mappings: { ...mappings, [selected]: [] } })}>{t("清空关联", "Clear links")}</Button>
-    </section>
-    {error && <Notice tone="danger">{error}</Notice>}
-  </div>;
+
+  const allSources = [
+    ...new Set([...models, ...Object.keys(workflow.mappings), ...rows.map((r) => r.source).filter(Boolean)]),
+  ];
+  const allTargets = [
+    ...new Set([
+      ...models,
+      ...knownTargets,
+      ...Object.values(workflow.mappings).flat(),
+      ...rows.flatMap((r) => r.targets),
+    ]),
+  ];
+
+  return (
+    <div className="nt-mm-body">
+      <div className="nt-mm-list">
+        {rows.map((row, idx) => {
+          const otherSources = new Set(
+            rows.filter((_, i) => i !== idx).map((item) => item.source).filter(Boolean),
+          );
+          const sourceOptions = allSources.filter(
+            (candidate) => candidate === row.source || !otherSources.has(candidate),
+          );
+          return (
+            <ProviderModelMappingRow
+              key={row.id}
+              row={row}
+              sourceOptions={sourceOptions}
+              targetOptions={allTargets}
+              maxModelLength={256}
+              disabled={locked}
+              t={t}
+              onCommitSource={(nextSource) => {
+                if (!nextSource) {
+                  return syncRows(
+                    rows.map((item, i) => (i === idx ? { ...item, source: "" } : item)),
+                  );
+                }
+                if (!validCatalogModelName(nextSource)) {
+                  setError(
+                    t("请输入精确模型名，最多 512 个映射。", "Enter an exact model name, at most 512 mappings."),
+                  );
+                  return false;
+                }
+                if (otherSources.has(nextSource)) {
+                  setError(
+                    t(
+                      `模型 ${nextSource} 已存在映射行。`,
+                      `Model ${nextSource} already has a mapping row.`,
+                    ),
+                  );
+                  return false;
+                }
+                return syncRows(
+                  rows.map((item, i) => (i === idx ? { ...item, source: nextSource } : item)),
+                );
+              }}
+              onToggleTarget={(targetName, checked) => {
+                if (!validCatalogModelName(targetName)) {
+                  setError(t("请输入精确模型名。", "Enter an exact model name."));
+                  return false;
+                }
+                if (checked && !row.targets.includes(targetName) && row.targets.length >= 32) {
+                  setError(t("每个模型最多关联 32 个目标。", "At most 32 targets per model."));
+                  return false;
+                }
+                if (checked) {
+                  setKnownTargets((prev) =>
+                    prev.includes(targetName) ? prev : [...prev, targetName],
+                  );
+                }
+                const nextTargets = checked
+                  ? [...new Set([...row.targets, targetName])]
+                  : row.targets.filter((entry) => entry !== targetName);
+                return syncRows(
+                  rows.map((item, i) => (i === idx ? { ...item, targets: nextTargets } : item)),
+                );
+              }}
+              onAddCustomTarget={(customName) => {
+                if (!validCatalogModelName(customName)) {
+                  setError(t("请输入精确模型名。", "Enter an exact model name."));
+                  return false;
+                }
+                if (!row.targets.includes(customName) && row.targets.length >= 32) {
+                  setError(t("每个模型最多关联 32 个目标。", "At most 32 targets per model."));
+                  return false;
+                }
+                setKnownTargets((prev) =>
+                  prev.includes(customName) ? prev : [...prev, customName],
+                );
+                return syncRows(
+                  rows.map((item, i) =>
+                    i === idx
+                      ? { ...item, targets: [...new Set([...item.targets, customName])] }
+                      : item,
+                  ),
+                );
+              }}
+              onClearTargets={() => {
+                syncRows(rows.map((item, i) => (i === idx ? { ...item, targets: [] } : item)));
+              }}
+              onDeleteRow={() => {
+                const remaining = rows.filter((_, i) => i !== idx);
+                syncRows(
+                  remaining.length > 0 ? remaining : [{ id: "cat-map-0", source: "", targets: [] }],
+                );
+              }}
+            />
+          );
+        })}
+      </div>
+
+      <div>
+        <button
+          type="button"
+          className="nt-catalog-mini-btn"
+          aria-label={t("添加映射行", "Add mapping row")}
+          disabled={locked || rows.length >= 512}
+          onClick={() => {
+            seqRef.current += 1;
+            setRows((prev) => [
+              ...prev,
+              { id: `cat-map-${seqRef.current}`, source: "", targets: [] },
+            ]);
+            setError("");
+          }}
+        >
+          {t("+ 映射", "+ Mapping")}
+        </button>
+      </div>
+
+      {error ? <Notice tone="danger">{error}</Notice> : null}
+    </div>
+  );
 }

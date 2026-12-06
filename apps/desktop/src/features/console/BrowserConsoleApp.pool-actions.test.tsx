@@ -29,7 +29,7 @@ it("confirms and automatically saves whole-pool removal with secret/reference pr
   await waitFor(() => expect(remove).toHaveFocus());
   expect(api.commitRouteConfig).not.toHaveBeenCalled();
   await user.click(remove);
-  await user.click(screen.getByRole("button", { name: "确认删除凭据池" }));
+  await user.click(within(screen.getByRole("alertdialog", { name: "删除服务商" })).getByRole("button", { name: "删除" }));
   const draft = await waitForCommittedRouteDraft(api);
   expect(draft.providers).toEqual([expect.objectContaining({ id: "other" })]);
   expect(draft.model_routes).toEqual([{ pattern: "a", provider_ids: ["other"] }]);

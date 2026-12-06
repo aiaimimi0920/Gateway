@@ -27,7 +27,7 @@ export function AccessKeyGroupPicker({
     ...missing.map((id) => ({ id, name: id, enabled: false, memberCount: 0 })),
   ];
 
-  // When <= 6 groups exist in the modal, render direct clickable chips instead of a hidden popover.
+  // When <= 6 groups exist in the modal, render direct clickable chips inside a recessed --u-track tray without stacked headings or divider lines.
   if (inline && groups !== undefined && rows.length > 0 && rows.length <= 6) {
     const toggle = (id: string, checked: boolean) => {
       if (checked) {
@@ -37,56 +37,47 @@ export function AccessKeyGroupPicker({
       }
     };
     return (
-      <div className="nt-key-field-stack">
+      <div
+        className="u-track-list nt-key-group-chips"
+        role="group"
+        aria-label={t("权益组", "Entitlement groups")}
+      >
         {!hideHeading ? (
-          <div className="nt-key-field-head">
-            <span className="nt-key-field-label">
-              {t("绑定权益组", "Entitlement groups")}
-            </span>
-            <small className="n-muted">
-              {selected.length > 0
-                ? t(`已选 ${selected.length} 组`, `${selected.length} selected`)
-                : t("请至少选择 1 组", "Select at least 1")}
-            </small>
-          </div>
+          <span className="nt-key-group-prefix">
+            {t("权益组", "Groups")}
+          </span>
         ) : null}
-        <div
-          className="nt-key-group-chips"
-          role="group"
-          aria-label={t("权益组", "Entitlement groups")}
-        >
-          {rows.map((group) => {
-            const isSelected = selected.includes(group.id);
-            const itemDisabled =
-              disabled ||
-              (!isSelected && (!group.enabled || selected.length >= 128));
-            const meta = missing.includes(group.id)
-              ? t("已移除", "Removed")
-              : !group.enabled
-                ? t("已停用", "Disabled")
-                : t(`${group.memberCount} 账号`, `${group.memberCount} accts`);
-            return (
-              <label
-                key={group.id}
-                className={`nt-key-group-chip${isSelected ? " is-selected" : ""}${itemDisabled ? " is-disabled" : ""}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={isSelected}
-                  disabled={itemDisabled}
-                  onChange={(event) => toggle(group.id, event.target.checked)}
-                />
-                <span className="nt-key-group-chip__mark" aria-hidden="true">
-                  {isSelected ? "✓" : "○"}
-                </span>
-                <span className="nt-key-group-chip__name">
-                  {group.name || group.id}
-                </span>
-                <small className="nt-key-group-chip__meta">· {meta}</small>
-              </label>
-            );
-          })}
-        </div>
+        {rows.map((group) => {
+          const isSelected = selected.includes(group.id);
+          const itemDisabled =
+            disabled ||
+            (!isSelected && (!group.enabled || selected.length >= 128));
+          const meta = missing.includes(group.id)
+            ? t("已移除", "Removed")
+            : !group.enabled
+              ? t("已停用", "Disabled")
+              : t(`${group.memberCount} 账号`, `${group.memberCount} accts`);
+          return (
+            <label
+              key={group.id}
+              className={`nt-key-group-chip${isSelected ? " is-selected" : ""}${itemDisabled ? " is-disabled" : ""}`}
+            >
+              <input
+                type="checkbox"
+                checked={isSelected}
+                disabled={itemDisabled}
+                onChange={(event) => toggle(group.id, event.target.checked)}
+              />
+              <span className="nt-key-group-chip__mark" aria-hidden="true">
+                {isSelected ? "✓" : "○"}
+              </span>
+              <span className="nt-key-group-chip__name">
+                {group.name || group.id}
+              </span>
+              <small className="nt-key-group-chip__meta">· {meta}</small>
+            </label>
+          );
+        })}
       </div>
     );
   }

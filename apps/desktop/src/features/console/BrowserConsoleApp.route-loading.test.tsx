@@ -9,9 +9,9 @@ describe("route-independent console navigation", () => {
   beforeEach(() => window.localStorage.clear());
 
   it.each([
-    { navigation: /Gateway console navigation/i, label: /^运维$/, content: /^请求列表$/ },
+    { navigation: /Gateway console navigation/i, label: /^运维$/, content: /^运行负载与依赖$/, role: "button" as const },
     { navigation: /Gateway console navigation/i, label: /^密钥$/, content: /^新建密钥$/ },
-    { navigation: /辅助导航/i, label: /^设置$/, content: /^语言$/, role: "combobox" as const },
+    { navigation: /辅助导航/i, label: /^设置$/, content: /^语言$/, role: "radiogroup" as const },
   ])("keeps $label reachable while the initial route request is pending or fails", async ({ navigation, label, content, role }) => {
     const api = createConsoleApi();
     const request = deferred<Awaited<ReturnType<typeof api.getRouteConfig>>>();
@@ -26,7 +26,7 @@ describe("route-independent console navigation", () => {
     if (label.test("运维")) {
       expect(screen.getByRole("heading", { name: /^运维$/, level: 1 })).toBeVisible();
       expect(screen.getByRole("textbox", { name: "请求 ID" })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "重置" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "服务端请求筛选" })).toBeInTheDocument();
     }
     if (label.test("密钥")) {
       expect(screen.getByRole("heading", { name: /^密钥$/, level: 1 })).toBeVisible();

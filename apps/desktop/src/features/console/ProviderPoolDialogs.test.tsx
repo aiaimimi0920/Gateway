@@ -25,10 +25,14 @@ it("autosaves multiple targets and closes without an extra write", async () => {
   render(<UiLocaleProvider><ProviderModelMappingDialog open providerId="p" providerLabel="Pool"
     locked={false} modelOptions={["a", "other"]} upstreamModelOptions={["b", "c"]}
     initialEntries={[]} onOpenChange={close} onSubmit={onSubmit} /></UiLocaleProvider>);
-  expect(within(screen.getByRole("region", { name: "用户模型" })).queryByRole("button", { name: "b" })).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "选择请求模型" }));
+  expect(within(screen.getByRole("region", { name: "候选请求模型" })).queryByRole("button", { name: "b" })).not.toBeInTheDocument();
+  await user.click(within(screen.getByRole("region", { name: "候选请求模型" })).getByRole("button", { name: "a" }));
+  await user.click(screen.getByRole("button", { name: "选择映射目标 · a" }));
   await user.click(screen.getByRole("checkbox", { name: "b" }));
   await user.click(screen.getByRole("checkbox", { name: "c" }));
   expect(onSubmit).toHaveBeenCalledWith([{ model: "a", upstreamModel: "b" }, { model: "a", upstreamModel: "c" }]);
+  await user.keyboard("{Escape}");
   await user.keyboard("{Escape}");
   expect(close).toHaveBeenCalledWith(false);
   expect(onSubmit).toHaveBeenCalledTimes(2);
@@ -64,23 +68,25 @@ it("uses one configuration panel and sends custom prompt only after explicit run
       pilotScheduleEnabled: false, setPilotScheduleEnabled: vi.fn(), pilotScheduleIntervalMinutes: "60",
       setPilotScheduleIntervalMinutes: vi.fn(), applyProviderProbeSchedule: apply
     }} />);
-  expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "测试计划" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "IQ 看板" })).toHaveAttribute("aria-selected", "false");
   expect(screen.queryByText("测试账户")).not.toBeInTheDocument();
-  const dialog = screen.getByRole("dialog", { name: `测试 · ${section.providerLabel}` });
+  const dialog = screen.getByRole("dialog", { name: "连通与防降智测试" });
   expect(dialog.querySelector(".nt-pilot-dialog__hero")).toBeNull();
   expect(screen.queryByText(/自动计划与手动提示词测试分别管理/)).not.toBeInTheDocument();
   expect(screen.queryByText("服务商级自动测试")).not.toBeInTheDocument();
-  expect(dialog.querySelector(".nt-pilot-dialog__hero")).toBeNull();
   expect(screen.queryByText(/可能消耗额度|账户独立配置优先|等级仅代表/)).not.toBeInTheDocument();
   expect(onProbe).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "清空测试集" }));
-  expect(screen.getByRole("button", { name: "运行测试" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "运行" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "+ 用例" }));
   await user.type(screen.getByRole("textbox", { name: "临时提示词" }), "Hello from manual test");
   await user.click(screen.getByRole("button", { name: "加入测试集" }));
+  await user.click(screen.getByRole("button", { name: "测试模型选择" }));
   await user.click(screen.getByRole("button", { name: "清空选择" }));
   await user.type(screen.getByRole("textbox", { name: "添加测试模型" }), "a");
   await user.click(screen.getByRole("button", { name: "添加模型" }));
-  await user.click(screen.getByRole("button", { name: "运行测试" }));
+  await user.click(screen.getByRole("button", { name: "运行" }));
   expect(onProbe).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     scope: { kind: "pool" }, credentialIds: ["one", "two"],
     testPlan: expect.objectContaining({
@@ -97,10 +103,11 @@ it("uses one configuration panel and sends custom prompt only after explicit run
   await user.type(screen.getByRole("textbox", { name: "添加测试模型" }), "*");
   expect(screen.getByRole("button", { name: "添加模型" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "添加模型" }));
-  expect(screen.getByRole("button", { name: "运行测试" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "运行" })).toBeEnabled();
   expect(screen.queryByRole("checkbox", { name: "*" })).not.toBeInTheDocument();
   expect(onProbe).toHaveBeenCalledTimes(1);
   expect(apply).not.toHaveBeenCalled();
+  await user.keyboard("{Escape}");
   await user.keyboard("{Escape}");
   expect(close).toHaveBeenCalled();
 });
@@ -125,9 +132,9 @@ it("keeps compact schedule controls, validation and explicit saving", async () =
       }} />;
   }
   render(<Schedule />);
-  await user.click(screen.getByRole("checkbox", { name: "启用自动测试" }));
+  await user.click(screen.getByRole("switch", { name: "启用自动测试" }));
   const interval = screen.getByRole("spinbutton", { name: "执行间隔（分钟）" });
-  const save = screen.getByRole("button", { name: "保存策略" });
+  const save = screen.getByRole("button", { name: "保存" });
   expect(apply).not.toHaveBeenCalled();
   await user.clear(interval);
   await user.type(interval, "0");
@@ -139,7 +146,7 @@ it("keeps compact schedule controls, validation and explicit saving", async () =
   expect(save).toBeEnabled();
   await user.click(save);
   expect(apply).toHaveBeenCalledExactlyOnceWith({ scope: { kind: "pool", providerId: "managed-provider" }, policy: expect.objectContaining({ automaticEnabled: true, intervalMinutes: 15 }) });
-  await user.click(screen.getByRole("button", { name: "关闭" }));
+  await user.click(screen.getByRole("button", { name: "取消" }));
   expect(close).toHaveBeenCalledOnce();
 });
 
@@ -158,10 +165,14 @@ it("restores mapping focus on Escape and preserves links during telemetry refres
   const view = render(<ControlledMapping refresh={0} />);
   const trigger = screen.getByRole("button", { name: "Open mapping" });
   await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "选择请求模型" }));
+  await user.click(within(screen.getByRole("region", { name: "候选请求模型" })).getByRole("button", { name: "a" }));
+  await user.click(screen.getByRole("button", { name: "选择映射目标 · a" }));
   await user.click(screen.getByRole("checkbox", { name: "b" }));
   view.rerender(<ControlledMapping refresh={1} />);
   expect(screen.getByRole("checkbox", { name: "b" })).toBeChecked();
   expect(onSubmit).toHaveBeenCalledWith([{ model: "a", upstreamModel: "b" }]);
+  await user.keyboard("{Escape}");
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
 });
@@ -173,14 +184,13 @@ it("shows mapping targets, filters mapped sources and searches targets without d
     locked={false} modelOptions={["a", "other"]} upstreamModelOptions={["b", "c"]}
     initialEntries={[{ model: "a", upstreamModel: "b" }]} onOpenChange={vi.fn()} onSubmit={onSubmit} /></UiLocaleProvider>);
   expect(screen.queryByText(/未关联时原名直传|左侧按本机调用量排序/)).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "a" })).toHaveTextContent("→ b");
-  await user.click(screen.getByRole("checkbox", { name: "已映射" }));
-  expect(screen.queryByRole("button", { name: "other" })).not.toBeInTheDocument();
-  await user.type(screen.getByRole("textbox", { name: "搜索凭据池模型" }), "c");
+  expect(screen.getByLabelText("请求模型 a")).toHaveValue("a");
+  expect(screen.getByRole("button", { name: "移除映射目标 b" })).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "选择映射目标 · a" }));
+  await user.type(screen.getByRole("textbox", { name: "自定义映射模型" }), "c");
   expect(screen.queryByRole("checkbox", { name: "b" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "c" }));
-  expect(screen.getByText("已选 2")).toBeInTheDocument();
   expect(onSubmit).toHaveBeenCalledWith([{ model: "a", upstreamModel: "b" }, { model: "a", upstreamModel: "c" }]);
-  await user.click(screen.getByRole("button", { name: "删除映射模型" }));
-  expect(screen.getByText("已选 0")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "清空关联" }));
+  expect(onSubmit).toHaveBeenLastCalledWith([]);
 });

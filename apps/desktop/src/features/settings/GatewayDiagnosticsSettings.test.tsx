@@ -55,7 +55,7 @@ it.each([false, true])("uses the same backend log settings and downloads in desk
   );
   await waitFor(() => expect(screen.getByRole("combobox", { name: "日志保留天数" })).toHaveValue("30"));
 
-  await user.click(screen.getByRole("button", { name: "导出运行日志" }));
+  await user.click(screen.getByRole("button", { name: "导出日志" }));
   expect(api.export).toHaveBeenCalledWith("management-secret", "logs", expect.any(AbortSignal));
   expect(downloadGatewayExport).toHaveBeenCalledWith(expect.objectContaining({ content: "server-b log" }));
 });
@@ -82,9 +82,9 @@ it("does not download a stale response after a backend switch", async () => {
       <Switcher />
     </UiLocaleProvider>,
   );
-  await waitFor(() => expect(screen.getByRole("button", { name: "导出运行日志" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "导出日志" })).toBeEnabled());
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "导出运行日志" }));
+  await user.click(screen.getByRole("button", { name: "导出日志" }));
   await user.click(screen.getByRole("button", { name: "Switch backend" }));
   await act(async () => pending.resolve({ fileName: "gateway-logs.log", content: "old-server", truncated: false }));
   expect(downloadGatewayExport).not.toHaveBeenCalled();
@@ -104,10 +104,10 @@ it("aborts pending work on unmount and blocks duplicate downloads", async () => 
   const pending = deferred<unknown>();
   api.export.mockReturnValue(pending.promise);
   const { unmount } = renderWithProviders(<GatewayDiagnosticsSettings />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "导出运行日志" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "导出日志" })).toBeEnabled());
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "导出运行日志" }));
-  expect(screen.getByRole("button", { name: "导出诊断包" })).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "导出日志" }));
+  expect(screen.getByRole("button", { name: "导出诊断" })).toBeDisabled();
   const signal = api.export.mock.calls[0][2] as AbortSignal;
   unmount();
   expect(signal.aborted).toBe(true);

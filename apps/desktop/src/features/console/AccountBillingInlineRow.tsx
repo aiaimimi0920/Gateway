@@ -1,9 +1,10 @@
-import { Button, Input } from "@neuro/ui";
+import { Check, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { pushAppToast } from "../../components/AppToast";
 import { parseCashMicros } from "./cashAmount";
 import { useCashBillingApi } from "./useCashBillingApi";
 
+/** Compact 30px [倍率 | 1.0] prefix capsule inside CredentialDialog's 3-column meta row. */
 export function AccountBillingInlineRow({
   providerId,
   accountId,
@@ -16,25 +17,29 @@ export function AccountBillingInlineRow({
   t: (zh: string, en: string) => string;
 }) {
   const [editing, setEditing] = useState(false);
+  const [displayRate, setDisplayRate] = useState("1.0");
 
   useEffect(() => {
     setEditing(false);
+    setDisplayRate("1.0");
   }, [providerId, accountId]);
 
   if (!editing) {
     return (
-      <div className="nt-dlg-row">
-        <span className="nt-dlg-label">{t("计费倍率", "Billing rate")}</span>
-        <div className="nt-dlg-ctrl">
-          <button
-            type="button"
-            className="nt-mp-quiet-btn"
-            disabled={disabled || !providerId || !accountId}
-            onClick={() => setEditing(true)}
-          >
-            {t("修改倍率", "Edit rate")}
-          </button>
-        </div>
+      <div className="nt-credential-inline-capsule">
+        <span className="nt-credential-inline-capsule__prefix" aria-hidden="true">
+          {t("倍率", "Rate")}
+        </span>
+        <button
+          type="button"
+          className="nt-credential-rate-btn"
+          aria-label={t("修改计费倍率", "Edit billing multiplier")}
+          title={t("点击查看或修改账号计费倍率", "Click to view or edit account billing multiplier")}
+          disabled={disabled || !providerId || !accountId}
+          onClick={() => setEditing(true)}
+        >
+          {displayRate}
+        </button>
       </div>
     );
   }
@@ -44,7 +49,11 @@ export function AccountBillingInlineRow({
       providerId={providerId}
       accountId={accountId}
       disabled={disabled}
-      onDone={() => setEditing(false)}
+      onSaved={(nextRate) => {
+        setDisplayRate(nextRate || "1.0");
+        setEditing(false);
+      }}
+      onCancel={() => setEditing(false)}
       t={t}
     />
   );
@@ -54,13 +63,15 @@ function AccountBillingInlineEditor({
   providerId,
   accountId,
   disabled,
-  onDone,
+  onSaved,
+  onCancel,
   t,
 }: {
   providerId: string;
   accountId: string;
   disabled: boolean;
-  onDone(): void;
+  onSaved(nextRate: string): void;
+  onCancel(): void;
   t: (zh: string, en: string) => string;
 }) {
   const { api, token, sessionBusy } = useCashBillingApi();
@@ -69,6 +80,7 @@ function AccountBillingInlineEditor({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const lifetime = useRef<AbortController | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -85,6 +97,7 @@ function AccountBillingInlineEditor({
             : undefined;
           setValue(current === undefined ? "" : String(current));
           setLoaded(true);
+          setTimeout(() => inputRef.current?.focus(), 0);
         })
         .catch(() => {
           if (!controller.signal.aborted) {
@@ -112,7 +125,7 @@ function AccountBillingInlineEditor({
       await api.saveMultiplier(token, providerId, accountId, trimmed || null, controller.signal);
       if (!controller.signal.aborted) {
         pushAppToast("info", t("已保存计费倍率", "Saved billing multiplier"));
-        onDone();
+        onSaved(trimmed);
       }
     } catch {
       if (!controller.signal.aborted) {
@@ -126,39 +139,57 @@ function AccountBillingInlineEditor({
   };
 
   return (
-    <div className="nt-dlg-row">
-      <span className="nt-dlg-label">{t("计费倍率", "Billing rate")}</span>
-      <div className="nt-dlg-ctrl">
-        {error ? (
-          <span style={{ color: "var(--n-danger)", fontSize: 11 }}>{error}</span>
-        ) : null}
-        <Input
-          compact
-          className="nt-dlg-num-input"
-          aria-label={t("账户倍率", "Account multiplier")}
-          value={value}
-          disabled={inputDisabled}
-          inputMode="decimal"
-          placeholder="1"
-          onChange={(event) => setValue(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              void save();
-            } else if (event.key === "Escape") {
-              event.preventDefault();
-              onDone();
-            }
-          }}
-        />
-        <span className="nt-dlg-unit">×</span>
-        <Button compact variant="primary" loading={pending} disabled={inputDisabled} onClick={() => void save()}>
-          {t("应用", "Apply")}
-        </Button>
-        <Button compact disabled={pending} onClick={onDone}>
-          {t("取消", "Cancel")}
-        </Button>
-      </div>
+    <div
+      className="nt-credential-inline-capsule nt-credential-inline-capsule--wide"
+      data-error={error ? "true" : undefined}
+      title={error || undefined}
+    >
+      <span className="nt-credential-inline-capsule__prefix" aria-hidden="true">
+        {t("倍率", "Rate")}
+      </span>
+      <input
+        ref={inputRef}
+        className="nt-credential-inline-capsule__input"
+        aria-label={t("账户倍率", "Account multiplier")}
+        value={value}
+        disabled={inputDisabled}
+        inputMode="decimal"
+        placeholder="1.0"
+        onChange={(event) => setValue(event.currentTarget.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            void save();
+          } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            onCancel();
+          }
+        }}
+      />
+      {error ? (
+        <span className="nt-credential-rate-err" role="alert">
+          {error}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        className="nt-credential-rate-icon nt-credential-rate-icon--ok"
+        aria-label={t("应用倍率", "Apply multiplier")}
+        disabled={inputDisabled}
+        onClick={() => void save()}
+      >
+        <Check size={12} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="nt-credential-rate-icon"
+        aria-label={t("取消修改倍率", "Cancel multiplier edit")}
+        disabled={pending}
+        onClick={onCancel}
+      >
+        <X size={12} aria-hidden="true" />
+      </button>
     </div>
   );
 }

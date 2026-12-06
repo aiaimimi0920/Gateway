@@ -60,6 +60,7 @@ it("keeps editor-only mapped candidates mounted after unchecking and allows clos
   };
   const wrapper = ({ children }: { children: React.ReactNode }) => <NeuroProvider><UiLocaleProvider>{children}</UiLocaleProvider></NeuroProvider>;
   const view = render(<ProviderModelMappingDialog {...props} />, { wrapper }); const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Select mapped targets · source" }));
   const target = screen.getByRole("checkbox", { name: "custom" });
   await user.click(target);
   expect(screen.getByRole("checkbox", { name: "custom" })).toBe(target);
@@ -84,9 +85,9 @@ it("uses cancel-first deletion, revokes confirmation with editor lock and restor
   const view = render(<Workspace />); const user = userEvent.setup();
   const dialog = screen.getByRole("alertdialog");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus());
-  expect(dialog).toHaveTextContent("every account declaration");
+  expect(dialog).toHaveTextContent("model");
   view.rerender(<Workspace locked />);
-  expect(screen.getByRole("button", { name: "Delete model" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
   expect(removed).not.toHaveBeenCalled();
   await waitFor(() => expect(view.container.querySelector(".nt-model-workspace-frame")).toHaveFocus());

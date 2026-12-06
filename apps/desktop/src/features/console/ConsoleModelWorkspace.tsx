@@ -78,6 +78,10 @@ export function ConsoleModelWorkspace({
     !target.closest("[inert]")
       ? target
       : workspaceRef.current;
+  const pendingCard = pendingModelPoolRemoval
+    ? modelPoolDirectory.find((item) => item.model === pendingModelPoolRemoval) ?? null
+    : null;
+
   return (
     <>
       <div ref={workspaceRef} tabIndex={-1} className="nt-model-workspace-frame">
@@ -122,21 +126,15 @@ export function ConsoleModelWorkspace({
       />
       <ConfirmDialog
         open={pendingModelPoolRemoval !== null}
+        danger
         onOpenChange={(open) => {
           if (!open) {
             setPendingModelPoolRemoval(null);
           }
         }}
-        title={t("确认删除模型", "Confirm model deletion")}
-        description={
-          pendingModelPoolRemoval
-            ? t(
-                `将从当前草稿中删除模型 ${pendingModelPoolRemoval}：它的服务商顺序、各账号的模型声明、别名、模型映射与指向它的兜底引用都会一并移除。`,
-                `This removes model ${pendingModelPoolRemoval} from the current draft: its provider order, every account declaration, its aliases, its model map entries and any fallback references to it all go with it.`,
-              )
-            : ""
-        }
-        confirmLabel={t("确认删除", "Delete model")}
+        title={t("删除模型", "Delete model")}
+        description=""
+        confirmLabel={t("删除", "Delete")}
         cancelLabel={t("取消", "Cancel")}
         confirmDisabled={editorLocked}
         resolveReturnFocus={resolveReturnFocus}
@@ -146,7 +144,19 @@ export function ConsoleModelWorkspace({
           }
           setPendingModelPoolRemoval(null);
         }}
-      />
+      >
+        {pendingModelPoolRemoval ? (
+          <div className="u-confirm-strip">
+            <strong>{pendingModelPoolRemoval}</strong>
+            <span>
+              {t(
+                `${pendingCard?.chain.length ?? 0} 渠道 · ${pendingCard?.accountCount ?? 0} 账号`,
+                `${pendingCard?.chain.length ?? 0} channels · ${pendingCard?.accountCount ?? 0} accounts`,
+              )}
+            </span>
+          </div>
+        ) : null}
+      </ConfirmDialog>
       {groupAccountRemovalDialog}
     </>
   );

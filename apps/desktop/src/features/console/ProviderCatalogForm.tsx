@@ -1,5 +1,5 @@
 import { Button, Input, Notice, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
-import type { Dispatch, SetStateAction } from "react";
+import { useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
 import type { ConsoleCredentialPoolAutomationDriver } from "../../api/contracts";
 import type { DiscoverSapDeployments } from "../../api/sapAiCoreDeployments";
 import { CatalogFirstAccountFields } from "./CatalogFirstAccountFields";
@@ -13,7 +13,11 @@ import { ProviderCatalogMappingFields } from "./ProviderCatalogMappingFields";
 import { ProviderCatalogPoolFields } from "./ProviderCatalogPoolFields";
 import { ProviderCatalogRequestFields } from "./ProviderCatalogRequestFields";
 import { ProviderCatalogTestFields } from "./ProviderCatalogTestFields";
-import type { CatalogWorkflow } from "./providerCatalogWorkflow";
+import {
+  CALL_ADAPTERS,
+  SPECIAL_ADAPTERS,
+  type CatalogWorkflow,
+} from "./providerCatalogWorkflow";
 import { buildQwenEndpoint, emptyQwenEndpoint } from "./qwenEndpoint";
 import { QwenEndpointFields } from "./QwenEndpointFields";
 import { setCatalogDeploymentUrl } from "./sapAiCore";
@@ -34,6 +38,7 @@ export type ProviderCatalogFormProps = {
   discoverSapDeployments?: DiscoverSapDeployments;
   hasSecretAccess: boolean;
   onRequestSecretAccess(): void;
+  onCancel?(): void;
 };
 
 export function ProviderCatalogForm({
@@ -49,17 +54,21 @@ export function ProviderCatalogForm({
   discoverSapDeployments,
   hasSecretAccess,
   onRequestSecretAccess,
+  onCancel,
 }: ProviderCatalogFormProps) {
-  const update = (patch: Partial<CatalogWorkflow>) =>
-    setDraft((current) => ({ ...current, workflow: { ...current.workflow!, ...patch } }));
+  const update = useCallback(
+    (patch: Partial<CatalogWorkflow>) =>
+      setDraft((current) => ({ ...current, workflow: { ...current.workflow!, ...patch } })),
+    [setDraft],
+  );
   const fields = { t, workflow: draft.workflow!, update, locked };
   const allTabs = [
-    ["basics", t("基础与账号", "Basics & account")],
-    ["request", t("调用配置", "Call settings")],
-    ["mapping", t("模型映射", "Model mapping")],
-    ["tests", t("自动测试", "Automatic tests")],
-    ["pool", t("账号池", "Account pool")],
-    ["health", t("站点健康", "Site health")],
+    ["basics", t("基础与账号", "Basics & account"), t("基础", "Base")],
+    ["request", t("调用配置", "Call settings"), t("调用", "Call")],
+    ["mapping", t("模型映射", "Model mapping"), t("映射", "Map")],
+    ["tests", t("自动测试", "Automatic tests"), t("测试", "Test")],
+    ["pool", t("账号池", "Account pool"), t("号池", "Pool")],
+    ["health", t("站点健康", "Site health"), t("健康", "Health")],
   ] as const;
   const tabs = allTabs.filter(
     ([id]) =>
@@ -67,34 +76,64 @@ export function ProviderCatalogForm({
         selectedTemplate.id,
       ) || id === "basics",
   );
+  const hasRequestTab = tabs.some(([id]) => id === "request");
+  const wf = draft.workflow;
+  const callSummary = wf
+    ? wf.specialAdapter !== "none"
+      ? t("专用通道", "Specialized")
+      : selectedTemplate.id === "chatgpt"
+        ? "OpenAI Responses"
+        : selectedTemplate.id === "openai" || selectedTemplate.compatibility === "openai"
+          ? "OpenAI API"
+          : t(CALL_ADAPTERS[wf.callAdapter][0], CALL_ADAPTERS[wf.callAdapter][1])
+    : "";
+  const fpSummary = wf
+    ? wf.specialAdapter === "antigravity_oauth"
+      ? "Antigravity"
+      : wf.specialAdapter !== "none"
+        ? t("会话指纹", "Session")
+        : draft.requestClientProfile && draft.requestClientProfile !== "auto"
+          ? !selectedTemplate.custom && draft.requestClientProfile === "codex_cli"
+            ? "Codex"
+            : draft.requestClientProfile
+          : t("自动", "Auto")
+    : "";
+  const spSummary = wf
+    ? t(SPECIAL_ADAPTERS[wf.specialAdapter][0], SPECIAL_ADAPTERS[wf.specialAdapter][1])
+    : "";
 
   const basics = (
     <div className="nt-dlg-sheet nt-provider-catalog__basics">
-      <CatalogField name={t("名称", "Name")}>
-        <Input
-          compact
-          value={draft.providerLabel}
-          disabled={locked}
-          onChange={(event) =>
-            setDraft((current) => ({ ...current, providerLabel: event.target.value }))
-          }
-        />
-      </CatalogField>
-      <CatalogField name="Provider ID" mono>
-        <Input
-          compact
-          value={draft.providerId}
-          maxLength={256}
-          disabled={locked}
-          onChange={(event) =>
-            setDraft((current) => ({ ...current, providerId: event.target.value }))
-          }
-        />
-      </CatalogField>
-      {!["cloudflare-workers-ai", "cursor-remote-oauth"].includes(selectedTemplate.id) && (
-        <CatalogField name="Base URL" mono>
+      <div className="nt-catalog-grid-2">
+        <CatalogField name={t("名称", "Name")}>
           <Input
             compact
+            aria-label={t("名称", "Name")}
+            value={draft.providerLabel}
+            disabled={locked}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, providerLabel: event.target.value }))
+            }
+          />
+        </CatalogField>
+        <CatalogField name="ID" mono>
+          <Input
+            compact
+            aria-label="Provider ID"
+            value={draft.providerId}
+            maxLength={256}
+            disabled={locked}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, providerId: event.target.value }))
+            }
+          />
+        </CatalogField>
+      </div>
+      {!["cloudflare-workers-ai", "cursor-remote-oauth"].includes(selectedTemplate.id) && (
+        <CatalogField name="URL" mono>
+          <Input
+            compact
+            aria-label="Base URL"
             type="url"
             value={draft.baseUrl}
             disabled={locked}
@@ -175,44 +214,110 @@ export function ProviderCatalogForm({
         locked={locked}
         t={t}
       />
+      {hasRequestTab && wf ? (
+        <button
+          type="button"
+          className="nt-provider-catalog__adapter-strip"
+          onClick={() => setTab("request")}
+        >
+          <span className="nt-ep-truncate nt-mono">
+            <strong>{callSummary}</strong> · {t("指纹", "FP")} <strong>{fpSummary}</strong> ·{" "}
+            {t("专用", "Spec")} <strong>{spSummary}</strong>
+          </span>
+          <span className="nt-provider-catalog__adapter-jump" aria-hidden="true">
+            {t("适配器 ›", "Adapters ›")}
+          </span>
+        </button>
+      ) : null}
     </div>
   );
 
-  const panel = {
-    basics,
-    request: (
+  const requestPanel = useMemo(
+    () => (
       <ProviderCatalogRequestFields
-        {...fields}
+        t={t}
+        workflow={draft.workflow!}
+        update={update}
+        locked={locked}
         template={selectedTemplate}
         draft={draft}
         setDraft={setDraft}
       />
     ),
-    mapping: (
+    [
+      t,
+      draft.workflow,
+      draft.requestClientProfile,
+      draft.recoveryWait,
+      draft.baseUrl,
+      update,
+      locked,
+      selectedTemplate,
+      setDraft,
+    ],
+  );
+  const mappingPanel = useMemo(
+    () => (
       <ProviderCatalogMappingFields
         key={draft.templateId}
-        {...fields}
+        t={t}
+        workflow={draft.workflow!}
+        update={update}
+        locked={locked}
         models={draft.supportedModels}
       />
     ),
-    tests: <ProviderCatalogTestFields key={draft.templateId} {...fields} />,
-    pool: (
+    [draft.templateId, draft.workflow, draft.supportedModels, locked, t, update],
+  );
+  const testsPanel = useMemo(
+    () => (
+      <ProviderCatalogTestFields
+        key={draft.templateId}
+        t={t}
+        workflow={draft.workflow!}
+        update={update}
+        locked={locked}
+      />
+    ),
+    [draft.templateId, draft.workflow, locked, t, update],
+  );
+  const poolPanel = useMemo(
+    () => (
       <ProviderCatalogPoolFields
         key={draft.templateId}
-        {...fields}
+        t={t}
+        workflow={draft.workflow!}
+        update={update}
+        locked={locked}
         draft={draft}
         setDraft={setDraft}
         drivers={drivers}
       />
     ),
-    health: (
+    [draft.templateId, draft.workflow, draft.secrets, drivers, locked, setDraft, t, update],
+  );
+  const healthPanel = useMemo(
+    () => (
       <ProviderCatalogHealthFields
-        {...fields}
+        t={t}
+        workflow={draft.workflow!}
+        update={update}
+        locked={locked}
         template={selectedTemplate}
         draft={draft}
         setDraft={setDraft}
       />
     ),
+    [draft.workflow, draft.secrets, locked, selectedTemplate, setDraft, t, update],
+  );
+
+  const panel = {
+    basics,
+    request: requestPanel,
+    mapping: mappingPanel,
+    tests: testsPanel,
+    pool: poolPanel,
+    health: healthPanel,
   };
 
   return (
@@ -223,12 +328,16 @@ export function ProviderCatalogForm({
         onValueChange={(next) => setTab(next as CatalogTab)}
       >
         <TabList
-          className="nt-provider-catalog__tabs"
+          className="nt-provider-catalog__tabs u-modal-head-right u-segments"
           label={t("服务商标准配置", "Provider configuration tabs")}
         >
-          {tabs.map(([id, name]) => (
-            <Tab key={id} value={id}>
-              {name}
+          {tabs.map(([id, fullName, shortName]) => (
+            <Tab
+              key={id}
+              value={id}
+              aria-label={tabs.length > 1 ? fullName : undefined}
+            >
+              {tabs.length > 1 ? shortName : fullName}
             </Tab>
           ))}
         </TabList>
@@ -240,10 +349,15 @@ export function ProviderCatalogForm({
           ))}
         </div>
       </TabsRoot>
-      <footer className="nt-provider-catalog__actions">
+      <footer className="nt-provider-catalog__actions u-modal-footer">
         <div className="nt-provider-catalog__error">
           {validationError && <Notice tone="danger">{validationError}</Notice>}
         </div>
+        {onCancel ? (
+          <Button compact type="button" onClick={onCancel}>
+            {t("取消", "Cancel")}
+          </Button>
+        ) : null}
         <Button compact variant="primary" type="submit" disabled={locked}>
           {t("添加", "Add")}
         </Button>

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Notice, Panel } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import { useGatewayHost } from "../../platform/HostProvider";
 import { listenForTraySettings } from "../../platform/trayIntents";
 import { useManagementSession } from "../../session/useManagementSession";
 import {
@@ -15,6 +16,7 @@ import {
   type SettingsCategory,
 } from "../settings/SettingsNavigation";
 import { AppShell } from "../shell/AppShell";
+import { AuthCardHeader, inferAuthConnectionMode } from "./AuthCardChrome";
 import { BootstrapPage } from "./BootstrapPage";
 import { LoginPage } from "./LoginPage";
 import { SessionErrorPage } from "./SessionErrorPage";
@@ -36,10 +38,12 @@ export type ConsoleShellBoundaryProps = {
 
 function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundaryProps) {
   const session = useManagementSession();
+  const host = useGatewayHost();
   const { t } = useUiLocale();
   const settingsNav = useSettingsNavigation();
   const [unauthWorkspace, setUnauthWorkspace] = useState<ConsoleWorkspaceId>("accounts");
   const [railCollapsed, setRailCollapsed] = useState(false);
+  const connectionMode = inferAuthConnectionMode(host.apiOrigin);
 
   useEffect(() => {
     if (session.phase === "authenticated") return;
@@ -85,7 +89,11 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
       onToggleRailCollapsed={() => setRailCollapsed((current) => !current)}
       title={activeWorkspaceLabel}
       headerLeading={unauthWorkspace === "settings" ? <SettingsHeaderSlot /> : undefined}
-      onRefresh={() => void session.retryInitialization()}
+      onRefresh={
+        unauthWorkspace === "settings"
+          ? undefined
+          : () => void session.retryInitialization()
+      }
       refreshBusy={session.busy}
       showLocaleToggle
       shellClassName={`nt-shell--console${railCollapsed ? " nt-shell--console-rail-collapsed" : ""}`}
@@ -94,8 +102,18 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
       {unauthWorkspace === "settings" ? (
         <ConsoleSettingsWorkspace />
       ) : session.phase === "checking" ? (
-        <div className="auth-page auth-page--embedded auth-page--status">
+        <div
+          className="auth-page auth-page--embedded auth-page--status"
+          aria-labelledby="auth-checking-title"
+        >
           <Panel className="auth-panel">
+            <AuthCardHeader
+              id="auth-checking-title"
+              title={t("正在检查状态", "Checking status")}
+              embedded
+              connectionMode={connectionMode}
+              onOpenNetworkSettings={openNetworkSettings}
+            />
             <Notice>
               {t("正在检查 Gateway 管理员初始化状态...", "Checking Gateway administrator setup...")}
             </Notice>
@@ -106,6 +124,8 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
           embedded
           busy={session.busy}
           error={session.error}
+          connectionMode={connectionMode}
+          onOpenNetworkSettings={openNetworkSettings}
           onSubmit={session.bootstrap}
         />
       ) : session.phase === "error" ? (
@@ -113,6 +133,7 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
           embedded
           busy={session.busy}
           error={session.error}
+          connectionMode={connectionMode}
           onRetry={session.retryInitialization}
           onOpenNetworkSettings={openNetworkSettings}
         />
@@ -121,6 +142,8 @@ function ConsoleShellBoundaryInner({ renderAuthenticated }: ConsoleShellBoundary
           embedded
           busy={session.busy}
           error={session.error}
+          connectionMode={connectionMode}
+          onOpenNetworkSettings={openNetworkSettings}
           onSubmit={session.login}
         />
       )}

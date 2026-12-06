@@ -1,10 +1,11 @@
-import { Button, Checkbox, Dialog, Input, MultiSelect, Notice } from "@neuro/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { Dialog, Notice } from "@neuro/ui";
+import { useEffect, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
-import { ProviderBrandIcon } from "./ProviderBrandIcon";
-import { providerCardVisual } from "./providerCardVisual";
 import type { ProviderModelMappingEntry } from "./providerModelMappingDocument";
-import { validModelId, modelIdLimit, type ModelIdPolicy } from "./providerModelId";
+import { modelIdLimit, validModelId, type ModelIdPolicy } from "./providerModelId";
+import { ProviderModelMappingRow, type ModelMappingRowItem } from "./ProviderModelMappingRow";
+import "./ProviderModelMappingDialog.css";
+
 export type { ProviderModelMappingEntry } from "./providerModelMappingDocument";
 
 export type ProviderModelMappingDialogProps = {
@@ -22,162 +23,305 @@ export type ProviderModelMappingDialogProps = {
   onSubmit(entries: ProviderModelMappingEntry[]): void;
 };
 
-/** The left selection owns its links; toggling right-hand targets only changes that source. */
-export function ProviderModelMappingDialog({ open, providerId, providerLabel, modelOptions, upstreamModelOptions,
-  initialEntries, locked, savePending = false, saveError = null, modelPolicy = "standard", onOpenChange, onSubmit }: ProviderModelMappingDialogProps) {
+function buildRowsFromEntries(entries: readonly ProviderModelMappingEntry[]): ModelMappingRowItem[] {
+  const grouped = new Map<string, string[]>();
+  for (const entry of entries) {
+    const existing = grouped.get(entry.model) ?? [];
+    if (!existing.includes(entry.upstreamModel)) {
+      existing.push(entry.upstreamModel);
+    }
+    grouped.set(entry.model, existing);
+  }
+  if (grouped.size === 0) {
+    return [{ id: "row-0", source: "", targets: [] }];
+  }
+  return [...grouped.entries()].map(([source, targets], idx) => ({
+    id: `row-${idx}-${source}`,
+    source,
+    targets,
+  }));
+}
+
+function flattenRows(rows: readonly ModelMappingRowItem[]): ProviderModelMappingEntry[] {
+  return rows.flatMap((row) =>
+    row.source ? row.targets.map((upstreamModel) => ({ model: row.source, upstreamModel })) : [],
+  );
+}
+
+/** V2 500px single-row 1 -> N provider model mapping dialog (autosaves valid edits + 44px footer). */
+export function ProviderModelMappingDialog({
+  open,
+  providerId,
+  providerLabel,
+  modelOptions,
+  upstreamModelOptions,
+  initialEntries,
+  locked,
+  savePending = false,
+  saveError = null,
+  modelPolicy = "standard",
+  onOpenChange,
+  onSubmit,
+}: ProviderModelMappingDialogProps) {
   const { t } = useUiLocale();
-  const searchRef = useRef<HTMLInputElement>(null);
-  const sourceId = useId();
-  const targetId = useId();
-  const [entries, setEntries] = useState<ProviderModelMappingEntry[]>([]);
+  const firstInputRef = useRef<HTMLInputElement>(null);
+  const rowSeqRef = useRef(1);
+  const openedEntriesRef = useRef<ProviderModelMappingEntry[]>([]);
   const entriesRef = useRef<ProviderModelMappingEntry[]>([]);
-  const [source, setSource] = useState("");
-  const [query, setQuery] = useState("");
-  const [targetQuery, setTargetQuery] = useState("");
-  const [mappedOnly, setMappedOnly] = useState(false);
-  const [customSource, setCustomSource] = useState("");
-  const [customTarget, setCustomTarget] = useState("");
-  const [extraSources, setExtraSources] = useState<string[]>([]);
+  const [rows, setRows] = useState<ModelMappingRowItem[]>([{ id: "row-0", source: "", targets: [] }]);
   const [extraTargets, setExtraTargets] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
-    entriesRef.current = initialEntries.map((entry) => ({ ...entry }));
-    setEntries(entriesRef.current);
-    setSource(initialEntries[0]?.model ?? modelOptions[0] ?? "");
-    setQuery(""); setTargetQuery(""); setMappedOnly(false); setError(null);
-    // Editor-only candidates survive unchecking; explicit deletion still removes them.
-    setExtraSources(initialEntries.map((entry) => entry.model).filter((model) => !modelOptions.includes(model)));
-    setExtraTargets(initialEntries.map((entry) => entry.upstreamModel).filter((model) => !upstreamModelOptions.includes(model)));
-    setCustomSource(""); setCustomTarget("");
+    const cloned = initialEntries.map((entry) => ({ ...entry }));
+    openedEntriesRef.current = cloned;
+    entriesRef.current = cloned;
+    setRows(buildRowsFromEntries(cloned));
+    setExtraTargets(
+      cloned
+        .map((entry) => entry.upstreamModel)
+        .filter((model) => !upstreamModelOptions.includes(model)),
+    );
+    setError(null);
     // Only reopening resets the editor; telemetry refresh must not overwrite local edits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, providerId]);
-  const sources = [...new Set([...modelOptions, ...entries.map((entry) => entry.model), ...extraSources])];
-  const targets = [...new Set([...upstreamModelOptions, ...entries.map((entry) => entry.upstreamModel), ...extraTargets])];
-  const selected = entries.filter((entry) => entry.model === source).map((entry) => entry.upstreamModel);
-  const visibleSources = sources.filter((model) => model.toLowerCase().includes(query.toLowerCase())
-    && (!mappedOnly || entries.some((entry) => entry.model === model)));
-  const visibleTargets = targets.filter((target) => target.toLowerCase().includes(targetQuery.toLowerCase()));
+
+  const maxBytes = modelIdLimit(modelPolicy);
   const validName = (name: string) => validModelId(name, modelPolicy);
-  const changeEntries = (next: ProviderModelMappingEntry[]) => {
+  const invalidSyntaxMsg = () =>
+    t(
+      `请输入符合产品语法、不含通配符的模型名（最多 ${maxBytes} 字节）。`,
+      `Enter an exact model name matching product syntax, without wildcards (at most ${maxBytes} bytes).`,
+    );
+
+  const commitRows = (nextRows: ModelMappingRowItem[]): boolean => {
     if (locked) return false;
-    const mappings = new Map<string, number>();
-    for (const entry of next) {
+    const nextEntries = flattenRows(nextRows);
+    const counts = new Map<string, number>();
+    for (const entry of nextEntries) {
       if (!validName(entry.model) || !validName(entry.upstreamModel)) {
-        setError(t("映射包含无效模型名。", "A mapping contains an invalid model name.")); return false;
+        setError(invalidSyntaxMsg());
+        return false;
       }
-      mappings.set(entry.model, (mappings.get(entry.model) ?? 0) + 1);
+      counts.set(entry.model, (counts.get(entry.model) ?? 0) + 1);
     }
-    if (mappings.size > 512 || [...mappings.values()].some((count) => count > 32)) {
-      setError(t("每个模型最多关联 32 个目标，此池最多保存 512 个映射。", "Link at most 32 targets per model and 512 mappings per pool.")); return false;
+    if (counts.size > 512 || [...counts.values()].some((count) => count > 32)) {
+      setError(
+        t(
+          "每个模型最多关联 32 个目标，此池最多保存 512 个映射。",
+          "Link at most 32 targets per model and 512 mappings per pool.",
+        ),
+      );
+      return false;
     }
     setError(null);
-    if (JSON.stringify(next) === JSON.stringify(entriesRef.current)) return true;
-    // Commit only explicit edits, never mount/refresh; the controller owns debounced persistence.
-    entriesRef.current = next;
-    setEntries(next);
-    onSubmit(next);
+    setRows(nextRows);
+    if (JSON.stringify(nextEntries) !== JSON.stringify(entriesRef.current)) {
+      entriesRef.current = nextEntries;
+      onSubmit(nextEntries);
+    }
     return true;
   };
-  const toggleTarget = (target: string, checked: boolean) => {
-    if (!source || locked) return false;
-    const next = entriesRef.current.filter((entry) => entry.model !== source || entry.upstreamModel !== target);
-    return changeEntries(checked ? [...next, { model: source, upstreamModel: target }] : next);
+
+  const allSourceOptions = [...new Set([...modelOptions, ...rows.map((r) => r.source).filter(Boolean)])];
+  const allTargetOptions = [
+    ...new Set([
+      ...upstreamModelOptions,
+      ...extraTargets,
+      ...rows.flatMap((r) => r.targets),
+    ]),
+  ];
+
+  const handleAddRow = () => {
+    if (locked || rows.length >= 512) return;
+    rowSeqRef.current += 1;
+    setRows((prev) => [...prev, { id: `row-new-${rowSeqRef.current}`, source: "", targets: [] }]);
+    setError(null);
   };
-  const addName = (kind: "source" | "target") => {
-    if (locked || (kind === "target" && !source)) return;
-    const name = (kind === "source" ? customSource : customTarget).trim();
-    if (!validName(name)) { setError(t(`请输入符合产品语法、不含通配符的模型名（最多 ${modelIdLimit(modelPolicy)} 字节）。`, `Enter an exact model name matching product syntax, without wildcards (at most ${modelIdLimit(modelPolicy)} bytes).`)); return; }
-    if (kind === "source") {
-      setError(null); setExtraSources((names) => [...new Set([...names, name])]);
-      setSource(name); setQuery(""); setMappedOnly(false); setCustomSource("");
-    } else if (toggleTarget(name, true)) {
-      setExtraTargets((names) => [...new Set([...names, name])]); setTargetQuery(""); setCustomTarget("");
+
+  const handleCancel = () => {
+    if (
+      !locked &&
+      JSON.stringify(entriesRef.current) !== JSON.stringify(openedEntriesRef.current)
+    ) {
+      entriesRef.current = openedEntriesRef.current;
+      onSubmit(openedEntriesRef.current);
+    }
+    onOpenChange(false);
+  };
+
+  const handleSave = () => {
+    if (locked || savePending) return;
+    for (const row of rows) {
+      if (!row.source && row.targets.length > 0) {
+        setError(t("请为已选目标模型填写或选择请求模型。", "Select or enter a requested model for mapped targets."));
+        return;
+      }
+      if (row.source && !validName(row.source)) {
+        setError(invalidSyntaxMsg());
+        return;
+      }
+    }
+    if (!commitRows(rows)) return;
+    if (!saveError) {
+      onOpenChange(false);
     }
   };
-  const deleteSource = () => {
-    if (!source || !changeEntries(entriesRef.current.filter((entry) => entry.model !== source))) return;
-    setExtraSources((names) => names.filter((name) => name !== source));
-    setSource(sources.find((name) => name !== source) ?? "");
-  };
-  const deleteTargets = () => {
-    if (!source) return;
-    const removed = customTarget.trim() ? [customTarget.trim()] : selected;
-    const next = entriesRef.current.filter((entry) => entry.model !== source || !removed.includes(entry.upstreamModel));
-    if (!changeEntries(next)) return;
-    // Remove editor-only candidates, not provider capability declarations or another source's links.
-    setExtraTargets((names) => names.filter((name) => !removed.includes(name) || next.some((entry) => entry.upstreamModel === name)));
-    setCustomTarget("");
-  };
-  const visual = providerCardVisual({ providerId, providerLabel, providerPreset: null });
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} className="nt-model-map-dialog"
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      className="nt-model-map-dialog u-modal--500"
       title={t(`模型映射 · ${providerLabel}`, `Model mapping · ${providerLabel}`)}
-      closeLabel={t("关闭", "Close")} initialFocusRef={searchRef}>
-      <div className="nt-dlg-head-badge" style={{ marginBottom: 8 }}>
-        <ProviderBrandIcon size="xs" iconKey={visual.iconKey} fallback={visual.iconLabel} />
-        <span className="nt-cp-pill">{providerLabel}</span>
+      closeLabel={t("关闭", "Close")}
+      initialFocusRef={firstInputRef}
+    >
+      <div className="nt-mm-body">
+        <div className="nt-mm-list" role="list" aria-label={t("模型映射列表", "Model mappings")}>
+          {rows.map((row, idx) => {
+            const otherSources = new Set(
+              rows.filter((_, i) => i !== idx).map((item) => item.source).filter(Boolean),
+            );
+            const rowSources = allSourceOptions.filter(
+              (candidate) => candidate === row.source || !otherSources.has(candidate),
+            );
+            return (
+              <ProviderModelMappingRow
+                key={row.id}
+                row={row}
+                sourceOptions={rowSources}
+                targetOptions={allTargetOptions}
+                maxModelLength={maxBytes}
+                disabled={locked}
+                autoFocusRef={idx === 0 ? firstInputRef : undefined}
+                t={t}
+                onCommitSource={(nextSource) => {
+                  if (!nextSource) {
+                    const nextRows = rows.map((item, i) =>
+                      i === idx ? { ...item, source: "" } : item,
+                    );
+                    return commitRows(nextRows);
+                  }
+                  if (!validName(nextSource)) {
+                    setError(invalidSyntaxMsg());
+                    return false;
+                  }
+                  if (otherSources.has(nextSource)) {
+                    setError(
+                      t(
+                        `模型 ${nextSource} 已存在映射行。`,
+                        `Model ${nextSource} already has a mapping row.`,
+                      ),
+                    );
+                    return false;
+                  }
+                  const nextRows = rows.map((item, i) =>
+                    i === idx ? { ...item, source: nextSource } : item,
+                  );
+                  return commitRows(nextRows);
+                }}
+                onToggleTarget={(targetName, checked) => {
+                  if (!validName(targetName)) {
+                    setError(invalidSyntaxMsg());
+                    return false;
+                  }
+                  const currentTargets = row.targets;
+                  if (checked && !currentTargets.includes(targetName) && currentTargets.length >= 32) {
+                    setError(
+                      t(
+                        "每个模型最多关联 32 个目标，此池最多保存 512 个映射。",
+                        "Link at most 32 targets per model and 512 mappings per pool.",
+                      ),
+                    );
+                    return false;
+                  }
+                  const nextTargets = checked
+                    ? [...new Set([...currentTargets, targetName])]
+                    : currentTargets.filter((item) => item !== targetName);
+                  const nextRows = rows.map((item, i) =>
+                    i === idx ? { ...item, targets: nextTargets } : item,
+                  );
+                  return commitRows(nextRows);
+                }}
+                onAddCustomTarget={(customName) => {
+                  if (!validName(customName)) {
+                    setError(invalidSyntaxMsg());
+                    return false;
+                  }
+                  if (!row.targets.includes(customName) && row.targets.length >= 32) {
+                    setError(
+                      t(
+                        "每个模型最多关联 32 个目标，此池最多保存 512 个映射。",
+                        "Link at most 32 targets per model and 512 mappings per pool.",
+                      ),
+                    );
+                    return false;
+                  }
+                  setExtraTargets((prev) =>
+                    prev.includes(customName) ? prev : [...prev, customName],
+                  );
+                  const nextRows = rows.map((item, i) =>
+                    i === idx
+                      ? { ...item, targets: [...new Set([...item.targets, customName])] }
+                      : item,
+                  );
+                  return commitRows(nextRows);
+                }}
+                onClearTargets={() => {
+                  const nextRows = rows.map((item, i) =>
+                    i === idx ? { ...item, targets: [] } : item,
+                  );
+                  commitRows(nextRows);
+                }}
+                onDeleteRow={() => {
+                  const remaining = rows.filter((_, i) => i !== idx);
+                  const nextRows =
+                    remaining.length > 0 ? remaining : [{ id: "row-0", source: "", targets: [] }];
+                  commitRows(nextRows);
+                }}
+              />
+            );
+          })}
+        </div>
+
+        {error || saveError ? (
+          <Notice tone="danger" role="alert">
+            {error || saveError}
+          </Notice>
+        ) : null}
+        {savePending ? (
+          <Notice tone="neutral" role="status">
+            {t("保存中…", "Saving…")}
+          </Notice>
+        ) : null}
       </div>
-      <div className="nt-model-map-columns">
-        <section className="nt-model-map-column nt-dlg-sheet" aria-label={t("用户模型", "Requested models")}>
-          <div className="nt-model-map-toolbar"><h3>{t("用户模型", "Requested models")}</h3>
-            <Checkbox label={t("已映射", "Mapped")} checked={mappedOnly} onChange={(event) => setMappedOnly(event.target.checked)} />
-          </div>
-          <Input ref={searchRef} compact value={query} placeholder={t("搜索模型", "Search models")} aria-label={t("搜索用户模型", "Search requested models")} onChange={(event) => setQuery(event.target.value)} />
-          <div className="nt-model-map-options">
-            {visibleSources.map((model) => {
-              const linked = entries.filter((entry) => entry.model === model).map((entry) => entry.upstreamModel);
-              return <Button variant="quiet" compact wrap className="nt-model-map-source" key={model} aria-pressed={source === model}
-                title={linked.length ? `${model} → ${linked.join(" / ")}` : model} aria-label={model} onClick={() => setSource(model)}>
-                <span className="nt-model-map-source__text"><strong>{model}</strong><small>{linked.length ? `→ ${linked.join(" / ")}` : t("原名直传", "Pass through")}</small></span>
-              </Button>;
-            })}
-            {!visibleSources.length ? <p className="nt-copy">{t("无匹配模型", "No matching models")}</p> : null}
-          </div>
-          <div className="nt-model-map-custom">
-            <label htmlFor={sourceId}>{t("自定义用户模型", "Custom requested model")}</label>
-            <div className="nt-model-map-inline">
-              <Input compact id={sourceId} value={customSource} maxLength={modelIdLimit(modelPolicy)} disabled={locked}
-                onChange={(event) => setCustomSource(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addName("source"); } }} />
-              <Button compact aria-label={t("添加用户模型", "Add requested model")} disabled={locked || !customSource.trim()} onClick={() => addName("source")}>{t("添加", "Add")}</Button>
-              <Button compact variant="danger" aria-label={t("删除用户模型", "Delete requested model")} disabled={locked || !source || (!selected.length && !extraSources.includes(source))} onClick={deleteSource}>{t("删除", "Delete")}</Button>
-            </div>
-          </div>
-        </section>
-        <section className="nt-model-map-column nt-dlg-sheet" aria-label={t("凭据池模型", "Pool models")}>
-          <div className="nt-model-map-toolbar"><h3>{t("凭据池模型", "Pool models")}</h3><small>{t(`已选 ${selected.length}`, `${selected.length} selected`)}</small></div>
-          {targets.length > 6 ? <div className="nt-model-map-targets">
-            <MultiSelect label={t("映射目标", "Mapped targets")} compact disabled={locked || !source}
-              options={targets.map((target) => ({ value: target, label: target }))} values={selected}
-              formatSummary={(count) => t(`已选 ${count} 项`, `${count} selected`)}
-              search={{ label: t("搜索凭据池模型", "Search pool models"), emptyMessage: t("无匹配模型", "No matching models") }}
-              onValuesChange={(values) => {
-                if (!source) return;
-                const kept = entriesRef.current.filter((entry) => entry.model !== source || values.includes(entry.upstreamModel));
-                changeEntries([...kept, ...values.filter((target) => !selected.includes(target)).map((target) => ({ model: source, upstreamModel: target }))]);
-              }} />
-          </div> : <>
-            <Input compact value={targetQuery} placeholder={t("搜索模型", "Search models")} aria-label={t("搜索凭据池模型", "Search pool models")} onChange={(event) => setTargetQuery(event.target.value)} />
-            <div className="nt-model-map-options">
-              {visibleTargets.map((target) => <Checkbox className="nt-model-map-target" key={target} title={target} label={target}
-                checked={selected.includes(target)} disabled={locked || !source}
-                onChange={(event) => toggleTarget(target, event.target.checked)} />)}
-              {!visibleTargets.length ? <p className="nt-copy">{targets.length ? t("无匹配模型", "No matching models") : t("暂无配置模型", "No configured models")}</p> : null}
-            </div></>}
-          <div className="nt-model-map-custom">
-            <label htmlFor={targetId}>{t("自定义映射模型", "Custom mapped model")}</label>
-            <div className="nt-model-map-inline">
-              <Input compact id={targetId} value={customTarget} maxLength={modelIdLimit(modelPolicy)} disabled={locked || !source}
-                onChange={(event) => setCustomTarget(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addName("target"); } }} />
-              <Button compact aria-label={t("添加映射模型", "Add mapped model")} disabled={locked || !source || !customTarget.trim()} onClick={() => addName("target")}>{t("添加", "Add")}</Button>
-              <Button compact variant="danger" aria-label={t("删除映射模型", "Delete mapped models")} disabled={locked || !source || (!selected.length && !extraTargets.includes(customTarget.trim()))} onClick={deleteTargets}>{t("删除", "Delete")}</Button>
-            </div>
-          </div>
-        </section>
-      </div>
-      {error || saveError ? <Notice tone="danger" role="alert">{error || saveError}</Notice> : null}
-      {savePending ? <Notice tone="neutral" role="status">{t("保存中…", "Saving…")}</Notice> : null}
+
+      <footer className="u-modal-footer nt-mm-footer">
+        <button
+          type="button"
+          className="nt-mm-footer-btn"
+          disabled={locked || rows.length >= 512}
+          onClick={handleAddRow}
+        >
+          {t("添加", "Add")}
+        </button>
+        <div className="nt-mm-footer-right">
+          <button type="button" className="nt-mm-footer-btn" onClick={handleCancel}>
+            {t("取消", "Cancel")}
+          </button>
+          <button
+            type="button"
+            className="nt-mm-footer-btn nt-mm-footer-btn--primary"
+            disabled={locked || savePending}
+            onClick={handleSave}
+          >
+            {t("保存", "Save")}
+          </button>
+        </div>
+      </footer>
     </Dialog>
   );
 }

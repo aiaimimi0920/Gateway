@@ -57,11 +57,11 @@ it("shows deletion failures inside the confirmation, retains cancel-first focus 
   const confirm = screen.getByRole("alertdialog", { name: "删除测试计划" });
   expect(within(confirm).getByRole("button", { name: "取消" })).toHaveFocus();
   p.change.mockReturnValue(false);
-  await user.click(within(confirm).getByRole("button", { name: "确认删除" }));
+  await user.click(within(confirm).getByRole("button", { name: "删除" }));
   expect(within(confirm).getByRole("alert")).toHaveTextContent("计划删除失败");
   expect(confirm).toBeInTheDocument();
   p.lock(true);
-  expect(within(confirm).getByRole("button", { name: "确认删除" })).toBeDisabled();
+  expect(within(confirm).getByRole("button", { name: "删除" })).toBeDisabled();
   expect(within(confirm).getByRole("button", { name: "取消" })).toBeEnabled();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
@@ -76,7 +76,7 @@ it("returns to Add when successful deletion removes the confirmation trigger", a
   const user = userEvent.setup(); const p = setup();
   await user.click(screen.getByRole("button", { name: "Open tests" }));
   await user.click(screen.getByRole("button", { name: "删除" }));
-  await user.click(screen.getByRole("button", { name: "确认删除" }));
+  await user.click(within(screen.getByRole("alertdialog", { name: "删除测试计划" })).getByRole("button", { name: "删除" }));
   expect(screen.getByText("暂无测试计划")).toBeInTheDocument();
   await waitFor(() => expect(screen.getByRole("button", { name: "添加" })).toHaveFocus());
   expect(p.change).toHaveBeenCalledExactlyOnceWith([{ providerId: "p", id: "saved", plan: null }]);
@@ -97,7 +97,7 @@ it("allows closing during execution and ignores the late response before sending
   let finish!: (value: ConsoleProviderProbeResponse) => void;
   p.probe.mockImplementation(() => new Promise<ConsoleProviderProbeResponse>((resolve) => { finish = resolve; }));
   const trigger = screen.getByRole("button", { name: "Open tests" });
-  await user.click(trigger); await user.click(screen.getByRole("button", { name: "运行测试" }));
+  await user.click(trigger); await user.click(screen.getByRole("button", { name: "运行" }));
   expect(p.probe).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "关闭测试弹窗" })).toBeEnabled();
   await user.keyboard("{Escape}");

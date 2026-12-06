@@ -38,7 +38,7 @@ export function FreebuffPurchasePanel(props: Props) {
   const approving = flow.selected?.decision === "approve";
   return <section className="nt-stack" aria-label={t("FreeBuff 待确认购买", "FreeBuff pending purchases")}>
     <h3>{t("待确认购买", "Pending purchases")}</h3>
-    <div><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取待确认购买", "Read pending purchases")}</Button>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取待确认购买", "Read pending purchases")}</Button>
       {flow.busy && <Button compact onClick={flow.cancel}>{t("停止购买确认等待", "Stop waiting for purchase decision")}</Button>}</div>
     {flow.feedback?.error && <Notice tone="danger">{t(flow.feedback.error, "Purchase decision is unconfirmed. Read pending purchases again; no automatic retry.")}</Notice>}
     {flow.feedback?.delivered && <Notice>{flow.feedback.delivered === "approve" ? t("批准决定已交付；购买与生成结果由原请求返回。", "Approval delivered; the original request reports purchase and generation results.")
@@ -47,8 +47,10 @@ export function FreebuffPurchasePanel(props: Props) {
     {!!flow.rows?.length && <ul className="nt-freebuff-purchases" aria-label={t("待确认请求", "Pending requests")}>{flow.rows.map(row => <li key={row.pendingId}>
       <strong>{row.quote.modelKey}</strong> · {t("会话价格", "Session price")} {row.quote.meter.sessionPrice} Freebucks
       <div>{t("预计钱包支出", "Estimated wallet spend")} {row.quote.walletSpend} Freebucks · <code>{row.requestId}</code></div>
-      <Button compact disabled={!flow.enabled || flow.busy} onClick={() => flow.prepare(row, "approve")}>{t("查看并批准", "Review and approve")}</Button>
-      <Button compact disabled={!flow.enabled || flow.busy} onClick={() => flow.prepare(row, "cancel")}>{t("取消此次购买", "Cancel this purchase")}</Button>
+      <div className="nt-actions" style={{ marginTop: 4 }}>
+        <Button compact disabled={!flow.enabled || flow.busy} onClick={() => flow.prepare(row, "approve")}>{t("查看并批准", "Review and approve")}</Button>
+        <Button compact disabled={!flow.enabled || flow.busy} onClick={() => flow.prepare(row, "cancel")}>{t("取消此次购买", "Cancel this purchase")}</Button>
+      </div>
     </li>)}</ul>}
     <ConfirmDialog open={!!flow.selected} title={approving ? t("确认本次购买", "Confirm this purchase") : t("取消此次购买", "Cancel this purchase")}
       description={t(`账号 ${props.credentialId} · ${props.target.origin} · ${props.target.client}。报价短时有效，不锁价；价格、余额或授权变化会拒绝购买。此处仅向原活请求交付决定，不表示购买或生成成功。`,

@@ -36,6 +36,44 @@ import { lobsteraiCatalogFields } from "./lobsteraiModelCatalog";
 import { commandcodeZdrFields } from "./commandcodeZdr";
 import { filterVercelAccountModels, registerVercelModels, VERCEL_CREDIT_AUTH_MODE, VERCEL_PRESET } from "./vercelFreeCatalog";
 import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
+import { accountGroupDraftRowsFromDocument, parseAccountGroupBillingMultiplier } from "./accountGroupDraft";
+import { serializeAccountGroupDraftRow } from "./entitlementPoolMutations";
+
+function applyCredentialRoutingGroup(
+  document: ConsoleRouteDocument,
+  providerId: string,
+  credentialId: string,
+  routingGroupId: string | undefined,
+): ConsoleRouteDocument {
+  if (routingGroupId === undefined) return document;
+  const rows = accountGroupDraftRowsFromDocument(document);
+  if (rows.length === 0) return document;
+  const targetId = routingGroupId.trim();
+  if (targetId && !rows.some((row) => row.groupId.trim() === targetId)) return document;
+  const updatedGroups = rows.map((row) => {
+    const withoutAccount = row.providerCredentialIds.filter((id) => id !== credentialId);
+    const nextRow =
+      row.groupId.trim() === targetId
+        ? {
+            ...row,
+            excludedCredentialIds: row.excludedCredentialIds.filter((id) => id !== credentialId),
+            providerCredentialIds: [...withoutAccount, credentialId],
+          }
+        : {
+            ...row,
+            providerCredentialIds: withoutAccount,
+            excludedCredentialIds:
+              row.providerIds.includes(providerId) && !row.excludedCredentialIds.includes(credentialId)
+                ? [...row.excludedCredentialIds, credentialId]
+                : row.excludedCredentialIds,
+          };
+    return serializeAccountGroupDraftRow(
+      nextRow,
+      parseAccountGroupBillingMultiplier(nextRow.billingMultiplier) ?? 1,
+    );
+  });
+  return { ...document, account_groups: updatedGroups };
+}
 
 type CredentialDialogEditorOptions = {
   editorText: string;
@@ -270,7 +308,13 @@ export function useCredentialDialogEditor({
           setCredentialSecretEdits(current => current.map(edit => edit.providerId === value.providerId
             && edit.credentialId === value.credentialId && edit.field === "api_key" ? { ...edit, lumaInferenceBinding: binding } : edit));
         }
-        replaceEditorDocument(webImport?.document ?? selectedDocument, true);
+        const finalDocument = applyCredentialRoutingGroup(
+          webImport?.document ?? selectedDocument,
+          value.providerId,
+          value.credentialId,
+          value.routingGroupId,
+        );
+        replaceEditorDocument(finalDocument, true);
         setError(null);
         pushAppToast(
           "info",

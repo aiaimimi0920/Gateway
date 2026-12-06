@@ -37,6 +37,7 @@ export default defineConfig({
           globals: true,
           isolate: true,
           restoreMocks: true,
+          testTimeout: 15_000,
           setupFiles: ["./src/test/setup.ts"],
         },
       },

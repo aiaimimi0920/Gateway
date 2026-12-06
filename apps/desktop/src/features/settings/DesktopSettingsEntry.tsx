@@ -6,9 +6,9 @@ import type { NativeSettingsCategory } from "../../platform/desktopSettings";
 import "./DesktopSettingsEntry.css";
 
 function defaultSlotHeight(category: NativeSettingsCategory): number {
-  if (category === "desktop") return 88;
-  if (category === "backend") return 132;
-  return 176;
+  if (category === "desktop") return 92;
+  if (category === "backend") return 138;
+  return 184;
 }
 
 /** Reserve a content-only slot for a trusted local child view, not another native window. */

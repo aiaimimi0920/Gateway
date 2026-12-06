@@ -13,10 +13,10 @@ describe("account workspace standard controls", () => {
     const props = workspaceProps();
     const { rerender } = render(<NeuroProvider><AccountsLedgerWorkspace {...props} /></NeuroProvider>);
     fireEvent.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
-    const opener = screen.getByRole("button", { name: "编辑 Managed OpenAI 最大可用池" });
+    const opener = screen.getByRole("spinbutton", { name: "Managed OpenAI 最大可用池" });
     rerender(<NeuroProvider><AccountsLedgerWorkspace {...props} editorLocked /></NeuroProvider>);
     expect(opener).toBeDisabled();
-    expect(screen.getByRole("button", { name: "编辑 Managed OpenAI 最大可用池" })).toBe(opener);
+    expect(screen.getByRole("spinbutton", { name: "Managed OpenAI 最大可用池" })).toBe(opener);
     expect(screen.getByRole("dialog", { name: "服务商设置" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "关闭" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

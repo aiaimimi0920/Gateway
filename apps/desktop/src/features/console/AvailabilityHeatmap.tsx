@@ -26,8 +26,22 @@ export function AvailabilityHeatmap({ cells, label, t, scope, compact = false }:
           data-account-availability-window={scope === "account" ? cell.windowLabel : undefined}
           data-account-availability-cell={scope === "account" ? cell.state : undefined} />;
       })}
-      {!cells.length && <span role="img" aria-label={t("暂无调用数据", "No call data")}
-        className="nt-provider-card__availability-cell nt-provider-card__availability-cell--empty" />}
+      {!cells.length && (
+        <>
+          <span
+            role="img"
+            aria-label={t("暂无调用数据", "No call data")}
+            className="nt-provider-card__availability-cell nt-provider-card__availability-cell--empty"
+          />
+          {[1, 2, 3, 4, 5].map((idx) => (
+            <span
+              key={idx}
+              aria-hidden="true"
+              className="nt-provider-card__availability-cell nt-provider-card__availability-cell--empty"
+            />
+          ))}
+        </>
+      )}
     </span>
   );
 }

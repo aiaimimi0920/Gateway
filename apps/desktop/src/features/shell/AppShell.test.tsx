@@ -96,7 +96,8 @@ describe("standard shell controls", () => {
     expect(title.closest("header")).toBe(screen.getByRole("combobox", { name: "查找设置" }).closest("header"));
     expect(title.closest("header")).toBe(screen.getByRole("button", { name: "刷新" }).closest("header"));
     expect(screen.queryByRole("button", { name: "返回" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tablist", { name: "设置分类" }).closest(".nt-settings-subheader")).not.toBeNull();
+    expect(screen.getByRole("tablist", { name: "设置分类" }).closest("header")).toBe(title.closest("header"));
+    expect(document.querySelector(".nt-settings-subheader")).toBeNull();
     await user.click(screen.getByRole("tab", { name: "备份" }));
     expect(screen.getByRole("tab", { name: "备份" })).toHaveAttribute("aria-current", "page");
   });

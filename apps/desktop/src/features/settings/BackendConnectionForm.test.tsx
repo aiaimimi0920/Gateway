@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { renderWithProviders } from "../console/BrowserConsoleApp.render-fixture";
 import { BackendConnectionForm } from "./BackendConnectionForm";
 
-it("hides idle buttons on unchanged local port and only enables apply for a valid changed port", async () => {
+it("keeps fixed-right test and save buttons on unchanged local port and only enables save for a valid changed port", async () => {
   const apply = vi.fn();
   function Form() {
     const [mode, setMode] = useState<"local" | "existing">("local");
@@ -30,26 +30,26 @@ it("hides idle buttons on unchanged local port and only enables apply for a vali
   }
   renderWithProviders(<Form />);
   const user = userEvent.setup();
-  expect(screen.getByText("http://127.0.0.1:4400/v1")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "应用" })).not.toBeInTheDocument();
+  expect(screen.getByText("http://127.0.0.1:4400")).toBeVisible();
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
   const port = screen.getByRole("textbox", { name: "本机端口" });
   await user.clear(port);
   expect(port).toHaveValue("");
-  expect(screen.getByRole("button", { name: "应用" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
   await user.type(port, "99999");
   expect(port).toHaveValue("99999");
-  expect(screen.getByRole("button", { name: "应用" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
   await user.clear(port);
   await user.type(port, "4500");
-  const applyBtn = screen.getByRole("button", { name: "应用" });
+  const applyBtn = screen.getByRole("button", { name: "保存" });
   expect(applyBtn).toBeEnabled();
   await user.click(applyBtn);
   expect(apply).toHaveBeenCalledOnce();
 
-  await user.selectOptions(screen.getByRole("combobox", { name: "连接方式" }), "existing");
+  await user.click(screen.getByRole("radio", { name: "远程" }));
   await user.type(screen.getByRole("textbox", { name: "远程主机" }), "https://gateway.example.com:8443");
   expect(screen.getByRole("combobox", { name: "远程协议" })).toHaveValue("https");
   expect(screen.getByRole("textbox", { name: "远程主机" })).toHaveValue("gateway.example.com");

@@ -140,9 +140,12 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
     fireEvent.change(input2, { target: { value: "2.4" } });
     fireEvent.keyDown(input2, { key: "Enter" });
 
-    const confirm = await screen.findByRole("alertdialog", { name: "Confirm multiplier change?" });
-    expect(confirm).toHaveTextContent('Change "Premium" multiplier from 1.5x to 2.4x?');
-    await user.click(within(confirm).getByRole("button", { name: "Confirm" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Change multiplier" });
+    expect(confirm).toHaveTextContent("1.5× → 2.4×");
+    const saveBtn = within(confirm).getByRole("button", { name: "Save" });
+    expect(saveBtn).toHaveClass("n-button--primary");
+    expect(saveBtn).not.toHaveClass("n-button--danger");
+    await user.click(saveBtn);
     expect(props.onUpdateField).toHaveBeenCalledWith("row-premium", "billingMultiplier", "2.4");
   });
 
@@ -177,7 +180,7 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
       ["managed-openai"],
       false,
     );
-    await user.click(table.getByRole("button", { name: "Delete Managed OpenAI" }));
+    await user.click(table.getByRole("button", { name: "Remove Managed OpenAI" }));
     expect(props.onRemovePoolFromGroup).toHaveBeenCalledWith(
       "row-premium",
       ["managed-openai"],
@@ -186,7 +189,7 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
 
     await user.click(table.getByRole("switch", { name: "Account One enabled" }));
     expect(props.onToggleAccountEnabledInGroup).toHaveBeenCalledWith("row-premium", "acct-1", false);
-    await user.click(table.getByRole("button", { name: "Delete Account One" }));
+    await user.click(table.getByRole("button", { name: "Remove Account One" }));
     expect(props.onRemoveAccountFromGroup).toHaveBeenCalledWith(
       "row-premium",
       ["managed-openai"],
@@ -225,7 +228,7 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
       false,
     );
 
-    await user.click(table.getByRole("button", { name: "claude-opus-4-1 advanced" }));
+    await user.click(table.getByRole("button", { name: "claude-opus-4-1 filter" }));
     const advDialog = screen.getByRole("dialog", { name: /claude-opus-4-1/ });
     await user.click(within(advDialog).getByRole("switch", { name: "Managed OpenAI model enabled" }));
     expect(props.onUpdateModelRuleInGroup).toHaveBeenCalledWith("row-premium", "claude-opus-4-1", {
@@ -252,7 +255,7 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
     expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: /Pre-model mapping/i }));
-    const dialog = screen.getByRole("dialog", { name: /Pre-model mapping · Premium/i });
+    const dialog = screen.getByRole("dialog", { name: /^Pre-model mapping$/i });
     expect(screen.getByRole("table", { name: "Available models", hidden: true })).toBeInTheDocument();
 
     await user.type(within(dialog).getByRole("textbox", { name: "Source model 1" }), "gpt-4o-mini");
@@ -277,7 +280,7 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
       mappings: { "gpt-4o-mini": "gpt-6.1-sol" },
     });
 
-    await user.click(within(dialog).getByRole("button", { name: "Enable" }));
+    await user.click(within(dialog).getByRole("switch", { name: "Enable pre-model mapping" }));
     expect(props.onUpdatePreModelMappingInGroup).toHaveBeenCalledWith("row-premium", {
       mappings: { "gpt-4o-mini": "gpt-6.1-sol" },
       enabled: true,
@@ -285,5 +288,26 @@ describe("CredentialGroupsWorkspace V10 actions", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.getByRole("table", { name: "Available models" })).toBeVisible();
+  });
+
+  it("promotes inline new-pool input into slot 4 when 4+ pools exist so total pills never exceed 4", async () => {
+    const user = userEvent.setup();
+    const draftRows = Array.from({ length: 5 }, (_, i) => ({
+      ...createAccountGroupDraftRow({
+        groupId: i === 0 ? "default" : `pool-${i}`,
+        name: i === 0 ? "default" : `Pool ${i}`,
+        billingMultiplier: "1",
+        enabled: true,
+      }),
+      id: `row-${i}`,
+    }));
+    const props = buildProps({ draftRows, selectedGroupRowId: "row-0" });
+    const { container } = render(<NeuroProvider><CredentialGroupsWorkspace {...props} /></NeuroProvider>);
+
+    expect(container.querySelectorAll(".nt-ep-slot-pill")).toHaveLength(4);
+    await user.click(screen.getByRole("button", { name: "New" }));
+    expect(screen.getByRole("textbox", { name: "Edit entitlement pool name" })).toHaveFocus();
+    expect(container.querySelectorAll(".nt-ep-slot-pill")).toHaveLength(4);
+    expect(within(screen.getByRole("tablist", { name: "Entitlement pools" })).getAllByRole("tab")).toHaveLength(3);
   });
 });

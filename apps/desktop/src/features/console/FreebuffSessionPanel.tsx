@@ -16,7 +16,7 @@ export function FreebuffSessionPanel(props: Props) {
     <Field label={t("检查模型", "Model to inspect")}><Select compact value={selected} disabled={props.disabled || flow.busy} onChange={(e) => setModel(e.target.value)}>
       <option value="">{t("请选择", "Select")}</option>{props.modelKeys.map((key) => <option key={key} value={key}>{key}</option>)}
     </Select></Field>
-    <div><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查会话与余额", "Check session and balance")}</Button>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查会话与余额", "Check session and balance")}</Button>
       {flow.busy && <Button compact onClick={flow.cancel}>{t("取消检查", "Cancel check")}</Button>}</div>
     {flow.error && <Notice tone="danger">{t("检查失败，请核对已保存账号、设备注册与权限后重试。", "Check failed. Verify the saved account, device registration and access, then retry.")}</Notice>}
     {value && <div role="status">

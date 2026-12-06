@@ -74,14 +74,43 @@ it("bounds directory rows to 48 per page and resets page on search, vendor, or s
   const rows = () => container.querySelectorAll(".nt-mp-parent-row");
   const pager = () => within(screen.getByRole("navigation", { name: "Model list pagination" }));
   expect(rows()).toHaveLength(48);
-  expect(pager().getByText("1 / 3")).toBeVisible();
+  expect(pager().getByRole("button", { name: "1" })).toHaveAttribute("aria-current", "page");
   await user.click(pager().getByRole("button", { name: "Next page" }));
   expect(rows()[0]).toHaveTextContent("gpt-5-48");
   rerender(<ModelPoolWorkspace {...props} poolView={{ query: "gpt-5-104", sort: "default" }} />);
   expect(rows()).toHaveLength(1);
   expect(rows()[0]).toHaveTextContent("gpt-5-104");
   rerender(<ModelPoolWorkspace {...props} poolView={{ query: "", sort: "default" }} />);
-  expect(pager().getByText("1 / 3")).toBeVisible();
+  expect(pager().getByRole("button", { name: "1" })).toHaveAttribute("aria-current", "page");
+});
+
+it("keeps vendor filters and pagination on a single stage bar row and searches overflow vendors via popover", async () => {
+  const models = [
+    modelCard("gpt-5"),
+    modelCard("gpt-5-mini"),
+    modelCard("claude-sonnet-4-6"),
+    modelCard("gemini-2.5-pro"),
+    modelCard("deepseek-r1"),
+    modelCard("qwen3-max"),
+    modelCard("grok-3"),
+    modelCard("mistral-large"),
+  ];
+  const { user, container } = renderWorkspace({ models, onAddModel: vi.fn() });
+  const toolbar = container.querySelector(".nt-mp-toolbar") as HTMLElement;
+  const vendorGroup = within(toolbar).getByRole("group", { name: "Filter by vendor" });
+  expect(vendorGroup).toBeVisible();
+  expect(within(toolbar).getByRole("navigation", { name: "Model list pagination" })).toBeVisible();
+  expect(within(toolbar).getByRole("button", { name: "Add model" })).toBeVisible();
+
+  const moreBtn = within(toolbar).getByRole("button", { name: "More vendors" });
+  await user.click(moreBtn);
+  const searchInput = screen.getByRole("searchbox", { name: "Search vendors" });
+  await user.type(searchInput, "mistral{Enter}");
+
+  // Selected overflow vendor promotes into the inline pill bar and filters the table.
+  expect(within(vendorGroup).getByRole("button", { name: /Mistral/i })).toHaveAttribute("aria-pressed", "true");
+  expect(container.querySelectorAll(".nt-mp-parent-row")).toHaveLength(1);
+  expect(container.querySelector(".nt-mp-parent-row")).toHaveTextContent("mistral-large");
 });
 
 it("renders borderless channel flow, fallback tail, and suppresses inline workspace notices", () => {
@@ -95,7 +124,7 @@ it("renders borderless channel flow, fallback tail, and suppresses inline worksp
   expect(within(firstRow).getByRole("button", { name: "gpt-6.1-sol" })).toBeVisible();
   expect(within(firstRow).getByTitle("First provider · Second provider")).toBeVisible();
   expect(within(firstRow).getByText("↪ gpt-5.4")).toBeVisible();
-  expect(within(firstRow).getByRole("cell", { name: "3" })).toBeVisible();
+  expect(within(firstRow).getByRole("cell", { name: "3 / 3" })).toBeVisible();
 
   rerender(<ModelPoolWorkspace {...props} poolView={{ query: "missing-model", sort: "default" }} />);
   expect(screen.getByText("No matching models. Change or clear the search.")).toBeVisible();
@@ -132,7 +161,8 @@ it("expands 2-level channel and fallback tree rows, prevents fallback cycles, an
   await user.click(screen.getByRole("button", { name: "Remove Second provider from gpt-5.4" }));
   expect(props.onRemoveProvider).toHaveBeenCalledExactlyOnceWith("gpt-5.4", "second");
 
-  await user.click(screen.getByRole("button", { name: "Edit model" }));
+  const gpt54Row = screen.getByRole("button", { name: "gpt-5.4" }).closest("tr")!;
+  await user.click(within(gpt54Row).getByRole("button", { name: "Edit model" }));
   expect(props.onEditModel).toHaveBeenCalledExactlyOnceWith("gpt-5.4");
 
   await user.click(screen.getByRole("button", { name: "Restore inherited order" }));

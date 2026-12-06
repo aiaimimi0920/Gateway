@@ -3,31 +3,22 @@ import { Plus } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ConsoleAccessKey } from "../../api/contracts";
 import { useGatewayHost } from "../../platform/HostProvider";
-import {
-  AccessKeyBatchDeleteDialog,
-  AccessKeyBatchEditDialog,
-} from "./AccessKeyBatchDialogs";
-import { AccessKeyCashDialog } from "./AccessKeyCashDialog";
-import {
-  AccessKeyConfirmDialog,
-  AccessKeyDialog,
-  type PendingKeyAction,
-} from "./AccessKeyDialogs";
-import { AccessKeyEditDialog } from "./AccessKeyEditDialog";
-import {
-  AccessKeyHeaderContent,
-  AccessKeyToolbar,
-  compareAccessKeys,
-  type AccessKeySort,
-} from "./AccessKeyHeader";
+import type { PendingKeyAction } from "./AccessKeyDialogs";
 import {
   AccessKeyLedger,
   KEY_BASE_ROW_HEIGHT,
   KEY_TABLE_HEADER_HEIGHT,
 } from "./AccessKeyLedger";
+import { AccessKeySectionModals } from "./AccessKeySectionModals";
 import { AccessKeySummaryBar } from "./AccessKeySummaryBar";
-import { OperationsPaginationBar } from "./OperationsPaginationBar";
-import { accessKeyStatus, newAccessKeyDraft } from "./accessKeyPresentation";
+import { AccessKeyTopbar } from "./AccessKeyTopbar";
+import { PagerA } from "./OperationsPaginationBar";
+import {
+  accessKeyStatus,
+  compareAccessKeys,
+  newAccessKeyDraft,
+  type AccessKeySort,
+} from "./accessKeyPresentation";
 import type {
   AccessKeyBatchPatch,
   AccessKeysWorkspaceProps,
@@ -72,7 +63,7 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
     onDismissSecret,
   } = props;
   const { apiOrigin } = useGatewayHost();
-  const apiBaseUrl = apiOrigin.replace(/\/$/, "") + "/v1";
+  const apiBaseUrl = apiOrigin.replace(/\/+$/, "");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [sort, setSort] = useState<AccessKeySort>("active-first");
@@ -275,29 +266,73 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
 
   return (
     <section className="nt-key-manager" aria-label="API Keys">
-      <AccessKeyHeaderContent slot="leading">
-        <AccessKeyToolbar
-          query={query}
-          sort={sort}
-          status={status}
-          counts={catalog.data ? counts : undefined}
-          t={t}
-          onStatus={(value) => {
-            setStatus(value);
-            setPage(1);
-          }}
-          onQuery={(value) => {
-            setQuery(value);
-            setPage(1);
-          }}
-          onSort={(value) => {
-            setSort(value);
-            setPage(1);
-          }}
-        />
-      </AccessKeyHeaderContent>
-      <AccessKeyHeaderContent slot="actions">
-        <div className="nt-key-header-actions">
+      <AccessKeyTopbar
+        query={query}
+        status={status}
+        counts={catalog.data ? counts : undefined}
+        t={t}
+        onStatus={(value) => {
+          setStatus(value);
+          setPage(1);
+        }}
+        onQuery={(value) => {
+          setQuery(value);
+          setPage(1);
+        }}
+      />
+
+      {catalog.error ? <Notice tone="danger">{catalog.error}</Notice> : null}
+
+      <div className="u-stage-bar nt-operations-ledger-bar">
+        <div className="u-stage-bar__left nt-operations-ledger-summary">
+          <AccessKeySummaryBar
+            apiBaseUrl={apiBaseUrl}
+            sort={sort}
+            onSort={(value) => {
+              setSort(value);
+              setPage(1);
+            }}
+            counts={counts}
+            selectedCount={selectedKeys.length}
+            editableSelectedCount={editableSelectedKeys.length}
+            activeSelectedCount={activeSelectedIds.length}
+            inactiveSelectedCount={inactiveSelectedIds.length}
+            canBatchEdit={Boolean(
+              catalog.data?.accountGroups && props.onBatchUpdateKeys,
+            )}
+            locked={locked}
+            busy={busy}
+            onSelectAllInvalid={() => {
+              const next = new Set(selectedIds);
+              for (const item of allKeys) {
+                const st = accessKeyStatus(item);
+                if (st === "expired" || st === "revoked") next.add(item.id);
+              }
+              setSelectedIds(next);
+            }}
+            onClearSelection={() => setSelectedIds(new Set())}
+            onOpenBatchEdit={() => setBatchModal("edit")}
+            onBatchDisable={() =>
+              void runBatchLifecycle(activeSelectedIds, "disable")
+            }
+            onBatchEnable={() =>
+              void runBatchLifecycle(inactiveSelectedIds, "enable")
+            }
+            onOpenBatchDelete={() => setBatchModal("delete")}
+            t={t}
+          />
+        </div>
+        <div className="u-stage-bar__right">
+          {rows.length > 0 ? (
+            <PagerA
+              currentPage={currentPage}
+              pageCount={pageCount}
+              navLabel={t("密钥分页", "Keys pagination")}
+              loading={busy}
+              onPageChange={setPage}
+              t={t}
+            />
+          ) : null}
           <Button
             ref={createButton}
             variant="primary"
@@ -309,68 +344,11 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
               setCreating(true);
             }}
           >
-            <Plus size={16} aria-hidden="true" />
+            <Plus size={15} aria-hidden="true" />
             {t("新建密钥", "New Key")}
           </Button>
         </div>
-      </AccessKeyHeaderContent>
-
-      {catalog.error ? <Notice tone="danger">{catalog.error}</Notice> : null}
-
-      {(allKeys.length > 0 || selectedKeys.length > 0) && (
-        <OperationsPaginationBar
-          summary={
-            <AccessKeySummaryBar
-              counts={counts}
-              filteredCount={rows.length}
-              isFiltered={status !== "all" || query.trim() !== ""}
-              hasUnselectedInFiltered={rows.some(
-                (item) => !selectedIds.has(item.id),
-              )}
-              selectedCount={selectedKeys.length}
-              editableSelectedCount={editableSelectedKeys.length}
-              activeSelectedCount={activeSelectedIds.length}
-              inactiveSelectedCount={inactiveSelectedIds.length}
-              canBatchEdit={Boolean(
-                catalog.data?.accountGroups && props.onBatchUpdateKeys,
-              )}
-              locked={locked}
-              busy={busy}
-              onSelectAllInvalid={() => {
-                const next = new Set(selectedIds);
-                for (const item of allKeys) {
-                  const st = accessKeyStatus(item);
-                  if (st === "expired" || st === "revoked") next.add(item.id);
-                }
-                setSelectedIds(next);
-              }}
-              onSelectAllFiltered={() => {
-                const next = new Set(selectedIds);
-                for (const item of rows) next.add(item.id);
-                setSelectedIds(next);
-              }}
-              onClearSelection={() => setSelectedIds(new Set())}
-              onOpenBatchEdit={() => setBatchModal("edit")}
-              onBatchDisable={() =>
-                void runBatchLifecycle(activeSelectedIds, "disable")
-              }
-              onBatchEnable={() =>
-                void runBatchLifecycle(inactiveSelectedIds, "enable")
-              }
-              onOpenBatchDelete={() => setBatchModal("delete")}
-              t={t}
-            />
-          }
-          currentPage={currentPage}
-          pageCount={pageCount}
-          pageSize={pageSize}
-          navLabel={t("密钥分页", "Keys pagination")}
-          loading={busy}
-          showPager={rows.length > 0}
-          onPageChange={setPage}
-          t={t}
-        />
-      )}
+      </div>
 
       {catalog.loading && !catalog.data ? (
         <div role="status">
@@ -408,30 +386,19 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
         </div>
       )}
 
-      {billingKey ? (
-        <AccessKeyCashDialog
-          accessKey={billingKey}
-          onClose={() => setBillingKey(null)}
-          t={t}
-        />
-      ) : null}
-      <AccessKeyDialog
-        {...props}
-        open={creating}
-        onClose={() => {
+      <AccessKeySectionModals
+        sectionProps={props}
+        apiBaseUrl={apiBaseUrl}
+        busyOrLocked={busy || editorLocked}
+        creating={creating}
+        onCloseCreate={() => {
           setCreating(false);
           onDismissSecret();
         }}
-        returnFocusRef={createButton}
-        apiBaseUrl={apiBaseUrl}
-        revealedSecret={pending ? null : revealedSecret}
-      />
-      <AccessKeyConfirmDialog
+        createButtonRef={createButton}
         pending={pending}
-        busy={busy || editorLocked}
-        error={catalog.error}
-        onClose={() => setPending(null)}
-        onConfirm={() => {
+        onClosePending={() => setPending(null)}
+        onConfirmPending={() => {
           if (!pending || busy || editorLocked) return;
           void (
             pending.kind === "rotate"
@@ -441,13 +408,14 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
             if (ok) setPending(null);
           });
         }}
-        t={t}
-      />
-      <AccessKeyBatchDeleteDialog
-        open={batchModal === "delete"}
-        keys={selectedKeys}
-        busy={busy || editorLocked}
-        error={catalog.error}
+        billingKey={billingKey}
+        onCloseBilling={() => setBillingKey(null)}
+        editingKey={editingKey}
+        onCloseEditing={() => setEditingKey(null)}
+        batchModal={batchModal}
+        onCloseBatchModal={() => setBatchModal(null)}
+        selectedKeys={selectedKeys}
+        editableSelectedKeys={editableSelectedKeys}
         onKeepInvalidOnly={() => {
           const invalidOnly = selectedKeys
             .filter((item) => {
@@ -458,37 +426,11 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
           setSelectedIds(new Set(invalidOnly));
           if (invalidOnly.length === 0) setBatchModal(null);
         }}
-        onClose={() => setBatchModal(null)}
-        onConfirm={() => {
+        onConfirmBatchDelete={() => {
           void runBatchDelete();
         }}
-        t={t}
+        onSaveBatchEdit={runBatchEdit}
       />
-      {batchModal === "edit" && catalog.data ? (
-        <AccessKeyBatchEditDialog
-          open
-          keys={editableSelectedKeys}
-          skippedRevokedCount={selectedKeys.length - editableSelectedKeys.length}
-          catalog={catalog.data}
-          busy={busy || editorLocked}
-          error={catalog.error}
-          onClose={() => setBatchModal(null)}
-          onSave={runBatchEdit}
-          t={t}
-        />
-      ) : null}
-      {editingKey && catalog.data ? (
-        <AccessKeyEditDialog
-          key={editingKey.id}
-          accessKey={editingKey}
-          catalog={catalog.data}
-          busy={busy || editorLocked}
-          error={catalog.error}
-          onClose={() => setEditingKey(null)}
-          onSave={props.onUpdateKey}
-          t={t}
-        />
-      ) : null}
     </section>
   );
 }

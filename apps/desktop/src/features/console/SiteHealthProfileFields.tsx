@@ -63,50 +63,57 @@ export function SiteHealthProfileFields({
     // The last missing binding becomes all-groups sharing; return to a usable field.
     if (!next.length) (sharing.current?.disabled ? name.current : sharing.current)?.focus();
   };
+  if (!selected) return null;
   return (
-    <div className="nt-health-profile-fields">
-      {selected ? (
-        <>
-          <Field label={t("方案名称", "Plan name")}>
-            <Input ref={name}
-              maxLength={128}
-              value={selected.name}
-              onChange={(e) => update({ name: e.target.value })}
-            />
-          </Field>
-          <small className="n-muted">
-            {t("稳定 ID", "Stable ID")}: <code>{selected.id}</code>
-          </small>
-          <Checkbox ref={sharing}
-            checked={!selected.account_group_ids.length}
-            disabled={config.profiles.length !== 1 || !groups.length}
-            onChange={(e) =>
-              update({
-                account_group_ids: e.target.checked ? [] : [groups[0].id],
-              })
-            }
-            label={t("全部分组共享一次检测", "Share one probe across all groups")} />
-          {options.length > 6 ? <MultiSelect label={groupLabel} options={options} values={values}
-            disabled={disabled || !values.length} onValuesChange={changeGroups}
+    <div className="nt-dlg-sheet nt-health-profile-fields">
+      <div className="nt-catalog-sheet-row">
+        <Field label={t("方案名称", "Plan name")}>
+          <Input
+            ref={name}
+            compact
+            maxLength={128}
+            value={selected.name}
+            onChange={(e) => update({ name: e.target.value })}
+          />
+        </Field>
+      </div>
+      <div className="nt-dlg-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+        <Checkbox
+          ref={sharing}
+          checked={!selected.account_group_ids.length}
+          disabled={config.profiles.length !== 1 || !groups.length}
+          onChange={(e) =>
+            update({
+              account_group_ids: e.target.checked ? [] : [groups[0].id],
+            })
+          }
+          label={t("全部分组共享一次检测", "Share one probe across all groups")}
+        />
+        {options.length > 6 ? (
+          <MultiSelect
+            compact
+            label={groupLabel}
+            options={options}
+            values={values}
+            disabled={disabled || !values.length}
+            onValuesChange={changeGroups}
             formatSummary={(count) => t(`已选 ${count}/${options.length} 项`, `${count}/${options.length} selected`)}
-            search={{ label: t("搜索本地凭证组", "Search local account groups"), emptyMessage: t("未找到凭证组", "No account groups found") }} />
-            : <CheckboxGroup label={groupLabel} options={options} values={values} disabled={disabled || !values.length}
-              orientation="vertical" onValuesChange={changeGroups} />}
-        </>
-      ) : (
-        <p className="n-muted">
-          {t(
-            "当前全站只检测一次并共享结果。新增方案后，可按本地凭证组分别检测；旧密钥不会自动复制到新方案。",
-            "Whole-site monitoring shares one result. Add plans to probe local groups independently; legacy tokens are never copied to new plans.",
-          )}
-        </p>
-      )}
-      <small className="n-muted">
-        {t(
-          "未绑定的组不继承其他方案结果；同一凭证属于多个组时，必须同时满足对应限制。全部分组共享时需先改为指定分组，才能新增方案。",
-          "Unbound groups never inherit other plans. Credentials in multiple groups must satisfy all limits. Uncheck all-groups sharing before adding another plan.",
+            search={{
+              label: t("搜索本地凭证组", "Search local account groups"),
+              emptyMessage: t("未找到凭证组", "No account groups found"),
+            }}
+          />
+        ) : (
+          <CheckboxGroup
+            label={groupLabel}
+            options={options}
+            values={values}
+            disabled={disabled || !values.length}
+            orientation="vertical"
+            onValuesChange={changeGroups}
+          />
         )}
-      </small>
+      </div>
     </div>
   );
 }

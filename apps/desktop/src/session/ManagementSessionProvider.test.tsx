@@ -140,17 +140,17 @@ describe("ManagementSessionProvider", () => {
       screen.getByLabelText(/确认管理密钥/i),
       "new-management-token",
     );
-    await user.click(screen.getByRole("button", { name: /创建管理员/i }));
+    await user.click(screen.getByRole("button", { name: /^创建$/i }));
 
     expect(
-      await screen.findByRole("heading", { name: /会话不可用/i }),
+      await screen.findByRole("heading", { name: /连接不可用/i }),
     ).toBeInTheDocument();
     expect(readManagementSessionToken()).toBe("new-management-token");
     expect(
       screen.queryByRole("heading", { name: /初始化管理员/i }),
     ).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /重新初始化/i }));
+    await user.click(screen.getByRole("button", { name: /^重试$/i }));
 
     expect(await screen.findByText("Console ready")).toBeInTheDocument();
     expect(getBootstrapStatus).toHaveBeenCalledTimes(2);
@@ -194,7 +194,7 @@ describe("ManagementSessionProvider", () => {
       screen.getByLabelText(/确认管理密钥/i),
       "new-management-token",
     );
-    await user.click(screen.getByRole("button", { name: /创建管理员/i }));
+    await user.click(screen.getByRole("button", { name: /^创建$/i }));
 
     expect(await screen.findByText("Console ready")).toBeInTheDocument();
     expect(getBootstrapStatus).toHaveBeenCalledTimes(2);

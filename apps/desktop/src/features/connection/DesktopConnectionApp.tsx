@@ -10,6 +10,7 @@ import { useDesktopPreferences } from "../settings/useDesktopPreferences";
 import { useDesktopConnection } from "./useDesktopConnection";
 import { GeneralAppearanceSettings } from "../settings/GeneralAppearanceSettings";
 import { NativeAboutSettings } from "../settings/NativeAboutSettings";
+import "../settings/ConsoleSettingsWorkspace.css";
 
 /** Native operations live only in this trusted local window, not server-rendered content. */
 export function DesktopConnectionApp() {
@@ -35,13 +36,30 @@ export function DesktopConnectionApp() {
     title={t("设置", "Settings")} showLocaleToggle shellClassName="nt-settings-native-shell"
     headerLeading={<SettingsTabs category={category} onChange={setCategory} categories={nativeSettingsCategories} locked={connection.busy || preferences.pending || aboutLocked} />}>
     <div className="nt-settings-workspace">{nativeSettingsCategories.map(item => <TabPanel key={item} value={item} className="nt-settings-workspace__content">
-      {item !== category ? null : item === "about" ? <NativeAboutSettings onInteractionChange={setAboutLocked} /> : item === "desktop" ? <><GeneralAppearanceSettings /><DesktopBehaviorSettings preferences={preferences} /></> : <BackendConnectionForm native current={current} localAddress={connection.localAddress}
-          mode={connection.settings.mode} remote={connection.settings.serverUrl} busy={connection.operation || (connection.busy ? "apply" : "")}
-          error={!!connection.error} message={connection.error ? t("未能连接目标后端，请检查地址和服务状态后重试。", "Could not connect. Check the backend address and service, then retry.") : connection.tested ? t("控制台可访问；管理权限需要在目标后端登录后验证。", "Console reachable. Management access requires sign-in on the target.") : ""}
-          onMode={mode => connection.setSettings({ ...connection.settings, mode })}
-          onRemote={serverUrl => connection.setSettings({ ...connection.settings, serverUrl })}
-          onLocalPort={localPort => connection.setSettings({ ...connection.settings, localPort })}
-          onTest={() => void connection.test(connection.settings)} onApply={() => void connection.connect(connection.settings)} />}
+      {item !== category ? null : item === "about" ? (
+        <div className="nt-settings-card">
+          <NativeAboutSettings onInteractionChange={setAboutLocked} />
+        </div>
+      ) : item === "desktop" ? (
+        <>
+          <div className="nt-settings-card">
+            <GeneralAppearanceSettings />
+          </div>
+          <div className="nt-settings-card">
+            <DesktopBehaviorSettings preferences={preferences} />
+          </div>
+        </>
+      ) : (
+        <div className="nt-settings-card">
+          <BackendConnectionForm native current={current} localAddress={connection.localAddress}
+            mode={connection.settings.mode} remote={connection.settings.serverUrl} busy={connection.operation || (connection.busy ? "apply" : "")}
+            error={!!connection.error} message={connection.error ? t("未能连接目标后端，请检查地址和服务状态后重试。", "Could not connect. Check the backend address and service, then retry.") : connection.tested ? t("控制台可访问；管理权限需要在目标后端登录后验证。", "Console reachable. Management access requires sign-in on the target.") : ""}
+            onMode={mode => connection.setSettings({ ...connection.settings, mode })}
+            onRemote={serverUrl => connection.setSettings({ ...connection.settings, serverUrl })}
+            onLocalPort={localPort => connection.setSettings({ ...connection.settings, localPort })}
+            onTest={() => void connection.test(connection.settings)} onApply={() => void connection.connect(connection.settings)} />
+        </div>
+      )}
     </TabPanel>)}</div>
   </AppShell></TabsRoot>;
 }

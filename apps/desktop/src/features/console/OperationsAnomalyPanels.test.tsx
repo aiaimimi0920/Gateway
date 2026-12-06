@@ -151,18 +151,26 @@ describe("operations anomaly layout", () => {
   it("separates server incidents, remediation and exports instead of stacking all panels", () => {
     render(<OperationsAnomalyPanels {...props(true)} />);
     expect(
-      screen.getByRole("heading", { name: "Incident summary" }),
+      screen.getByRole("region", { name: "Incident summary" }),
     ).toBeVisible();
-    expect(screen.queryByText("Remediation impact")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("region", { name: "Remediation impact" }),
+    ).not.toBeInTheDocument();
     fireEvent.mouseDown(
       screen.getByRole("tab", { name: "Automated remediation" }),
     );
-    expect(screen.getByText("Remediation impact")).toBeVisible();
     expect(
-      screen.queryByRole("heading", { name: "Incident summary" }),
+      screen.getByRole("region", { name: "Remediation impact" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Incident summary" }),
     ).not.toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Analysis & exports" }));
-    expect(screen.getByText("Export inventory")).toBeVisible();
-    expect(screen.queryByText("Remediation impact")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Export inventory" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Remediation impact" }),
+    ).not.toBeInTheDocument();
   });
 });

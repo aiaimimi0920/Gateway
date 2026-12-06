@@ -63,6 +63,7 @@ export function buildConsoleNavigation(
   activeWorkspace: ConsoleWorkspaceId,
   t: (zh: string, en: string) => string,
   account?: ConsoleAccountNavSummary,
+  openIncidentsCount?: number,
 ) {
   const workspaceItems: ShellNavItem<ConsoleWorkspaceId>[] = [
     {
@@ -83,6 +84,7 @@ export function buildConsoleNavigation(
     {
       id: "operations",
       label: t("运维", "Operations"),
+      badge: openIncidentsCount && openIncidentsCount > 0 ? openIncidentsCount : undefined,
       icon: <OperationsIcon />,
     },
     {

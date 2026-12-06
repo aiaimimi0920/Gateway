@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Field, Input, Notice } from "@neuro/ui";
+import { Button, Checkbox, Field, Input, Notice } from "@neuro/ui";
 import { ChatgptAuthorizationLink } from "./ChatgptAuthorizationLink";
 import { useCursorImport, type CursorImportProps } from "./useCursorImport";
 
@@ -34,7 +34,7 @@ export function CursorImportPanel(props: CursorImportProps) {
     <p className="n-muted">{manual ? "无需填写邮箱，校验令牌后自动识别并保存账号。"
       : "无需填写邮箱，授权后自动识别并保存账号。请在 Cursor 网页选择要导入的本人账号。"}</p>
     {props.savedAccount?.hasToken && <p className="n-muted">重新授权必须使用原账号；不同账号不会覆盖已保存凭据。</p>}
-    <label><input type="checkbox" checked={manual} disabled={locked} onChange={event => { setManual(event.target.checked); setToken(""); }} />手动导入已有访问令牌</label>
+    <Checkbox label="手动导入已有访问令牌" checked={manual} disabled={locked} onChange={event => { setManual(event.target.checked); setToken(""); }} />
     {!manual && !flow.pending && <p className="n-muted">先生成授权链接，再点击“打开授权页面”。此按钮不会自动弹出浏览器；网页批准后才会自动导入。</p>}
     {manual && <Field label="Cursor access token"><Input type="password" value={token} maxLength={32768} autoComplete="off" spellCheck={false}
       disabled={locked} onChange={event => setToken(event.target.value)} /></Field>}
@@ -51,8 +51,12 @@ export function CursorImportPanel(props: CursorImportProps) {
       <p>材料已收到：{session.authReceived ? "是" : "否"} · 令牌身份已核验：{session.accountMatched ? "是" : "未确认"} · 已保存：{session.credentialPersisted ? "是" : "未确认"}</p>
     </Notice>}
     {session?.authorizationUrl && <ChatgptAuthorizationLink value={session.authorizationUrl} kind="cursor" busy={flow.busy} />}
-    {session?.status === "awaiting_permission" && <Button disabled={flow.busy} onClick={() => void flow.renewPermission()}>确认权限并继续保存</Button>}
-    {session && ["waiting_user", "verifying", "awaiting_permission"].includes(session.status) && <Button disabled={flow.busy} onClick={() => void flow.cancel()}>取消本次导入</Button>}
+    {(session?.status === "awaiting_permission" || (session && ["waiting_user", "verifying", "awaiting_permission"].includes(session.status))) && (
+      <div className="nt-actions">
+        {session?.status === "awaiting_permission" && <Button disabled={flow.busy} onClick={() => void flow.renewPermission()}>确认权限并继续保存</Button>}
+        {session && ["waiting_user", "verifying", "awaiting_permission"].includes(session.status) && <Button disabled={flow.busy} onClick={() => void flow.cancel()}>取消本次导入</Button>}
+      </div>
+    )}
     {flow.pending && <p className="n-muted">关闭此面板不会取消已接纳的导入。需要停止时请点击取消。</p>}
     {flow.paused && <Button onClick={flow.resume}>继续检查状态</Button>}
     {(flow.paused && flow.unavailable || session?.status === "save_unconfirmed") && <Notice tone="warning">导入结果需要人工核对。请先刷新账号列表并确认事务恢复已完成；已有账号应使用“重新授权此账号”，不要重复新增。

@@ -1,4 +1,4 @@
-import { Button, Input } from "@neuro/ui";
+import { Button } from "@neuro/ui";
 import { CheckCircle2 } from "lucide-react";
 import type { RefObject } from "react";
 import { CopyButton } from "./AccessWorkspacePrimitives";
@@ -22,53 +22,54 @@ export function AccessKeySecretResult({
     <>
       <div className="nt-key-dialog__body nt-key-secret-result">
         <div className="nt-key-result-status">
-          <CheckCircle2 size={17} aria-hidden="true" />
-          <strong>{secret.label}</strong>
+          <span className="nt-key-result-status__name">
+            <CheckCircle2 size={15} aria-hidden="true" />
+            <strong>{secret.label}</strong>
+          </span>
+          <small className="n-muted">{t("仅展示一次", "Shown once")}</small>
         </div>
-        <p className="nt-key-form__hint">
-          {t(
-            "完整密钥仅在此时展示一次，请立即复制保存。",
-            "The full key is shown only once. Copy and save it now.",
-          )}
-        </p>
-        <section className="nt-key-result-field">
-          <span className="nt-key-field-label">API Key</span>
-          <div className="nt-key-result-copy-row">
-            <Input
-              ref={inputRef}
-              className="nt-key-secret-value"
-              aria-label="API Key"
-              readOnly
-              value={secret.secret}
-              spellCheck={false}
-            />
-            <CopyButton
-              t={t}
-              value={secret.secret}
-              label={t("复制 API Key", "Copy API Key")}
-              variant="secondary"
-            />
-          </div>
-        </section>
-        <section className="nt-key-result-field">
-          <span className="nt-key-field-label">API Base URL</span>
-          <div className="nt-key-result-copy-row">
-            <Input aria-label="API Base URL" readOnly value={apiBaseUrl} />
-            <CopyButton
-              t={t}
-              value={apiBaseUrl}
-              label={t("复制 API 地址", "Copy API URL")}
-              variant="outline"
-            />
-          </div>
-        </section>
+        <div className="u-prefix-field">
+          <span className="u-prefix-field__label">API Key</span>
+          <input
+            ref={inputRef}
+            className="nt-key-secret-value"
+            aria-label="API Key"
+            readOnly
+            value={secret.secret}
+            spellCheck={false}
+          />
+          <CopyButton
+            t={t}
+            value={secret.secret}
+            label={t("复制 API Key", "Copy API Key")}
+          />
+        </div>
+        <div className="u-prefix-field">
+          <span className="u-prefix-field__label">
+            {t("API 地址", "API URL")}
+          </span>
+          <input
+            className="nt-key-secret-value"
+            aria-label="API Base URL"
+            readOnly
+            value={apiBaseUrl}
+          />
+          <CopyButton
+            t={t}
+            value={apiBaseUrl}
+            label={t("复制 API 地址", "Copy API URL")}
+          />
+        </div>
       </div>
-      <footer className="nt-key-dialog__footer">
-        <div className="n-dialog-actions">
-          <Button variant="primary" onClick={onClose}>
-            {t("完成", "Done")}
-          </Button>
-        </div>
+      <footer className="u-modal-footer u-modal-footer--end">
+        <Button
+          compact
+          variant="primary"
+          className="u-btn-52"
+          onClick={onClose}
+        >
+          {t("完成", "Done")}
+        </Button>
       </footer>
     </>
   );

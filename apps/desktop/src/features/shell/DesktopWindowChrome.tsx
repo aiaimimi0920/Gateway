@@ -27,10 +27,12 @@ export function DesktopWindowChrome() {
       event.preventDefault();
       bridge.send(action);
     };
+    const interactiveSelector =
+      "button, a, input, select, textarea, label, summary, [role='button'], [role='tab'], [role='radio'], [role='radiogroup'], [role='switch'], [role='combobox'], [role='listbox'], [role='menuitem'], [contenteditable='true'], .nt-titlebar__leading";
     const drag = (event: MouseEvent) => {
       if (event.button !== 0 || !(event.target instanceof Element)) return;
       if (!event.target.closest("[data-tauri-drag-region], [data-gateway-drag-region]") ||
-        event.target.closest("button, a, input, select, textarea")) return;
+        event.target.closest(interactiveSelector)) return;
       // Consume before Tauri's default drag handler: server pages have no IPC permissions.
       event.stopImmediatePropagation();
       event.preventDefault();

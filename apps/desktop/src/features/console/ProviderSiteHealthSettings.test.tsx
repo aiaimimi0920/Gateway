@@ -2,7 +2,7 @@ import { fireEvent, render as renderBase, screen, waitFor, within } from "@testi
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { GatewayApiClient } from "../../api/client";
-import { ProviderSiteHealthSettings } from "./ProviderSiteHealthSettings";
+import { ProviderSiteHealthSettings, ProviderSettingsTabContext } from "./ProviderSiteHealthSettings";
 import { parseRouteDocument } from "./routeDocument";
 import { NeuroProvider } from "@neuro/ui";
 const render = (ui: Parameters<typeof renderBase>[0]) => renderBase(ui, { wrapper: NeuroProvider });
@@ -108,4 +108,31 @@ it("keeps the modal frame and fields on pause, and returns to the legacy tab aft
   expect(onSave).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "保存站点策略" }));
   expect(onSave).toHaveBeenCalledWith("site", expect.objectContaining({ profiles: [], enabled: false }));
+});
+
+it("renders inline without a nested dialog when hosted inside the unified provider settings modal", async () => {
+  const document = parseRouteDocument(JSON.stringify({
+    providers: [{ id: "site", label: "Fixture", base_url: "https://fixture.invalid", site_health: {} }],
+    model_routes: [], aliases: {},
+  }));
+  const request = vi.fn().mockResolvedValue({ items: [] });
+  const props = {
+    document, client: { request } as unknown as GatewayApiClient, providerId: "site", providerLabel: "Fixture",
+    managementToken: "fixture", locked: false, draftDirty: false, onSave: vi.fn(), t: (zh: string) => zh,
+  };
+  const view = render(
+    <ProviderSettingsTabContext.Provider value="pool">
+      <ProviderSiteHealthSettings {...props} />
+    </ProviderSettingsTabContext.Provider>,
+  );
+  expect(request).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "站点健康" })).not.toBeInTheDocument();
+  view.rerender(
+    <ProviderSettingsTabContext.Provider value="health">
+      <ProviderSiteHealthSettings {...props} />
+    </ProviderSettingsTabContext.Provider>,
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("控制策略")).toHaveValue("advisory");
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
 });

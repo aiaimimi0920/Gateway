@@ -42,7 +42,7 @@ it.each([
   const api = setup(preset, family); const user = userEvent.setup();
   await waitForConsoleReady();
   await user.click(screen.getByRole("button", { name: /^添加账号$/ }));
-  const dialog = screen.getByRole("dialog", { name: "新增账号" });
+  const dialog = screen.getByRole("dialog", { name: "添加账号" });
   await user.selectOptions(within(dialog).getByLabelText("Provider"), "custom-pool");
   expect(within(dialog).queryByLabelText("API Key")).not.toBeInTheDocument();
   await user.type(within(dialog).getByLabelText("账号名称"), "My account");
@@ -50,7 +50,7 @@ it.each([
   await waitFor(() => expect(api.createGeminiAuthSession).toHaveBeenCalledWith("management-secret", {
     providerId: "custom-pool", targetFamily: family, accountLabel: "My account",
   }));
-  expect(screen.queryByRole("dialog", { name: "新增账号" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("dialog", { name: "添加账号" })).not.toBeInTheDocument();
   expect(api.probeProvider).not.toHaveBeenCalled();
 });
 

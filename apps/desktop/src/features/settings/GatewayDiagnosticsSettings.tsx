@@ -1,11 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Button, CopyButton, Notice, Select } from "@neuro/ui";
+import { Button, Notice } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { useGatewayHost } from "../../platform/HostProvider";
 import { useManagementSession } from "../../session/useManagementSession";
 import { gatewayDiagnosticsApi, type GatewayLogSettings } from "./gatewayDiagnosticsApi";
 import { downloadGatewayExport } from "./diagnosticDownload";
-import { SettingRow } from "./SettingsControls";
+import { JoinedCopyCapsule, SettingRow } from "./SettingsControls";
 import "./GatewayDiagnosticsSettings.css";
 
 /** Both hosts operate on the selected Gateway. Consolidated into 3 crisp Loom-style rows. */
@@ -111,74 +111,68 @@ export function GatewayDiagnosticsSettings({ onInteractionChange }: { onInteract
   return (
     <>
       <SettingRow id="log-directory" label={t("日志目录", "Log directory")}>
-        <code className="nt-settings-code-badge nt-settings-address" title={value?.logDirectory ?? ""}>
-          {value?.logDirectory || "—"}
-        </code>
-        <CopyButton
-          key={generation.current}
-          compact
-          label={t("复制", "Copy")}
+        <JoinedCopyCapsule
+          value={value?.logDirectory ?? ""}
           disabled={disabled}
           onCopy={copy}
-          copiedLabel={t("已复制", "Copied")}
-          errorLabel={t("复制失败", "Copy failed")}
-          feedbackDuration={1500}
         />
       </SettingRow>
 
       <SettingRow id="log-retention" label={t("自动清理策略", "Auto-cleanup policy")}>
-        <span className="nt-setting-inline-hint">{t("保留", "Retain")}</span>
-        <Select
-          compact
-          id={`${id}-retention`}
-          aria-label={t("日志保留天数", "Log retention")}
-          disabled={disabled}
-          value={value?.retentionDays ?? 0}
-          onChange={(event) =>
-            value &&
-            void run("save", {
-              ...value,
-              retentionDays: Number(event.target.value) as GatewayLogSettings["retentionDays"],
-            })
-          }
-        >
-          <option value="0">{t("不自动清理", "No automatic cleanup")}</option>
-          {[3, 7, 30].map((days) => (
-            <option key={days} value={days}>
-              {t(`${days} 天`, `${days} days`)}
-            </option>
-          ))}
-        </Select>
-        <span className="nt-setting-inline-hint">{t("上限", "Max")}</span>
-        <Select
-          compact
-          id={`${id}-limit`}
-          aria-label={t("日志占用上限", "History limit")}
-          disabled={disabled}
-          value={value?.logLimitMb ?? 0}
-          onChange={(event) =>
-            value &&
-            void run("save", {
-              ...value,
-              logLimitMb: Number(event.target.value) as GatewayLogSettings["logLimitMb"],
-            })
-          }
-        >
-          <option value="0">{t("不限", "Unlimited")}</option>
-          {[100, 200, 500].map((mb) => (
-            <option key={mb} value={mb}>
-              {mb} MB
-            </option>
-          ))}
-        </Select>
+        <label className="u-prefix-field">
+          <span className="u-prefix-field__label">{t("保留", "Retain")}</span>
+          <select
+            id={`${id}-retention`}
+            aria-label={t("日志保留天数", "Log retention")}
+            disabled={disabled}
+            value={value?.retentionDays ?? 0}
+            onChange={(event) =>
+              value &&
+              void run("save", {
+                ...value,
+                retentionDays: Number(event.target.value) as GatewayLogSettings["retentionDays"],
+              })
+            }
+          >
+            <option value="0">{t("不清理", "Keep all")}</option>
+            {[3, 7, 30].map((days) => (
+              <option key={days} value={days}>
+                {t(`${days} 天`, `${days} days`)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="u-prefix-field">
+          <span className="u-prefix-field__label">{t("上限", "Max")}</span>
+          <select
+            id={`${id}-limit`}
+            aria-label={t("日志占用上限", "History limit")}
+            disabled={disabled}
+            value={value?.logLimitMb ?? 0}
+            onChange={(event) =>
+              value &&
+              void run("save", {
+                ...value,
+                logLimitMb: Number(event.target.value) as GatewayLogSettings["logLimitMb"],
+              })
+            }
+          >
+            <option value="0">{t("不限", "Unlimited")}</option>
+            {[100, 200, 500].map((mb) => (
+              <option key={mb} value={mb}>
+                {mb} MB
+              </option>
+            ))}
+          </select>
+        </label>
       </SettingRow>
 
       <SettingRow id="diagnostic-export" label={t("故障排查导出", "Troubleshooting export")}>
         <Button compact disabled={disabled} loading={operation === "logs"} onClick={() => void run("logs")}>
-          {t("导出运行日志", "Export runtime logs")}
+          {t("导出日志", "Export logs")}
         </Button>
         <Button compact disabled={disabled} loading={operation === "diagnostics"} onClick={() => void run("diagnostics")}>
-          {t("导出诊断包", "Export diagnostics")}
+          {t("导出诊断", "Export diagnostics")}
         </Button>
       </SettingRow>
 

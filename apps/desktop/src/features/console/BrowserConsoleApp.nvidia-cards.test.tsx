@@ -82,7 +82,7 @@ describe("NVIDIA card dispatch and models", () => {
   it("shows inherited and credential-specific models in provider and account traffic views", async () => {
     const { user } = await setup();
     await user.click(screen.getByRole("button", { name: "查看 NVIDIA 模型调用" }));
-    const providerModal = screen.getByRole("dialog", { name: "NVIDIA" });
+    const providerModal = screen.getByRole("dialog", { name: "模型调用" });
     expect(within(providerModal).getByText("nemotron-3-super-120b-a12b")).toBeVisible();
     expect(within(providerModal).getByText("deepseek-v3.2")).toBeVisible();
     await user.click(within(providerModal).getByRole("button", { name: "关闭" }));
@@ -108,7 +108,7 @@ describe("NVIDIA card dispatch and models", () => {
     expect(within(parentRow()).getByText("47")).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "查看 NVIDIA 模型调用" }));
-    const modal = screen.getByRole("dialog", { name: "NVIDIA" });
+    const modal = screen.getByRole("dialog", { name: "模型调用" });
     expect(within(modal).getByText("47")).toBeVisible();
     await user.click(within(modal).getByRole("button", { name: "关闭" }));
 

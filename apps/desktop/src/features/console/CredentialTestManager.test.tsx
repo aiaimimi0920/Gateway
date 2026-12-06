@@ -56,13 +56,13 @@ function setup(empty = false, sharedResponse: ConsoleProviderProbeResponse | nul
 it("opens the list, expands its own result, and switches to model summary without calls", async () => {
   const user = userEvent.setup(); const p = setup();
   await user.click(screen.getByRole("button", { name: "凭据池测试" }));
-  expect(screen.getByRole("tab", { name: "测试" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByRole("tab", { name: "测试计划" })).toHaveAttribute("aria-selected", "true");
   expect(screen.queryByRole("textbox", { name: "计划名称" })).not.toBeInTheDocument();
   expect(screen.getByRole("heading", { name: "已保存计划" })).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "展开测试结果 · 已保存计划" }));
   await waitFor(() => expect(p.onRead).toHaveBeenCalledWith("p", undefined, { planId: "existing" }));
   expect(await screen.findByText("答案详情")).toBeInTheDocument();
-  await user.click(screen.getByRole("tab", { name: "IQ" }));
+  await user.click(screen.getByRole("tab", { name: "IQ 看板" }));
   expect(screen.getByRole("region", { name: "模型 IQ 看板" })).toBeInTheDocument();
   expect(screen.getByText("测试 IQ")).toBeInTheDocument();
   expect(screen.getByRole("heading", { name: /^a$/ })).toBeInTheDocument();
@@ -95,7 +95,7 @@ it("adds, edits with a stable ID, returns to the list and confirms deletion", as
   await user.click(within(confirm).getByRole("button", { name: "取消" }));
   expect(p.changes).toHaveBeenCalledTimes(2);
   await user.click(screen.getByRole("button", { name: "删除" }));
-  await user.click(screen.getByRole("button", { name: "确认删除" }));
+  await user.click(within(screen.getByRole("alertdialog", { name: "删除测试计划" })).getByRole("button", { name: "删除" }));
   expect(screen.getByText("暂无测试计划")).toBeInTheDocument();
   expect(p.changes.mock.calls[2][0]).toEqual([{ providerId: "p", id, plan: null }]);
   expect(p.onProbe).not.toHaveBeenCalled();
@@ -118,10 +118,10 @@ it("keeps top-level tab keyboard focus when leaving the editor", async () => {
   const user = userEvent.setup(); setup();
   await user.click(screen.getByRole("button", { name: "凭据池测试" }));
   await user.click(screen.getByRole("button", { name: "编辑" }));
-  const tests = screen.getByRole("tab", { name: "测试" });
+  const tests = screen.getByRole("tab", { name: "测试计划" });
   expect(window.document.getElementById(tests.getAttribute("aria-controls")!)).toBeInTheDocument();
   tests.focus(); await user.keyboard("{ArrowRight}");
-  expect(screen.getByRole("tab", { name: "IQ" })).toHaveFocus();
+  expect(screen.getByRole("tab", { name: "IQ 看板" })).toHaveFocus();
   expect(screen.getByText("测试 IQ")).toBeInTheDocument();
 });
 

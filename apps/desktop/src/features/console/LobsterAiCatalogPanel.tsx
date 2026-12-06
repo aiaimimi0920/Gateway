@@ -5,7 +5,8 @@ import { useLobsterAiCatalog, type LobsterAiCatalogProps } from "./useLobsterAiC
 export function LobsterAiCatalogPanel(props: LobsterAiCatalogProps & { onApply(catalog: LobsterAiModelCatalog): boolean }) {
   const { t } = useUiLocale(); const flow = useLobsterAiCatalog(props);
   return <section className="n-stack" aria-label={t("LobsterAI 模型目录", "LobsterAI model catalog")}>
-    <div><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取模型目录", "Read model catalog")}</Button>
+    <h3>{t("LobsterAI 模型目录", "LobsterAI model catalog")}</h3>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取模型目录", "Read model catalog")}</Button>
       {flow.busy && <Button compact onClick={flow.cancel}>{t("取消读取", "Cancel read")}</Button>}</div>
     {props.disabled && <Notice>{t("请先保存当前修改", "Save current changes first")}</Notice>}
     {flow.error && <Notice tone="danger">{flow.error}</Notice>}

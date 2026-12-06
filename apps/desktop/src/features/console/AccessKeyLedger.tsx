@@ -1,5 +1,5 @@
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { Button, DropdownMenu, IconButton } from "@neuro/ui";
+import { DropdownMenu } from "@neuro/ui";
 import { Ellipsis } from "lucide-react";
 import { useMemo, useRef } from "react";
 import type {
@@ -20,8 +20,8 @@ import {
 } from "./accessKeyPresentation";
 import type { TranslateFn } from "./accessKeysTypes";
 
-export const KEY_TABLE_HEADER_HEIGHT = 34;
-export const KEY_BASE_ROW_HEIGHT = 41;
+export const KEY_TABLE_HEADER_HEIGHT = 32;
+export const KEY_BASE_ROW_HEIGHT = 38;
 
 export function AccessKeyLedger({
   keys,
@@ -96,12 +96,12 @@ export function AccessKeyLedger({
       >
         <colgroup>
           <col style={{ width: "38px" }} />
-          <col style={{ width: "28%" }} />
-          <col style={{ width: "20%" }} />
-          <col style={{ width: "12%" }} />
-          <col style={{ width: "16%" }} />
-          <col style={{ width: "11%" }} />
-          <col style={{ width: "13%" }} />
+          <col style={{ width: "calc((100% - 268px) * 0.44)" }} />
+          <col style={{ width: "calc((100% - 268px) * 0.15)" }} />
+          <col style={{ width: "calc((100% - 268px) * 0.17)" }} />
+          <col style={{ width: "calc((100% - 268px) * 0.24)" }} />
+          <col style={{ width: "86px" }} />
+          <col style={{ width: "144px" }} />
         </colgroup>
         <thead>
           <tr>
@@ -158,6 +158,41 @@ export function AccessKeyLedger({
                   },
                 ]
               : [];
+
+            const standardMenuItems = [
+              ...billItem,
+              {
+                id: "rotate",
+                label: t("轮转", "Rotate"),
+                disabled: locked,
+                onSelect: () => onAction({ kind: "rotate", key }),
+              },
+              {
+                id: "delete",
+                label: t("删除", "Delete"),
+                danger: true,
+                disabled: locked,
+                onSelect: () => onAction({ kind: "delete", key }),
+              },
+            ];
+
+            const renderMoreSlot = (items: typeof standardMenuItems) => (
+              <DropdownMenu
+                label={t("密钥操作", "Key actions")}
+                trigger={
+                  <button
+                    type="button"
+                    className="nt-key-more-btn"
+                    disabled={locked}
+                    aria-label={t("更多操作", "More actions")}
+                    title={t("更多操作", "More actions")}
+                  >
+                    <Ellipsis size={15} aria-hidden="true" />
+                  </button>
+                }
+                items={items}
+              />
+            );
 
             return (
               <tr
@@ -219,156 +254,95 @@ export function AccessKeyLedger({
                   </span>
                 </td>
                 <td className="nt-key-col-actions">
-                  <div className="nt-key-row-actions nt-key-row-actions--end">
+                  <div className="nt-key-row-actions">
                     {status === "active" ? (
                       <>
-                        <Button
-                          compact
+                        <button
+                          type="button"
+                          className="u-row-btn"
                           disabled={locked || !catalog.accountGroups}
                           onClick={() => onEdit(key)}
                         >
                           {t("编辑", "Edit")}
-                        </Button>
-                        <DropdownMenu
-                          label={t("密钥操作", "Key actions")}
-                          trigger={
-                            <IconButton
-                              compact
-                              variant="quiet"
-                              disabled={locked}
-                              label={t("更多操作", "More actions")}
-                            >
-                              <Ellipsis size={16} />
-                            </IconButton>
-                          }
-                          items={[
-                            ...billItem,
-                            {
-                              id: "rotate",
-                              label: t("轮转", "Rotate"),
-                              disabled: locked,
-                              onSelect: () => onAction({ kind: "rotate", key }),
-                            },
-                            {
-                              id: "toggle",
-                              label: t("停用", "Disable"),
-                              disabled: locked,
-                              onSelect: () =>
-                                onAction({ kind: "disable", key }),
-                            },
-                            {
-                              id: "delete",
-                              label: t("删除", "Delete"),
-                              danger: true,
-                              disabled: locked,
-                              onSelect: () => onAction({ kind: "delete", key }),
-                            },
-                          ]}
-                        />
+                        </button>
+                        <button
+                          type="button"
+                          className="u-row-btn"
+                          disabled={locked}
+                          onClick={() => onAction({ kind: "disable", key })}
+                        >
+                          {t("停用", "Disable")}
+                        </button>
+                        {renderMoreSlot(standardMenuItems)}
                       </>
                     ) : status === "inactive" ? (
                       <>
-                        <Button
-                          compact
+                        <button
+                          type="button"
+                          className="u-row-btn"
+                          disabled={locked || !catalog.accountGroups}
+                          onClick={() => onEdit(key)}
+                        >
+                          {t("编辑", "Edit")}
+                        </button>
+                        <button
+                          type="button"
+                          className="u-row-btn nt-key-row-btn--enable"
                           disabled={locked}
                           onClick={() => onAction({ kind: "enable", key })}
                         >
                           {t("启用", "Enable")}
-                        </Button>
-                        <DropdownMenu
-                          label={t("密钥操作", "Key actions")}
-                          trigger={
-                            <IconButton
-                              compact
-                              variant="quiet"
-                              disabled={locked}
-                              label={t("更多操作", "More actions")}
-                            >
-                              <Ellipsis size={16} />
-                            </IconButton>
-                          }
-                          items={[
-                            ...(catalog.accountGroups
-                              ? [
-                                  {
-                                    id: "edit",
-                                    label: t("编辑", "Edit"),
-                                    disabled: locked,
-                                    onSelect: () => onEdit(key),
-                                  },
-                                ]
-                              : []),
-                            ...billItem,
-                            {
-                              id: "delete",
-                              label: t("删除", "Delete"),
-                              danger: true,
-                              disabled: locked,
-                              onSelect: () => onAction({ kind: "delete", key }),
-                            },
-                          ]}
-                        />
+                        </button>
+                        {renderMoreSlot(standardMenuItems)}
                       </>
                     ) : status === "expired" ? (
                       <>
-                        {catalog.accountGroups ? (
-                          <Button
-                            compact
-                            disabled={locked}
-                            onClick={() => onEdit(key)}
-                          >
-                            {t("编辑", "Edit")}
-                          </Button>
-                        ) : null}
-                        <Button
-                          compact
-                          disabled={locked}
-                          onClick={() => onAction({ kind: "delete", key })}
+                        <button
+                          type="button"
+                          className="u-row-btn"
+                          disabled={locked || !catalog.accountGroups}
+                          onClick={() => onEdit(key)}
                         >
-                          {t("删除", "Delete")}
-                        </Button>
-                        {billItem.length > 0 ? (
-                          <DropdownMenu
-                            label={t("密钥操作", "Key actions")}
-                            trigger={
-                              <IconButton
-                                compact
-                                variant="quiet"
-                                disabled={locked}
-                                label={t("更多操作", "More actions")}
-                              >
-                                <Ellipsis size={16} />
-                              </IconButton>
-                            }
-                            items={billItem}
-                          />
-                        ) : null}
+                          {t("编辑", "Edit")}
+                        </button>
+                        <button
+                          type="button"
+                          className="u-row-btn"
+                          disabled
+                          title={t(
+                            "请先编辑延长有效期",
+                            "Edit to extend validity first",
+                          )}
+                        >
+                          {t("启用", "Enable")}
+                        </button>
+                        {renderMoreSlot(standardMenuItems)}
                       </>
                     ) : (
                       <>
-                        <Button
-                          compact
+                        <button type="button" className="u-row-btn" disabled>
+                          {t("编辑", "Edit")}
+                        </button>
+                        <button
+                          type="button"
+                          className="u-row-btn u-row-btn--danger"
                           disabled={locked}
                           onClick={() => onAction({ kind: "delete", key })}
                         >
                           {t("删除", "Delete")}
-                        </Button>
+                        </button>
                         {billItem.length > 0 ? (
-                          <DropdownMenu
-                            label={t("密钥操作", "Key actions")}
-                            trigger={
-                              <IconButton
-                                compact
-                                variant="quiet"
-                                disabled={locked}
-                                label={t("更多操作", "More actions")}
-                              >
-                                <Ellipsis size={16} />
-                              </IconButton>
-                            }
-                            items={billItem}
-                          />
-                        ) : null}
+                          renderMoreSlot(billItem)
+                        ) : (
+                          <button
+                            type="button"
+                            className="nt-key-more-placeholder"
+                            disabled
+                            aria-label={t("更多操作", "More actions")}
+                          >
+                            <Ellipsis size={15} aria-hidden="true" />
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

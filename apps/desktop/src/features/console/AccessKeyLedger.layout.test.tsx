@@ -29,7 +29,7 @@ it("renders single-line rows with progressive hover disclosure, selection column
     screen.getAllByRole("columnheader").map((node) => node.textContent?.trim()),
   ).toEqual(["", "密钥", "权益组", "剩余额度", "最近使用", "状态", "操作"]);
 
-  expect(screen.getByText("总密钥数：1")).toBeVisible();
+  expect(screen.getByText("https://gateway.test")).toBeVisible();
   expect(
     screen.getByRole("navigation", { name: "密钥分页" }),
   ).toBeVisible();
@@ -47,9 +47,10 @@ it("renders single-line rows with progressive hover disclosure, selection column
   await user.keyboard("{Escape}");
 
   expect(within(cells[6]).getByRole("button", { name: "编辑" })).toBeVisible();
+  expect(within(cells[6]).getByRole("button", { name: "停用" })).toBeVisible();
   expect(row.queryByRole("button", { name: "删除" })).not.toBeInTheDocument();
   await user.click(row.getByRole("button", { name: "更多操作" }));
-  for (const label of ["轮转", "账单", "停用", "删除"]) {
+  for (const label of ["轮转", "账单", "删除"]) {
     expect(screen.getByRole("menuitem", { name: label })).toBeVisible();
   }
   await user.keyboard("{Escape}");
@@ -74,7 +75,7 @@ it("formats activity in local month/day hour:minute and handles invalid dates", 
   expect(formatRecentKeyUse("invalid")).toBe("—");
 });
 
-it("renders the Access Keys toolbar below the fixed window titlebar without API address button or nested scrollbars", async () => {
+it("renders status and search in the unified 44px titlebar and stage bar below without nested scrollbars", async () => {
   window.localStorage.clear();
   const api = createConsoleApi();
   const user = userEvent.setup();
@@ -87,12 +88,13 @@ it("renders the Access Keys toolbar below the fixed window titlebar without API 
   const sortSelect = screen.getByRole("combobox", { name: "密钥排序" });
   const createButton = screen.getByRole("button", { name: "新建密钥" });
   expect(screen.queryByRole("button", { name: "接入地址" })).not.toBeInTheDocument();
+  expect(document.querySelector(".nt-key-pool-header")).toBeNull();
 
-  for (const control of [search, statusGroup, sortSelect, createButton]) {
-    expect(control.closest(".nt-titlebar")).toBeNull();
-    expect(control.closest(".nt-key-pool-header")).not.toBeNull();
+  for (const control of [search, statusGroup]) {
+    expect(control.closest(".nt-titlebar")).not.toBeNull();
   }
-  for (const control of [search, sortSelect, createButton]) {
+  for (const control of [sortSelect, createButton]) {
+    expect(control.closest(".nt-titlebar")).toBeNull();
     expect(control).toHaveClass("n-compact");
   }
 

@@ -73,7 +73,7 @@ describe("Gateway NAccount rail and Account workspace", () => {
 
     await user.click(accountNavBtn);
     expect(screen.getByRole("heading", { name: "账户" })).toBeVisible();
-    expect(screen.getByText("NAccount")).toBeVisible();
+    expect(screen.getByText("未登录云端账户")).toBeVisible();
 
     const signInBtn = await screen.findByRole("button", { name: "登录 / 注册" });
     await waitFor(() => expect(signInBtn).toBeEnabled());
@@ -151,5 +151,35 @@ describe("Gateway NAccount rail and Account workspace", () => {
         parseNAccountView({ status: "pending", requestId: id, authorizationUrl: bad }),
       ).toThrow("naccount_response_invalid");
     }
+  });
+
+  it("formats cloud account authentication errors without exposing internal NAccount branding", async () => {
+    server.use(
+      http.post("*/v1/internal/gateway/console/naccount/:action", ({ params }) => {
+        if (params.action === "start") {
+          return HttpResponse.json(
+            { error: { code: "naccount_network_unavailable", message: "naccount_network_unavailable" } },
+            { status: 502 },
+          );
+        }
+        return HttpResponse.json({
+          status: "signed_out",
+          configured: true,
+          accountCenterUrl: "https://account.aiaimimi.com/",
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithProviders(<BrowserConsoleApp consoleApi={createConsoleApi()} />);
+    await waitForConsoleReady();
+    await user.click(screen.getByRole("button", { name: "账户" }));
+    const signInBtn = await screen.findByRole("button", { name: "登录 / 注册" });
+    await waitFor(() => expect(signInBtn).toBeEnabled());
+    await user.click(signInBtn);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("无法连接云端账户认证服务，请检查网络设置后重试。");
+    expect(alert.textContent).not.toContain("NAccount");
   });
 });

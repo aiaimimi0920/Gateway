@@ -23,22 +23,78 @@ export function CredentialTestPlanHeader({ name, onNameChange, state, locked, on
   };
   const choices = options.map((option) => ({ value: option.key, label: option.label.replace(/^(子池|账户) · /, "") }));
   const changeTargets = (values: string[]) => { state.changeTargets(kind, values); onChange(); };
-  return <div className="nt-test-plan-header">
-    <Field label={t("计划", "Plan")}>
-      <Input compact aria-label={t("计划名称", "Plan name")} value={name} maxLength={256} disabled={locked}
-        onChange={(event) => { onNameChange(event.target.value); onChange(); }} /></Field>
-    <Field label={t("计划类型", "Plan type")}>
-      <Select compact value={kind} disabled={locked}
-        onChange={(event) => { state.changeKind(event.target.value === "account" ? "account" : "subpool"); onChange(); }}>
-        <option value="subpool">{t("子池类", "Subpools")}</option><option value="account">{t("账户类", "Accounts")}</option>
-      </Select></Field>
-    <div className="nt-test-plan-targets">
-      <Checkbox label={kind === "subpool" ? t("整个凭据池（含未分组及新增账户）", "Whole pool (including ungrouped and future accounts)") : t("全选账户", "Select all accounts")}
-        checked={all} indeterminate={!all && (selected.length > 0 || wholePool)} disabled={locked || (kind === "account" && !options.length)} onChange={(event) => selectAll(event.target.checked)} />
-      {options.length > 6 ? <MultiSelect label={label} compact options={choices} values={keys} onValuesChange={changeTargets} disabled={locked}
-        formatSummary={(count) => t(`已选 ${count} 项`, `${count} selected`)} search={{ label: t("搜索范围", "Search targets"), emptyMessage: t("无匹配项", "No matches") }} />
-        : <CheckboxGroup label={label} options={choices} values={keys} onValuesChange={changeTargets} disabled={locked} />}
-      {!options.length ? <span className="n-muted">{kind === "subpool" ? t("暂无子池", "No subpools") : t("暂无账户", "No accounts")}</span> : null}
+  return (
+    <div className="nt-dlg-sheet nt-test-plan-header">
+      <div className="nt-catalog-sheet-row">
+        <Field label={t("计划", "Plan")}>
+          <Input
+            compact
+            aria-label={t("计划名称", "Plan name")}
+            value={name}
+            maxLength={256}
+            disabled={locked}
+            onChange={(event) => {
+              onNameChange(event.target.value);
+              onChange();
+            }}
+          />
+        </Field>
+      </div>
+      <div className="nt-catalog-sheet-row">
+        <Field label={t("计划类型", "Plan type")}>
+          <Select
+            compact
+            value={kind}
+            disabled={locked}
+            onChange={(event) => {
+              state.changeKind(event.target.value === "account" ? "account" : "subpool");
+              onChange();
+            }}
+          >
+            <option value="subpool">{t("子池类", "Subpools")}</option>
+            <option value="account">{t("账户类", "Accounts")}</option>
+          </Select>
+        </Field>
+      </div>
+      <div className="nt-dlg-row nt-test-plan-targets" style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
+        <Checkbox
+          label={
+            kind === "subpool"
+              ? t("整个凭据池（含未分组及新增账户）", "Whole pool (including ungrouped and future accounts)")
+              : t("全选账户", "Select all accounts")
+          }
+          checked={all}
+          indeterminate={!all && (selected.length > 0 || wholePool)}
+          disabled={locked || (kind === "account" && !options.length)}
+          onChange={(event) => selectAll(event.target.checked)}
+        />
+        {options.length > 6 ? (
+          <MultiSelect
+            label={label}
+            compact
+            options={choices}
+            values={keys}
+            onValuesChange={changeTargets}
+            disabled={locked}
+            formatSummary={(count) => t(`已选 ${count} 项`, `${count} selected`)}
+            search={{
+              label: t("搜索范围", "Search targets"),
+              emptyMessage: t("无匹配项", "No matches"),
+            }}
+          />
+        ) : (
+          <CheckboxGroup
+            label={label}
+            options={choices}
+            values={keys}
+            onValuesChange={changeTargets}
+            disabled={locked}
+          />
+        )}
+        {!options.length ? (
+          <span className="n-muted">{kind === "subpool" ? t("暂无子池", "No subpools") : t("暂无账户", "No accounts")}</span>
+        ) : null}
+      </div>
     </div>
-  </div>;
+  );
 }

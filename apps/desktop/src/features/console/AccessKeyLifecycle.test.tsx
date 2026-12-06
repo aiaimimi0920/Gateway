@@ -15,11 +15,10 @@ describe("Key lifecycle", () => {
     expect(
       screen.queryByRole("button", { name: "吊销" }),
     ).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "更多操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "停用" }));
-    await user.click(screen.getByRole("button", { name: "确认停用" }));
+    await user.click(screen.getByRole("button", { name: "停用" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "停用" }));
     await user.click(await screen.findByRole("button", { name: "启用" }));
-    await user.click(screen.getByRole("button", { name: "确认启用" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "启用" }));
     await waitFor(() =>
       expect(api.setAccessKeyEnabled).toHaveBeenLastCalledWith(
         "management-fixture",
@@ -39,12 +38,12 @@ describe("Key lifecycle", () => {
     const row = (await screen.findByText("delete-me")).closest("tr")!;
     await user.click(within(row).getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "删除" }));
-    expect(screen.getByRole("alertdialog")).toHaveTextContent("历史现金账单保留");
+    expect(screen.getByRole("alertdialog")).toHaveTextContent("delete-me");
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(api.deleteAccessKey).not.toHaveBeenCalled();
     await user.click(within(row).getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "删除" }));
-    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "删除" }));
     await waitFor(() =>
       expect(screen.queryByText("delete-me")).not.toBeInTheDocument(),
     );
@@ -65,7 +64,7 @@ describe("Key lifecycle", () => {
     await screen.findByText("failed-key");
     await user.click(screen.getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "删除" }));
-    await user.click(screen.getByRole("button", { name: "确认删除" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "删除" }));
     expect(
       await within(screen.getByRole("alertdialog")).findByRole("alert"),
     ).toHaveTextContent("delete rejected");
@@ -77,7 +76,7 @@ describe("Key lifecycle", () => {
     const view = renderWithProviders(<Harness api={api} />);
     await screen.findByText("revoked");
     expect(screen.queryByRole("button", { name: "复制 Key" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "删除" })).toBeEnabled();
     view.unmount();
     renderWithProviders(<Harness api={api} locked />);

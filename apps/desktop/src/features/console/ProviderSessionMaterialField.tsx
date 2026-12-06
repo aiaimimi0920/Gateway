@@ -32,7 +32,7 @@ export function ProviderSessionMaterialField({ product, disabled, loaded, resetK
     ...(product === "perplexity-web" ? { userAgent: "原会话 User-Agent" } : {}),
     ...(product === "lumalabs-web" ? { realmId: "..." } : {}), ...(product === "freebuff-web" ? { agentId: "..." } : {})
   };
-  return <div className="nt-stack">
+  return <div className="nt-credential-auth-card">
     <p>{SESSION_PRODUCTS[product].hint}</p>
     <Field label="会话材料 JSON">
       <Textarea compact rows={4} value={source} disabled={disabled || busy} autoComplete="off" spellCheck={false}

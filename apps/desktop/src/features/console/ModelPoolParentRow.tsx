@@ -1,5 +1,5 @@
 import { Switch } from "@neuro/ui";
-import { ChevronDown, ChevronRight, Copy, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import type { RefObject } from "react";
 
 import { ModelPoolChildRows } from "./ModelPoolChildRows";
@@ -149,7 +149,9 @@ export function ModelPoolRowGroup({
                         style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
                       >
                         {index > 0 ? <span className="nt-mp-chain-sep">›</span> : null}
-                        <span className={linkClass}>{link.providerLabel}</span>
+                        <span className={linkClass}>
+                          {index + 1}. {link.providerLabel}
+                        </span>
                       </span>
                     );
                   })}
@@ -175,17 +177,6 @@ export function ModelPoolRowGroup({
                 </span>
               ) : null}
             </div>
-            {expanded ? (
-              <button
-                type="button"
-                className="nt-mp-quiet-btn"
-                disabled={editorLocked}
-                aria-label={t("编辑模型", "Edit model")}
-                onClick={onEditModel}
-              >
-                {t("+ 渠道", "+ Channels")}
-              </button>
-            ) : null}
             {expanded && canResetOrder ? (
               <button
                 type="button"
@@ -199,22 +190,18 @@ export function ModelPoolRowGroup({
             ) : null}
           </div>
         </td>
-        <td className={`nt-ep-col-right nt-directory-cell-num ${dimClass}`.trim()}>
+        <td className={`nt-directory-cell-num ${dimClass}`.trim()}>
           {accountCount === 0 ? (
-            <span className="n-muted">—</span>
-          ) : enabledAccountCount === 0 ? (
-            <span className="n-muted">0/{accountCount}</span>
-          ) : enabledAccountCount === accountCount ? (
-            <strong>{enabledAccountCount}</strong>
+            <span className="n-muted">0 / 0</span>
           ) : (
-            <>
-              <strong>{enabledAccountCount}</strong>
-              <span className="n-muted">/{accountCount}</span>
-            </>
+            <span className="nt-mp-avail-count" data-ok={enabledAccountCount > 0 ? "true" : undefined}>
+              <i aria-hidden="true" />
+              {enabledAccountCount} / {accountCount}
+            </span>
           )}
         </td>
-        <td className="nt-ep-col-right">
-          <div className="nt-ep-row-actions">
+        <td>
+          <div className="nt-mp-row-actions">
             <Switch
               checked={card.enabled}
               disabled={editorLocked}
@@ -223,13 +210,22 @@ export function ModelPoolRowGroup({
             />
             <button
               type="button"
-              className="nt-ep-icon-btn nt-ep-icon-btn--danger"
+              className="u-row-btn"
+              disabled={editorLocked}
+              aria-label={t("编辑模型", "Edit model")}
+              onClick={onEditModel}
+            >
+              {t("编辑", "Edit")}
+            </button>
+            <button
+              type="button"
+              className="u-row-btn u-row-btn--danger"
               disabled={editorLocked}
               aria-label={t("删除模型", "Delete model")}
               title={t(`删除 ${card.model}`, `Delete ${card.model}`)}
               onClick={onDeleteModel}
             >
-              <Trash2 size={13} aria-hidden="true" />
+              {t("删除", "Delete")}
             </button>
           </div>
         </td>

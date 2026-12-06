@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { useState } from "react";
 import { Button, Dialog, Switch } from "@neuro/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { AccountGroupDraftRow } from "./accountGroupDraft";
@@ -45,7 +45,6 @@ export function EntitlementModelRuleDialog({
     }))
     .filter((g) => g.accounts.length > 0);
 
-  let activePools = 0;
   let activeAccounts = 0;
   let totalAccounts = 0;
   for (const g of groups) {
@@ -60,7 +59,6 @@ export function EntitlementModelRuleDialog({
         acc.effectiveActive &&
         !rule.disabledCredentialIds.includes(acc.accountId),
     ).length;
-    if (hitting > 0) activePools += 1;
     activeAccounts += hitting;
   }
 
@@ -79,129 +77,111 @@ export function EntitlementModelRuleDialog({
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
-      title={`${model} · ${t(`${activePools}/${groups.length}池 ${activeAccounts}/${totalAccounts}号`, `${activePools}/${groups.length} pools · ${activeAccounts}/${totalAccounts} accounts`)}`}
+      title={`${t("模型过滤", "Model filter")} · ${model}`}
       closeLabel={t("关闭", "Close")}
-      className="nt-ep-dialog"
+      className="nt-ep-dialog nt-ep-dialog--rule u-modal--440"
     >
-      <div style={{ display: "grid", gap: 12 }}>
-        <div className="nt-ep-dialog-list">
-          {groups.map((g) => {
-            const expanded = !collapsedIds.has(g.pool.poolId);
-            const poolModelEnabled = !g.pool.providerIds.every((pid) =>
-              rule.disabledProviderIds.includes(pid),
-            );
-            const poolEffective = g.enabledInPool && poolModelEnabled;
-            const poolActiveAccs = g.accounts.filter(
-              (acc) =>
-                poolEffective &&
-                acc.effectiveActive &&
-                !rule.disabledCredentialIds.includes(acc.accountId),
-            ).length;
+      <div className="u-modal-head-right">
+        <span className="n-muted" style={{ fontFamily: "var(--nt-font-mono)", fontSize: 12 }}>
+          {activeAccounts}/{totalAccounts}
+        </span>
+      </div>
 
-            return (
-              <Fragment key={g.pool.poolId}>
-                <div className="nt-ep-dialog-row">
-                  <button
-                    type="button"
-                    className={`nt-ep-expand-btn${!poolEffective ? " nt-ep-dim" : ""}`}
-                    aria-expanded={expanded}
-                    onClick={() => toggleCollapse(g.pool.poolId)}
+      <div className="u-track-list nt-ep-dialog-list">
+        {groups.map((g) => {
+          const expanded = !collapsedIds.has(g.pool.poolId);
+          const poolModelEnabled = !g.pool.providerIds.every((pid) =>
+            rule.disabledProviderIds.includes(pid),
+          );
+          const poolEffective = g.enabledInPool && poolModelEnabled;
+          const poolActiveAccs = g.accounts.filter(
+            (acc) =>
+              poolEffective &&
+              acc.effectiveActive &&
+              !rule.disabledCredentialIds.includes(acc.accountId),
+          ).length;
+
+          return (
+            <div key={g.pool.poolId} className="nt-ep-dialog-group">
+              <div className="u-track-item nt-ep-dialog-row">
+                <button
+                  type="button"
+                  className={`nt-ep-expand-btn${!poolEffective ? " nt-ep-dim" : ""}`}
+                  aria-expanded={expanded}
+                  onClick={() => toggleCollapse(g.pool.poolId)}
+                >
+                  {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                  <span className="nt-ep-truncate">{g.pool.label}</span>
+                  <span
+                    className="n-muted nt-directory-cell-num"
+                    style={{ fontFamily: "var(--nt-font-mono)", fontWeight: 400 }}
                   >
-                    {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                    <span className="nt-ep-truncate">{g.pool.label}</span>
-                    <span
-                      className="n-muted nt-directory-cell-num"
-                      style={{ fontFamily: "var(--nt-font-mono)", fontWeight: 400 }}
-                    >
-                      {t(`${poolActiveAccs}/${g.accounts.length}号`, `${poolActiveAccs}/${g.accounts.length}`)}
-                    </span>
-                  </button>
-                  <div className="nt-ep-row-actions">
-                    {!g.enabledInPool ? (
-                      <span className="n-muted">{t("池停用", "Pool off")}</span>
-                    ) : null}
-                    <Switch
-                      aria-label={t(`${g.pool.label} 模型状态`, `${g.pool.label} model enabled`)}
-                      checked={poolModelEnabled}
-                      disabled={locked || !g.enabledInPool}
-                      onChange={() =>
-                        onUpdateRule(model, { toggleProviderIds: g.pool.providerIds })
-                      }
-                    />
-                  </div>
-                </div>
+                    {poolActiveAccs}/{g.accounts.length}
+                  </span>
+                </button>
+                <Switch
+                  aria-label={t(`${g.pool.label} 模型状态`, `${g.pool.label} model enabled`)}
+                  checked={poolModelEnabled}
+                  disabled={locked || !g.enabledInPool}
+                  onChange={() =>
+                    onUpdateRule(model, { toggleProviderIds: g.pool.providerIds })
+                  }
+                />
+              </div>
 
-                {expanded ? (
-                  <div className="nt-ep-dialog-sublist">
-                    {g.accounts.map((acc, idx) => {
-                      const isLast = idx === g.accounts.length - 1;
-                      const accModelEnabled = !rule.disabledCredentialIds.includes(acc.accountId);
-                      const baseOk = g.enabledInPool && acc.effectiveActive;
-                      const hitting = baseOk && poolModelEnabled && accModelEnabled;
-                      const dimAcc = !hitting ? "nt-ep-dim" : "";
+              {expanded ? (
+                <div className="nt-ep-dialog-sublist">
+                  {g.accounts.map((acc, idx) => {
+                    const isLast = idx === g.accounts.length - 1;
+                    const accModelEnabled = !rule.disabledCredentialIds.includes(acc.accountId);
+                    const baseOk = g.enabledInPool && acc.effectiveActive;
+                    const hitting = baseOk && poolModelEnabled && accModelEnabled;
+                    const dimAcc = !hitting ? "nt-ep-dim" : "";
 
-                      const stateNode = !acc.globalEnabled ? (
-                        <span style={{ color: "var(--n-signal)" }}>{t("源停用", "Source off")}</span>
-                      ) : !g.enabledInPool || !acc.enabledInPool ? (
-                        <span className="n-muted">{t("池停用", "Pool off")}</span>
-                      ) : !poolModelEnabled || !accModelEnabled ? (
-                        <span className="n-muted">{t("已停用", "Disabled")}</span>
-                      ) : (
-                        <span style={{ color: "var(--n-success)" }}>{t("可用", "Active")}</span>
-                      );
-
-                      return (
-                        <div key={acc.accountId} className="nt-ep-dialog-subrow">
-                          <div
-                            className={dimAcc}
-                            style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}
-                          >
-                            <span className="nt-ep-tree-branch" aria-hidden="true">
-                              {isLast ? "└─" : "├─"}
-                            </span>
-                            <span className="nt-ep-truncate">{acc.displayName}</span>
-                          </div>
-                          <div className="nt-ep-row-actions">
-                            <span className={dimAcc}>{stateNode}</span>
-                            <Switch
-                              aria-label={t(
-                                `${acc.displayName} 模型状态`,
-                                `${acc.displayName} model enabled`,
-                              )}
-                              checked={accModelEnabled}
-                              disabled={locked || !baseOk || !poolModelEnabled}
-                              onChange={() =>
-                                onUpdateRule(model, { toggleAccountId: acc.accountId })
-                              }
-                            />
-                          </div>
+                    return (
+                      <div key={acc.accountId} className="nt-ep-dialog-subrow">
+                        <div
+                          className={dimAcc}
+                          style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}
+                        >
+                          <span className="nt-ep-tree-branch" aria-hidden="true">
+                            {isLast ? "└─" : "├─"}
+                          </span>
+                          <span className="nt-ep-truncate">{acc.displayName}</span>
                         </div>
-                      );
-                    })}
-                  </div>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </div>
+                        <Switch
+                          aria-label={t(
+                            `${acc.displayName} 模型状态`,
+                            `${acc.displayName} model enabled`,
+                          )}
+                          checked={accModelEnabled}
+                          disabled={locked || !baseOk || !poolModelEnabled}
+                          onChange={() =>
+                            onUpdateRule(model, { toggleAccountId: acc.accountId })
+                          }
+                        />
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
+      </div>
 
-        <div className="n-dialog-actions" style={{ justifyContent: "space-between", alignItems: "center" }}>
-          {hasCustom ? (
-            <Button
-              compact
-              variant="quiet"
-              disabled={locked}
-              onClick={() => onUpdateRule(model, { reset: true })}
-            >
-              {t("重置规则", "Reset")}
-            </Button>
-          ) : (
-            <span className="n-muted">{t("未设单独排除", "No overrides")}</span>
-          )}
-          <Button variant="primary" onClick={onClose}>
-            {t("完成", "Done")}
-          </Button>
-        </div>
+      <div className="u-modal-footer">
+        <Button
+          compact
+          className="u-btn-52"
+          disabled={locked || !hasCustom}
+          onClick={() => onUpdateRule(model, { reset: true })}
+        >
+          {t("重置", "Reset")}
+        </Button>
+        <Button compact variant="primary" className="u-btn-52" onClick={onClose}>
+          {t("完成", "Done")}
+        </Button>
       </div>
     </Dialog>
   );

@@ -1,21 +1,23 @@
-import { Button, Dialog, Input } from "@neuro/ui";
-import { Plus, Search, X } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { Button } from "@neuro/ui";
+import { Plus } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type {
   AccountsLedgerPilotAccount,
   AccountsLedgerPilotSection,
   AccountsLedgerWorkspaceProps,
 } from "./accountsLedgerTypes";
+import { ConsoleTitlebarPortal, TitlebarSearchInput } from "./ConsoleTitlebarSlots";
+import {
+  CredentialDirectoryDialogs,
+  type TrafficModalTarget,
+} from "./CredentialDirectoryDialogs";
 import { CredentialPoolParentRow } from "./CredentialPoolParentRow";
-import { ModelTrafficSheet } from "./ModelTrafficSheet";
-import { ProviderBrandIcon } from "./ProviderBrandIcon";
+import { PagerA } from "./OperationsPaginationBar";
 import {
   PROVIDER_ACCESS_KINDS,
   providerAccessKind,
-  providerAccessKindLabel,
   type ProviderAccessKind,
 } from "./providerAccessKind";
-import { providerCardVisual } from "./providerCardVisual";
 import { classifyAccountPoolState } from "./providerCardMetrics";
 import type { providerPoolEntries } from "./providerPoolView";
 import "./EntitlementPoolWorkspace.css";
@@ -26,19 +28,20 @@ import "./CredentialPoolDialogs.css";
 type Entry = ReturnType<typeof providerPoolEntries>[number];
 type StatusFilter = "all" | "available" | "issue" | "disabled";
 
+const PAGE_SIZE = 24;
+
 type Props = {
   entries: Entry[];
   allEntries?: Entry[];
   props: AccountsLedgerWorkspaceProps;
   renderSettings(entry: Entry): ReactNode;
-  renderAccount(section: AccountsLedgerPilotSection, account: AccountsLedgerPilotAccount): ReactNode;
+  renderAccount(
+    section: AccountsLedgerPilotSection,
+    account: AccountsLedgerPilotAccount,
+  ): ReactNode;
   onRemove(section: AccountsLedgerPilotSection): void;
   onRequestAccountRemoval?(providerId: string, accountId: string, displayName: string): void;
 };
-
-type TrafficModalTarget =
-  | { kind: "provider"; section: AccountsLedgerPilotSection; models: readonly string[] }
-  | { kind: "account"; section: AccountsLedgerPilotSection; account: AccountsLedgerPilotAccount };
 
 function entryStats(entry: Entry) {
   const total = entry.snapshot.accounts.length;
@@ -54,6 +57,24 @@ function entryStats(entry: Entry) {
   return { total, active, hasIssue, allDisabled };
 }
 
+function compactAccessKindLabel(
+  kind: ProviderAccessKind | "all",
+  t: (zh: string, en: string) => string,
+): string {
+  switch (kind) {
+    case "all":
+      return t("全部", "All");
+    case "oauth":
+      return "OAuth";
+    case "api":
+      return "API";
+    case "web":
+      return t("特殊", "Special");
+    case "custom":
+      return t("自定义", "Custom");
+  }
+}
+
 export function CredentialDirectory({
   entries,
   allEntries = entries,
@@ -67,6 +88,7 @@ export function CredentialDirectory({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [kindFilter, setKindFilter] = useState<ProviderAccessKind | "all">("all");
   const [localQuery, setLocalQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
   const [settingsId, setSettingsId] = useState<string | null>(null);
   const [trafficTarget, setTrafficTarget] = useState<TrafficModalTarget | null>(null);
@@ -80,6 +102,10 @@ export function CredentialDirectory({
       setLocalQuery(next);
     }
   };
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, kindFilter, query]);
 
   const counts = useMemo(() => {
     let available = 0;
@@ -115,6 +141,13 @@ export function CredentialDirectory({
     });
   }, [entries, kindFilter, normalizedQuery, statusFilter]);
 
+  const pageCount = Math.max(1, Math.ceil(visibleEntries.length / PAGE_SIZE));
+  const safePage = Math.min(page, pageCount);
+  const pagedEntries = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return visibleEntries.slice(start, start + PAGE_SIZE);
+  }, [safePage, visibleEntries]);
+
   const settingsEntry = allEntries.find((e) => e.section.providerId === settingsId) ?? null;
 
   const toggleExpand = (providerId: string) => {
@@ -142,32 +175,12 @@ export function CredentialDirectory({
     setTrafficTarget({ kind: "account", section, account });
   };
 
-  const trafficVisual = trafficTarget
-    ? providerCardVisual({
-        providerId: trafficTarget.section.providerId,
-        providerLabel: trafficTarget.section.providerLabel,
-        providerPreset: trafficTarget.section.providerPreset,
-        adapter: trafficTarget.section.adapter,
-        protocolProfile: trafficTarget.section.protocolProfile,
-      })
-    : null;
-
-  const settingsVisual = settingsEntry
-    ? providerCardVisual({
-        providerId: settingsEntry.section.providerId,
-        providerLabel: settingsEntry.section.providerLabel,
-        providerPreset: settingsEntry.section.providerPreset,
-        adapter: settingsEntry.section.adapter,
-        protocolProfile: settingsEntry.section.protocolProfile,
-      })
-    : null;
-
   return (
     <div className="nt-cp-workspace">
-      <div className="nt-cp-toolbar">
-        <div className="nt-cp-toolbar__left">
+      <ConsoleTitlebarPortal
+        leading={
           <div
-            className="nt-ep-view-switch"
+            className="u-segments"
             role="group"
             aria-label={t("凭据状态筛选", "Filter by status")}
           >
@@ -184,7 +197,7 @@ export function CredentialDirectory({
               onClick={() => setStatusFilter("available")}
             >
               <span>{t("可用", "Active")}</span>
-              <span className="nt-ep-view-switch__count">{counts.available}</span>
+              <span className="u-segments__count">{counts.available}</span>
             </button>
             <button
               type="button"
@@ -192,7 +205,7 @@ export function CredentialDirectory({
               onClick={() => setStatusFilter("issue")}
             >
               <span>{t("异常", "Issues")}</span>
-              <span className="nt-ep-view-switch__count">{counts.issue}</span>
+              <span className="u-segments__count">{counts.issue}</span>
             </button>
             <button
               type="button"
@@ -200,100 +213,93 @@ export function CredentialDirectory({
               onClick={() => setStatusFilter("disabled")}
             >
               <span>{t("停用", "Disabled")}</span>
-              <span className="nt-ep-view-switch__count">{counts.disabled}</span>
+              <span className="u-segments__count">{counts.disabled}</span>
             </button>
           </div>
+        }
+        search={
+          <TitlebarSearchInput
+            value={query}
+            onChange={setQuery}
+            ariaLabel={t("搜索凭据", "Search credentials")}
+            clearLabel={t("清除搜索", "Clear search")}
+            placeholder={t("搜索凭据…", "Search credentials…")}
+          />
+        }
+      />
 
-          <select
-            className="nt-mp-select"
+      <div className="u-stage-bar nt-cp-toolbar">
+        <div className="u-stage-bar__left nt-cp-toolbar__left">
+          <div
+            className="u-segments"
+            role="group"
             aria-label={t("接入形式", "Access type")}
-            value={kindFilter}
-            onChange={(event) =>
-              setKindFilter(event.currentTarget.value as ProviderAccessKind | "all")
-            }
           >
-            <option value="all">{t("全部接入", "All types")}</option>
-            {PROVIDER_ACCESS_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {providerAccessKindLabel(kind, t)}
-              </option>
-            ))}
-          </select>
-
-          <div className="nt-mp-search">
-            <Search size={14} aria-hidden="true" />
-            <Input
-              compact
-              type="search"
-              aria-label={t("搜索凭据", "Search credentials")}
-              placeholder={t("搜索服务商、账号或地址…", "Search providers, accounts, or URLs…")}
-              value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
-            />
-            {query ? (
+            {(["all", ...PROVIDER_ACCESS_KINDS] as const).map((kind) => (
               <button
+                key={kind}
                 type="button"
-                className="nt-ep-search__clear"
-                aria-label={t("清除搜索", "Clear search")}
-                onClick={() => setQuery("")}
+                aria-pressed={kindFilter === kind}
+                onClick={() => setKindFilter(kind)}
               >
-                <X size={13} aria-hidden="true" />
+                {compactAccessKindLabel(kind, t)}
               </button>
-            ) : null}
+            ))}
           </div>
         </div>
 
-        {(props.autosaveStatus || props.onOpenAddAccount || props.onOpenProviderCatalog) && (
-          <div className="nt-cp-toolbar__right">
-            {props.autosaveStatus}
-            {props.onOpenAddAccount ? (
-              <Button
-                compact
-                aria-label={t("添加账号", "Add account")}
-                disabled={editorLocked || props.addAccountDisabled}
-                onClick={props.onOpenAddAccount}
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>{t("添加账号", "Add account")}</span>
-              </Button>
-            ) : null}
-            {props.onOpenProviderCatalog ? (
-              <Button
-                compact
-                variant="primary"
-                aria-label={t("添加服务商", "Add provider")}
-                disabled={editorLocked}
-                onClick={props.onOpenProviderCatalog}
-              >
-                <Plus size={14} aria-hidden="true" />
-                <span>{t("添加服务商", "Add provider")}</span>
-              </Button>
-            ) : null}
-          </div>
-        )}
+        <div className="u-stage-bar__right nt-cp-toolbar__right">
+          {props.autosaveStatus}
+          {pageCount > 1 ? (
+            <PagerA currentPage={safePage} pageCount={pageCount} onPageChange={setPage} t={t} />
+          ) : null}
+          {props.onOpenAddAccount ? (
+            <Button
+              compact
+              aria-label={t("添加账号", "Add account")}
+              disabled={editorLocked || props.addAccountDisabled}
+              onClick={props.onOpenAddAccount}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span>{t("添加账号", "Add account")}</span>
+            </Button>
+          ) : null}
+          {props.onOpenProviderCatalog ? (
+            <Button
+              compact
+              variant="primary"
+              aria-label={t("添加服务商", "Add provider")}
+              disabled={editorLocked}
+              onClick={props.onOpenProviderCatalog}
+            >
+              <Plus size={13} aria-hidden="true" />
+              <span>{t("添加服务商", "Add provider")}</span>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      {visibleEntries.length > 0 ? (
+      {pagedEntries.length > 0 ? (
         <div className="nt-ep-surface">
-          <table className="nt-ep-table" aria-label={t("凭据池列表", "Credential pools")}>
+          <table className="nt-ep-table nt-cp-table" aria-label={t("凭据池列表", "Credential pools")}>
             <colgroup>
-              <col style={{ width: "28%" }} />
-              <col style={{ width: "42%" }} />
-              <col style={{ width: "10%" }} />
-              <col style={{ width: "8%" }} />
-              <col style={{ width: "12%" }} />
+              <col style={{ width: "calc((100% - 460px) * 0.45)" }} />
+              <col style={{ width: "calc((100% - 460px) * 0.55)" }} />
+              <col style={{ width: "76px" }} />
+              <col style={{ width: "68px" }} />
+              <col style={{ width: "316px" }} />
             </colgroup>
             <thead>
               <tr>
-                <th>{t("凭据", "Credential")}</th>
-                <th>{t("状态", "Status")}</th>
-                <th className="nt-ep-col-right">{t("请求数", "Requests")}</th>
-                <th className="nt-ep-col-right">{t("模型", "Models")}</th>
-                <th className="nt-ep-col-right">{t("操作", "Actions")}</th>
+                <th>{t("服务商 / 账号", "Provider / Account")}</th>
+                <th>{t("健康与配额", "Health & quota")}</th>
+                <th>{t("请求", "Requests")}</th>
+                <th>{t("模型", "Models")}</th>
+                <th>{t("操作", "Actions")}</th>
               </tr>
             </thead>
             <tbody>
-              {visibleEntries.map((entry) => {
+              {pagedEntries.map((entry) => {
                 const { section, snapshot } = entry;
                 const expanded =
                   expandedIds.has(section.providerId) ||
@@ -305,7 +311,10 @@ export function CredentialDirectory({
                   );
                 const mapCount = props.modelMappingCountByProvider.get(section.providerId) ?? 0;
                 const scheduledAcc = snapshot.accounts.find((a) => a.scheduledProbeEnabled);
-                const scheduleMins = scheduledAcc?.scheduledProbeIntervalMinutes ?? null;
+                const scheduleMins =
+                  section.scheduledProbeMinutes ??
+                  scheduledAcc?.scheduledProbeIntervalMinutes ??
+                  null;
 
                 return (
                   <CredentialPoolParentRow
@@ -347,6 +356,13 @@ export function CredentialDirectory({
                       }
                     }}
                     onInspectAccount={(acc) => openAccountTraffic(section, acc)}
+                    onInspectAccountModels={(acc) =>
+                      setTrafficTarget({
+                        kind: "account-models",
+                        section,
+                        account: acc,
+                      })
+                    }
                     onEditAccount={(acc) => props.onEdit(acc.providerId, acc.accountId)}
                     onProbeAccount={(acc) => props.onOpenProbe(acc.providerId, acc)}
                     onDuplicateAccount={(acc) => props.onDuplicate(acc.providerId, acc)}
@@ -364,7 +380,7 @@ export function CredentialDirectory({
             </tbody>
           </table>
         </div>
-      ) : allEntries.length > 0 ? (
+      ) : allEntries.length > 0 && entries.length > 0 ? (
         <div className="nt-ep-surface">
           <div className="nt-ep-empty">
             <span className="n-muted">{t("无匹配项", "No matching items")}</span>
@@ -372,106 +388,17 @@ export function CredentialDirectory({
         </div>
       ) : null}
 
-      <Dialog
-        open={Boolean(settingsEntry)}
-        onOpenChange={(open) => {
-          if (!open) setSettingsId(null);
-        }}
-        title={t("服务商设置", "Provider settings")}
-        closeLabel={t("关闭", "Close")}
-        className="nt-credential-settings-dialog"
-      >
-        {settingsEntry && (
-          <>
-            {settingsVisual ? (
-              <div className="nt-dlg-head-badge" style={{ marginBottom: 8 }}>
-                <ProviderBrandIcon
-                  size="xs"
-                  iconKey={settingsVisual.iconKey}
-                  fallback={settingsVisual.iconLabel}
-                />
-                <strong>{settingsEntry.section.providerLabel}</strong>
-              </div>
-            ) : null}
-            {renderSettings(settingsEntry)}
-          </>
-        )}
-      </Dialog>
-
-      <Dialog
-        open={Boolean(trafficTarget)}
-        onOpenChange={(open) => {
-          if (!open) setTrafficTarget(null);
-        }}
-        title={
-          trafficTarget?.kind === "account"
-            ? trafficTarget.account.displayName
-            : (trafficTarget?.section.providerLabel ?? t("模型调用", "Model traffic"))
-        }
-        closeLabel={t("关闭", "Close")}
-        className="nt-credential-traffic-dialog"
-      >
-        {trafficTarget && (
-          <div className="nt-stack">
-            {trafficVisual ? (
-              <div className="nt-dlg-head-badge">
-                <ProviderBrandIcon
-                  size="xs"
-                  iconKey={trafficVisual.iconKey}
-                  fallback={trafficVisual.iconLabel}
-                />
-                <span className="nt-cp-pill">{trafficTarget.section.providerLabel}</span>
-              </div>
-            ) : null}
-
-            {trafficTarget.kind === "provider" ? (
-              <ModelTrafficSheet
-                models={trafficTarget.models}
-                traffic={trafficTarget.section.modelTraffic}
-                providerId={trafficTarget.section.providerId}
-                label={trafficTarget.section.providerLabel}
-                t={t}
-              />
-            ) : (
-              <>
-                <div className="nt-dlg-tabs" role="tablist">
-                  <button
-                    type="button"
-                    role="tab"
-                    className="nt-dlg-tab"
-                    aria-selected={accountDetailTab === "traffic"}
-                    onClick={() => setAccountDetailTab("traffic")}
-                  >
-                    {t("模型调用", "Model traffic")}
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    className="nt-dlg-tab"
-                    aria-selected={accountDetailTab === "config"}
-                    onClick={() => setAccountDetailTab("config")}
-                  >
-                    {t("账号配置", "Account settings")}
-                  </button>
-                </div>
-                {accountDetailTab === "traffic" ? (
-                  <ModelTrafficSheet
-                    models={trafficTarget.account.supportedModels ?? []}
-                    traffic={trafficTarget.account.modelTraffic}
-                    providerId={trafficTarget.account.providerId}
-                    label={trafficTarget.account.displayName}
-                    t={t}
-                  />
-                ) : (
-                  <div className="nt-credential-account-settings">
-                    {renderAccount(trafficTarget.section, trafficTarget.account)}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </Dialog>
+      <CredentialDirectoryDialogs
+        settingsEntry={settingsEntry}
+        onCloseSettings={() => setSettingsId(null)}
+        renderSettings={renderSettings}
+        trafficTarget={trafficTarget}
+        onCloseTraffic={() => setTrafficTarget(null)}
+        accountDetailTab={accountDetailTab}
+        setAccountDetailTab={setAccountDetailTab}
+        renderAccount={renderAccount}
+        t={t}
+      />
     </div>
   );
 }

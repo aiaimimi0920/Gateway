@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import { Button, Switch } from "@neuro/ui";
-import { ChevronDown, ChevronRight, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { ProviderBrandIcon } from "./ProviderBrandIcon";
 import { providerCardVisual } from "./providerCardVisual";
 import type { EntitlementResolvedBinding } from "./entitlementPoolViewModel";
@@ -10,6 +10,8 @@ export type EntitlementResourcesTableProps = {
   t: TranslateFn;
   bindings: readonly EntitlementResolvedBinding[];
   query: string;
+  page?: number;
+  pageSize?: number;
   expandedPoolIds: ReadonlySet<string>;
   locked: boolean;
   onToggleExpand: (poolId: string) => void;
@@ -29,6 +31,8 @@ export function EntitlementResourcesTable({
   t,
   bindings,
   query,
+  page = 1,
+  pageSize = 24,
   expandedPoolIds,
   locked,
   onToggleExpand,
@@ -47,6 +51,7 @@ export function EntitlementResourcesTable({
       `${r.displayName} ${r.supportedModels.join(" ")}`.toLowerCase().includes(normalizedQuery),
     );
   });
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   if (filtered.length === 0) {
     return (
@@ -73,16 +78,14 @@ export function EntitlementResourcesTable({
       </colgroup>
       <thead>
         <tr>
-          <th scope="col">{t("凭据", "Credential")}</th>
-          <th scope="col">{t("状态", "Status")}</th>
-          <th scope="col">{t("模型", "Models")}</th>
-          <th scope="col" className="nt-ep-col-right">
-            {t("操作", "Actions")}
-          </th>
+          <th scope="col">{t("凭据池 / 账号", "Credential pool / account")}</th>
+          <th scope="col">{t("可用状态", "Status")}</th>
+          <th scope="col">{t("支持模型", "Supported models")}</th>
+          <th scope="col">{t("操作", "Actions")}</th>
         </tr>
       </thead>
       <tbody>
-        {filtered.map((b) => {
+        {paged.map((b) => {
           const expanded = expandedPoolIds.has(b.pool.poolId) || Boolean(normalizedQuery);
           const dimParent = !b.enabledInPool ? "nt-ep-dim" : "";
           const poolAccountIds = b.pool.accounts.map((a) => a.accountId);
@@ -149,7 +152,7 @@ export function EntitlementResourcesTable({
                     </span>
                   )}
                 </td>
-                <td className="nt-ep-col-right">
+                <td>
                   <div className="nt-ep-row-actions">
                     <Switch
                       aria-label={t(`${b.pool.label} 池状态`, `${b.pool.label} enabled`)}
@@ -159,13 +162,12 @@ export function EntitlementResourcesTable({
                     />
                     <button
                       type="button"
-                      className="nt-ep-icon-btn nt-ep-icon-btn--danger"
-                      title={t("删除", "Delete")}
-                      aria-label={t(`删除 ${b.pool.label}`, `Delete ${b.pool.label}`)}
+                      className="u-row-btn u-row-btn--danger"
+                      aria-label={t(`移除 ${b.pool.label}`, `Remove ${b.pool.label}`)}
                       disabled={locked}
                       onClick={() => onRemovePool(b.pool.providerIds, poolAccountIds)}
                     >
-                      <Trash2 size={13} aria-hidden="true" />
+                      {t("移除", "Remove")}
                     </button>
                   </div>
                 </td>
@@ -206,7 +208,7 @@ export function EntitlementResourcesTable({
                           {modelsText || "—"}
                         </span>
                       </td>
-                      <td className="nt-ep-col-right">
+                      <td>
                         <div className="nt-ep-row-actions">
                           <Switch
                             aria-label={t(`${acc.displayName} 状态`, `${acc.displayName} enabled`)}
@@ -216,15 +218,14 @@ export function EntitlementResourcesTable({
                           />
                           <button
                             type="button"
-                            className="nt-ep-icon-btn nt-ep-icon-btn--danger"
-                            title={t("删除", "Delete")}
-                            aria-label={t(`删除 ${acc.displayName}`, `Delete ${acc.displayName}`)}
+                            className="u-row-btn u-row-btn--danger"
+                            aria-label={t(`移除 ${acc.displayName}`, `Remove ${acc.displayName}`)}
                             disabled={locked}
                             onClick={() =>
                               onRemoveAccount([acc.providerId], b.pool.accounts.filter((a) => a.providerId === acc.providerId).map((a) => a.accountId), acc.accountId)
                             }
                           >
-                            <Trash2 size={13} aria-hidden="true" />
+                            {t("移除", "Remove")}
                           </button>
                         </div>
                       </td>

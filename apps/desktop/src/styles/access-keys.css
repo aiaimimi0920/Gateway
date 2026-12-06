@@ -2,13 +2,13 @@
 .nt-key-manager {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   min-height: 0;
   font-size: 12px;
 }
 
-/* Shared single-row ledger bar & pagination geometry (also used when mounted standalone). */
+/* Shared single-row ledger bar geometry (PagerA uses pure V2 .u-pager-a styles). */
 .nt-key-manager .nt-operations-ledger-bar {
   display: flex;
   flex-wrap: wrap;
@@ -23,34 +23,6 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-.nt-key-manager .nt-operations-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-}
-.nt-key-manager .nt-operations-pagination button {
-  min-height: 26px;
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
-}
-.nt-key-manager .nt-operations-page-jump {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-}
-.nt-key-manager .nt-operations-page-input {
-  width: 48px;
-  min-height: 26px;
-  height: 26px;
-  padding: 0 6px;
-  text-align: center;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
 }
 
 .nt-key-ledger-summary,
@@ -69,44 +41,62 @@
   color: var(--n-success);
   font-variant-numeric: tabular-nums;
 }
-.nt-key-quick-select-btn,
-.nt-key-batch-bar button {
-  min-height: 26px;
-  height: 26px;
-  padding: 0 9px;
+.neuro-root .n-button.nt-key-quick-select-btn,
+.nt-key-quick-select-btn {
+  min-height: 28px;
+  height: 28px;
+  padding: 0 10px;
+  color: var(--u-warn);
   font-size: 12px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .nt-key-batch-pill {
   display: inline-flex;
   align-items: center;
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid var(--n-signal-line);
-  border-radius: 5px;
-  background: var(--n-signal-soft);
-  color: var(--n-signal);
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--u-soft-line);
+  border-radius: 8px;
+  background: var(--u-soft);
+  color: var(--u-ok);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.nt-key-batch-clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
 }
 .nt-key-batch-sep {
   width: 1px;
   height: 14px;
-  background: var(--nt-border);
+  background: var(--n-line);
   margin-inline: 2px;
 }
+.neuro-root .n-button.nt-key-batch-delete-btn,
 .nt-key-batch-delete-btn {
-  border-color: var(--n-danger);
+  background: var(--u-err-soft);
+  border-color: var(--u-err-line);
   color: var(--n-danger);
 }
 
 /* Zero-scrollbar full-page ledger card. */
 .nt-key-ledger-scroll {
   overflow: hidden;
-  border: 1px solid var(--nt-border);
-  border-radius: var(--nt-radius-md);
+  border: 1px solid var(--n-line);
+  border-radius: 12px;
   background: var(--n-panel);
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -118,30 +108,36 @@
   border-collapse: collapse;
 }
 .nt-key-table th {
-  height: 34px;
+  height: 32px;
   padding: 0 10px;
-  font-weight: 400;
+  background: var(--u-head);
+  color: var(--n-muted);
+  font-weight: 600;
+  text-align: left;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .nt-key-table td {
-  height: 41px;
+  height: 38px;
   padding: 0 10px;
+  text-align: left;
   vertical-align: middle;
 }
-.nt-key-table.is-full-page > tbody > tr:last-child > td {
+.nt-key-table > tbody > tr:last-child > td {
   border-bottom: 0;
 }
 .nt-key-table tr[data-status="revoked"] {
   opacity: 0.76;
 }
 .nt-key-table tr[data-selected="true"] {
-  background: color-mix(in srgb, var(--n-signal) 7%, var(--n-panel));
+  background: var(--u-soft);
 }
-.nt-key-col-check {
+.nt-key-col-check,
+.nt-key-table th.nt-key-col-check,
+.nt-key-table td.nt-key-col-check {
   width: 38px;
-  padding-inline: 12px 4px;
+  padding-inline: 10px 4px;
   text-align: center;
 }
 .nt-key-checkbox {
@@ -155,13 +151,15 @@
 .nt-key-checkbox:disabled {
   cursor: default;
 }
-.nt-key-col-num {
-  text-align: right;
+.nt-key-col-num,
+.nt-key-col-actions {
+  text-align: left;
   white-space: nowrap;
 }
-.nt-key-col-actions {
-  text-align: right;
-  white-space: nowrap;
+.nt-key-prefix-inline {
+  flex-shrink: 0;
+  color: var(--n-muted);
+  font: 500 11px/1 var(--nt-font-mono);
 }
 
 .nt-key-inline-name {
@@ -176,7 +174,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-weight: 550;
+  font-weight: 600;
   cursor: default;
 }
 .nt-key-copy .n-copy-caption {
@@ -198,8 +196,8 @@
 }
 .nt-key-group-label.is-unbound {
   display: inline-block;
-  color: var(--nt-text-muted);
-  border-bottom: 1px dotted var(--nt-border);
+  color: var(--n-muted);
+  border-bottom: 1px dotted var(--n-line);
   cursor: default;
 }
 .nt-key-balance {
@@ -216,13 +214,13 @@
   cursor: default;
 }
 .nt-key-usage-inline.is-unused {
-  color: var(--nt-text-muted);
+  color: var(--n-muted);
 }
 .nt-key-exp-pill {
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--n-control);
-  color: var(--nt-text-muted);
+  color: var(--u-warn);
   font-size: 11px;
 }
 
@@ -231,7 +229,8 @@
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-  color: var(--nt-text-muted);
+  color: var(--n-muted);
+  font-weight: 500;
 }
 .nt-key-status-dot > i {
   width: 6px;
@@ -241,25 +240,58 @@
   flex: none;
 }
 .nt-key-status-dot[data-status="active"] {
-  color: var(--n-success);
-  font-weight: 500;
+  color: var(--u-ok);
+  font-weight: 600;
 }
 .nt-key-status-dot[data-status="inactive"],
 .nt-key-status-dot[data-status="expired"] {
-  color: var(--n-signal);
+  color: var(--u-warn);
+  font-weight: 600;
 }
 
 .nt-key-row-actions {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: 44px 44px 26px;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
-.nt-key-row-actions--end {
-  justify-content: flex-end;
+.nt-key-row-actions .u-row-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
 }
-.nt-key-row-actions button {
-  min-height: 26px;
-  height: 26px;
+.nt-key-row-btn--enable {
+  background: var(--u-soft);
+  border-color: var(--u-soft-line);
+  color: var(--u-ok);
+  font-weight: 600;
+}
+.neuro-root .nt-key-row-actions .nt-key-more-btn,
+.nt-key-more-btn,
+.nt-key-more-placeholder {
+  display: inline-grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 26px;
+  min-width: 26px;
+  max-width: 26px;
+  height: 24px;
+  min-height: 24px;
+  max-height: 24px;
+  padding: 0;
+  border: 1px solid var(--n-line);
+  border-radius: 6px;
+  background: var(--u-sub);
+  color: var(--n-muted);
+  cursor: pointer;
+}
+.nt-key-more-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  color: var(--n-text);
+}
+.nt-key-more-btn:disabled,
+.nt-key-more-placeholder {
+  opacity: 0.38;
+  cursor: not-allowed;
 }
 
 /* Hover tooltip card for key prefix/ID/timestamps. */
@@ -314,21 +346,20 @@
   overflow-wrap: anywhere;
 }
 
-/* Lock outer console stage to single-viewport full-page layout when Advanced Server Disclosure is closed. */
+/* Lock outer console stage to single-viewport full-page layout when Advanced Server Disclosure is closed, preserving global 16px stage padding. */
 @media (min-height: 620px) and (min-width: 900px) {
   .nt-stage--console:has(> .nt-access-workspace):not(:has(.nt-access-advanced[open])) {
     align-content: stretch;
     grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
     scrollbar-gutter: auto;
-    padding: 10px 20px 14px;
   }
   .nt-stage--console:not(:has(.nt-access-advanced[open])) > .nt-access-workspace {
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
-    gap: 8px;
+    gap: 10px;
   }
   .nt-stage--console:not(:has(.nt-access-advanced[open])) > .nt-access-workspace > .nt-key-manager {
     flex: 1 1 0;

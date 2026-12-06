@@ -22,9 +22,9 @@ it("tests the unsaved custom capsule draft, then saves with explicit restart fee
   api.save.mockResolvedValue({ ...initial, mode: "custom", url: "http://127.0.0.1:7890/", restartRequired: true });
   renderWithProviders(<GatewayProxySettings />);
   const user = userEvent.setup();
-  const modeSelect = screen.getByRole("combobox", { name: "代理模式" });
-  await waitFor(() => expect(modeSelect).toBeEnabled());
-  await user.selectOptions(modeSelect, "custom");
+  const customMode = screen.getByRole("radio", { name: "自定义" });
+  await waitFor(() => expect(customMode).toBeEnabled());
+  await user.click(customMode);
   await user.type(screen.getByRole("textbox", { name: "代理主机" }), "127.0.0.1");
   await user.type(screen.getByRole("textbox", { name: "代理端口" }), "7890");
   await user.click(screen.getByRole("button", { name: "测试" }));
@@ -44,7 +44,7 @@ it("does not pretend unavailable backend settings were loaded", async () => {
   api.load.mockRejectedValue(new Error("private-server-details"));
   renderWithProviders(<GatewayProxySettings />);
   expect(await screen.findByRole("alert")).not.toHaveTextContent("private-server-details");
-  expect(screen.getByRole("combobox", { name: "代理模式" })).toBeDisabled();
+  expect(screen.getByRole("radio", { name: "跟随系统" })).toBeDisabled();
 });
 
 it("round-trips an existing bracketed HTTPS IPv6 proxy", async () => {
@@ -66,10 +66,10 @@ it("auto-saves non-custom proxy mode changes and cancels a pending request on un
   const pending = deferred<typeof initial>();
   api.save.mockReturnValue(pending.promise);
   const { unmount } = renderWithProviders(<GatewayProxySettings />);
-  const modeSelect = screen.getByRole("combobox", { name: "代理模式" });
-  await waitFor(() => expect(modeSelect).toBeEnabled());
+  const offMode = screen.getByRole("radio", { name: "不使用代理" });
+  await waitFor(() => expect(offMode).toBeEnabled());
   const user = userEvent.setup();
-  await user.selectOptions(modeSelect, "off");
+  await user.click(offMode);
   const signal = api.save.mock.calls[0][2] as AbortSignal;
   expect(api.save).toHaveBeenCalledWith("test-management", { mode: "off", url: "" }, expect.any(AbortSignal));
   unmount();

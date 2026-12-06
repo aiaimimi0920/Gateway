@@ -63,11 +63,11 @@ describe("standard authentication controls", () => {
     const token = screen.getByLabelText("管理密钥", { exact: true }), confirmation = screen.getByLabelText("确认管理密钥");
     expect(token).toHaveAttribute("autocomplete", "new-password");
     await user.type(token, " synthetic-token "); await user.type(confirmation, "different");
-    await user.click(screen.getByRole("button", { name: "创建管理员" }));
+    await user.click(screen.getByRole("button", { name: "创建" }));
     expect(screen.getByRole("alert")).toHaveTextContent("两次输入的管理密钥不一致");
     expect(submit).not.toHaveBeenCalled();
     await user.clear(confirmation); await user.type(confirmation, "synthetic-token");
-    await user.click(screen.getByRole("button", { name: "创建管理员" }));
+    await user.click(screen.getByRole("button", { name: "创建" }));
     expect(submit).toHaveBeenCalledExactlyOnceWith(" synthetic-token ");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
@@ -75,13 +75,13 @@ describe("standard authentication controls", () => {
   it("blocks duplicate initialization and retry actions during busy state", async () => {
     const user = userEvent.setup(), retry = vi.fn(async () => undefined);
     const view = render(<Providers><BootstrapPage busy onSubmit={retry} /></Providers>);
-    expect(screen.getByRole("button", { name: "创建管理员" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "创建" })).toBeDisabled();
     view.rerender(<Providers><SessionErrorPage busy onRetry={retry} /></Providers>);
-    await user.click(screen.getByRole("button", { name: "重新初始化" }));
+    await user.click(screen.getByRole("button", { name: "重试" }));
     expect(retry).not.toHaveBeenCalled();
     view.rerender(<Providers><SessionErrorPage busy={false} onRetry={retry} error="测试会话错误" /></Providers>);
     expect(screen.getByRole("alert")).toHaveTextContent("测试会话错误");
-    await user.click(screen.getByRole("button", { name: "重新初始化" }));
+    await user.click(screen.getByRole("button", { name: "重试" }));
     expect(retry).toHaveBeenCalledOnce();
   });
 
@@ -91,8 +91,12 @@ describe("standard authentication controls", () => {
     const trigger = screen.getByRole("button", { name: "访问敏感信息" });
     await user.click(trigger);
     const dialog = screen.getByRole("dialog", { name: "确认敏感信息访问权限" });
+    expect(dialog).toHaveClass("u-modal--360");
     const token = within(dialog).getByLabelText("管理密钥");
+    expect(token.closest(".u-prefix-field")).not.toBeNull();
     await waitFor(() => expect(token).toHaveFocus());
+    await user.click(within(dialog).getByRole("button", { name: "显示管理密钥" }));
+    expect(token).toHaveAttribute("type", "text");
     await user.type(token, "synthetic-secret"); await user.click(within(dialog).getByRole("button", { name: "确认" }));
     await within(dialog).findByRole("alert");
     expect(token).toHaveValue("synthetic-secret");
@@ -103,6 +107,7 @@ describe("standard authentication controls", () => {
     await user.click(trigger);
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(within(screen.getByRole("dialog")).getByLabelText("管理密钥")).toHaveValue("");
+    expect(within(screen.getByRole("dialog")).getByLabelText("管理密钥")).toHaveAttribute("type", "password");
   });
 
   it("keeps busy confirmation modal until the real result succeeds", async () => {

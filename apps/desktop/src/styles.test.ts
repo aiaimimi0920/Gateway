@@ -162,14 +162,18 @@ describe("Gateway Neuro theme contract", () => {
 
   it("pairs provider settings on wide screens and stacks them on narrow screens", () => {
     expect(styles).toMatch(/\.nt-provider-card__face\s*\{[^}]*grid-area: 1 \/ 1;[^}]*min-height: 100%;/);
-    expect(styles).toMatch(/\.nt-provider-lifecycle__pair\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
-    expect(styles).toMatch(/@media \(max-width: 560px\) \{\s*\.nt-provider-lifecycle__pair\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(styles).toMatch(/\.nt-provider-lifecycle__client-row \.n-field\s*\{[^}]*display: flex;[^}]*align-items: center;/);
-    expect(styles).toMatch(/\.nt-provider-lifecycle__client-row \.n-select\s*\{[^}]*max-width: 200px;/);
+    expect(styles).toMatch(/\.nt-pool-grid-3\s*\{[^}]*grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/);
+    expect(styles).toMatch(/\.nt-pool-endpoints\s*\{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/);
+    expect(styles).toMatch(/@media \(max-width: 520px\) \{\s*\.nt-pool-grid-3,\s*\.nt-pool-endpoints\s*\{[^}]*grid-template-columns: minmax\(0, 1fr\);/);
   });
 
   it("does not retain retired primitive skins or their toast animations", () => {
     expect(styles).not.toMatch(/\.(?:nt-btn|nt-input|nt-select|nt-textarea|nt-badge|nt-chip|nt-switch|nt-toast)(?:[\s.:>#\[,-]|\{)/);
     expect(styles).not.toMatch(/@keyframes nt-toast-(?:enter|exit)/);
+  });
+
+  it("suppresses Edge/WebView2 duplicate password reveal icons and inner capsule focus split lines", () => {
+    expect(styles).toMatch(/input::-ms-reveal[\s\S]*display:\s*none;/);
+    expect(styles).toMatch(/\.neuro-root \.auth-secret-input > input:is\(:focus, :focus-visible\)\s*\{[^}]*outline:\s*none;/);
   });
 });

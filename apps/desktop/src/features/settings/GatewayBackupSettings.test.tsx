@@ -45,21 +45,22 @@ beforeEach(() => {
 
 async function setup() {
   const view = renderWithProviders(<GatewayBackupSettings />);
-  await waitFor(() => expect(screen.getByRole("button", { name: "导出备份…" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "导出" })).toBeEnabled());
   return view;
 }
 
 it("requires a matching password before exporting and hides dead upload/download buttons when unconfigured", async () => {
   const user = userEvent.setup();
   await setup();
-  expect(screen.queryByRole("button", { name: "上传备份" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "下载备份" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "上传" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "下载" })).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole("button", { name: "导出备份…" }));
+  await user.click(screen.getByRole("button", { name: "导出" }));
+  const dialog = screen.getByRole("dialog", { name: "导出备份" });
   await user.type(screen.getByLabelText("备份密码", { exact: true }), "backup-password");
-  expect(screen.getByRole("button", { name: "导出加密备份" })).toBeDisabled();
+  expect(dialog.querySelector(".u-modal-footer button.n-button--primary")).toBeDisabled();
   await user.type(screen.getByLabelText("确认密码", { exact: true }), "backup-password");
-  await user.click(screen.getByRole("button", { name: "导出加密备份" }));
+  await user.click(dialog.querySelector(".u-modal-footer button.n-button--primary")!);
   await waitFor(() => expect(mocks.save).toHaveBeenCalledWith("encrypted-fixture"));
   expect(mocks.request).toHaveBeenCalledWith(
     { action: "export", password: "backup-password" },
@@ -75,12 +76,13 @@ it("previews an imported file before explicit replacement and can cancel a stage
   await setup();
   await user.upload(screen.getByLabelText("选择加密备份"), new File(["cipher"], "backup.ngbk"));
   await user.type(await screen.findByLabelText("备份密码", { exact: true }), "backup-password");
-  await user.click(screen.getByRole("button", { name: "校验备份" }));
+  await user.click(screen.getByRole("button", { name: "校验" }));
   await screen.findByText(/2 个服务商 · 3 个账号/);
   expect(mocks.request.mock.calls.some(([body]) => body.action === "restore")).toBe(false);
-  await user.click(screen.getByRole("button", { name: "确认覆盖并准备恢复" }));
+  const dialog = screen.getByRole("dialog", { name: "恢复备份" });
+  await user.click(dialog.querySelector(".u-modal-footer button.n-button--primary")!);
   await screen.findByRole("button", { name: "取消待恢复" });
-  expect(screen.getByRole("button", { name: "导出备份…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "导出" })).toBeDisabled();
   expect(mocks.request).toHaveBeenCalledWith(
     expect.objectContaining({ action: "restore", confirmed: true, expectedRevision: "revision-1" }),
     "fixture-token",
@@ -88,14 +90,18 @@ it("previews an imported file before explicit replacement and can cancel a stage
     expect.any(AbortSignal),
   );
   await user.click(screen.getByRole("button", { name: "取消待恢复" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "导出备份…" })).toBeEnabled());
+  await waitFor(() => expect(screen.getByRole("button", { name: "导出" })).toBeEnabled());
 });
 
 it("saves the selected sync provider inside the configure dialog and reveals upload/download once configured", async () => {
   const user = userEvent.setup();
   await setup();
-  await user.click(screen.getByRole("button", { name: "配置同步…" }));
+  await user.click(screen.getByRole("button", { name: "配置" }));
+  const cfgDialog = screen.getByRole("dialog", { name: "云端同步配置" });
+  expect(cfgDialog).toHaveClass("u-modal--440");
   await user.click(screen.getByRole("radio", { name: "GitHub" }));
+  await user.click(screen.getByRole("button", { name: "测试" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("请完整填写 GitHub");
   for (const [label, value] of [
     ["仓库所有者", "fixture"],
     ["仓库名称", "backup"],
@@ -104,10 +110,12 @@ it("saves the selected sync provider inside the configure dialog and reveals upl
   ]) {
     await user.type(screen.getByLabelText(label, { exact: true }), value);
   }
+  await user.click(screen.getByRole("button", { name: "测试" }));
+  expect(await screen.findByText(/GitHub 参数格式与网关备份通道校验通过/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "保存" }));
   await screen.findByText("同步设置已保存。");
-  expect(screen.getByRole("button", { name: "上传备份" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "下载备份" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "上传" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "下载" })).toBeEnabled();
   expect(mocks.request).toHaveBeenCalledWith(
     expect.objectContaining({
       action: "saveDestination",
@@ -126,10 +134,11 @@ it("aborts on unmount and never downloads a stale export response", async () => 
   mocks.request.mockImplementation(() => new Promise((done) => {
     resolve = done;
   }));
-  await user.click(screen.getByRole("button", { name: "导出备份…" }));
+  await user.click(screen.getByRole("button", { name: "导出" }));
+  const dialog = screen.getByRole("dialog", { name: "导出备份" });
   await user.type(screen.getByLabelText("备份密码", { exact: true }), "backup-password");
   await user.type(screen.getByLabelText("确认密码", { exact: true }), "backup-password");
-  await user.click(screen.getByRole("button", { name: "导出加密备份" }));
+  await user.click(dialog.querySelector(".u-modal-footer button.n-button--primary")!);
   const signal = mocks.request.mock.lastCall?.[3] as AbortSignal;
   view.unmount();
   expect(signal.aborted).toBe(true);

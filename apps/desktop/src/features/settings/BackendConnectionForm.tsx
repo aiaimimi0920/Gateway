@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, CopyButton, Notice, Select } from "@neuro/ui";
+import { Button, Notice, SegmentedControl } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
-import { SettingRow } from "./SettingsControls";
+import { JoinedCopyCapsule, SettingRow } from "./SettingsControls";
 import "./BackendConnectionForm.css";
 import "./AppearanceSettings.css";
 
@@ -78,7 +78,7 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
   };
 
   const currentOrigin = originOf(props.current);
-  const apiEndpoint = currentOrigin ? `${currentOrigin}/v1` : "";
+  const apiEndpoint = currentOrigin;
   const target = props.mode === "local" ? props.localAddress : props.remote;
   const changed = !props.current || originOf(target) !== currentOrigin;
   const localPort = props.localAddress.match(/^http:\/\/127\.0\.0\.1:(\d+)\/?$/)?.[1] ?? "";
@@ -96,52 +96,26 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
   return (
     <>
       <SettingRow id="endpoint" label={t("API 接入地址", "API endpoint")}>
-        <code className="nt-settings-code-badge nt-settings-address" title={apiEndpoint}>
-          {apiEndpoint || "—"}
-        </code>
-        <CopyButton
-          key={apiEndpoint}
-          compact
-          disabled={!apiEndpoint}
-          label={t("复制", "Copy")}
-          copiedLabel={t("已复制", "Copied")}
-          errorLabel={t("复制失败", "Copy failed")}
-          onCopy={() => navigator.clipboard.writeText(apiEndpoint)}
-        />
+        <JoinedCopyCapsule value={apiEndpoint} />
       </SettingRow>
 
       <SettingRow id="connection-mode" label={t("连接方式", "Connection mode")}>
-        <Select
-          compact
-          className="nt-setting-select"
-          aria-label={t("连接方式", "Connection mode")}
+        <SegmentedControl
+          hideLabel
+          name="backend-connection-mode"
+          label={t("连接方式", "Connection mode")}
           value={props.mode}
           disabled={!!props.busy}
-          onChange={(event) => props.onMode(event.target.value as "local" | "existing")}
-        >
-          <option value="local">{t("本机", "Local")}</option>
-          <option value="existing">{t("远程", "Remote")}</option>
-        </Select>
+          options={[
+            { value: "local", label: t("本机", "Local") },
+            { value: "existing", label: t("远程", "Remote") },
+          ]}
+          onValueChange={(next) => props.onMode(next as "local" | "existing")}
+        />
       </SettingRow>
 
       {props.mode === "local" ? (
         <SettingRow id="local-port" label={t("服务端口", "Service port")}>
-          {changed || props.busy ? (
-            <div className="nt-ep-actions">
-              <Button compact disabled={!!props.busy || invalid} loading={props.busy === "test"} onClick={props.onTest}>
-                {t("测试", "Test")}
-              </Button>
-              <Button
-                compact
-                variant="primary"
-                disabled={!!props.busy || !changed || invalid}
-                loading={props.busy === "apply"}
-                onClick={props.onApply}
-              >
-                {t("应用", "Apply")}
-              </Button>
-            </div>
-          ) : null}
           <div className="nt-ep-capsule nt-ep-capsule--compact">
             <span className="nt-ep-prefix">127.0.0.1 :</span>
             <input
@@ -164,6 +138,27 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
                 }
               }}
             />
+          </div>
+          <div className="nt-ep-actions">
+            <Button
+              compact
+              className="u-btn-52"
+              disabled={!!props.busy || invalid}
+              loading={props.busy === "test"}
+              onClick={props.onTest}
+            >
+              {t("测试", "Test")}
+            </Button>
+            <Button
+              compact
+              variant="primary"
+              className="u-btn-52"
+              disabled={!!props.busy || !changed || invalid}
+              loading={props.busy === "apply"}
+              onClick={props.onApply}
+            >
+              {t("保存", "Save")}
+            </Button>
           </div>
         </SettingRow>
       ) : (
@@ -255,12 +250,19 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
             </span>
           </div>
           <div className="nt-ep-actions">
-            <Button compact disabled={!!props.busy || invalid} loading={props.busy === "test"} onClick={props.onTest}>
+            <Button
+              compact
+              className="u-btn-52"
+              disabled={!!props.busy || invalid}
+              loading={props.busy === "test"}
+              onClick={props.onTest}
+            >
               {t("测试", "Test")}
             </Button>
             <Button
               compact
               variant="primary"
+              className="u-btn-52"
               disabled={!!props.busy || !changed || invalid}
               loading={props.busy === "apply"}
               onClick={props.onApply}

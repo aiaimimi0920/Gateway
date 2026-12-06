@@ -6,6 +6,7 @@ import type { TranslateFn } from "./accountsLedgerTypes";
 type Props = {
   providerLabel: string;
   label: string;
+  shortLabel?: string;
   value: string;
   secret?: boolean;
   configured?: boolean;
@@ -22,7 +23,7 @@ type Props = {
 };
 
 /** Drafts are private to the open editor; cancel/explicit lock never retains a password. */
-export function ProviderLifecycleField({ providerLabel, label, value, secret = false,
+export function ProviderLifecycleField({ providerLabel, label, shortLabel, value, secret = false,
   configured = false, numeric = false, minimum = 0, maximum = Number.MAX_SAFE_INTEGER,
   disabled, discardDraft = false, unavailableReason, description, onSave, onEdit, t,
 }: Props) {
@@ -87,7 +88,7 @@ export function ProviderLifecycleField({ providerLabel, label, value, secret = f
   const display = secret ? (configured || savedSecret ? "••••" : "—") : value || "—";
   return (
     <div ref={field} className={`nt-provider-lifecycle__field${editing ? " nt-provider-lifecycle__field--editing" : ""}`}>
-      <label htmlFor={editing ? inputId : undefined} className="nt-provider-lifecycle__label" title={description ? `${label}: ${description}` : label}>{label}</label>
+      <label htmlFor={editing ? inputId : undefined} className="nt-provider-lifecycle__label" title={description ? `${label}: ${description}` : label}>{shortLabel ?? label}</label>
       {editing ? <>
         <Input compact autoFocus id={inputId} className="nt-provider-lifecycle__field-input"
           type={secret ? "password" : numeric ? "number" : "text"}

@@ -1,0 +1,219 @@
+/* V2 Model Traffic Sheet (credential_pool_ui_alignment.html Modal 4 + Edit Account Traffic tab) */
+
+.nt-cp-traffic-head-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.nt-cp-traffic-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.nt-cp-traffic-search-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  width: 112px;
+  padding: 0 7px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  color: var(--n-text);
+  font-size: 12px;
+}
+
+.nt-cp-traffic-toolbar .nt-cp-traffic-search-box {
+  width: 140px;
+}
+
+.nt-cp-traffic-search-box:focus-within {
+  border-color: var(--n-signal);
+}
+
+.nt-cp-traffic-search-box > svg {
+  flex-shrink: 0;
+  color: var(--n-muted);
+}
+
+.nt-cp-traffic-search-input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--n-text);
+  font-size: 11.5px;
+  outline: none;
+}
+
+.nt-cp-traffic-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.nt-cp-traffic-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--n-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nt-cp-traffic-search-clear:hover {
+  color: var(--n-text);
+}
+
+/* Modal 4: Flush edge-to-edge 4-column table directly under the 40px dialog header */
+.nt-cp-traffic-flush {
+  margin: -12px -14px -14px;
+  max-height: min(420px, calc(100dvh - 96px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  border-radius: 0 0 11px 11px;
+}
+
+.nt-cp-traffic-flush-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+
+.nt-cp-traffic-flush-table thead tr {
+  height: 30px;
+  background: var(--u-head, var(--u-sub));
+  border-bottom: 1px solid var(--n-line);
+  color: var(--n-muted);
+}
+
+.nt-cp-traffic-flush-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--u-head, var(--u-sub));
+  font-weight: 600;
+  font-size: 11.5px;
+  text-align: left !important;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.nt-cp-traffic-flush-table th:first-child {
+  padding-left: 14px;
+}
+
+.nt-cp-traffic-flush-table tbody tr {
+  height: 34px;
+  border-bottom: 1px solid var(--u-line, var(--n-line));
+}
+
+.nt-cp-traffic-flush-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.nt-cp-traffic-flush-table td {
+  padding: 0 10px;
+  text-align: left !important;
+  vertical-align: middle;
+}
+
+.nt-cp-traffic-flush-table td:first-child {
+  padding-left: 14px;
+  font-family: var(--nt-font-mono);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-cp-traffic-mono {
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Crisp 3.5x11px 6-bar availability ticks inside traffic sheets */
+.nt-cp-traffic-flush-table .nt-card-models__cells,
+.nt-cp-traffic-track .nt-card-models__cells {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nt-cp-traffic-flush-table .nt-provider-card__availability-cell,
+.nt-cp-traffic-track .nt-provider-card__availability-cell {
+  width: 3.5px;
+  height: 11px;
+  border-radius: 1.5px;
+}
+
+.nt-cp-traffic-flush-table .nt-provider-card__availability-cell--success,
+.nt-cp-traffic-track .nt-provider-card__availability-cell--success {
+  background: var(--u-ok, var(--n-success));
+}
+
+.nt-cp-traffic-flush-table .nt-provider-card__availability-cell--mixed,
+.nt-cp-traffic-track .nt-provider-card__availability-cell--mixed {
+  background: var(--u-warn, var(--n-warning));
+}
+
+.nt-cp-traffic-flush-table .nt-provider-card__availability-cell--failure,
+.nt-cp-traffic-track .nt-provider-card__availability-cell--failure {
+  background: var(--u-danger, var(--n-danger));
+}
+
+.nt-cp-traffic-flush-table .nt-provider-card__availability-cell--empty,
+.nt-cp-traffic-track .nt-provider-card__availability-cell--empty {
+  background: var(--u-border, var(--n-line));
+}
+
+/* Edit Account -> Traffic tab: 28px rounded rows inside --u-track (credential_pool_ui_alignment.html L908-919) */
+.nt-cp-traffic-track {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--u-track);
+  max-height: 320px;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.nt-cp-traffic-track-row {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background: var(--n-panel);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-family: var(--nt-font-mono);
+  font-size: 12px;
+}
+
+.nt-cp-traffic-track-row__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-cp-traffic-track-row__metrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}

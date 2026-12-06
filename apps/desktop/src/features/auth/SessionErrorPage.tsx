@@ -1,11 +1,16 @@
-import { LanguageToggleButton } from "../../i18n/LanguageToggleButton";
 import { Button, Notice, Panel } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import {
+  AuthCardHeader,
+  AuthStandaloneToolbar,
+  type AuthConnectionMode,
+} from "./AuthCardChrome";
 
 export type SessionErrorPageProps = {
   busy: boolean;
   error?: string | null;
   embedded?: boolean;
+  connectionMode?: AuthConnectionMode;
   onRetry(): Promise<void>;
   onOpenNetworkSettings?(): void;
 };
@@ -14,6 +19,7 @@ export function SessionErrorPage({
   busy,
   error,
   embedded = false,
+  connectionMode,
   onRetry,
   onOpenNetworkSettings,
 }: SessionErrorPageProps) {
@@ -21,23 +27,40 @@ export function SessionErrorPage({
   const Root = embedded ? "div" : "main";
 
   return (
-    <Root className={`auth-page${embedded ? " auth-page--embedded" : ""}`} aria-labelledby="session-error-title">
-      {!embedded ? (
-        <div className="auth-page__toolbar">
-          <LanguageToggleButton />
-        </div>
-      ) : null}
+    <Root
+      className={`auth-page${embedded ? " auth-page--embedded" : ""}`}
+      aria-labelledby="session-error-title"
+    >
+      <AuthStandaloneToolbar embedded={embedded} />
       <Panel className="auth-panel">
-        <h1 id="session-error-title">{t("会话不可用", "Session unavailable")}</h1>
+        <AuthCardHeader
+          id="session-error-title"
+          title={t("连接不可用", "Connection unavailable")}
+          embedded={embedded}
+          connectionMode={connectionMode}
+          onOpenNetworkSettings={onOpenNetworkSettings}
+        />
         <Notice tone="danger">
-          {error ?? t("无法验证 Gateway 管理员状态。", "Gateway administrator status could not be verified.")}
+          {error ??
+            t(
+              "无法验证 Gateway 管理员状态。",
+              "Gateway administrator status could not be verified.",
+            )}
         </Notice>
-        <div className="n-dialog-actions">
+        <div className="auth-error-actions">
           {onOpenNetworkSettings ? (
-            <Button onClick={onOpenNetworkSettings}>{t("网络设置", "Network settings")}</Button>
+            <Button compact onClick={onOpenNetworkSettings}>
+              {t("网络设置", "Network settings")}
+            </Button>
           ) : null}
-          <Button variant="primary" loading={busy} onClick={() => void onRetry()}>
-            {t("重新初始化", "Retry initialization")}
+          <Button
+            compact
+            variant="primary"
+            className="u-btn-52"
+            loading={busy}
+            onClick={() => void onRetry()}
+          >
+            {t("重试", "Retry")}
           </Button>
         </div>
       </Panel>

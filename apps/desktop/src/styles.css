@@ -32,3 +32,6 @@
 @import "./styles/compact-shell.css";
 @import "./styles/compact-settings.css";
 @import "./styles/desktop-panels.css";
+@import "./styles/unified-design-system.css";
+@import "./styles/unified-controls.css";
+@import "./styles/unified-modals.css";

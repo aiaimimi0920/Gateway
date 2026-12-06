@@ -64,4 +64,10 @@ describe("AuthBoundary localization", () => {
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByText("中文")).toBeInTheDocument();
   });
+
+  it("renders unified card header while checking administrator setup status", () => {
+    renderWithProviders({ phase: "checking" });
+    expect(screen.getByRole("heading", { name: "正在检查状态" })).toBeInTheDocument();
+    expect(screen.getByText("正在检查 Gateway 管理员初始化状态...")).toBeInTheDocument();
+  });
 });

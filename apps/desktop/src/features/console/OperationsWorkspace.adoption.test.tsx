@@ -46,7 +46,7 @@ it("keeps three independent server views, stable incident targets, automation an
   const { rerender } = render(<OperationsWorkspace {...props} />);
   await user.click(screen.getByRole("button", { name: "Incident records" }));
   await user.click(screen.getByText("Anomaly policies"));
-  expect(screen.getByRole("table", { name: "Queued alerts" })).toHaveTextContent("Due");
+  expect(screen.getByRole("table", { name: "Incidents" })).toHaveTextContent("Due");
   expect(screen.getByRole("table", { name: "Anomaly policies" })).toHaveTextContent("SyncAlertsEscalateRemediate");
   const row = screen.getByRole("rowheader", { name: "incident-b" }).closest("tr")!;
   const resolve = within(row).getByRole("button", { name: "Resolve" });
@@ -64,7 +64,6 @@ it("keeps three independent server views, stable incident targets, automation an
   expect(runs).toHaveTextContent("Dry run");
   expect(within(runs).getByTitle("incident-very-long-stable-identifier")).toHaveTextContent("incident-ver…");
   await user.click(screen.getByRole("tab", { name: "Analysis & exports" }));
-  await user.click(screen.getByText("Exports", { selector: "summary > span > span" }));
   const exports = screen.getByRole("table", { name: "Exports" });
   expect(within(exports).getAllByRole("rowheader")).toHaveLength(20);
   expect(within(exports).getByRole("rowheader", { name: "export-0" })).toHaveAttribute("scope", "row");

@@ -121,7 +121,7 @@ export function SiteHealthPlanLayout({
           </IconButton>
         </div>
         <Switch
-          label={t("启用此方案", "Enable this plan")}
+          aria-label={t("启用此方案", "Enable this plan")}
           checked={enabled}
           disabled={locked}
           onChange={(event) => onEnable(event.target.checked)}
@@ -145,31 +145,36 @@ export function SiteHealthPlanLayout({
           {report}
         </section>
       </TabPanel>
-      <footer className="nt-health-plan-footer">
-        <Button wrap variant="danger"
+      <footer className="u-modal-footer nt-health-plan-footer">
+        <Button
+          compact
+          variant="danger"
           disabled={locked || !selected}
           aria-label={t("删除当前方案", "Remove current plan")}
           onClick={() => setConfirm(true)}
         >
-          <Trash2 size={15} aria-hidden="true" />
-          {t("删除方案", "Remove plan")}
+          <Trash2 size={13} aria-hidden="true" />
+          {t("删除", "Remove")}
         </Button>
-        <ConfirmDialog open={confirm} onOpenChange={setConfirm}
-          title={t("删除检测方案？", "Remove detection plan?")}
-          description={t(
-            `删除「${selected?.name ?? ""}」及其监控密钥；删除最后一个方案将关闭本站监控。保存后生效，不会删除服务商或凭证。`,
-            `Remove “${selected?.name ?? ""}” and its monitoring token. Removing the last plan disables monitoring. Applies on save; providers and credentials are not removed.`,
-          )}
-          cancelLabel={t("取消", "Cancel")} confirmLabel={t("确认删除方案", "Confirm removal")}
+        <ConfirmDialog
+          open={confirm}
+          danger
+          onOpenChange={setConfirm}
+          title={t("删除检测方案", "Remove detection plan")}
+          description=""
+          cancelLabel={t("取消", "Cancel")}
+          confirmLabel={t("确认删除方案", "Confirm removal")}
           confirmDisabled={locked || !selected}
-          resolveReturnFocus={(target) => target?.isConnected && !target.matches(":disabled") ? target
-            : frame.current?.querySelector<HTMLButtonElement>('[role="tab"][data-state="active"]:not(:disabled)')
-            ?? frame.current?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('button:not(:disabled)') ?? null}
+          resolveReturnFocus={(target) =>
+            target?.isConnected && !target.matches(":disabled")
+              ? target
+              : frame.current?.querySelector<HTMLButtonElement>('[role="tab"][data-state="active"]:not(:disabled)') ??
+                frame.current?.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>("button:not(:disabled)") ??
+                null
+          }
           onConfirm={() => {
             if (locked || !selected) return;
-            const profiles = config.profiles.filter(
-              (p) => p.id !== selectedId,
-            );
+            const profiles = config.profiles.filter((p) => p.id !== selectedId);
             onChange({
               ...config,
               profiles,
@@ -178,7 +183,12 @@ export function SiteHealthPlanLayout({
             onSelect(profiles[0]?.id ?? null);
             setConfirm(false);
           }}
-        />
+        >
+          <div className="u-confirm-strip u-confirm-strip--danger">
+            <strong>{selected?.name ?? ""}</strong>
+            <span>{t("删除监控方案与密钥", "Remove plan & token")}</span>
+          </div>
+        </ConfirmDialog>
         <div className="nt-health-plan-actions">{actions}</div>
       </footer>
     </TabsRoot>

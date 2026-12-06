@@ -102,9 +102,10 @@ describe("BrowserConsoleApp entitlement pools", () => {
     fireEvent.change(multInput, { target: { value: "2.2" } });
     fireEvent.keyDown(multInput, { key: "Enter" });
 
-    const confirmDialog = await screen.findByRole("alertdialog", { name: "确认修改倍率？" });
-    expect(confirmDialog).toHaveTextContent("确认将「Updated VIP」的倍率从 1.5× 修改为 2.2×？");
-    await user.click(within(confirmDialog).getByRole("button", { name: "确认" }));
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "修改倍率" });
+    expect(confirmDialog).toHaveTextContent("Updated VIP");
+    expect(confirmDialog).toHaveTextContent("1.5× → 2.2×");
+    await user.click(within(confirmDialog).getByRole("button", { name: "保存" }));
 
     draft = await waitForCommittedRouteDraft(consoleApi, commitCountBeforeMult);
     expect(draft.account_groups).toEqual(
@@ -166,7 +167,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
     const tabs = within(screen.getByRole("tablist", { name: "权益池列表" }));
     const toggleMembership = async (pool: string, alreadySelected: boolean) => {
       await user.click(tabs.getByRole("tab", { name: new RegExp(pool) }));
-      await user.click(screen.getByRole("button", { name: /^添加$/ }));
+      await user.click(screen.getByRole("button", { name: "添加凭据" }));
       const dialog = within(screen.getByRole("dialog", { name: "添加凭据" }));
       const provider = dialog.getByRole("button", { name: /^Managed OpenAI/ });
       if (provider.getAttribute("aria-expanded") === "false") await user.click(provider);
@@ -237,12 +238,12 @@ describe("BrowserConsoleApp entitlement pools", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /权益池/i);
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建池" }));
     const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
     await user.clear(renameInput);
     await user.type(renameInput, "Team Pool{Enter}");
 
-    await user.click(screen.getByRole("button", { name: "添加" }));
+    await user.click(screen.getByRole("button", { name: "添加凭据" }));
     const addDialog = screen.getByRole("dialog", { name: "添加凭据" });
     await user.click(within(addDialog).getByRole("button", { name: "整池" }));
     await user.click(within(addDialog).getByRole("button", { name: "完成" }));
@@ -253,7 +254,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
     const modelsTable = within(screen.getByRole("table", { name: "可用模型" }));
     await user.click(modelsTable.getByRole("switch", { name: "gpt-5.4-mini 启用" }));
 
-    await user.click(modelsTable.getByRole("button", { name: "claude-opus-4-1 高级配置" }));
+    await user.click(modelsTable.getByRole("button", { name: "claude-opus-4-1 过滤" }));
     const advDialog = screen.getByRole("dialog", { name: /claude-opus-4-1/ });
     await user.click(within(advDialog).getByRole("switch", { name: "生产账号 B 模型状态" }));
     await user.click(within(advDialog).getByRole("button", { name: "完成" }));
@@ -292,7 +293,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /权益池/i);
 
-    await user.click(screen.getByRole("button", { name: "新建" }));
+    await user.click(screen.getByRole("button", { name: "新建池" }));
     expect(screen.getByRole("textbox", { name: "编辑权益池名称" })).toHaveFocus();
     await user.keyboard("{Escape}");
     expect(within(screen.getByRole("tablist", { name: "权益池列表" })).getAllByRole("tab")).toHaveLength(1);

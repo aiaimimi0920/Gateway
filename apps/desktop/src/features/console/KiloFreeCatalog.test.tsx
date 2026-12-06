@@ -47,7 +47,10 @@ it("retains Vercel monthly credit mode and recommended models after entering an 
   </UiLocaleProvider>, { wrapper: NeuroProvider });
   await user.selectOptions(screen.getByLabelText("Vercel 额度模式"), "monthly");
   await user.click(screen.getByRole("button", { name: "添加推荐的 Vercel 模型" }));
-  await user.type(screen.getByLabelText("账号 ID"), "vercel-team");
+  const accountIdInput = screen.getByLabelText("账号 ID");
+  expect(accountIdInput).toHaveValue("vercel-1");
+  await user.clear(accountIdInput);
+  await user.type(accountIdInput, "vercel-team");
   await user.type(screen.getByLabelText("API Key"), "synthetic-vercel-key");
   await user.click(screen.getByRole("button", { name: "保存" }));
   expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({

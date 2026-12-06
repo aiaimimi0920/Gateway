@@ -28,7 +28,7 @@ describe("cash-limited API Key editor", () => {
       within(quota).getByRole("radio", { name: "请求次数" }),
     ).toBeInTheDocument();
     await user.click(within(quota).getByRole("radio", { name: "金额上限" }));
-    const create = within(dialog).getByRole("button", { name: "创建 API Key" });
+    const create = within(dialog).getByRole("button", { name: "创建" });
     expect(create).toBeDisabled();
     await user.type(
       within(dialog).getByRole("spinbutton", { name: "总花费（USD）" }),
@@ -128,7 +128,7 @@ describe("cash-limited API Key editor", () => {
       "0.0000001",
     );
     expect(
-      within(dialog).getByRole("button", { name: "创建 API Key" }),
+      within(dialog).getByRole("button", { name: "创建" }),
     ).toBeDisabled();
   });
 });

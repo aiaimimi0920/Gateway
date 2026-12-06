@@ -34,8 +34,10 @@ function props() {
 it("keeps the same form, partial models/cases and temporary input across modes and telemetry", async () => {
   const user = userEvent.setup(); const p = props(); const view = render(<CredentialTestDialog {...p} />);
   const form = screen.getByRole("group", { name: "测试计划配置" });
+  await user.click(screen.getByRole("button", { name: "测试模型选择" }));
   await user.click(screen.getByRole("checkbox", { name: "b" }));
   await user.click(screen.getByRole("checkbox", { name: /计算能力/ }));
+  await user.click(screen.getByRole("button", { name: "+ 用例" }));
   await user.type(screen.getByRole("textbox", { name: "临时提示词" }), "unsent temporary prompt");
   view.rerender(<CredentialTestDialog {...p} probe={{ ...p.probe, section: { ...p.probe.section } }} />);
   expect(screen.getByRole("group", { name: "测试计划配置" })).toBe(form);
@@ -48,7 +50,8 @@ it("keeps the same form, partial models/cases and temporary input across modes a
 
 it("restores independent drafts after inheritance toggles and scope roundtrips", async () => {
   const user = userEvent.setup(); const p = props(); render(<CredentialTestDialog {...p} />);
-  await user.click(screen.getByRole("radio", { name: "账户" }));
+  const scopeKind = screen.getByRole("combobox", { name: "策略配置对象" });
+  await user.selectOptions(scopeKind, "account");
   const scope = screen.getByRole("combobox", { name: "选择账户" });
   const accountKey = testScopeKey({ kind: "account", providerId: "managed-provider", id: "one" });
   await user.selectOptions(scope, accountKey);
@@ -57,22 +60,27 @@ it("restores independent drafts after inheritance toggles and scope roundtrips",
   await user.click(screen.getByRole("checkbox", { name: "继承" }));
   expect(interval).toHaveValue(30); expect(interval).toBeDisabled();
   await user.click(screen.getByRole("checkbox", { name: "继承" }));
-  expect(interval).toHaveValue(17); expect(screen.getByRole("checkbox", { name: "a" })).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: "全池" }));
-  await user.click(screen.getByRole("radio", { name: "账户" }));
+  expect(interval).toHaveValue(17);
+  await user.click(screen.getByRole("button", { name: "测试模型选择" }));
+  expect(screen.getByRole("checkbox", { name: "a" })).toBeChecked();
+  await user.selectOptions(scopeKind, "pool");
+  await user.selectOptions(scopeKind, "account");
   expect(interval).toHaveValue(17);
   expect(screen.queryByRole("button", { name: "清空账户" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "保存策略" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
   expect(p.onSave).toHaveBeenCalledWith({ kind: "account", providerId: "managed-provider", id: "one" }, expect.objectContaining({ intervalMinutes: 17, models: ["a"] }));
 });
 
-it("does not load results or send calls inside the configuration editor", () => {
+it("does not load results or send calls inside the configuration editor until switching to IQ board", async () => {
+  const user = userEvent.setup();
   const p = props(); const first = vi.fn().mockResolvedValue(undefined); const authorized = vi.fn().mockResolvedValue(undefined);
   const view = render(<CredentialTestDialog {...p} onLoadResults={first} />);
   expect(first).not.toHaveBeenCalled();
   view.rerender(<CredentialTestDialog {...p} onLoadResults={authorized} />);
   expect(authorized).not.toHaveBeenCalled();
   expect(p.onProbe).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("tab", { name: "IQ 看板" }));
+  expect(authorized).toHaveBeenCalledWith("managed-provider", undefined, { includePlans: true });
 });
 
 it("keeps the feedback slot, preserves error priority and omits empty notices", async () => {
@@ -81,7 +89,7 @@ it("keeps the feedback slot, preserves error priority and omits empty notices", 
   const slot = view.container.ownerDocument.querySelector(".nt-test-footer-status");
   expect(slot).toBeInTheDocument();
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "保存策略" }));
+  await userEvent.click(screen.getByRole("button", { name: "保存" }));
   expect(screen.getByRole("status")).toHaveTextContent("已更新");
   expect(screen.getByRole("status")).toHaveClass("n-notice", "n-tone-success");
   view.rerender(<CredentialTestDialog {...p} probe={{ ...p.probe, providerProbeError: "probe failed" }} />);

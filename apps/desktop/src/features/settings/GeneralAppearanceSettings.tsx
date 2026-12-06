@@ -1,39 +1,41 @@
-import { Select } from "@neuro/ui";
+import { SegmentedControl } from "@neuro/ui";
 import { useUiLocale, type UiLocale } from "../../i18n/UiLocaleProvider";
 import { useUiTheme, type UiThemeMode } from "../../theme/UiThemeProvider";
 import { SettingRow } from "./SettingsControls";
 import "./AppearanceSettings.css";
 
-/** Loom-aligned General settings: language and theme dropdowns owned by their providers. */
+/** V2 General settings: segmented language and theme controls owned by their providers. */
 export function GeneralAppearanceSettings() {
   const { mode, setMode } = useUiTheme();
   const { locale, setLocale, t } = useUiLocale();
   return (
     <>
       <SettingRow id="locale" label={t("语言", "Language")}>
-        <Select
-          compact
-          className="nt-setting-select"
-          aria-label={t("语言", "Language")}
+        <SegmentedControl
+          hideLabel
+          name="settings-locale"
+          label={t("语言", "Language")}
           value={locale}
-          onChange={(event) => setLocale(event.target.value as UiLocale)}
-        >
-          <option value="zh-CN">简体中文</option>
-          <option value="en-US">English</option>
-        </Select>
+          options={[
+            { value: "zh-CN", label: "简体中文" },
+            { value: "en-US", label: "English" },
+          ]}
+          onValueChange={(next) => setLocale(next as UiLocale)}
+        />
       </SettingRow>
       <SettingRow id="theme" label={t("主题", "Theme")}>
-        <Select
-          compact
-          className="nt-setting-select"
-          aria-label={t("主题", "Theme")}
+        <SegmentedControl
+          hideLabel
+          name="settings-theme"
+          label={t("主题", "Theme")}
           value={mode}
-          onChange={(event) => setMode(event.target.value as UiThemeMode)}
-        >
-          <option value="dark">{t("深色", "Dark")}</option>
-          <option value="light">{t("浅色", "Light")}</option>
-          <option value="system">{t("跟随系统", "Follow system")}</option>
-        </Select>
+          options={[
+            { value: "dark", label: t("深色", "Dark") },
+            { value: "light", label: t("浅色", "Light") },
+            { value: "system", label: t("跟随系统", "Follow system") },
+          ]}
+          onValueChange={(next) => setMode(next as UiThemeMode)}
+        />
       </SettingRow>
     </>
   );

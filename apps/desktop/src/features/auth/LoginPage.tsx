@@ -1,16 +1,30 @@
 import { type FormEvent, useState } from "react";
-import { Button, Field, Input, Notice, Panel } from "@neuro/ui";
-import { LanguageToggleButton } from "../../i18n/LanguageToggleButton";
+import { Button, Notice, Panel } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import {
+  AuthCardHeader,
+  AuthPasswordInput,
+  AuthStandaloneToolbar,
+  type AuthConnectionMode,
+} from "./AuthCardChrome";
 
 export type LoginPageProps = {
   busy: boolean;
   error?: string | null;
   embedded?: boolean;
+  connectionMode?: AuthConnectionMode;
+  onOpenNetworkSettings?(): void;
   onSubmit(token: string): Promise<void>;
 };
 
-export function LoginPage({ busy, error, embedded = false, onSubmit }: LoginPageProps) {
+export function LoginPage({
+  busy,
+  error,
+  embedded = false,
+  connectionMode,
+  onOpenNetworkSettings,
+  onSubmit,
+}: LoginPageProps) {
   const [token, setToken] = useState("");
   const { t } = useUiLocale();
 
@@ -25,27 +39,41 @@ export function LoginPage({ busy, error, embedded = false, onSubmit }: LoginPage
 
   const Root = embedded ? "div" : "main";
   return (
-    <Root className={`auth-page${embedded ? " auth-page--embedded" : ""}`} aria-labelledby="login-title">
-      {!embedded ? (
-        <div className="auth-page__toolbar">
-          <LanguageToggleButton />
-        </div>
-      ) : null}
-      <Panel className="auth-panel"><form className="auth-form" onSubmit={(event) => void submit(event)}>
-        <h1 id="login-title">{t("登录", "Sign in")}</h1>
-        <Field label={t("管理密钥", "Management token")}><Input
-          id="login-token"
-          name="management-token"
-          type="password"
-          autoComplete="current-password"
-          value={token}
-          onChange={(event) => setToken(event.currentTarget.value)}
-          required
-          autoFocus
-        /></Field>
-        {error && <Notice tone="danger">{error}</Notice>}
-        <Button variant="primary" type="submit" loading={busy}>{t("登录", "Sign in")}</Button>
-      </form></Panel>
+    <Root
+      className={`auth-page${embedded ? " auth-page--embedded" : ""}`}
+      aria-labelledby="login-title"
+    >
+      <AuthStandaloneToolbar embedded={embedded} />
+      <Panel className="auth-panel">
+        <form className="auth-form" onSubmit={(event) => void submit(event)}>
+          <AuthCardHeader
+            id="login-title"
+            title={t("登录", "Sign in")}
+            embedded={embedded}
+            connectionMode={connectionMode}
+            onOpenNetworkSettings={onOpenNetworkSettings}
+          />
+          <AuthPasswordInput
+            id="login-token"
+            name="management-token"
+            autoComplete="current-password"
+            ariaLabel={t("管理密钥", "Management token")}
+            placeholder={t("输入管理密钥", "Enter management token")}
+            value={token}
+            onChange={setToken}
+            autoFocus
+          />
+          {error && <Notice tone="danger">{error}</Notice>}
+          <Button
+            variant="primary"
+            className="auth-submit-btn"
+            type="submit"
+            loading={busy}
+          >
+            {t("登录", "Sign in")}
+          </Button>
+        </form>
+      </Panel>
     </Root>
   );
 }

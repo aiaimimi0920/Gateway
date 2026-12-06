@@ -296,8 +296,8 @@ describe("BrowserConsoleApp", () => {
     expect(multiplier).toHaveAttribute("aria-invalid", "false");
     fireEvent.keyDown(multiplier, { key: "Enter" });
 
-    const confirmDialog = await screen.findByRole("alertdialog", { name: "确认修改倍率？" });
-    await user.click(within(confirmDialog).getByRole("button", { name: "确认" }));
+    const confirmDialog = await screen.findByRole("alertdialog", { name: "修改倍率" });
+    await user.click(within(confirmDialog).getByRole("button", { name: "保存" }));
 
     const draft = await waitForCommittedRouteDraft(consoleApi);
     expect(draft.account_groups).toEqual([

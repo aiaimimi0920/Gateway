@@ -203,3 +203,26 @@ it("requires secret access and discards reveals after close", async () => {
   view.rerender(<NeuroProvider><UiLocaleProvider><CredentialDialog {...props} /></UiLocaleProvider></NeuroProvider>);
   expect(screen.getByLabelText("API Key")).toHaveValue("");
 });
+
+it("switches [OAuth | Token] via V2 segmented capsules and supports routing group capsule", async () => {
+  const onRoutingGroupChange = vi.fn();
+  const { props } = setup({
+    mode: "add",
+    initialValue: null,
+    supportsBasispoints: () => true,
+    renderAuthentication: () => <button type="button">保存到凭证池</button>,
+    routingGroupOptions: [
+      { value: "all", label: "全部" },
+      { value: "pro", label: "Pro组" },
+    ],
+    routingGroupId: "pro",
+    onRoutingGroupChange,
+  });
+  expect(screen.getByRole("dialog")).toHaveClass("u-modal--420");
+  fireEvent.click(screen.getByRole("button", { name: "Token" }));
+  expect(screen.queryByRole("button", { name: "保存到凭证池" })).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "路由分组" })).toHaveTextContent("Pro组");
+  fireEvent.click(screen.getByRole("button", { name: "OAuth" }));
+  expect(screen.getByRole("button", { name: "保存到凭证池" })).toBeInTheDocument();
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});

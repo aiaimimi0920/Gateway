@@ -26,8 +26,8 @@ it("keeps a locked removal cancellable and returns focus to its real trigger", a
   const user = userEvent.setup();
   const trigger = screen.getByRole("button", { name: "删除入口" });
   await user.click(trigger);
-  expect(await screen.findByRole("alertdialog")).toHaveAccessibleName("确认删除凭据池");
-  expect(screen.getByRole("button", { name: "确认删除凭据池" })).toBeDisabled();
+  expect(await screen.findByRole("alertdialog")).toHaveAccessibleName("删除服务商");
+  expect(screen.getByRole("button", { name: "删除" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "取消" })).toBeEnabled();
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
@@ -38,8 +38,8 @@ it("does not dismiss or report success before the application confirms completio
   const confirm = vi.fn();
   render(<NeuroProvider><ProviderRemoveDialog pending={pilotSection()} locked={false}
     onCancel={() => {}} onConfirm={confirm} t={zh => zh} /></NeuroProvider>);
-  await userEvent.click(await screen.findByRole("button", { name: "确认删除凭据池" }));
+  await userEvent.click(await screen.findByRole("button", { name: "删除" }));
   expect(confirm).toHaveBeenCalledOnce();
   expect(screen.getByRole("alertdialog")).toBeVisible();
-  expect(screen.getByText(/不会删除磁盘上的凭据文件/)).toBeVisible();
+  expect(screen.getByText("Managed OpenAI")).toBeVisible();
 });

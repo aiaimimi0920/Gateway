@@ -35,7 +35,7 @@ describe("API Key manager", () => {
       within(dialog).getByRole("textbox", { name: "名称" }),
       "multi-group",
     );
-    const create = within(dialog).getByRole("button", { name: "创建 API Key" });
+    const create = within(dialog).getByRole("button", { name: "创建" });
     expect(create).toBeDisabled();
     expect(
       within(dialog).getByRole("checkbox", { name: /停用组/ }),
@@ -107,7 +107,7 @@ describe("API Key manager", () => {
       "我的客户端",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "创建 API Key" }),
+      within(dialog).getByRole("button", { name: "创建" }),
     );
     const result = await screen.findByRole("dialog", {
       name: "API Key 已生成",
@@ -132,7 +132,7 @@ describe("API Key manager", () => {
     ).toHaveFocus();
     expect(
       within(result).getByRole("textbox", { name: "API Base URL" }),
-    ).toHaveValue("https://gateway.test/v1");
+    ).toHaveValue("https://gateway.test");
     await user.click(
       within(result).getByRole("button", { name: "复制 API Key" }),
     );
@@ -169,7 +169,7 @@ describe("API Key manager", () => {
       "server-key",
     );
     expect(
-      within(dialog).getByRole("button", { name: "创建 API Key" }),
+      within(dialog).getByRole("button", { name: "创建" }),
     ).toBeDisabled();
     for (const label of ["归属 ID", "项目 ID", "租户 ID"])
       await user.type(
@@ -178,7 +178,7 @@ describe("API Key manager", () => {
       );
     await user.click(within(dialog).getByRole("radio", { name: "30 天" }));
     await user.click(
-      within(dialog).getByRole("button", { name: "创建 API Key" }),
+      within(dialog).getByRole("button", { name: "创建" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "creation rejected",
@@ -207,17 +207,15 @@ describe("API Key manager", () => {
     const activeRow = within(screen.getByText("active-key").closest("tr")!);
     const expiredRow = within(screen.getByText("expired-key").closest("tr")!);
     const revokedRow = within(screen.getByText("revoked-key").closest("tr")!);
-    expect(expiredRow.getByRole("button", { name: "删除" })).toBeVisible();
+    expect(expiredRow.getByRole("button", { name: "启用" })).toBeDisabled();
     expect(revokedRow.getByRole("button", { name: "删除" })).toBeVisible();
-    expect(revokedRow.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
+    expect(revokedRow.getByRole("button", { name: "编辑" })).toBeDisabled();
 
-    await user.click(activeRow.getByRole("button", { name: "更多操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "停用" }));
+    await user.click(activeRow.getByRole("button", { name: "停用" }));
     expect(api.setAccessKeyEnabled).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "取消" }));
-    await user.click(activeRow.getByRole("button", { name: "更多操作" }));
-    await user.click(screen.getByRole("menuitem", { name: "停用" }));
-    await user.click(screen.getByRole("button", { name: "确认停用" }));
+    await user.click(activeRow.getByRole("button", { name: "停用" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "停用" }));
     await waitFor(() =>
       expect(api.setAccessKeyEnabled).toHaveBeenCalledWith(
         "management-fixture",
@@ -225,7 +223,7 @@ describe("API Key manager", () => {
         false,
       ),
     );
-    expect(await activeRow.findByText("已停用")).toBeInTheDocument();
+    expect(await activeRow.findByText("停用")).toBeInTheDocument();
     expect(activeRow.getByRole("button", { name: "启用" })).toBeEnabled();
   });
 
@@ -260,13 +258,14 @@ describe("API Key manager", () => {
 
     // One-click select all invalid (expired + revoked), plus accidentally check live-1.
     await user.click(
-      screen.getByRole("button", { name: "一键选中已失效 (2)" }),
+      screen.getByRole("button", { name: "选中失效 · 2" }),
     );
     await user.click(
       screen.getByRole("checkbox", { name: "选择密钥 live-1" }),
     );
+    const batchBar = within(screen.getByRole("region", { name: "批量密钥操作" }));
     await user.click(
-      screen.getByRole("button", { name: "批量删除 (3)" }),
+      batchBar.getByRole("button", { name: "删除" }),
     );
     const deleteDialog = screen.getByRole("dialog", {
       name: "批量删除 API Key（3 个）",
@@ -278,7 +277,7 @@ describe("API Key manager", () => {
       }),
     );
     await user.click(
-      screen.getByRole("button", { name: "确认删除 (2)" }),
+      within(screen.getByRole("dialog", { name: "批量删除 API Key（2 个）" })).getByRole("button", { name: "删除" }),
     );
     await waitFor(() =>
       expect(screen.queryByText("exp-1")).not.toBeInTheDocument(),
@@ -291,7 +290,7 @@ describe("API Key manager", () => {
       screen.getByRole("checkbox", { name: "全选本页密钥" }),
     );
     await user.click(
-      screen.getByRole("button", { name: "批量编辑 (2)" }),
+      within(screen.getByRole("region", { name: "批量密钥操作" })).getByRole("button", { name: "编辑" }),
     );
     const editDialog = screen.getByRole("dialog", {
       name: "批量编辑密钥（2 个）",
@@ -305,7 +304,7 @@ describe("API Key manager", () => {
     vi.mocked(api.patchAccessKey!).mockResolvedValueOnce({ success: true })
       .mockRejectedValueOnce(new Error("fixture write failed"));
     await user.click(
-      within(editDialog).getByRole("button", { name: "保存批量修改 (2)" }),
+      within(editDialog).getByRole("button", { name: "保存" }),
     );
     await waitFor(() =>
       expect(api.patchAccessKey).toHaveBeenCalledTimes(2),
@@ -356,7 +355,7 @@ describe("API Key manager", () => {
     await user.click(screen.getByRole("button", { name: "更多操作" }));
     await user.click(screen.getByRole("menuitem", { name: "轮转" }));
     expect(api.rotateAccessKey).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "确认轮转" }));
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "轮转" }));
     const result = await screen.findByRole("dialog", {
       name: "API Key 已生成",
     });
@@ -389,7 +388,7 @@ describe("API Key manager", () => {
       "missing",
     );
     await user.click(
-      within(dialog).getByRole("button", { name: "创建 API Key" }),
+      within(dialog).getByRole("button", { name: "创建" }),
     );
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "未返回明文",

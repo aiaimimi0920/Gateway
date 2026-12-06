@@ -59,7 +59,7 @@ export function useConsoleModelSelectors({
     ],
   );
 
-  // The add/edit dialog offers providers in the same order as the model cards.
+  // The add/edit dialog offers providers in the same order as the model cards, with live active/total account counts.
   const modelPoolDialogProviderOptions = useMemo(() => {
     const labels = new Map<string, string>();
     for (const bucket of displayedAccountCatalog.providerBuckets) {
@@ -67,15 +67,30 @@ export function useConsoleModelSelectors({
         labels.set(provider.id, provider.label);
       }
     }
-    const options = modelPoolProviderOrder.map((id) => ({ id, label: labels.get(id) ?? id }));
+    const accountSummaries = new Map<string, string>();
+    for (const section of accountPilotSections) {
+      const snap = buildProviderCardSnapshot(section);
+      accountSummaries.set(
+        section.providerId,
+        `${snap.availablePoolCount}/${snap.accounts.length}`,
+      );
+      if (!labels.has(section.providerId)) {
+        labels.set(section.providerId, section.providerLabel);
+      }
+    }
+    const options = modelPoolProviderOrder.map((id) => ({
+      id,
+      label: labels.get(id) ?? id,
+      accountSummary: accountSummaries.get(id),
+    }));
     const listed = new Set(options.map((option) => option.id));
     for (const [id, label] of labels) {
       if (!listed.has(id)) {
-        options.push({ id, label });
+        options.push({ id, label, accountSummary: accountSummaries.get(id) });
       }
     }
     return options;
-  }, [displayedAccountCatalog.providerBuckets, modelPoolProviderOrder]);
+  }, [accountPilotSections, displayedAccountCatalog.providerBuckets, modelPoolProviderOrder]);
 
   const modelPoolModelNames = useMemo(
     () => modelPoolDirectory.map((card) => card.model),

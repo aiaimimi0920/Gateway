@@ -22,6 +22,7 @@ export type ShellNavItem<Id extends string = string> = {
   id: Id;
   label: string;
   ariaLabel?: string;
+  badge?: number;
   icon: ReactNode;
 };
 
@@ -151,6 +152,11 @@ function RailNavButton<Id extends string>({
             {item.icon}
           </span>
           <span className="nt-rail__label">{item.label}</span>
+          {item.badge && item.badge > 0 ? (
+            <span className="nt-rail__badge" aria-hidden="true">
+              {item.badge > 99 ? "99+" : item.badge}
+            </span>
+          ) : null}
         </NavigationItem>
       </Tooltip.Trigger>
       {showTooltip ? (
@@ -299,11 +305,19 @@ export function AppShell<Id extends string = string>({
       </Tooltip.Provider>
 
       <header className="nt-titlebar">
-        <div className="nt-titlebar__drag" data-tauri-drag-region>
-          <ShellPageTitle title={title} settings={settings} />
+        <div className="nt-titlebar__drag">
+          <div className="nt-titlebar__title-drag" data-tauri-drag-region>
+            <ShellPageTitle title={title} settings={settings} />
+          </div>
+          {headerLeading ? (
+            <>
+              <span className="nt-titlebar__sep" aria-hidden="true" data-tauri-drag-region />
+              <div className="nt-titlebar__leading">{headerLeading}</div>
+            </>
+          ) : null}
+          <div className="nt-titlebar__drag-spacer" data-tauri-drag-region />
         </div>
         <div className="nt-titlebar__controls">
-          {!settings && headerLeading}
           {headerActions ? <div className="nt-actions nt-actions--right">{headerActions}</div> : null}
           {titlebarActions}
           {settings && <SettingsSearch />}
@@ -317,7 +331,7 @@ export function AppShell<Id extends string = string>({
               loading={refreshBusy}
               onClick={onRefresh}
             >
-              <RefreshCw size={16} aria-hidden="true" />
+              <RefreshCw size={15} aria-hidden="true" />
             </IconButton>
           ) : null}
           {showWindowControls ? (
@@ -352,9 +366,6 @@ export function AppShell<Id extends string = string>({
       </header>
 
       <section className="nt-board">
-        {settings && headerLeading ? (
-          <div className="nt-settings-subheader">{headerLeading}</div>
-        ) : null}
         {beforeStage}
 
         <section className={`nt-stage${stageClassName ? ` ${stageClassName}` : ""}`}>{children}</section>

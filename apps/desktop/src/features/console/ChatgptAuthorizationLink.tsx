@@ -50,7 +50,7 @@ export function ChatgptAuthorizationLink({ value, busy, kind = "chatgpt" }: { va
     {failed && <Notice tone="danger">{t("无法打开浏览器，请复制授权链接后手动打开。", "Cannot open the browser. Copy the authorization link and open it manually.")}</Notice>}
     {href && kind === "cursor" && <>
       <p className="n-muted">{t("若未打开浏览器，可复制下方链接到浏览器地址栏；使用同一链接，无需重复创建授权。", "If no browser opens, copy this same link into its address bar. Do not create another authorization.")}</p>
-      <input aria-label="Cursor 授权链接" value={href} readOnly onFocus={event => event.target.select()} />
+      <input className="n-input nt-cursor-auth-url" aria-label="Cursor 授权链接" value={href} readOnly onFocus={event => event.target.select()} />
     </>}
   </>;
 }

@@ -1,4 +1,4 @@
-import { GripVertical, Trash2, X } from "lucide-react";
+import { GripVertical, X } from "lucide-react";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
@@ -202,25 +202,18 @@ export function ModelPoolChildRows({
                 {link.detached
                   ? t("未关联账号", "No accounts")
                   : index === 0
-                    ? t("首选渠道", "Primary")
-                    : t("备选渠道", "Backup")}
+                    ? t("主路由", "Primary")
+                    : t("顺位备选", "Backup")}
               </span>
             </td>
-            <td className={`nt-ep-col-right nt-directory-cell-num ${childDim}`.trim()}>
-              {link.accountCount === 0
-                ? "0/0"
-                : link.enabledAccountCount === link.accountCount
-                  ? t(`${link.enabledAccountCount}号可用`, `${link.enabledAccountCount} active`)
-                  : t(
-                      `${link.enabledAccountCount}/${link.accountCount} 可用`,
-                      `${link.enabledAccountCount}/${link.accountCount} active`,
-                    )}
+            <td className={`nt-directory-cell-num ${childDim}`.trim()}>
+              {link.enabledAccountCount} / {link.accountCount}
             </td>
-            <td className="nt-ep-col-right">
+            <td>
               {canRemoveChannel ? (
                 <button
                   type="button"
-                  className="nt-ep-icon-btn nt-ep-icon-btn--danger"
+                  className="u-row-btn u-row-btn--danger"
                   disabled={editorLocked}
                   aria-label={t(
                     `从 ${card.model} 移除 ${link.providerLabel}`,
@@ -229,7 +222,7 @@ export function ModelPoolChildRows({
                   title={t("从该模型移除此渠道", "Remove channel from this model")}
                   onClick={() => onRemoveProvider?.(card.model, link.providerId)}
                 >
-                  <Trash2 size={13} aria-hidden="true" />
+                  {t("移除", "Remove")}
                 </button>
               ) : null}
             </td>
@@ -249,40 +242,57 @@ export function ModelPoolChildRows({
           </div>
         </td>
         <td className={!card.enabled ? "nt-ep-dim" : undefined}>
-          <select
-            className="nt-mp-select nt-mp-select--inline"
-            data-empty={card.fallbackModel ? "false" : "true"}
-            aria-label={t(`${card.model} 兜底模型`, `${card.model} fallback model`)}
-            disabled={editorLocked || !onUpdateFallback}
-            value={card.fallbackModel ?? ""}
-            onChange={(event) => {
-              const next = event.currentTarget.value.trim();
-              onUpdateFallback?.(card.model, next.length > 0 ? next : null);
-            }}
-          >
-            <option value="">
-              {t("无兜底（前置全败后直接报错）", "No fallback")}
-            </option>
-            {fallbackOptions.map((option) =>
-              option.cyclePath ? (
-                <option key={option.model} value={option.model} disabled>
-                  {t(
-                    `${option.model}（禁止：会形成循环 ${option.cyclePath.join(" ↪ ")}）`,
-                    `${option.model} (blocked: cycle ${option.cyclePath.join(" ↪ ")})`,
-                  )}
-                </option>
-              ) : (
-                <option key={option.model} value={option.model}>
-                  {option.enabled
-                    ? option.model
-                    : t(`${option.model}（已停用）`, `${option.model} (disabled)`)}
-                </option>
-              ),
-            )}
-          </select>
+          <div className="nt-mp-fallback-capsule">
+            <select
+              className="nt-mp-select nt-mp-select--inline"
+              data-empty={card.fallbackModel ? "false" : "true"}
+              aria-label={t(`${card.model} 兜底模型`, `${card.model} fallback model`)}
+              disabled={editorLocked || !onUpdateFallback}
+              value={card.fallbackModel ?? ""}
+              onChange={(event) => {
+                const next = event.currentTarget.value.trim();
+                onUpdateFallback?.(card.model, next.length > 0 ? next : null);
+              }}
+            >
+              <option value="">
+                {t("无兜底", "No fallback")}
+              </option>
+              {fallbackOptions.map((option) =>
+                option.cyclePath ? (
+                  <option key={option.model} value={option.model} disabled>
+                    {t(
+                      `${option.model}（禁止：会形成循环 ${option.cyclePath.join(" ↪ ")}）`,
+                      `${option.model} (blocked: cycle ${option.cyclePath.join(" ↪ ")})`,
+                    )}
+                  </option>
+                ) : (
+                  <option key={option.model} value={option.model}>
+                    {option.enabled
+                      ? option.model
+                      : t(`${option.model}（已停用）`, `${option.model} (disabled)`)}
+                  </option>
+                ),
+              )}
+            </select>
+            {card.fallbackModel && card.chain.length > 0 && onUpdateFallback ? (
+              <button
+                type="button"
+                className="nt-mp-fallback-clear"
+                disabled={editorLocked}
+                aria-label={t(
+                  `清除 ${card.model} 的兜底模型`,
+                  `Clear fallback model for ${card.model}`,
+                )}
+                title={t("清除兜底模型", "Clear fallback model")}
+                onClick={() => onUpdateFallback(card.model, null)}
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
         </td>
         <td
-          className={`nt-ep-col-right nt-directory-cell-num ${!card.enabled ? "nt-ep-dim" : ""}`.trim()}
+          className={`nt-directory-cell-num ${!card.enabled ? "nt-ep-dim" : ""}`.trim()}
         >
           {!card.fallbackModel ? (
             <span className="n-muted">—</span>
@@ -290,31 +300,11 @@ export function ModelPoolChildRows({
             <span className="n-muted">{t("未声明", "Undeclared")}</span>
           ) : !fallbackTarget.enabled ? (
             <span className="n-muted">{t("已停用", "Disabled")}</span>
-          ) : fallbackTotal === 0 ? (
-            <span className="n-muted">—</span>
-          ) : fallbackActive === fallbackTotal ? (
-            t(`${fallbackActive}号可用`, `${fallbackActive} active`)
           ) : (
-            t(`${fallbackActive}/${fallbackTotal} 可用`, `${fallbackActive}/${fallbackTotal} active`)
+            `${fallbackActive} / ${fallbackTotal}`
           )}
         </td>
-        <td className="nt-ep-col-right">
-          {card.fallbackModel && card.chain.length > 0 && onUpdateFallback ? (
-            <button
-              type="button"
-              className="nt-ep-icon-btn"
-              disabled={editorLocked}
-              aria-label={t(
-                `清除 ${card.model} 的兜底模型`,
-                `Clear fallback model for ${card.model}`,
-              )}
-              title={t("清除兜底模型", "Clear fallback model")}
-              onClick={() => onUpdateFallback(card.model, null)}
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          ) : null}
-        </td>
+        <td />
       </tr>
     </>
   );

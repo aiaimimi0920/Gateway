@@ -50,28 +50,125 @@ export function ChataibotMediaProbeDialog({ document, providerId, credentialId, 
     await runs.run([{ providerId, request: saved.request }]);
   };
   const result = runs.responses.at(-1)?.result.results.find(row => row.credentialId === credentialId);
-  return <Dialog open title={t(`图片测试 · ${account?.name ?? credentialId}`, `Image test · ${account?.name ?? credentialId}`)}
-    closeLabel={t("关闭测试弹窗", "Close test dialog")} className="nt-pool-test-dialog" onOpenChange={open => { if (!open) close(); }}>
-    <div className="nt-test-dialog-body"><div className="nt-test-dialog-form">
-      <Field label={t("操作", "Operation")}><Select value={operation} disabled={busy} onChange={event => { setOperation(event.target.value as typeof operation); setSelected(""); setImages([]); }}>
-        <option value="image">{t("图片生成", "Image generation")}</option><option value="image_edit">{t("图片编辑 / 多图合成", "Image edit / merge")}</option>
-      </Select></Field>
-      <Field label={t("模型", "Model")}><Select value={model} disabled={busy || !models.length} onChange={event => setSelected(event.target.value)}>
-        {models.length ? models.map(value => <option key={value}>{value}</option>) : <option value="">{t("没有匹配的已配置模型", "No matching configured model")}</option>}
-      </Select></Field>
-      <Field label={t("提示词", "Prompt")}><Textarea rows={3} value={prompt} maxLength={6000} disabled={busy} onChange={event => setPrompt(event.target.value)} /></Field>
-      {operation === "image_edit" ? <ChataibotProbeImages key={identity} t={t} disabled={busy} onChange={setImages} /> : null}
-      {!draftReady ? <Notice tone="warning">{t("请先保存当前路由草稿，再运行测试。", "Save the route draft before running tests.")}</Notice> : null}
-      {!targetReady ? <Notice tone="danger">{targetError ?? t("账号已停用或不存在。", "The account is disabled or missing.")}</Notice> : null}
-      {!withinBudget ? <Notice tone="danger">{t("测试请求超过 256 KiB。", "Test request exceeds 256 KiB.")}</Notice> : null}
-      {error ?? runs.error ? <Notice tone="danger">{error ?? runs.error}</Notice> : null}
-      {result ? <Notice tone={result.status === "passed" ? "success" : result.status === "failed" ? "danger" : "warning"}>{result.message}</Notice> : null}
-    </div></div>
-    <div className="n-dialog-actions"><Button onClick={close}>{t("关闭", "Close")}</Button><Button variant="primary" disabled={!canRun} loading={runs.busy}
-      onClick={() => { if (canRun) setPending({ identity, request }); }}>{t("运行测试", "Run tests")}</Button></div>
-    <ConfirmDialog open={!!pending} onOpenChange={open => { if (!open) setPending(null); }} title={t("确认图片生成", "Confirm image generation")}
-      description={t(`账号 ${account?.name ?? credentialId} · ${operation} · ${model}：可能消耗供应商额度，扣额未知。关闭或取消本地等待不能撤销已受理的远端生成，也不保证退费。`,
-        `Account ${account?.name ?? credentialId} · ${operation} · ${model}: may consume provider quota; charge unknown. Closing or cancelling local waiting cannot revoke an accepted generation or guarantee a refund.`)}
-      confirmLabel={t("确认生成", "Confirm generation")} cancelLabel={t("取消", "Cancel")} confirmDisabled={!canRun || pending?.identity !== identity} onConfirm={confirm} />
-  </Dialog>;
+  return (
+    <Dialog
+      open
+      title={t(`图片测试 · ${account?.name ?? credentialId}`, `Image test · ${account?.name ?? credentialId}`)}
+      closeLabel={t("关闭测试弹窗", "Close test dialog")}
+      className="nt-media-probe-dialog u-modal--400"
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <div className="nt-test-dialog-body">
+        <div className="nt-test-dialog-form">
+          <div className="nt-dlg-sheet">
+            <div className="nt-catalog-sheet-row">
+              <Field label={t("操作", "Operation")}>
+                <Select
+                  compact
+                  value={operation}
+                  disabled={busy}
+                  onChange={(event) => {
+                    setOperation(event.target.value as typeof operation);
+                    setSelected("");
+                    setImages([]);
+                  }}
+                >
+                  <option value="image">{t("图片生成", "Image generation")}</option>
+                  <option value="image_edit">{t("图片编辑 / 多图合成", "Image edit / merge")}</option>
+                </Select>
+              </Field>
+            </div>
+            <div className="nt-catalog-sheet-row">
+              <Field label={t("模型", "Model")}>
+                <Select
+                  compact
+                  value={model}
+                  disabled={busy || !models.length}
+                  onChange={(event) => setSelected(event.target.value)}
+                >
+                  {models.length ? (
+                    models.map((value) => <option key={value}>{value}</option>)
+                  ) : (
+                    <option value="">{t("没有匹配的已配置模型", "No matching configured model")}</option>
+                  )}
+                </Select>
+              </Field>
+            </div>
+          </div>
+          <Field label={t("提示词", "Prompt")}>
+            <Textarea
+              compact
+              rows={3}
+              value={prompt}
+              maxLength={6000}
+              disabled={busy}
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+          </Field>
+          {operation === "image_edit" ? (
+            <ChataibotProbeImages key={identity} t={t} disabled={busy} onChange={setImages} />
+          ) : null}
+          {!draftReady ? (
+            <Notice tone="warning">{t("请先保存当前路由草稿，再运行测试。", "Save the route draft before running tests.")}</Notice>
+          ) : null}
+          {!targetReady ? (
+            <Notice tone="danger">{targetError ?? t("账号已停用或不存在。", "The account is disabled or missing.")}</Notice>
+          ) : null}
+          {!withinBudget ? (
+            <Notice tone="danger">{t("测试请求超过 256 KiB。", "Test request exceeds 256 KiB.")}</Notice>
+          ) : null}
+          {error ?? runs.error ? <Notice tone="danger">{error ?? runs.error}</Notice> : null}
+          {result ? (
+            <Notice tone={result.status === "passed" ? "success" : result.status === "failed" ? "danger" : "warning"}>
+              {result.message}
+            </Notice>
+          ) : null}
+        </div>
+      </div>
+      <div className="u-modal-footer n-dialog-actions">
+        <Button compact onClick={close}>
+          {t("关闭", "Close")}
+        </Button>
+        <Button
+          compact
+          variant="primary"
+          aria-label={t("运行测试", "Run tests")}
+          disabled={!canRun}
+          loading={runs.busy}
+          onClick={() => {
+            if (canRun) setPending({ identity, request });
+          }}
+        >
+          {t("运行", "Run")}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={!!pending}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
+        title={t("确认图片生成", "Confirm image generation")}
+        description=""
+        confirmLabel={t("确认生成", "Confirm generation")}
+        cancelLabel={t("取消", "Cancel")}
+        confirmDisabled={!canRun || pending?.identity !== identity}
+        onConfirm={confirm}
+      >
+        <div className="u-confirm-strip u-confirm-strip--warn">
+          <strong>{account?.name ?? credentialId}</strong>
+          <span>
+            {operation} · {model}
+          </span>
+        </div>
+        <small className="n-muted">
+          {t(
+            "可能消耗供应商额度，提交后不可撤销或退费。",
+            "May consume provider quota; irreversible and non-refundable once accepted.",
+          )}
+        </small>
+      </ConfirmDialog>
+    </Dialog>
+  );
 }

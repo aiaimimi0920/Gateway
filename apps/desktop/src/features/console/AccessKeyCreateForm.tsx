@@ -1,11 +1,4 @@
-import {
-  Button,
-  CheckboxGroup,
-  Field,
-  Input,
-  Notice,
-  Select,
-} from "@neuro/ui";
+import { Button, CheckboxGroup, Notice } from "@neuro/ui";
 import { useId, useState, type RefObject } from "react";
 import type {
   ConsoleAccessBundle,
@@ -85,7 +78,9 @@ export function AccessKeyCreateForm({
         ).toISOString(),
       });
     } else if (choice === "custom") {
-      const defaultCustom = localDateInput(new Date(Date.now() + 30 * 86_400_000));
+      const defaultCustom = localDateInput(
+        new Date(Date.now() + 30 * 86_400_000),
+      );
       patch({
         expiresAt: draft.expiresAt || `${defaultCustom}T23:59:59.999`,
       });
@@ -106,16 +101,6 @@ export function AccessKeyCreateForm({
     ["custom", t("自定义", "Custom")],
   ];
 
-  const footerHint = !draft.displayName.trim()
-    ? t("请输入密钥名称", "Enter a key name")
-    : draft.accountGroupIds.length === 0
-      ? t("请至少选择 1 个权益组", "Select at least 1 group")
-      : !validKeyQuota(draft)
-        ? t("请填写有效的额度上限", "Enter a valid allowance")
-        : editing
-          ? ""
-          : t("创建后仅展示一次完整明文", "Full secret is shown once on creation");
-
   return (
     <form
       className="nt-key-editor"
@@ -126,16 +111,18 @@ export function AccessKeyCreateForm({
     >
       <div className="nt-key-dialog__body">
         <fieldset className="nt-key-form" disabled={busy || locked}>
-          <Field label={t("名称", "Name")}>
-            <Input
+          <label className="u-prefix-field">
+            <span className="u-prefix-field__label">{t("名称", "Name")}</span>
+            <input
               ref={nameInputRef}
               required
               maxLength={128}
+              aria-label={t("名称", "Name")}
               value={draft.displayName}
               placeholder={t("例如：我的客户端", "e.g. My client")}
               onChange={(event) => patch({ displayName: event.target.value })}
             />
-          </Field>
+          </label>
 
           <AccessKeyGroupPicker
             inline
@@ -146,24 +133,25 @@ export function AccessKeyCreateForm({
             t={t}
           />
 
-          <div className="nt-key-field-stack">
-            <div className="nt-key-field-head">
-              <span className="nt-key-field-label">
-                {t("有效期", "Validity")}
-              </span>
-              {validityChoice === "current" && draft.expiresAt ? (
-                <small className="n-muted">
-                  {new Date(draft.expiresAt).toLocaleString()}
-                </small>
-              ) : null}
-            </div>
+          <div className="u-prefix-field nt-key-prefix-segments">
+            <span className="u-prefix-field__label">
+              {t("有效期", "Validity")}
+            </span>
             <div
-              className="n-segmented nt-key-seg-grid"
+              className="nt-key-inline-radios"
               role="radiogroup"
               aria-label={t("有效期", "Validity")}
             >
               {validityOptions.map(([choice, label]) => (
-                <label className="n-segment" key={choice}>
+                <label
+                  className="nt-key-radio-pill"
+                  key={choice}
+                  title={
+                    choice === "current" && draft.expiresAt
+                      ? new Date(draft.expiresAt).toLocaleString()
+                      : undefined
+                  }
+                >
                   <input
                     type="radio"
                     name={validityGroupId}
@@ -175,12 +163,22 @@ export function AccessKeyCreateForm({
                 </label>
               ))}
             </div>
-            {validityChoice === "custom" ? (
-              <Input
+          </div>
+
+          {validityChoice === "custom" ? (
+            <label className="u-prefix-field">
+              <span className="u-prefix-field__label">
+                {t("到期日", "Expires")}
+              </span>
+              <input
                 type="date"
                 min={tomorrow}
                 aria-label={t("自定义到期日期", "Custom expiry date")}
-                value={draft.expiresAt ? localDateInput(new Date(draft.expiresAt)) : ""}
+                value={
+                  draft.expiresAt
+                    ? localDateInput(new Date(draft.expiresAt))
+                    : ""
+                }
                 onChange={(event) =>
                   patch({
                     expiresAt: event.target.value
@@ -189,8 +187,8 @@ export function AccessKeyCreateForm({
                   })
                 }
               />
-            ) : null}
-          </div>
+            </label>
+          ) : null}
 
           <AccessKeyQuotaFields
             draft={draft}
@@ -210,10 +208,12 @@ export function AccessKeyCreateForm({
                   ["resolvedTenantId", t("租户 ID", "Tenant ID")],
                 ] as const
               ).map(([field, label]) => (
-                <Field label={label} key={field}>
-                  <Input
+                <label className="u-prefix-field" key={field}>
+                  <span className="u-prefix-field__label">{label}</span>
+                  <input
                     required
                     maxLength={128}
+                    aria-label={label}
                     disabled={
                       editing &&
                       (field === "resolvedProjectId" ||
@@ -222,18 +222,22 @@ export function AccessKeyCreateForm({
                     value={draft[field]}
                     onChange={(event) => patch({ [field]: event.target.value })}
                   />
-                </Field>
+                </label>
               ))}
-              <Field label={t("密钥类型", "Key kind")}>
-                <Select
+              <label className="u-prefix-field">
+                <span className="u-prefix-field__label">
+                  {t("密钥类型", "Key kind")}
+                </span>
+                <select
+                  aria-label={t("密钥类型", "Key kind")}
                   value={draft.keyKind}
                   disabled={editing}
                   onChange={(event) => patch({ keyKind: event.target.value })}
                 >
                   <option value="normal">{t("普通", "Normal")}</option>
                   <option value="aggregate">{t("聚合", "Aggregate")}</option>
-                </Select>
-              </Field>
+                </select>
+              </label>
             </div>
           ) : null}
 
@@ -250,35 +254,31 @@ export function AccessKeyCreateForm({
             />
           ) : null}
         </fieldset>
+        {error ? <Notice tone="danger">{error}</Notice> : null}
       </div>
 
-      <footer className="nt-key-dialog__footer">
-        {error ? (
-          <Notice tone="danger" tabIndex={0} title={error}>
-            {error}
-          </Notice>
-        ) : footerHint ? (
-          <small className="n-muted nt-key-footer-hint">{footerHint}</small>
-        ) : null}
-        <div className="n-dialog-actions">
-          {onCancel ? (
-            <Button
-              type="button"
-              disabled={busy || locked}
-              onClick={onCancel}
-            >
-              {t("取消", "Cancel")}
-            </Button>
-          ) : null}
+      <footer className="u-modal-footer u-modal-footer--end">
+        {onCancel ? (
           <Button
-            variant="primary"
-            loading={busy}
-            type="submit"
-            disabled={busy || locked || !valid}
+            compact
+            type="button"
+            className="u-btn-52"
+            disabled={busy || locked}
+            onClick={onCancel}
           >
-            {editing ? t("保存", "Save") : t("创建 API Key", "Create API Key")}
+            {t("取消", "Cancel")}
           </Button>
-        </div>
+        ) : null}
+        <Button
+          compact
+          variant="primary"
+          className="u-btn-52"
+          loading={busy}
+          type="submit"
+          disabled={busy || locked || !valid}
+        >
+          {editing ? t("保存", "Save") : t("创建", "Create")}
+        </Button>
       </footer>
     </form>
   );

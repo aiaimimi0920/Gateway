@@ -1,9 +1,13 @@
 import { Dialog } from "@neuro/ui";
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import type { ConsoleCredentialPoolAutomationDriver } from "../../api/contracts";
 import { PROVIDER_CATALOG_TEMPLATES, providerDefinitionFromCatalogDraft, type ProviderCatalogDraft, type ProviderCatalogTemplate } from "./providerCatalog";
-import { ProviderCatalogDirectory, type CatalogCategoryFilter } from "./ProviderCatalogDirectory";
+import {
+  ProviderCatalogDirectory,
+  catalogTemplateCategory,
+  type CatalogCategoryFilter,
+} from "./ProviderCatalogDirectory";
 import { ProviderCatalogForm } from "./ProviderCatalogForm";
 import type { DiscoverAccount } from "./accountDiscovery";
 import type { DiscoverSapDeployments } from "../../api/sapAiCoreDeployments";
@@ -13,7 +17,7 @@ import { qwenCatalogBase } from "./qwenEndpoint";
 import { vertexOAuthCatalogBase } from "./vertexOAuthCatalog";
 import { kiroOAuthCatalogBase } from "./kiroOAuthCatalog";
 import { supportsCatalogApiKey } from "./catalogFirstAccount";
-import { providerAccessKind } from "./providerAccessKind";
+import "./ProviderCatalogDialog.css";
 
 export type ProviderCatalogDialogProps = {
   open: boolean;
@@ -47,6 +51,8 @@ function validUrl(value: string): boolean {
     return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash;
   } catch { return false; }
 }
+
+const templateCategory = catalogTemplateCategory;
 
 export function ProviderCatalogDialog({ open, existingProviderIds, existingCredentialIds, locked, hasSecretAccess, drivers = [],
   onOpenChange, onRequestSecretAccess, onSubmit, onDiscoverSapDeployments }: ProviderCatalogDialogProps) {
@@ -106,16 +112,44 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
     });
     onOpenChange(false);
   };
+  const filteredTemplates = useMemo(
+    () =>
+      PROVIDER_CATALOG_TEMPLATES.filter(
+        (entry) => category === "all" || templateCategory(entry) === category,
+      ),
+    [category],
+  );
+  const existingProviderIdsRef = useRef(existingProviderIds);
+  existingProviderIdsRef.current = existingProviderIds;
+  const handleSelectTemplate = useCallback((template: ProviderCatalogTemplate) => {
+    setDraft(draftFromTemplate(template, existingProviderIdsRef.current));
+    setTab("basics");
+    setValidationError(null);
+  }, []);
+  const handleCategoryChange = useCallback(
+    (nextCategory: CatalogCategoryFilter) => {
+      setCategory(nextCategory);
+      const nextTemplates = PROVIDER_CATALOG_TEMPLATES.filter(
+        (entry) => nextCategory === "all" || templateCategory(entry) === nextCategory,
+      );
+      if (
+        nextTemplates.length > 0 &&
+        !nextTemplates.some((entry) => entry.id === draft.templateId)
+      ) {
+        handleSelectTemplate(nextTemplates[0]);
+      }
+    },
+    [draft.templateId, handleSelectTemplate],
+  );
   return <Dialog open={open} onOpenChange={onOpenChange} title={t("添加服务商", "Add provider")}
     closeLabel={t("关闭", "Close")} className="nt-provider-catalog-dialog">
     <form className="nt-provider-catalog" noValidate onSubmit={submit}>
-      <ProviderCatalogDirectory t={t} category={category} setCategory={setCategory}
-        filteredTemplates={PROVIDER_CATALOG_TEMPLATES.filter(entry => category === "all" || (entry.custom ? "custom" : entry.id.endsWith("-oauth") || ["lumalabs-mcp", "lobsterai", "nous-portal"].includes(entry.id) ? "oauth" : providerAccessKind({ providerPreset: entry.preset, adapter: entry.adapter, protocolProfile: entry.protocolProfile })) === category)}
-        selectedTemplateId={draft.templateId} selectTemplate={(template) => {
-          setDraft(draftFromTemplate(template, existingProviderIds)); setTab("basics"); setValidationError(null);
-        }} />
+      <ProviderCatalogDirectory t={t} category={category} setCategory={handleCategoryChange}
+        filteredTemplates={filteredTemplates}
+        selectedTemplateId={draft.templateId} selectTemplate={handleSelectTemplate} />
       <ProviderCatalogForm t={t} selectedTemplate={selectedTemplate} draft={draft} setDraft={setDraft}
         tab={tab} setTab={setTab} locked={locked} drivers={drivers} validationError={validationError}
+        onCancel={() => onOpenChange(false)}
         discoverSapDeployments={open ? onDiscoverSapDeployments : undefined} hasSecretAccess={hasSecretAccess} onRequestSecretAccess={onRequestSecretAccess} />
     </form>
   </Dialog>;

@@ -1,5 +1,4 @@
 import { Switch } from "@neuro/ui";
-import { SlidersHorizontal } from "lucide-react";
 import type { EntitlementModelRow } from "./entitlementPoolViewModel";
 import type { TranslateFn } from "./credentialGroupsWorkspaceTypes";
 
@@ -7,6 +6,8 @@ export type EntitlementModelsTableProps = {
   t: TranslateFn;
   models: readonly EntitlementModelRow[];
   query: string;
+  page?: number;
+  pageSize?: number;
   locked: boolean;
   onToggleModelEnabled: (model: string, enabled: boolean) => void;
   onOpenAdvanced: (model: string) => void;
@@ -16,6 +17,8 @@ export function EntitlementModelsTable({
   t,
   models,
   query,
+  page = 1,
+  pageSize = 24,
   locked,
   onToggleModelEnabled,
   onOpenAdvanced,
@@ -26,6 +29,7 @@ export function EntitlementModelsTable({
     const sourcesText = item.sources.map((s) => s.poolName).join(" ");
     return `${item.model} ${sourcesText}`.toLowerCase().includes(normalizedQuery);
   });
+  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   if (filtered.length === 0) {
     return (
@@ -48,17 +52,13 @@ export function EntitlementModelsTable({
       <thead>
         <tr>
           <th scope="col">{t("模型", "Model")}</th>
-          <th scope="col">{t("来源", "Sources")}</th>
-          <th scope="col" className="nt-ep-col-right">
-            {t("可用号", "Accounts")}
-          </th>
-          <th scope="col" className="nt-ep-col-right">
-            {t("操作", "Actions")}
-          </th>
+          <th scope="col">{t("来源凭据池", "Source pools")}</th>
+          <th scope="col">{t("可用号", "Accounts")}</th>
+          <th scope="col">{t("操作", "Actions")}</th>
         </tr>
       </thead>
       <tbody>
-        {filtered.map((item) => {
+        {paged.map((item) => {
           const dim = !item.callable ? "nt-ep-dim" : "";
           return (
             <tr key={item.model} className="nt-ep-model-row">
@@ -98,23 +98,12 @@ export function EntitlementModelsTable({
                 </div>
               </td>
               <td
-                className={`nt-ep-col-right nt-directory-cell-num ${dim}`}
+                className={`nt-directory-cell-num ${dim}`}
                 style={{ fontFamily: "var(--nt-font-mono)" }}
               >
-                {item.activeAccountCount > 0 ? (
-                  item.activeAccountCount === item.totalAccountCount ? (
-                    <strong>{item.activeAccountCount}</strong>
-                  ) : (
-                    <>
-                      <strong>{item.activeAccountCount}</strong>
-                      <span className="n-muted">/{item.totalAccountCount}</span>
-                    </>
-                  )
-                ) : (
-                  <span style={{ color: "var(--n-signal)" }}>0/{item.totalAccountCount}</span>
-                )}
+                {item.activeAccountCount} / {item.totalAccountCount}
               </td>
-              <td className="nt-ep-col-right">
+              <td>
                 <div className="nt-ep-row-actions">
                   <Switch
                     aria-label={t(`${item.model} 启用`, `${item.model} enabled`)}
@@ -124,12 +113,15 @@ export function EntitlementModelsTable({
                   />
                   <button
                     type="button"
-                    className={`nt-ep-icon-btn${item.hasOverride ? " nt-ep-icon-btn--active" : ""}`}
-                    title={t("高级配置", "Advanced")}
-                    aria-label={t(`${item.model} 高级配置`, `${item.model} advanced`)}
+                    className="u-row-dot-btn"
+                    data-active={item.hasOverride ? "true" : undefined}
+                    aria-label={t(`${item.model} 过滤`, `${item.model} filter`)}
                     onClick={() => onOpenAdvanced(item.model)}
                   >
-                    <SlidersHorizontal size={13} aria-hidden="true" />
+                    {item.hasOverride ? (
+                      <span className="u-row-dot-btn__dot" aria-hidden="true" />
+                    ) : null}
+                    <span>{t("过滤", "Filter")}</span>
                   </button>
                 </div>
               </td>

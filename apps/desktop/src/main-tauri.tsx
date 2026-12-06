@@ -4,8 +4,8 @@ import { UiLocaleProvider } from "./i18n/UiLocaleProvider";
 import { UiThemeProvider } from "./theme/UiThemeProvider";
 import { AppToastViewport } from "./components/AppToast";
 import { DesktopWindowChrome } from "./features/shell/DesktopWindowChrome";
-import "./styles.css";
 import "@neuro/ui/styles.css";
+import "./styles.css";
 import { initializeDisplayPreferences } from "./features/settings/displayPreferences";
 
 const DesktopConnectionApp = React.lazy(() =>

@@ -6,8 +6,8 @@
 
 /* Fixed dialog frame: selection and ordered rows scroll without moving the footer. */
 .neuro-root .n-dialog.nt-model-dialog {
-  width: min(640px, calc(100vw - 32px));
-  height: min(680px, calc(100dvh - 32px));
+  width: min(460px, calc(100vw - 32px));
+  max-height: min(640px, calc(100dvh - 32px));
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -16,7 +16,7 @@
 .nt-model-dialog__body {
   display: grid;
   align-content: start;
-  gap: 16px;
+  gap: 12px;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -54,19 +54,16 @@
   font-variant-numeric: tabular-nums;
 }
 .nt-model-dialog__chain {
-  display: grid;
   margin: 0;
-  gap: 6px;
-  padding: 0;
   list-style: none;
+  max-height: 172px;
+  overflow-y: auto;
 }
 .nt-model-dialog__chain-row {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
   align-items: center;
-  gap: 8px;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--nt-border);
+  gap: 6px;
 }
 .nt-model-dialog__chain-order {
   font-family: var(--nt-font-mono);

@@ -1,10 +1,91 @@
-/* The connection editor expands outside the compact card, never inside its grid. */
-.n-dialog.nt-storage-connection { display: flex; flex-direction: column; width: min(560px, calc(100vw - 32px)); overflow: hidden; }
-.nt-storage-connection > :not(form) { flex-shrink: 0; }
-.nt-storage-connection__form { display: flex; flex-direction: column; min-height: 0; }
-.nt-storage-connection__body { display: grid; gap: 12px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.nt-storage-connection__form > .n-dialog-actions { flex-shrink: 0; }
+/* V2 420px Storage / Archive Connection modal with 30px joined prefix capsules. */
+.neuro-root .n-dialog.nt-storage-connection {
+  display: flex;
+  flex-direction: column;
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+
+.nt-storage-connection > :not(form) {
+  flex-shrink: 0;
+}
+
+.nt-storage-connection__form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.nt-storage-connection__body {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
 .nt-storage-connection__fields,
-.nt-storage-connection__secrets { display: grid; gap: 12px; min-width: 0; border: 0; margin: 12px 0; padding: 0; }
-.nt-storage-secret { display: grid; gap: 6px; min-width: 0; }
-.nt-storage-connection legend { font-weight: 700; }
+.nt-storage-connection__secrets {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+
+.nt-storage-capsule > .u-prefix-field__label {
+  min-width: 44px;
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+
+.nt-storage-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  min-width: 0;
+}
+
+.nt-storage-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.nt-storage-grid-3 .u-prefix-field__label,
+.nt-storage-grid-2 .u-prefix-field__label {
+  min-width: 0;
+  padding: 0 7px;
+}
+
+.nt-storage-mono {
+  font-family: var(--nt-font-mono);
+  font-size: 11.5px;
+}
+
+.nt-storage-clear-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  padding: 0 8px;
+  border-left: 1px solid var(--n-line);
+  background: var(--u-sub);
+  color: var(--n-muted);
+  font-size: 11px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.nt-storage-clear-check input {
+  margin: 0;
+}
+
+.nt-storage-connection__footer {
+  flex-shrink: 0;
+}

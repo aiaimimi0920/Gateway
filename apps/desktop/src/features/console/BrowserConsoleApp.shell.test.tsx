@@ -91,8 +91,8 @@ describe("BrowserConsoleApp", () => {
     const settingsButton = within(utility).getByRole("button", { name: /设置/i });
 
     await user.click(settingsButton);
-    expect(await screen.findByRole("combobox", { name: /^主题$/i })).toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: /^语言$/i })).toBeInTheDocument();
+    expect(await screen.findByRole("radiogroup", { name: /^主题$/i })).toBeInTheDocument();
+    expect(screen.getByRole("radiogroup", { name: /^语言$/i })).toBeInTheDocument();
     expect(within(screen.getByRole("tablist", { name: "设置分类" })).getAllByRole("tab").map(tab => tab.textContent))
       .toEqual(["常规", "网络", "日志", "备份", "关于"]);
     expect(document.querySelector(".nt-hud-strip")).toBeNull();

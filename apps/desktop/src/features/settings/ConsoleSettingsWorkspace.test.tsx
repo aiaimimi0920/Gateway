@@ -44,8 +44,8 @@ it("renders the streamlined network card with API endpoint at top, proxy dropdow
   await user.click(category(/^网络$/));
   expect(category(/^网络$/)).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("tabpanel")).toHaveClass("nt-settings-workspace__content--network");
-  expect(screen.getByText(/\/v1$/)).toBeVisible();
-  expect(await screen.findByRole("combobox", { name: "代理模式" })).toBeEnabled();
+  expect(screen.getByText(/^https?:\/\/[^/]+$/)).toBeVisible();
+  expect(await screen.findByRole("radio", { name: "跟随系统" })).toBeEnabled();
   expect(await screen.findByRole("switch", { name: "局域网共享" })).toBeChecked();
   expect(screen.queryByLabelText("管理密钥一")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("管理密钥二")).not.toBeInTheDocument();
@@ -54,9 +54,9 @@ it("renders the streamlined network card with API endpoint at top, proxy dropdow
 it("keeps local appearance and language preferences independent and omits dead web rows", async () => {
   const user = setup();
   expect(screen.queryByText("仅桌面客户端可用")).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByRole("combobox", { name: "主题" }), "light");
+  await user.click(screen.getByRole("radio", { name: "浅色" }));
   expect(localStorage.getItem("gateway-ui-theme")).toBe("light");
-  await user.selectOptions(screen.getByRole("combobox", { name: "语言" }), "en-US");
+  await user.click(screen.getByRole("radio", { name: "English" }));
   expect(localStorage.getItem("gateway-ui-locale")).toBe("en-US");
   expect(lanApi.load).not.toHaveBeenCalled();
 });

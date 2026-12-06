@@ -1,7 +1,7 @@
-import { Button } from "@neuro/ui";
 import { useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import type { CredentialDialogValue } from "./CredentialDialog";
+import { CredentialProtocolList } from "./CredentialProtocolList";
 import { editModelSources } from "./credentialModelSelection";
 
 function splitTokens(text?: string): string[] {
@@ -17,13 +17,19 @@ export function CredentialModelEditors({
   onFetch,
   onChange,
   manualOnly = false,
+  showProtocols = false,
+  protocolBusy = false,
+  onRefreshProtocols,
 }: {
   value: CredentialDialogValue;
   disabled: boolean;
   canFetch: boolean;
   busy: boolean;
   manualOnly?: boolean;
+  showProtocols?: boolean;
+  protocolBusy?: boolean;
   onFetch(): void;
+  onRefreshProtocols?(): void;
   onChange(value: CredentialDialogValue): void;
 }) {
   const { t } = useUiLocale();
@@ -52,24 +58,38 @@ export function CredentialModelEditors({
     onChange(editModelSources(value, value.fetchedModelsText ?? "", next));
   };
 
+  const protocols = value.discovery?.protocols?.length
+    ? value.discovery.protocols
+    : value.discovery
+      ? [value.discovery]
+      : [];
+  const protocolSummary = protocols.length
+    ? t(`已确认 ${protocols.length} 项`, `${protocols.length} verified`)
+    : value.discoveryStatus === "pending"
+      ? t("后台识别中", "Discovering…")
+      : value.discoveryStatus === "unconfirmed"
+        ? t("尚未确认可用协议", "Unconfirmed")
+        : t("待识别", "Pending");
+
   return (
-    <div className="nt-dlg-sheet nt-credential-models">
-      <div className="nt-tag-editor-head">
-        <span>
-          <strong>{t("支持模型", "Supported models")}</strong>{" "}
-          <span className="n-muted">{totalCount > 0 ? totalCount : t("自动", "Auto")}</span>
+    <div className="nt-credential-models-track">
+      <div className="nt-credential-models-head">
+        <span className="nt-credential-models-title">
+          {t("支持模型", "Supported models")}{" "}
+          <span className="nt-mono">{totalCount > 0 ? totalCount : t("自动", "Auto")}</span>
         </span>
         <div className="nt-tag-editor-actions">
           {!manualOnly && (
-            <Button
-              compact
-              variant="quiet"
-              disabled={disabled || !canFetch}
-              loading={busy}
+            <button
+              type="button"
+              className="nt-credential-mini-btn"
+              aria-label={t("拉取模型", "Fetch models")}
+              aria-busy={busy ? "true" : undefined}
+              disabled={disabled || !canFetch || busy}
               onClick={onFetch}
             >
-              {t("拉取模型", "Fetch models")}
-            </Button>
+              {t("拉取", "Fetch")}
+            </button>
           )}
           {!manualOnly && (
             <span className="nt-credential-model-status" role="status" aria-atomic="true">
@@ -83,7 +103,7 @@ export function CredentialModelEditors({
           {totalCount > 0 && (
             <button
               type="button"
-              className="nt-mp-quiet-btn"
+              className="nt-credential-mini-btn nt-credential-mini-btn--muted"
               disabled={disabled}
               onClick={() => onChange(editModelSources(value, "", ""))}
             >
@@ -94,7 +114,7 @@ export function CredentialModelEditors({
       </div>
 
       <div
-        className="nt-tag-editor-flow"
+        className="nt-credential-tag-flow"
         onClick={() => {
           if (!disabled) inlineRef.current?.focus();
         }}
@@ -136,11 +156,7 @@ export function CredentialModelEditors({
           className="nt-tag-inline-input"
           disabled={disabled}
           value={inlineText}
-          placeholder={
-            totalCount > 0
-              ? t("+ 输入模型回车…", "+ Type model & Enter…")
-              : t("输入模型回车添加，或保存时自动拉取…", "Type model & Enter, or auto-fetch on save…")
-          }
+          placeholder={t("+ 输入模型回车…", "+ Type model & Enter…")}
           onChange={(event) => setInlineText(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" || event.key === ",") {
@@ -167,7 +183,48 @@ export function CredentialModelEditors({
         />
       </div>
 
-      {/* Preserve programmatic/screen-reader source-separated model list contracts */}
+      {showProtocols && onRefreshProtocols && (
+        <div className="nt-credential-protocols-footer">
+          <div className="nt-credential-protocols-row">
+            <span
+              className="nt-credential-protocol-status"
+              tabIndex={
+                value.discoveryStatus === "pending" || value.discoveryStatus === "unconfirmed"
+                  ? 0
+                  : undefined
+              }
+              aria-label={t("协议识别状态", "Protocol discovery status")}
+            >
+              <span className="n-muted">{t("协议：", "Protocols: ")}</span>
+              <span
+                className="nt-mono"
+                style={{
+                  color:
+                    value.discoveryStatus === "unconfirmed"
+                      ? "var(--n-warning)"
+                      : protocols.length > 0
+                        ? "var(--n-text)"
+                        : "var(--n-muted)",
+                }}
+              >
+                {protocolSummary}
+              </span>
+            </span>
+            <button
+              type="button"
+              className="nt-credential-mini-btn"
+              aria-label={t("刷新协议", "Refresh protocols")}
+              aria-busy={protocolBusy ? "true" : undefined}
+              disabled={disabled || protocolBusy}
+              onClick={onRefreshProtocols}
+            >
+              {t("刷新", "Refresh")}
+            </button>
+          </div>
+          <CredentialProtocolList discovery={value.discovery} />
+        </div>
+      )}
+
       {!manualOnly && (
         <textarea
           className="nt-visually-hidden"

@@ -34,7 +34,7 @@ it.each([
   renderWithProviders(<BrowserConsoleApp consoleApi={api} />, { session: { secretAccessGranted: true },
     secretGrant: { grant: "json-grant", expiresAt: "2099-01-01T00:00:00Z" } });
   await waitForConsoleReady(); await user.click(screen.getByRole("button", { name: /^添加账号$/ }));
-  const dialog = screen.getByRole("dialog", { name: "新增账号" });
+  const dialog = screen.getByRole("dialog", { name: "添加账号" });
   await user.selectOptions(within(dialog).getByLabelText("Provider"), "custom-pool");
   await user.type(within(dialog).getByLabelText("账号名称"), "JSON account");
   await user.selectOptions(within(dialog).getByLabelText("录入方式"), "json");

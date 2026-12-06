@@ -56,7 +56,9 @@ it("checks public releases without sending management credentials and renders no
     headers: { Accept: "application/vnd.github+json" },
   });
   await user.click(screen.getByRole("button", { name: "更新说明" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("<script>unsafe()</script>");
+  const notesDialog = screen.getByRole("dialog", { name: "更新内容" });
+  expect(notesDialog).toHaveClass("u-modal--440");
+  expect(notesDialog).toHaveTextContent("<script>unsafe()</script>");
   expect(document.querySelector("script")).toBeNull();
   expect(invoke).not.toHaveBeenCalled();
 });
@@ -92,15 +94,18 @@ it("opens only the native fixed configuration directory and confirms installatio
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "打开目录" }));
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("gateway_about_action", { action: "openDirectory", preferences: null }));
-  await user.click(screen.getByRole("button", { name: "重启并更新" }));
-  expect(screen.getByRole("dialog")).toHaveTextContent("远程服务器不受影响");
+  await user.click(screen.getByRole("button", { name: "更新" }));
+  const dialog = screen.getByRole("dialog", { name: "重启并更新" });
+  expect(dialog).toHaveClass("u-modal--360");
+  expect(dialog.querySelector(".u-confirm-strip--warn")).not.toBeNull();
+  expect(dialog).toHaveTextContent("远程服务器不受影响");
   expect(vi.mocked(invoke).mock.calls.some(([, args]) => args && "action" in args && args.action === "install")).toBe(false);
-  await user.click(screen.getByRole("button", { name: "确认更新" }));
+  await user.click(dialog.querySelector(".u-modal-footer button.n-button--primary")!);
   await waitFor(() => expect(invoke).toHaveBeenCalledWith("gateway_about_action", { action: "install", preferences: null }));
 });
 
 it("does not enable installation for development or hand-test packages", async () => {
   vi.mocked(invoke).mockResolvedValue({ ...initial(), canInstall: false, downloaded: true });
   renderWithProviders(<NativeAboutSettings />);
-  expect(await screen.findByRole("button", { name: "重启并更新" })).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "更新" })).toBeDisabled();
 });

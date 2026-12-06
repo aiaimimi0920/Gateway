@@ -83,7 +83,7 @@ it("opens backend settings without applying anything, and retains the page and a
   await waitFor(() => expect(screen.getByRole("button", { name: "测试" })).toBeEnabled());
   const testBtn = screen.getByRole("button", { name: "测试" });
   expect(screen.getByRole("textbox", { name: "远程主机" })).toHaveValue("gateway.example");
-  expect(screen.getByRole("combobox", { name: "连接方式" })).toHaveValue("existing");
+  expect(screen.getByRole("radio", { name: "远程" })).toBeChecked();
   expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "connect_gateway")).toBe(false);
   vi.mocked(invoke).mockImplementation(async (command) => {
     if (command === "test_gateway_connection" || command === "connect_gateway") throw Error("private-native-error");
@@ -93,7 +93,7 @@ it("opens backend settings without applying anything, and retains the page and a
   expect(await screen.findByRole("alert")).not.toHaveTextContent("private-native-error");
   await user.type(screen.getByRole("textbox", { name: "远程端口" }), "4300");
   await user.click(screen.getByRole("button", { name: "保存" }));
-  expect(screen.getByText("https://gateway.example/v1")).toBeVisible();
+  expect(screen.getByText("https://gateway.example")).toBeVisible();
   expect(testBtn).toBeEnabled();
 });
 
@@ -106,7 +106,7 @@ it("inherits the visible console's locale and theme", async () => {
 it("updates a retained view without reloading its document and ignores stale revisions", async () => {
   setup("backend");
   await waitFor(() => expect(screen.getByRole("button", { name: "测试" })).toBeEnabled());
-  await userEvent.setup().selectOptions(screen.getByRole("combobox", { name: "连接方式" }), "local");
+  await userEvent.setup().click(screen.getByRole("radio", { name: "本机" }));
   expect(screen.getByRole("textbox", { name: "本机端口" })).toHaveValue("4200");
   act(() =>
     window.dispatchEvent(
@@ -126,5 +126,5 @@ it("updates a retained view without reloading its document and ignores stale rev
     ),
   );
   expect(screen.getByRole("switch", { name: "Close to system tray" })).toBeVisible();
-  expect(screen.queryByRole("combobox", { name: "连接方式" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radiogroup", { name: "连接方式" })).not.toBeInTheDocument();
 });

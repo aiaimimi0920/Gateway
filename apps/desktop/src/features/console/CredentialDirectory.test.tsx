@@ -30,6 +30,14 @@ it("renders the two-level tree table and keeps provider/account statistics indep
   expect(within(child1).getByText("17")).toBeVisible();
   expect(within(child2).getByText("29")).toBeVisible();
 
+  await user.click(within(child1).getByRole("button", { name: "查看 Account 1 模型调用" }));
+  const modelsModal = screen.getByRole("dialog", { name: "模型调用" });
+  expect(within(modelsModal).getByRole("group", { name: "模型筛选" })).toBeVisible();
+  expect(within(modelsModal).getByRole("searchbox", { name: "搜索模型" })).toBeVisible();
+  expect(within(modelsModal).getByRole("columnheader", { name: "近期可用" })).toBeVisible();
+  expect(within(modelsModal).getByText("gpt-5.4")).toBeVisible();
+  await user.click(within(modelsModal).getByRole("button", { name: "关闭" }));
+
   await user.click(within(child1).getByRole("button", { name: "Account 1" }));
   const trafficDialog = screen.getByRole("dialog", { name: "Account 1" });
   expect(within(trafficDialog).getByRole("tab", { name: "模型调用", selected: true })).toBeVisible();

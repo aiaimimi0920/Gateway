@@ -2,24 +2,24 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
 import {
-  AccessKeyHeaderProvider,
-  AccessKeyHeaderSlot,
-  compareAccessKeys,
-} from "./AccessKeyHeader";
+  ConsoleTitlebarProvider,
+  ConsoleTitlebarSlot,
+} from "./ConsoleTitlebarSlots";
+import { compareAccessKeys } from "./accessKeyPresentation";
 import { fixture, Harness, key } from "./AccessKeysSection.fixtures";
 import { renderWithProviders } from "./BrowserConsoleApp.render-fixture";
 
-it("places key controls in shell slots, omits redundant API address button, and restores create focus", async () => {
+it("places key status and search in titlebar slots, omits redundant API address button, and restores create focus", async () => {
   const { api } = fixture([key("alpha"), key("beta")]);
   const user = userEvent.setup();
   renderWithProviders(
-    <AccessKeyHeaderProvider>
+    <ConsoleTitlebarProvider>
       <header aria-label="Key page header">
-        <AccessKeyHeaderSlot slot="leading" />
-        <AccessKeyHeaderSlot slot="actions" />
+        <ConsoleTitlebarSlot slot="leading" />
+        <ConsoleTitlebarSlot slot="search" />
       </header>
       <Harness api={api} />
-    </AccessKeyHeaderProvider>,
+    </ConsoleTitlebarProvider>,
   );
   await screen.findByText("alpha");
   const header = within(screen.getByRole("banner", { name: "Key page header" }));
@@ -31,13 +31,13 @@ it("places key controls in shell slots, omits redundant API address button, and 
   expect(
     header.getByRole("radiogroup", { name: "密钥状态" }),
   ).toBeVisible();
-  expect(header.getByRole("combobox", { name: "密钥排序" })).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "密钥排序" })).toBeVisible();
   await user.type(header.getByRole("searchbox", { name: "搜索密钥" }), "beta");
   expect(screen.queryByText("alpha")).not.toBeInTheDocument();
   expect(screen.getByText("beta")).toBeVisible();
   await user.click(header.getByRole("button", { name: "清除密钥搜索" }));
   expect(screen.getByText("alpha")).toBeVisible();
-  const create = header.getByRole("button", { name: "新建密钥" });
+  const create = screen.getByRole("button", { name: "新建密钥" });
   await user.click(create);
   expect(screen.getByRole("dialog")).toBeVisible();
   await user.keyboard("{Escape}");

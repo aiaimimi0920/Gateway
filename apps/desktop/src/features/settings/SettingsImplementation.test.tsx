@@ -12,18 +12,18 @@ afterEach(() => {
   delete window.__GATEWAY_WINDOW_CHROME__;
 });
 
-it("uses compact selects and only shared browser settings categories", async () => {
+it("uses segmented controls and only shared browser settings categories", async () => {
   renderWithProviders(
     <UiThemeProvider>
       <ConsoleSettingsWorkspace />
     </UiThemeProvider>,
   );
   const user = userEvent.setup();
-  const themeSelect = screen.getByRole("combobox", { name: "主题" });
-  expect(themeSelect).toHaveValue("dark");
-  await user.selectOptions(themeSelect, "light");
+  const darkRadio = screen.getByRole("radio", { name: "深色" });
+  expect(darkRadio).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "浅色" }));
   expect(localStorage.getItem("gateway-ui-theme")).toBe("light");
-  expect(screen.getByRole("combobox", { name: "语言" })).toBeVisible();
+  expect(screen.getByRole("radiogroup", { name: "语言" })).toBeVisible();
   for (const name of ["常规", "网络", "日志", "备份", "关于"]) {
     expect(screen.getByRole("tab", { name })).toBeVisible();
   }

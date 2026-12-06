@@ -98,6 +98,9 @@ export function AccessKeyNameCell({
           </div>
         )}
       />
+      <span className="nt-key-prefix-inline">
+        {accessKey.publicKeyPrefix}…
+      </span>
       {status === "active" ? (
         <AccessKeyCopyButton t={t} disabled={locked} onCopy={onCopy} />
       ) : null}

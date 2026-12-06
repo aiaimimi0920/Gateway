@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CopyButton, Notice, TabPanel, TabsRoot } from "@neuro/ui";
+import { Notice, TabPanel, TabsRoot } from "@neuro/ui";
 import { GeneralAppearanceSettings } from "./GeneralAppearanceSettings";
 import { GatewayDiagnosticsSettings } from "./GatewayDiagnosticsSettings";
 import { DesktopSettingsEntry } from "./DesktopSettingsEntry";
@@ -10,7 +10,7 @@ import {
   type SettingsCategory,
 } from "./SettingsNavigation";
 import "./ConsoleSettingsWorkspace.css";
-import { SettingRow } from "./SettingsControls";
+import { JoinedCopyCapsule, SettingRow } from "./SettingsControls";
 import { AboutSettings } from "./AboutSettings";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { useGatewayHost } from "../../platform/HostProvider";
@@ -22,9 +22,9 @@ import { GatewayBackupSettings } from "./GatewayBackupSettings";
 function formatApiEndpoint(raw: string): string {
   if (!raw) return "";
   try {
-    return `${new URL(raw).origin}/v1`;
+    return new URL(raw).origin;
   } catch {
-    return `${raw.replace(/\/+$/, "")}/v1`;
+    return raw.replace(/\/+$/, "");
   }
 }
 
@@ -73,34 +73,33 @@ export function ConsoleSettingsWorkspace() {
     if (targetCategory === "appearance") {
       return (
         <>
-          <GeneralAppearanceSettings />
-          {native ? <DesktopSettingsEntry category="desktop" onInteractionChange={setNativeLocked} suspended={suspended} /> : null}
+          <div className="nt-settings-card">
+            <GeneralAppearanceSettings />
+          </div>
+          {native ? (
+            <div className="nt-settings-card">
+              <DesktopSettingsEntry category="desktop" onInteractionChange={setNativeLocked} suspended={suspended} />
+            </div>
+          ) : null}
         </>
       );
     }
     if (targetCategory === "network") {
       return (
         <>
-          {native ? (
-            <DesktopSettingsEntry category="backend" onInteractionChange={setNativeLocked} suspended={suspended} />
-          ) : (
-            <SettingRow id="endpoint" label={t("API 接入地址", "API endpoint")}>
-              <code className="nt-settings-code-badge nt-settings-address" title={webEndpoint}>
-                {webEndpoint || "—"}
-              </code>
-              <CopyButton
-                key={webEndpoint}
-                compact
-                disabled={!webEndpoint}
-                label={t("复制", "Copy")}
-                copiedLabel={t("已复制", "Copied")}
-                errorLabel={t("复制失败", "Copy failed")}
-                onCopy={() => navigator.clipboard.writeText(webEndpoint)}
-              />
-            </SettingRow>
-          )}
-          <GatewayProxySettings onInteractionChange={setProxyLocked} />
-          <GatewayLanSharingSettings onInteractionChange={setSharingLocked} disabled={nativeLocked || proxyLocked} />
+          <div className="nt-settings-card">
+            {native ? (
+              <DesktopSettingsEntry category="backend" onInteractionChange={setNativeLocked} suspended={suspended} />
+            ) : (
+              <SettingRow id="endpoint" label={t("API 接入地址", "API endpoint")}>
+                <JoinedCopyCapsule value={webEndpoint} />
+              </SettingRow>
+            )}
+          </div>
+          <div className="nt-settings-card">
+            <GatewayProxySettings onInteractionChange={setProxyLocked} />
+            <GatewayLanSharingSettings onInteractionChange={setSharingLocked} disabled={nativeLocked || proxyLocked} />
+          </div>
           {!authenticated ? (
             <Notice tone="info">
               {t("登录后可管理此 Gateway 的代理与局域网共享。", "Sign in to manage this Gateway's proxy and LAN sharing.")}
@@ -110,16 +109,28 @@ export function ConsoleSettingsWorkspace() {
       );
     }
     if (targetCategory === "diagnostics") {
-      return <GatewayDiagnosticsSettings onInteractionChange={setManagementLocked} />;
+      return (
+        <div className="nt-settings-card">
+          <GatewayDiagnosticsSettings onInteractionChange={setManagementLocked} />
+        </div>
+      );
     }
     if (targetCategory === "backup") {
-      return <GatewayBackupSettings onInteractionChange={setManagementLocked} />;
+      return (
+        <div className="nt-settings-card">
+          <GatewayBackupSettings onInteractionChange={setManagementLocked} />
+        </div>
+      );
     }
     if (targetCategory === "about") {
-      return native ? (
-        <DesktopSettingsEntry category="about" onInteractionChange={setNativeLocked} suspended={suspended} />
-      ) : (
-        <AboutSettings />
+      return (
+        <div className="nt-settings-card">
+          {native ? (
+            <DesktopSettingsEntry category="about" onInteractionChange={setNativeLocked} suspended={suspended} />
+          ) : (
+            <AboutSettings />
+          )}
+        </div>
       );
     }
     return null;

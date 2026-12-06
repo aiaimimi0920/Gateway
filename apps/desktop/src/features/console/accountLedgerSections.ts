@@ -314,6 +314,30 @@ function buildSectionTelemetry(
   ]);
 }
 
+function readProviderScheduledMinutes(provider: Record<string, unknown>, credentials: Record<string, unknown>[]): number | null {
+  const policyMins = (value: unknown): number | null =>
+    isRecord(value) && value.automaticEnabled === true && typeof value.intervalMinutes === "number" && value.intervalMinutes >= 1
+      ? Math.round(value.intervalMinutes)
+      : null;
+  const fromPool = policyMins(provider.test_policy);
+  if (fromPool) return fromPool;
+  const plans = Array.isArray(provider.test_plans) ? provider.test_plans : [];
+  for (const plan of plans) {
+    const mins = isRecord(plan) ? policyMins(plan.policy) : null;
+    if (mins) return mins;
+  }
+  const subpools = isRecord(provider.subpool_test_policies) ? Object.values(provider.subpool_test_policies) : [];
+  for (const sub of subpools) {
+    const mins = policyMins(sub);
+    if (mins) return mins;
+  }
+  for (const cred of credentials) {
+    const mins = policyMins(cred.test_policy);
+    if (mins) return mins;
+  }
+  return null;
+}
+
 export function buildAccountLedgerSections(
   document: ConsoleRouteDocument | null,
   rows: AccountLedgerRow[],
@@ -430,7 +454,9 @@ export function buildAccountLedgerSections(
           adapter: optionalString(provider, "adapter"),
           protocolProfile: optionalString(provider, "protocol_profile"),
           authMode: optionalString(provider, "auth_mode"),
+          baseUrl: optionalString(provider, "base_url"),
           hostLabel: hostLabelFromUrl(optionalString(provider, "base_url")),
+          automationDriverId: providerPolicy.automationDriverId,
           defaultAccountId: defaultAccount?.accountId ?? null,
           manualAddFamily,
           hasExplicitAccounts: explicitRows.length > 0,
@@ -444,6 +470,7 @@ export function buildAccountLedgerSections(
           autoRefillEnabled: providerPolicy.autoRefillEnabled,
           autoPruneEnabled: providerPolicy.autoPruneEnabled,
           permanentDeleteEnabled: providerPolicy.permanentDeleteEnabled,
+          scheduledProbeMinutes: readProviderScheduledMinutes(provider, credentials),
           supportsIdentityCategories,
           identityCategories,
           directAccounts: supportsIdentityCategories

@@ -69,11 +69,9 @@ describe("AccountsLedgerWorkspace provider cards", () => {
 
     await openSettings(user);
 
-    await user.click(screen.getByRole("button", { name: /编辑 Managed OpenAI 最大可用池/ }));
     const targetInput = screen.getByRole("spinbutton", { name: /Managed OpenAI 最大可用池/ });
     await user.clear(targetInput);
-    await user.type(targetInput, "42");
-    await user.click(screen.getByRole("button", { name: /保存 Managed OpenAI 最大可用池/ }));
+    await user.type(targetInput, "42{Enter}");
     expect(onUpdateProviderPoolTargetSize).toHaveBeenCalledWith("managed-provider", 42);
 
     await user.click(screen.getByRole("switch", { name: /Managed OpenAI 自动补号/ }));
@@ -88,15 +86,15 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     expect(onPruneProviderCredentials).toHaveBeenCalledWith("managed-provider");
 
     await user.click(screen.getByRole("switch", { name: /Managed OpenAI 彻底删除模式/ }));
-    expect(screen.getByRole("alertdialog", { name: "开启彻底删除模式" })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: "开启彻底删除" })).toBeInTheDocument();
     expect(onToggleProviderPermanentDelete).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "确认开启" }));
+    await user.click(screen.getByRole("button", { name: "开启" }));
     expect(onToggleProviderPermanentDelete).toHaveBeenCalledWith("managed-provider", true);
 
     await user.click(screen.getByRole("button", { name: /Managed OpenAI 手动清空账号归档/ }));
-    expect(screen.getByRole("alertdialog", { name: "确认清空账号归档" })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: "清空账号归档" })).toBeInTheDocument();
     expect(onPurgeProviderArchive).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "彻底删除归档" }));
+    await user.click(screen.getByRole("button", { name: "清空" }));
     expect(onPurgeProviderArchive).toHaveBeenCalledWith("managed-provider");
   });
 
@@ -212,7 +210,7 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     expect(screen.queryByRole("button", { name: /^编辑$/ })).not.toBeInTheDocument();
     const remove = screen.getByRole("button", { name: "删除服务商 Managed OpenAI" });
     await user.click(remove);
-    expect(screen.getByRole("alertdialog", { name: "确认删除凭据池" })).toBeInTheDocument();
+    expect(screen.getByRole("alertdialog", { name: "删除服务商" })).toBeInTheDocument();
     expect(onRemoveProvider).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(onRemoveProvider).not.toHaveBeenCalled();
@@ -220,7 +218,7 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     await user.keyboard("{Escape}");
     expect(onRemoveProvider).not.toHaveBeenCalled();
     await user.click(remove);
-    await user.click(screen.getByRole("button", { name: "确认删除凭据池" }));
+    await user.click(within(screen.getByRole("alertdialog", { name: "删除服务商" })).getByRole("button", { name: "删除" }));
     expect(onRemoveProvider).toHaveBeenCalledExactlyOnceWith("managed-provider");
     expect(onRemove).not.toHaveBeenCalled();
   });

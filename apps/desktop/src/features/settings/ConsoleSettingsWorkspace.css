@@ -1,4 +1,5 @@
-.nt-settings-workspace { flex: 0 0 auto; align-self: flex-start; min-width: 0; width: 100%; container: settings / inline-size; }
+.nt-settings-workspace { flex: 0 0 auto; align-self: center; justify-self: center; margin-inline: auto; min-width: 0; width: min(100%, 860px); container: settings / inline-size; }
+.nt-embedded-settings.nt-settings-workspace { width: 100%; max-width: none; margin: 0; padding: 0; align-self: stretch; justify-self: stretch; }
 .nt-settings-navigation-root { display: contents; }
 .nt-settings-workspace__content { flex: 0 0 auto; min-width: 0; padding: 0; }
 /* Security starts with its own compact toolbar; do not stack another top inset. */

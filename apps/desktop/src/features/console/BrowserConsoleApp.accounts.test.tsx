@@ -256,15 +256,18 @@ describe("BrowserConsoleApp", () => {
     await openWorkspace(user, /凭据池/i);
     await user.click(screen.getByRole("button", { name: /添加账号 · Managed OpenAI/ }));
 
-    const dialog = screen.getByRole("dialog", { name: /新增账号/i });
+    const dialog = screen.getByRole("dialog", { name: /添加账号/i });
     expect(within(dialog).queryByRole("checkbox", { name: /账号启用状态/i })).not.toBeInTheDocument();
     await user.selectOptions(within(dialog).getByLabelText(/^Provider$/i), "managed-provider");
-    await user.type(within(dialog).getByLabelText(/账号 ID/i), "acc-prod-1");
+    const accountIdInput = within(dialog).getByLabelText(/账号 ID/i);
+    expect(accountIdInput).toHaveValue("managed-provider-1");
+    await user.clear(accountIdInput);
+    await user.type(accountIdInput, "acc-prod-1");
     await user.type(within(dialog).getByLabelText("手动模型列表"), "gpt-5.4\ngpt-5.4-mini");
     await user.type(within(dialog).getByLabelText(/^API Key$/i), "sk-new-account");
     await user.click(within(dialog).getByRole("button", { name: /保存/i }));
 
-    expect(screen.queryByRole("dialog", { name: /新增账号/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: /添加账号/i })).not.toBeInTheDocument();
 
     await waitFor(() => expect(consoleApi.commitRouteConfig).toHaveBeenCalled(), { timeout: 3000 });
     await waitFor(() =>

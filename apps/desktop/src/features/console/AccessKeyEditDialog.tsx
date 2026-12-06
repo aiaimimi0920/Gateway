@@ -32,7 +32,7 @@ export function AccessKeyEditDialog({
   return (
     <Dialog
       title={t("编辑 API Key", "Edit API Key")}
-      className="nt-key-dialog nt-key-dialog--structured"
+      className="nt-key-dialog nt-key-dialog--structured u-modal--440"
       closeLabel={t("关闭", "Close")}
       busy={busy}
       initialFocusRef={nameInput}

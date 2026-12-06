@@ -220,8 +220,108 @@ describe("operations workspace boundaries", () => {
     expect(rows[0].id).toBe("resolved-case");
   });
 
+  it("opens Runtime load & dependencies and Server request filters dialogs from V2 toolbar buttons", () => {
+    const onApplyRequestFilters = vi.fn();
+    const onRequestFiltersChange = vi.fn();
+    const props = fixture({
+      onApplyRequestFilters,
+      onRequestFiltersChange,
+      readiness: {
+        data: {
+          ok: false,
+          draining: true,
+          drainStartedAt: "2026-10-09T00:00:00Z",
+          drainReason: "deploy",
+          activeRequests: 2,
+          providerStats: {},
+          checks: {
+            database: true,
+            databaseConfigured: true,
+            redis: false,
+            objectStorage: true,
+            apiKeySecret: true,
+            publicBaseUrl: true,
+            draining: true,
+          },
+          dependencies: {
+            sqlite: { configured: true, required: true, ready: true, timedOut: false, driver: "sqlite" },
+            postgresql: { configured: false, required: false, ready: false, timedOut: false, driver: null },
+            redis: { configured: true, required: true, ready: false, timedOut: false, driver: "redis" },
+            objectStorage: { configured: true, required: false, ready: true, timedOut: false, driver: "local" },
+          },
+        },
+        loading: false,
+        error: null,
+      },
+      pressure: {
+        data: {
+          totalRunningRequests: 3,
+          totalProjectConcurrency: 2,
+          totalProviderConcurrency: 3,
+          providers: [],
+          projects: [],
+        },
+        loading: false,
+        error: null,
+      },
+    });
+    render(<OperationsWorkspace {...props} />);
 
+    const loadBtn = screen.getByRole("button", { name: "Runtime load & dependencies" });
+    expect(loadBtn).toHaveAttribute("data-alert", "true");
+    expect(loadBtn).toHaveTextContent("Load 2");
+    fireEvent.click(loadBtn);
+    expect(screen.getByRole("dialog", { name: "Runtime load & dependencies" })).toBeVisible();
+    expect(screen.getByText("Service status")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
+    const filterBtn = screen.getByRole("button", { name: "Server request filters" });
+    expect(filterBtn).not.toHaveAttribute("data-active");
+    fireEvent.click(filterBtn);
+    const filterDialog = screen.getByRole("dialog", { name: "Server request filters" });
+    expect(filterDialog).toBeVisible();
+    expect(within(filterDialog).getByRole("combobox", { name: "Status" })).toBeVisible();
+    fireEvent.click(within(filterDialog).getByRole("button", { name: "Query" }));
+    expect(onApplyRequestFilters).toHaveBeenCalledOnce();
+  });
 
+  it("uses neutral data-dot='ok' when healthy and resets server filters only when active", () => {
+    const onApplyRequestFilters = vi.fn();
+    const onRequestFiltersChange = vi.fn();
+    const { rerender } = render(
+      <OperationsWorkspace
+        {...fixture({
+          onApplyRequestFilters,
+          onRequestFiltersChange,
+        })}
+      />,
+    );
+    const loadBtn = screen.getByRole("button", { name: "Runtime load & dependencies" });
+    const incBtn = screen.getByRole("button", { name: "Incident records" });
+    expect(loadBtn).toHaveAttribute("data-dot", "ok");
+    expect(loadBtn).not.toHaveAttribute("data-active");
+    expect(incBtn).toHaveAttribute("data-dot", "ok");
+    expect(incBtn).not.toHaveAttribute("data-active");
+    expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
 
+    rerender(
+      <OperationsWorkspace
+        {...fixture({
+          onApplyRequestFilters,
+          onRequestFiltersChange,
+          requestFilters: {
+            ...OPERATIONS_DEFAULT_REQUEST_FILTERS,
+            status: "failed",
+          },
+        })}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Server request filters" })).toHaveAttribute(
+      "data-active",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(onRequestFiltersChange).toHaveBeenCalledWith(OPERATIONS_DEFAULT_REQUEST_FILTERS);
+    expect(onApplyRequestFilters).toHaveBeenCalledOnce();
+  });
 });

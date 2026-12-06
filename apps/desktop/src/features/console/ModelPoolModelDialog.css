@@ -1,0 +1,371 @@
+/* V2 460px Add / Edit Model dialog aligned 1:1 with model_pool_ui_alignment.html (lines 660-758). */
+.neuro-root .n-dialog.nt-model-dialog.u-modal--460 {
+  width: min(460px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+  min-height: 0;
+}
+
+.nt-model-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.nt-mp-dlg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.nt-mp-dlg-label {
+  color: var(--n-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.nt-mp-dlg-input,
+.nt-mp-dlg-select {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background-color: var(--n-control);
+  color: var(--n-text);
+  font-family: var(--nt-font-mono);
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+  transition: border-color 120ms ease;
+}
+
+.nt-mp-dlg-select {
+  padding-right: 26px;
+  cursor: pointer;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+}
+
+.nt-mp-dlg-input::placeholder {
+  color: var(--u-placeholder);
+}
+
+.nt-mp-dlg-input:focus,
+.nt-mp-dlg-select:focus {
+  border-color: var(--n-signal-line);
+}
+
+.nt-mp-dlg-input:disabled,
+.nt-mp-dlg-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.nt-mp-dlg-channels {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.nt-mp-dlg-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.nt-mp-dlg-section-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nt-mp-dlg-count {
+  color: var(--n-muted);
+  font: 500 11.5px/1 var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-mp-dlg-clear-all {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.nt-mp-dlg-clear-all:hover:not(:disabled) {
+  color: var(--n-text);
+  text-decoration: underline;
+}
+
+.nt-mp-dlg-clear-all:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 1. Collapsible Searchable Add-Provider Bar */
+.nt-mp-dlg-combobox {
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  overflow: hidden;
+  transition: border-color 120ms ease;
+}
+
+.nt-mp-dlg-combobox[data-open="true"] {
+  border-color: var(--n-signal-line);
+}
+
+.nt-mp-dlg-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 8px 0 10px;
+}
+
+.nt-mp-dlg-search-bar > svg {
+  flex-shrink: 0;
+  color: var(--n-muted);
+}
+
+.nt-mp-dlg-search-bar > input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: var(--n-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.nt-mp-dlg-search-bar > input::placeholder {
+  color: var(--u-placeholder);
+}
+
+.nt-mp-dlg-search-bar > input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.nt-mp-dlg-toggle-btn {
+  flex-shrink: 0;
+  height: 21px;
+  padding: 0 6px;
+  border: 1px solid var(--n-line);
+  border-radius: 5px;
+  background: var(--u-sub);
+  color: var(--n-muted);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nt-mp-dlg-toggle-btn:hover:not(:disabled) {
+  color: var(--n-text);
+}
+
+.nt-mp-dlg-candidates {
+  max-height: 152px;
+  overflow-y: auto;
+  border-top: 1px solid var(--n-line);
+  background: var(--u-track);
+  scrollbar-width: thin;
+}
+
+.nt-mp-dlg-candidate-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-bottom: 1px solid var(--u-subtle);
+  background: transparent;
+  color: var(--n-text);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+}
+
+.nt-mp-dlg-candidate-btn:last-child {
+  border-bottom: 0;
+}
+
+.nt-mp-dlg-candidate-btn:hover:not(:disabled) {
+  background: var(--n-hover);
+}
+
+.nt-mp-dlg-candidate-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.nt-mp-dlg-candidate-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.nt-mp-dlg-candidate-plus {
+  flex-shrink: 0;
+  color: var(--u-ok);
+  font-family: var(--nt-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.nt-mp-dlg-candidate-label {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nt-mp-dlg-candidate-meta {
+  flex-shrink: 0;
+  color: var(--n-muted);
+  font: 500 11px/1 var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+  max-width: 175px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 2. Active Ordered Chain */
+.nt-model-dialog__chain-box {
+  max-height: 172px;
+  overflow-y: auto;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  scrollbar-width: thin;
+}
+
+.nt-model-dialog__chain {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nt-model-dialog__chain-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 34px;
+  padding: 0 9px;
+  border-bottom: 1px solid var(--u-subtle);
+  background: var(--n-panel);
+  user-select: none;
+}
+
+.nt-model-dialog__chain-row:last-child {
+  border-bottom: 0;
+}
+
+.nt-model-dialog__chain-row.is-dragging {
+  opacity: 0.55;
+  cursor: grabbing;
+}
+
+.nt-model-dialog__chain-row.is-drag-over,
+.nt-model-dialog__chain-row.is-drag-over-before {
+  box-shadow: inset 0 2px 0 var(--n-signal);
+}
+
+.nt-model-dialog__chain-row.is-drag-over-after {
+  box-shadow: inset 0 -2px 0 var(--n-signal);
+}
+
+.nt-model-dialog__chain-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.nt-model-dialog__chain-order {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--u-soft);
+  color: var(--u-ok);
+  font: 600 11px/1 var(--nt-font-mono);
+  flex-shrink: 0;
+}
+
+.nt-model-dialog__chain-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.nt-model-dialog__chain-acc {
+  flex-shrink: 0;
+  color: var(--n-muted);
+  font: 500 11px/1 var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-model-dialog__chain-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.nt-mp-dlg-step-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--n-line);
+  border-radius: 5px;
+  background: var(--n-control);
+  color: var(--n-muted);
+  cursor: pointer;
+  transition: color 100ms ease, border-color 100ms ease;
+}
+
+.nt-mp-dlg-step-btn:hover:not(:disabled) {
+  color: var(--n-text);
+  border-color: var(--n-muted);
+}
+
+.nt-mp-dlg-step-btn:disabled {
+  opacity: 0.32;
+  cursor: not-allowed;
+}
+
+.nt-mp-dlg-empty {
+  margin: 0;
+  padding: 14px 10px;
+  text-align: center;
+  color: var(--n-muted);
+  font-size: 11.5px;
+}
+
+.nt-model-dialog .u-btn-56 {
+  min-width: 56px;
+}

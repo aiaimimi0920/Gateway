@@ -93,7 +93,7 @@ describe("API Key editing and copying", () => {
     await user.click(
       within(dialog).getByRole("radio", { name: "Token 总量" }),
     );
-    const create = within(dialog).getByRole("button", { name: "创建 API Key" });
+    const create = within(dialog).getByRole("button", { name: "创建" });
     expect(create).toBeDisabled();
     await user.type(
       within(dialog).getByRole("spinbutton", { name: "总 Token 额度" }),

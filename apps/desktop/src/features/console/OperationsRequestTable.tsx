@@ -10,6 +10,7 @@ import {
   formatSpeedTps,
   formatText,
   formatTimestampFull,
+  isRequestModelMismatch,
 } from "./OperationsPrimitives";
 import {
   OperationsPaginationBar,
@@ -21,6 +22,7 @@ import {
 } from "./OperationsHoverDetail";
 import {
   RequestCacheCell,
+  RequestMetricHoverCell,
   RequestModelCell,
   RequestTimeCell,
 } from "./OperationsModelTimeCells";
@@ -175,22 +177,32 @@ export function OperationsRequestTable({
                         />
                       </td>
                       <td className="nt-request-cell-num">
-                        {formatCount(row.promptTokens)}
+                        <RequestMetricHoverCell row={row} t={t}>
+                          {formatCount(row.promptTokens)}
+                        </RequestMetricHoverCell>
                       </td>
                       <td className="nt-request-cell-num">
-                        {formatCount(row.completionTokens)}
+                        <RequestMetricHoverCell row={row} t={t}>
+                          {formatCount(row.completionTokens)}
+                        </RequestMetricHoverCell>
                       </td>
                       <td className="nt-request-cell-num">
                         <RequestCacheCell row={row} t={t} />
                       </td>
                       <td className="nt-request-cell-num">
-                        {formatSpeedTps(row.completionTokens, row.durationMs)}
+                        <RequestMetricHoverCell row={row} t={t}>
+                          {formatSpeedTps(row.completionTokens, row.durationMs)}
+                        </RequestMetricHoverCell>
                       </td>
                       <td className="nt-request-cell-num">
-                        {formatCostMicros(row.costMicros)}
+                        <RequestMetricHoverCell row={row} t={t}>
+                          {formatCostMicros(row.costMicros)}
+                        </RequestMetricHoverCell>
                       </td>
                       <td className="nt-request-cell-num">
-                        {formatMs(row.durationMs)}
+                        <RequestMetricHoverCell row={row} t={t}>
+                          {formatMs(row.durationMs)}
+                        </RequestMetricHoverCell>
                       </td>
                       <td className="nt-request-cell-status">
                         <RequestStatusCell
@@ -207,86 +219,157 @@ export function OperationsRequestTable({
                         <td colSpan={columns.length}>
                           <section
                             id={detailId}
+                            className="nt-request-detail-panel"
                             aria-label={t("请求详情", "Request details")}
                           >
                             <dl className="nt-request-inline-fields">
-                              {[
-                                [t("状态", "Status"), status(row)],
+                              {(
                                 [
-                                  t("请求时间", "Request time"),
-                                  formatTimestampFull(row.createdAt),
-                                ],
-                                ...(row.errorSummary
-                                  ? [
-                                      [
-                                        origin.noSend
-                                          ? t("网关错误", "Gateway error")
-                                          : t("上游返回", "Upstream response"),
-                                        row.errorSummary,
-                                      ],
-                                    ]
-                                  : []),
-                                ...(origin.code
-                                  ? [[t("错误码", "Error code"), origin.code]]
-                                  : []),
-                                [t("耗时", "Duration"), formatMs(row.durationMs)],
-                                [t("接口类型", "Endpoint type"), row.endpointKind],
-                                [
-                                  t("请求模型", "Requested model"),
-                                  requestedModelText,
-                                ],
-                                [
-                                  t("实际模型", "Resolved model"),
-                                  resolvedModelText,
-                                ],
-                                ...(typeof row.costMicros === "number"
-                                  ? [
-                                      [
-                                        t("费用", "Cost"),
-                                        formatCostMicros(row.costMicros),
-                                      ],
-                                    ]
-                                  : []),
-                                ...(row.upstreamStatus != null
-                                  ? [
-                                      [
-                                        t("上游状态码", "Upstream status"),
-                                        String(row.upstreamStatus),
-                                      ],
-                                    ]
-                                  : []),
-                                ...(origin.attempts.length
-                                  ? [
-                                      [
-                                        t("尝试过的供应商", "Attempted providers"),
-                                        origin.attempts.join(" → "),
-                                      ],
-                                    ]
-                                  : []),
-                                ...(row.sessionId
-                                  ? [[t("会话 ID", "Session ID"), row.sessionId]]
-                                  : []),
-                              ].map(([label, value]) => (
-                                <div key={label}>
-                                  <dt>{label}</dt>
-                                  <dd>{value}</dd>
+                                  {
+                                    label: t("请求时间", "Request time"),
+                                    value: formatTimestampFull(row.createdAt),
+                                    mono: true,
+                                  },
+                                  {
+                                    label: t("接口类型", "Endpoint type"),
+                                    value: row.endpointKind,
+                                    mono: true,
+                                  },
+                                  {
+                                    label: t("状态", "Status"),
+                                    value: status(row),
+                                  },
+                                  ...(row.upstreamStatus != null
+                                    ? [
+                                        {
+                                          label: t("上游状态码", "Upstream status"),
+                                          value: String(row.upstreamStatus),
+                                          mono: true,
+                                        },
+                                      ]
+                                    : []),
+                                  {
+                                    label: t("耗时", "Duration"),
+                                    value: formatMs(row.durationMs),
+                                    mono: true,
+                                  },
+                                  ...(typeof row.costMicros === "number"
+                                    ? [
+                                        {
+                                          label: t("费用", "Cost"),
+                                          value: formatCostMicros(row.costMicros),
+                                          mono: true,
+                                        },
+                                      ]
+                                    : []),
+                                  {
+                                    label: t("请求模型", "Requested model"),
+                                    value: requestedModelText,
+                                    mono: true,
+                                  },
+                                  {
+                                    label: t("实际模型", "Resolved model"),
+                                    value: resolvedModelText,
+                                    mono: true,
+                                    danger: isRequestModelMismatch(row),
+                                  },
+                                  ...(origin.account
+                                    ? [
+                                        {
+                                          label: t("命中账号", "Account"),
+                                          value: origin.account,
+                                          mono: true,
+                                        },
+                                      ]
+                                    : []),
+                                  ...(origin.code
+                                    ? [
+                                        {
+                                          label: t("错误码", "Error code"),
+                                          value: origin.code,
+                                          mono: true,
+                                          danger: true,
+                                        },
+                                      ]
+                                    : []),
+                                  ...(origin.attempts.length
+                                    ? [
+                                        {
+                                          label: t(
+                                            "尝试过的供应商",
+                                            "Attempted providers",
+                                          ),
+                                          value: origin.attempts.join(" → "),
+                                          mono: true,
+                                          span2: true,
+                                        },
+                                      ]
+                                    : []),
+                                  ...(row.sessionId
+                                    ? [
+                                        {
+                                          label: t("会话 ID", "Session ID"),
+                                          value: row.sessionId,
+                                          mono: true,
+                                        },
+                                      ]
+                                    : []),
+                                ] as Array<{
+                                  label: string;
+                                  value: string;
+                                  mono?: boolean;
+                                  danger?: boolean;
+                                  span2?: boolean;
+                                }>
+                              ).map((field) => (
+                                <div
+                                  key={field.label}
+                                  data-span={field.span2 ? "2" : undefined}
+                                >
+                                  <dt>{field.label}</dt>
+                                  <dd
+                                    data-mono={field.mono ? "true" : undefined}
+                                    data-danger={field.danger ? "true" : undefined}
+                                  >
+                                    {field.value}
+                                  </dd>
                                 </div>
                               ))}
                             </dl>
+                            {row.errorSummary && (
+                              <div className="nt-request-inline-error">
+                                <span className="nt-request-inline-error__kind">
+                                  {origin.noSend
+                                    ? t("网关错误", "Gateway error")
+                                    : t("上游返回", "Upstream response")}
+                                </span>
+                                <span className="nt-request-inline-error__msg">
+                                  {row.errorSummary}
+                                </span>
+                                {origin.terminationReason && (
+                                  <code className="nt-request-inline-error__term">
+                                    {origin.terminationReason}
+                                  </code>
+                                )}
+                              </div>
+                            )}
                             {!!origin.rejected.length && (
-                              <div>
+                              <div className="nt-request-inline-skipped">
                                 <span className="n-muted">
                                   {t(
                                     "发送前跳过的账号",
                                     "Accounts skipped before sending",
-                                  )}
+                                  )}{" "}
+                                  ({origin.rejected.length})
                                 </span>
                                 <ul>
                                   {origin.rejected.map((candidate, index) => (
                                     <li key={index}>
                                       {candidate.provider} ·{" "}
-                                      {candidate.account ?? missing} ·{" "}
-                                      {rejectionReason(candidate.reason, t)}
+                                      <code>{candidate.account ?? missing}</code> ·{" "}
+                                      <span>
+                                        {rejectionReason(candidate.reason, t)}
+                                      </span>
                                     </li>
                                   ))}
                                 </ul>
@@ -296,14 +379,16 @@ export function OperationsRequestTable({
                               <span className="n-muted">
                                 {t("请求 ID", "Request ID")}
                               </span>
-                              <code>{row.id}</code>
-                              <CopyButton
-                                compact
-                                label={t("复制请求 ID", "Copy request ID")}
-                                onCopy={() =>
-                                  navigator.clipboard.writeText(row.id)
-                                }
-                              />
+                              <div className="nt-request-copy-pill">
+                                <code>{row.id}</code>
+                                <CopyButton
+                                  compact
+                                  label={t("复制请求 ID", "Copy request ID")}
+                                  onCopy={() =>
+                                    navigator.clipboard.writeText(row.id)
+                                  }
+                                />
+                              </div>
                             </div>
                             <OperationsLumaTask row={row} />
                           </section>

@@ -1,15 +1,13 @@
-import { Button, Dialog, Field, Notice, Select } from "@neuro/ui";
+import { Button, Dialog, Notice } from "@neuro/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { CredentialAccountFields } from "./CredentialAccountFields";
 import type { CredentialDialogProps } from "./credentialDialogTypes";
-import { CredentialProtocolList } from "./CredentialProtocolList";
 import { ModelTrafficSheet } from "./ModelTrafficSheet";
-import { ProviderBrandIcon } from "./ProviderBrandIcon";
-import { providerCardVisual } from "./providerCardVisual";
 import { useCredentialDialog } from "./useCredentialDialog";
 import "./CredentialPoolDialogs.css";
 import "./CredentialDialog.css";
+import "./CredentialAuthPanels.css";
 
 export type {
   CredentialApiKeyOperation,
@@ -31,12 +29,8 @@ export function CredentialDialog(props: CredentialDialogProps) {
     hasSecretAccess,
     onOpenChange,
     onRequestSecretAccess,
-    supportsBasispoints,
-    discoveryProvider,
-    onDiscover,
     initialPanel = "config",
     accountTraffic,
-    providerOptions,
   } = props;
   const {
     value,
@@ -45,24 +39,17 @@ export function CredentialDialog(props: CredentialDialogProps) {
     setAuthenticationMode,
     authenticationActive,
     setValidationError,
-    oauth,
-    manual,
     authentication,
-    reauthentication,
-    reauthorizing,
-    setReauthorizing,
     localEdits,
     busy,
     secretMutationRequested,
     productSession,
     bedrock,
-    qwen,
     discovery,
     catalog,
     official,
     customCatalog,
     submit,
-    refreshProtocols,
     validationError,
   } = model;
 
@@ -73,59 +60,51 @@ export function CredentialDialog(props: CredentialDialogProps) {
     }
   }, [open, mode, initialPanel, props.initialValue, Boolean(accountTraffic)]);
 
+  const switchAuthMode = (nextMode: string) => {
+    if (authenticationActive || locked || nextMode === authenticationMode) return;
+    setAuthenticationMode(nextMode);
+    setValidationError(null);
+    setValue((current) => ({
+      ...current,
+      apiKeyValue: "",
+      chatgptAccountId: "",
+      apiKeyOperation: "replace",
+    }));
+  };
+
   const error =
     validationError ?? discovery.error ?? catalog.error ?? official.error ?? customCatalog.error;
   const showDualTabs = mode === "edit" && Boolean(accountTraffic);
   const viewingTraffic = showDualTabs && panel === "traffic";
 
-  const selectedProvider = providerOptions.find((item) => item.id === value.providerId);
-  const brandVisual = selectedProvider
-    ? providerCardVisual({
-        providerId: selectedProvider.id,
-        providerLabel: selectedProvider.label,
-        providerPreset: selectedProvider.preset ?? null,
-      })
-    : null;
-
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      className="nt-credential-dialog"
-      title={mode === "add" ? t("新增账号", "Add account") : t("编辑账号", "Edit account")}
+      className="nt-credential-dialog u-modal--420"
+      title={mode === "add" ? t("添加账号", "Add account") : t("编辑账号", "Edit account")}
       closeLabel={t("关闭", "Close")}
       initialFocusRef={initialFocus}
     >
-      {brandVisual ? (
-        <div className="nt-dlg-head-badge" style={{ marginBottom: showDualTabs ? 4 : 8 }}>
-          <ProviderBrandIcon
-            size="xs"
-            iconKey={brandVisual.iconKey}
-            fallback={brandVisual.iconLabel}
-          />
-          <span className="nt-cp-pill">{selectedProvider?.label}</span>
-        </div>
-      ) : null}
-
       {showDualTabs ? (
-        <div className="nt-dlg-tabs" role="tablist">
+        <div className="u-modal-head-right u-segments" role="tablist">
           <button
             type="button"
             role="tab"
-            className="nt-dlg-tab"
-            aria-selected={panel === "traffic"}
-            onClick={() => setPanel("traffic")}
+            aria-selected={panel === "config"}
+            aria-label={t("账号配置", "Account settings")}
+            onClick={() => setPanel("config")}
           >
-            {t("模型调用", "Model traffic")}
+            {t("配置", "Config")}
           </button>
           <button
             type="button"
             role="tab"
-            className="nt-dlg-tab"
-            aria-selected={panel === "config"}
-            onClick={() => setPanel("config")}
+            aria-selected={panel === "traffic"}
+            aria-label={t("模型调用", "Model traffic")}
+            onClick={() => setPanel("traffic")}
           >
-            {t("账号配置", "Account settings")}
+            {t("调用", "Traffic")}
           </button>
         </div>
       ) : null}
@@ -145,77 +124,16 @@ export function CredentialDialog(props: CredentialDialogProps) {
             // OAuth is supplied by the application; keep its first available action as the initial target.
             initialFocus.current =
               node?.querySelector<HTMLElement>(
-                "button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href]",
-              ) ?? null;
+                '[data-auth-slot] button:not(:disabled):not([tabindex="-1"]),[data-auth-slot] input:not(:disabled):not([tabindex="-1"]),[data-auth-slot] a[href]',
+              ) ??
+              node?.querySelector<HTMLElement>(
+                'button:not(:disabled):not([tabindex="-1"]),input:not(:disabled):not([tabindex="-1"]),select:not(:disabled):not([tabindex="-1"]),textarea:not(:disabled):not([tabindex="-1"]),a[href]',
+              ) ??
+              null;
           }}
         >
-          {oauth && (supportsBasispoints?.(value.providerId) || manual) && (
-            <div className="nt-dlg-sheet">
-              <div className="nt-catalog-sheet-row">
-                <Field label={t("录入方式", "Import method")}>
-                  <Select
-                    compact
-                    value={authenticationMode}
-                    disabled={locked || authenticationActive}
-                    onChange={(event) => {
-                      if (authenticationActive) return;
-                      setAuthenticationMode(event.target.value);
-                      setValidationError(null);
-                      setValue((current) => ({
-                        ...current,
-                        apiKeyValue: "",
-                        chatgptAccountId: "",
-                        apiKeyOperation: "replace",
-                      }));
-                    }}
-                  >
-                    <option value="oauth">
-                      {manual?.oauthLabel ?? t("ChatGPT 登录", "ChatGPT sign-in")}
-                    </option>
-                    <option value="token">
-                      {manual?.manualLabel ?? t("现有 Access Token", "Existing access token")}
-                    </option>
-                  </Select>
-                </Field>
-              </div>
-            </div>
-          )}
-
-          {authentication}
-
-          {reauthentication && (
-            <div className="nt-dlg-sheet">
-              <div className="nt-dlg-row">
-                <span className="nt-dlg-label">{t("授权状态", "Auth status")}</span>
-                <div className="nt-dlg-ctrl">
-                  <Button
-                    compact
-                    disabled={locked || busy || authenticationActive || (!reauthorizing && localEdits)}
-                    onClick={() => {
-                      if (!authenticationActive) setReauthorizing((current) => !current);
-                    }}
-                  >
-                    {reauthorizing
-                      ? t("返回账号编辑", "Back to account editing")
-                      : t("重新授权此账号", "Reauthorize this account")}
-                  </Button>
-                </div>
-              </div>
-              {!reauthorizing && localEdits && (
-                <div style={{ padding: "8px 12px" }}>
-                  <Notice tone="warning">
-                    {t(
-                      "请先保存或放弃当前表单修改，再重新授权。",
-                      "Save or discard local form changes before reauthorization.",
-                    )}
-                  </Notice>
-                </div>
-              )}
-            </div>
-          )}
-
-          <form id={formId} className="nt-stack" onSubmit={submit}>
-            <CredentialAccountFields {...props} model={model} />
+          <form id={formId} className="nt-stack" style={{ gap: 8 }} onSubmit={submit}>
+            <CredentialAccountFields {...props} model={model} switchAuthMode={switchAuthMode} />
 
             {!authentication &&
               (secretMutationRequested || productSession || bedrock) &&
@@ -227,47 +145,6 @@ export function CredentialDialog(props: CredentialDialogProps) {
                   </Button>
                 </Notice>
               )}
-
-            {!authentication && !bedrock && !qwen && discoveryProvider?.(value.providerId) && onDiscover && (
-              <div className="nt-dlg-sheet nt-credential-protocols">
-                <div className="nt-dlg-row">
-                  <span className="nt-dlg-label">{t("可用协议", "Protocols")}</span>
-                  <div className="nt-dlg-ctrl">
-                    <div
-                      className="nt-credential-protocol-status"
-                      tabIndex={
-                        value.discoveryStatus === "pending" ||
-                        value.discoveryStatus === "unconfirmed"
-                          ? 0
-                          : undefined
-                      }
-                      aria-label={t("协议识别状态", "Protocol discovery status")}
-                    >
-                      {value.discoveryStatus === "pending" && (
-                        <span className="n-muted">{t("后台识别中", "Discovering…")}</span>
-                      )}
-                      {value.discoveryStatus === "unconfirmed" && (
-                        <span style={{ color: "var(--n-warning)" }}>
-                          {t("尚未确认可用协议，可重新刷新", "Protocols unconfirmed")}
-                        </span>
-                      )}
-                    </div>
-                    <Button
-                      compact
-                      variant="quiet"
-                      disabled={locked || busy}
-                      loading={discovery.busy}
-                      onClick={refreshProtocols}
-                    >
-                      {t("刷新协议", "Refresh protocols")}
-                    </Button>
-                  </div>
-                </div>
-                <div style={{ padding: "8px 12px" }}>
-                  <CredentialProtocolList discovery={value.discovery} />
-                </div>
-              </div>
-            )}
 
             {error && <Notice tone="danger">{error}</Notice>}
           </form>
@@ -298,11 +175,15 @@ export function CredentialDialog(props: CredentialDialogProps) {
       )}
 
       {!viewingTraffic ? (
-        <div className="n-dialog-actions">
-          <Button onClick={() => onOpenChange(false)}>{t("取消", "Cancel")}</Button>
+        <div className="n-dialog-actions u-modal-footer">
+          <Button compact className="u-btn-52" onClick={() => onOpenChange(false)}>
+            {t("取消", "Cancel")}
+          </Button>
           {!authentication && (
             <Button
+              compact
               variant="primary"
+              className="u-btn-52"
               type="submit"
               form={formId}
               disabled={locked || busy}

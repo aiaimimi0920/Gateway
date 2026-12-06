@@ -16,6 +16,7 @@ import { normalizeLumaInferenceCredential } from "./lumaInferenceCredential";
 import { normalizeSapCredential } from "./sapAiCore";
 import { normalizeCloudflareCredential } from "./cloudflareWorkersAi";
 import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
+import { nextAutoCredentialId } from "./credentialAutoId";
 
 function emptyValue(providerId = ""): CredentialDialogValue {
   return {
@@ -116,12 +117,27 @@ export function useCredentialDialog({
     // Background option/callback refreshes are not a new editing session or permission revocation.
     if (initialized.current?.mode === mode && initialized.current.initialValue === initialValue) return;
     initialized.current = { mode, initialValue };
-    setValue(withModelEditors(
-      initialValue ??
-      emptyValue(providerOptions.length === 1 ? (providerOptions[0]?.id ?? "") : ""),
-    ));
+    const defaultProviderId =
+      initialValue?.providerId ?? (providerOptions.length === 1 ? (providerOptions[0]?.id ?? "") : "");
+    const baseInitial = initialValue ?? emptyValue(defaultProviderId);
+    const resolvedCredentialId =
+      mode === "add" && !baseInitial.credentialId.trim() && defaultProviderId.trim()
+        ? nextAutoCredentialId(defaultProviderId, existingCredentialIds)
+        : baseInitial.credentialId;
+    setValue(withModelEditors({ ...baseInitial, credentialId: resolvedCredentialId }));
     setValidationError(null);
-  }, [initialValue, open, mode, providerOptions]);
+  }, [existingCredentialIds, initialValue, open, mode, providerOptions]);
+
+  const ensureAutoCredentialId = () => {
+    if (mode !== "add") return;
+    setValue((current) => {
+      if (current.credentialId.trim() || !current.providerId.trim()) return current;
+      return {
+        ...current,
+        credentialId: nextAutoCredentialId(current.providerId, existingCredentialIds),
+      };
+    });
+  };
 
   useEffect(() => {
     if (!hasSecretAccess) setValue((current) => {
@@ -176,7 +192,14 @@ export function useCredentialDialog({
       return;
     }
     const providerId = value.providerId.trim();
-    const credentialId = value.credentialId.trim();
+    const fallbackAutoId =
+      mode === "add" && !value.credentialId.trim() && providerId
+        ? nextAutoCredentialId(providerId, existingCredentialIds)
+        : "";
+    const credentialId = value.credentialId.trim() || fallbackAutoId;
+    if (fallbackAutoId) {
+      setValue((current) => ({ ...current, credentialId: fallbackAutoId }));
+    }
     if (!providerId) {
       setValidationError(t("请选择 Provider。", "Select a provider."));
       return;
@@ -314,7 +337,8 @@ export function useCredentialDialog({
     value, setValue, validationError, setValidationError, authenticationMode, setAuthenticationMode,
     reauthorizing, setReauthorizing, authenticationActive, qwen, discovery, catalog, official, customCatalog, busy, webSession,
     productSession, bedrock, bedrockMaterial, express, vertex, lumaAgents, sap, managedWeb, oauth, reauthentication, localEdits, manualCodex,
-    manual, authentication, submit, secretMutationRequested, refreshProtocols, canFetch, fetchModels
+    manual, authentication, submit, secretMutationRequested, refreshProtocols, canFetch, fetchModels,
+    ensureAutoCredentialId,
   };
 }
 export type CredentialDialogState = ReturnType<typeof useCredentialDialog>;

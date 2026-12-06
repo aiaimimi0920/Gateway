@@ -1,12 +1,34 @@
-import { Button, Input } from "@neuro/ui";
-import { useState } from "react";
+import { Button } from "@neuro/ui";
+import { Search, X } from "lucide-react";
+import { memo, useState } from "react";
 import { ProviderBrandIcon } from "./ProviderBrandIcon";
-import { PROVIDER_ACCESS_KINDS, providerAccessKindLabel, type ProviderAccessKind } from "./providerAccessKind";
+import {
+  PROVIDER_ACCESS_KINDS,
+  providerAccessKind,
+  providerAccessKindLabel,
+  type ProviderAccessKind,
+} from "./providerAccessKind";
 import type { ProviderCatalogTemplate } from "./providerCatalog";
 import { providerCardVisual } from "./providerCardVisual";
 import { templateAdaptationComplete, templateAdaptationPaused } from "./providerTemplateAdaptation";
 
 export type CatalogCategoryFilter = "all" | ProviderAccessKind;
+
+export function catalogTemplateCategory(entry: ProviderCatalogTemplate): ProviderAccessKind {
+  if (entry.custom) return "custom";
+  if (
+    entry.id.endsWith("-oauth") ||
+    ["lumalabs-mcp", "lobsterai", "nous-portal"].includes(entry.id)
+  ) {
+    return "oauth";
+  }
+  return providerAccessKind({
+    providerPreset: entry.preset,
+    adapter: entry.adapter,
+    protocolProfile: entry.protocolProfile,
+  });
+}
+
 type Props = {
   t(zh: string, en: string): string;
   category: CatalogCategoryFilter;
@@ -16,7 +38,7 @@ type Props = {
   selectTemplate(template: ProviderCatalogTemplate): void;
 };
 
-export function ProviderCatalogDirectory({
+export const ProviderCatalogDirectory = memo(function ProviderCatalogDirectory({
   t,
   category,
   filteredTemplates,
@@ -27,27 +49,51 @@ export function ProviderCatalogDirectory({
   const [query, setQuery] = useState("");
   return (
     <aside className="nt-provider-catalog__directory" aria-label={t("服务商目录", "Provider directory")}>
-      <div className="nt-provider-catalog__categories" role="group" aria-label={t("模板分类", "Template group")}>
+      <div
+        className="nt-provider-catalog__categories u-segments"
+        role="group"
+        aria-label={t("模板分类", "Template group")}
+      >
         {(["all", ...PROVIDER_ACCESS_KINDS] as const).map((value) => (
-          <Button
-            compact
-            variant="quiet"
+          <button
+            type="button"
             key={value}
             aria-pressed={category === value}
             onClick={() => setCategory(value)}
           >
-            {value === "all" ? t("全部", "All") : providerAccessKindLabel(value, t)}
-          </Button>
+            {value === "all"
+              ? t("全部", "All")
+              : value === "oauth"
+                ? "OAuth"
+                : value === "api"
+                  ? "API"
+                  : providerAccessKindLabel(value, t)}
+          </button>
         ))}
       </div>
-      <Input
-        compact
-        type="search"
-        aria-label={t("搜索服务商模板", "Search provider templates")}
-        placeholder={t("搜索服务商…", "Search providers…")}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
+
+      <div className="nt-provider-catalog__search">
+        <Search size={12} aria-hidden="true" />
+        <input
+          type="search"
+          className="nt-provider-catalog__search-input"
+          aria-label={t("搜索服务商模板", "Search provider templates")}
+          placeholder={t("搜索服务商…", "Search providers…")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {query ? (
+          <button
+            type="button"
+            className="nt-provider-catalog__search-clear"
+            aria-label={t("清除搜索", "Clear search")}
+            onClick={() => setQuery("")}
+          >
+            <X size={11} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+
       <div className="nt-provider-catalog__list">
         {filteredTemplates
           .filter((template) =>
@@ -63,6 +109,13 @@ export function ProviderCatalogDirectory({
               : paused
                 ? t("未完成（已暂停）", "Incomplete (paused)")
                 : undefined;
+            const kind = catalogTemplateCategory(template);
+            const kindLabel =
+              kind === "oauth"
+                ? "OAuth"
+                : kind === "api"
+                  ? "API"
+                  : providerAccessKindLabel(kind, t);
             const visual = providerCardVisual({
               providerId: template.providerId,
               providerLabel: template.labelEn || template.providerId,
@@ -78,6 +131,7 @@ export function ProviderCatalogDirectory({
                 aria-pressed={template.id === selectedTemplateId}
                 data-adaptation={complete ? "complete" : "pending"}
                 data-development={paused ? "paused" : undefined}
+                data-kind-label={kindLabel}
                 title={status}
                 className="nt-provider-catalog__item"
                 onClick={() => selectTemplate(template)}
@@ -88,7 +142,9 @@ export function ProviderCatalogDirectory({
                   fallback={visual.iconLabel}
                   cssFallback
                 />
-                <span className="nt-ep-truncate">{template.providerId}</span>
+                <span className="nt-ep-truncate" title={template.providerId}>
+                  {template.providerId}
+                </span>
                 {status && <span className="nt-visually-hidden">{status}</span>}
               </Button>
             );
@@ -96,4 +152,4 @@ export function ProviderCatalogDirectory({
       </div>
     </aside>
   );
-}
+});

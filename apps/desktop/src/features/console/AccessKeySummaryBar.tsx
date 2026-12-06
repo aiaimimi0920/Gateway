@@ -1,12 +1,17 @@
 import { Button } from "@neuro/ui";
-import type { AccessKeyStatusCounts } from "./AccessKeyHeader";
+import { JoinedCopyCapsule } from "../settings/SettingsControls";
+import { AccessKeySortSelect } from "./AccessKeyTopbar";
+import type {
+  AccessKeySort,
+  AccessKeyStatusCounts,
+} from "./accessKeyPresentation";
 import type { TranslateFn } from "./accessKeysTypes";
 
 export function AccessKeySummaryBar({
+  apiBaseUrl,
+  sort,
+  onSort,
   counts,
-  filteredCount,
-  isFiltered,
-  hasUnselectedInFiltered,
   selectedCount,
   editableSelectedCount,
   activeSelectedCount,
@@ -15,7 +20,6 @@ export function AccessKeySummaryBar({
   locked,
   busy,
   onSelectAllInvalid,
-  onSelectAllFiltered,
   onClearSelection,
   onOpenBatchEdit,
   onBatchDisable,
@@ -23,10 +27,10 @@ export function AccessKeySummaryBar({
   onOpenBatchDelete,
   t,
 }: {
+  apiBaseUrl: string;
+  sort: AccessKeySort;
+  onSort: (value: AccessKeySort) => void;
   counts: AccessKeyStatusCounts;
-  filteredCount: number;
-  isFiltered: boolean;
-  hasUnselectedInFiltered: boolean;
   selectedCount: number;
   editableSelectedCount: number;
   activeSelectedCount: number;
@@ -35,7 +39,6 @@ export function AccessKeySummaryBar({
   locked: boolean;
   busy: boolean;
   onSelectAllInvalid: () => void;
-  onSelectAllFiltered: () => void;
   onClearSelection: () => void;
   onOpenBatchEdit: () => void;
   onBatchDisable: () => void;
@@ -48,40 +51,20 @@ export function AccessKeySummaryBar({
   if (selectedCount === 0) {
     return (
       <div className="nt-key-ledger-summary">
-        <strong>
-          {isFiltered
-            ? t(
-                `筛选密钥：${filteredCount} / 共 ${counts.all} 个`,
-                `Filtered: ${filteredCount} / ${counts.all} keys`,
-              )
-            : t(`总密钥数：${counts.all}`, `Total keys: ${counts.all}`)}
-        </strong>
-        {counts.all > 0 ? (
-          <>
-            <span className="n-muted">·</span>
-            <span className="nt-key-count-active">
-              {t(`${counts.active} 生效`, `${counts.active} active`)}
-            </span>
-            <span className="n-muted">
-              {t(
-                `· ${counts.inactive} 停用 · ${invalidTotal} 已失效`,
-                `· ${counts.inactive} disabled · ${invalidTotal} invalid`,
-              )}
-            </span>
-            {invalidTotal > 0 && !locked ? (
-              <Button
-                compact
-                type="button"
-                className="nt-key-quick-select-btn"
-                onClick={onSelectAllInvalid}
-              >
-                {t(
-                  `一键选中已失效 (${invalidTotal})`,
-                  `Select invalid (${invalidTotal})`,
-                )}
-              </Button>
-            ) : null}
-          </>
+        <JoinedCopyCapsule value={apiBaseUrl} />
+        <AccessKeySortSelect sort={sort} onSort={onSort} t={t} />
+        {invalidTotal > 0 && !locked ? (
+          <Button
+            compact
+            type="button"
+            className="nt-key-quick-select-btn"
+            onClick={onSelectAllInvalid}
+          >
+            {t(
+              `选中失效 · ${invalidTotal}`,
+              `Select invalid · ${invalidTotal}`,
+            )}
+          </Button>
         ) : null}
       </div>
     );
@@ -94,67 +77,53 @@ export function AccessKeySummaryBar({
       aria-label={t("批量密钥操作", "Batch key actions")}
     >
       <span className="nt-key-batch-pill">
-        {t(`已选 ${selectedCount} 项`, `${selectedCount} selected`)}
-      </span>
-      {hasUnselectedInFiltered ? (
-        <Button
-          compact
+        <span>{t(`已选 ${selectedCount} 项`, `${selectedCount} selected`)}</span>
+        <button
           type="button"
-          disabled={locked}
-          onClick={onSelectAllFiltered}
+          className="nt-key-batch-clear"
+          aria-label={t("取消选择", "Clear")}
+          disabled={busy}
+          onClick={onClearSelection}
         >
-          {t(`全选当前列表 (${filteredCount})`, `Select all (${filteredCount})`)}
-        </Button>
-      ) : null}
-      <Button
-        compact
-        variant="quiet"
-        type="button"
-        disabled={busy}
-        onClick={onClearSelection}
-      >
-        {t("取消选择", "Clear")}
-      </Button>
+          ✕
+        </button>
+      </span>
       <span className="nt-key-batch-sep" aria-hidden="true" />
       <Button
         compact
         type="button"
+        className="u-btn-52"
         disabled={locked || editableSelectedCount === 0 || !canBatchEdit}
         onClick={onOpenBatchEdit}
       >
-        {t(
-          `批量编辑 (${editableSelectedCount})`,
-          `Batch edit (${editableSelectedCount})`,
-        )}
+        {t("编辑", "Edit")}
       </Button>
-      {activeSelectedCount > 0 ? (
-        <Button
-          compact
-          type="button"
-          disabled={locked}
-          onClick={onBatchDisable}
-        >
-          {t("批量停用", "Disable selected")}
-        </Button>
-      ) : null}
-      {inactiveSelectedCount > 0 ? (
-        <Button
-          compact
-          type="button"
-          disabled={locked}
-          onClick={onBatchEnable}
-        >
-          {t("批量启用", "Enable selected")}
-        </Button>
-      ) : null}
       <Button
         compact
         type="button"
-        className="nt-key-batch-delete-btn"
+        className="u-btn-52"
+        disabled={locked || activeSelectedCount === 0}
+        onClick={onBatchDisable}
+      >
+        {t("停用", "Disable")}
+      </Button>
+      <Button
+        compact
+        type="button"
+        className="u-btn-52"
+        disabled={locked || inactiveSelectedCount === 0}
+        onClick={onBatchEnable}
+      >
+        {t("启用", "Enable")}
+      </Button>
+      <Button
+        compact
+        type="button"
+        className="u-btn-52 u-row-btn--danger nt-key-batch-delete-btn"
         disabled={locked}
         onClick={onOpenBatchDelete}
       >
-        {t(`批量删除 (${selectedCount})`, `Batch delete (${selectedCount})`)}
+        {t("删除", "Delete")}
       </Button>
     </div>
   );

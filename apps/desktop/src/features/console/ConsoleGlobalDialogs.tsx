@@ -104,7 +104,9 @@ type ConsoleGlobalDialogsProps = {
     | "submitProviderModelMapping"
     | "t"
     | "telemetryError"
-  >;
+  > & {
+    accountLedgerGroupOptions?: ReturnType<typeof useConsoleController>["accountLedgerGroupOptions"];
+  };
 };
 
 // Keep cross-workspace dialogs mounted independently of the route-config gate.
@@ -242,11 +244,13 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
         />
       ) : null}
       {credentialDialogState && isLumaMcpProvider(credentialProvider(credentialDialogState.initialValue?.providerId ?? "")) ? (
-        <Dialog open title={credentialDialogState.mode === "edit" ? t("Luma MCP · 重新授权", "Luma MCP · Reauthorize") : t("Luma MCP · 新增账号", "Luma MCP · Add account")}
+        <Dialog open className="nt-credential-dialog u-modal--420" title={credentialDialogState.mode === "edit" ? t("Luma MCP · 重新授权", "Luma MCP · Reauthorize") : t("Luma MCP · 新增账号", "Luma MCP · Add account")}
           onOpenChange={(open) => { if (!open) setCredentialDialogState(null); }} closeLabel={t("关闭", "Close")}>
-          {oauth.renderLuma(credentialDialogState.initialValue!.providerId, undefined,
-            credentialDialogState.mode === "edit" ? credentialDialogState.initialValue!.credentialId : undefined)}
-          <div className="n-dialog-actions"><Button onClick={() => setCredentialDialogState(null)}>{t("关闭", "Close")}</Button></div>
+          <div className="nt-credential-scroll nt-credential-editor">
+            {oauth.renderLuma(credentialDialogState.initialValue!.providerId, undefined,
+              credentialDialogState.mode === "edit" ? credentialDialogState.initialValue!.credentialId : undefined)}
+          </div>
+          <div className="n-dialog-actions u-modal-footer"><Button compact className="u-btn-52" onClick={() => setCredentialDialogState(null)}>{t("关闭", "Close")}</Button></div>
         </Dialog>
       ) : credentialDialogState ? (
         <CredentialDialog
@@ -282,6 +286,7 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
               t={t}
             />
           )}
+          routingGroupOptions={controller.accountLedgerGroupOptions}
           providerOptions={credentialProviderOptions}
           supportsBasispoints={(id) => isCodexProvider(controller.draftDocumentState.document?.providers.find((p) => !!p && typeof p === "object" && (p as Record<string, unknown>).id === id))}
           supportsWebSession={(id) => controller.draftDocumentState.document?.providers.some((p) => !!p && typeof p === "object" && (p as Record<string, unknown>).id === id && (p as Record<string, unknown>).preset === "chatgpt-web-reverse") ?? false}

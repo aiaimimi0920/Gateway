@@ -74,21 +74,26 @@ export function SiteHealthWorkspace({
   const content = open && (
     <>
       {fixedProviderId === undefined && (
-        <Field label={t("站点", "Site")}>
-          <Select
-            value={providerId}
-            onChange={(e) => {
-              setId(e.target.value);
-              setError(null);
-            }}
-          >
-            {providers.map((p) => (
-              <option key={String(p.id)} value={String(p.id)}>
-                {String(p.label ?? p.id)}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="nt-dlg-sheet" style={{ marginBottom: 8 }}>
+          <div className="nt-catalog-sheet-row">
+            <Field label={t("站点", "Site")}>
+              <Select
+                compact
+                value={providerId}
+                onChange={(e) => {
+                  setId(e.target.value);
+                  setError(null);
+                }}
+              >
+                {providers.map((p) => (
+                  <option key={String(p.id)} value={String(p.id)}>
+                    {String(p.label ?? p.id)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+        </div>
       )}
       <SiteHealthEditor
         key={providerId}
@@ -196,7 +201,8 @@ function SiteHealthEditor({
       t={t}
       actions={
         <>
-          <Button wrap
+          <Button
+            compact
             aria-label={
               telemetry.busy
                 ? t("识别中", "Detecting")
@@ -215,14 +221,16 @@ function SiteHealthEditor({
           >
             {telemetry.busy
               ? t("识别中", "Detecting")
-              : t("立即识别", "Detect now")}
+              : t("识别", "Detect")}
           </Button>
-          <Button wrap variant="primary"
+          <Button
+            compact
+            variant="primary"
             aria-label={t("保存站点策略", "Save site policy")}
             disabled={locked || telemetry.busy || !providerId}
             onClick={save}
           >
-            {t("保存方案", "Save plan")}
+            {t("保存", "Save")}
           </Button>
         </>
       }

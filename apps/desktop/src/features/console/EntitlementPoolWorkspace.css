@@ -1,7 +1,4 @@
-/* Entitlement pool workspace: horizontal pool tabs + 2-level credential tree + model policy view. */
-.nt-stage--console:has(> .nt-ep-workspace) {
-  padding-top: 6px;
-}
+/* Entitlement pool workspace: topbar pool switcher + 2-level credential tree + model policy view. */
 
 .nt-ep-workspace {
   display: flex;
@@ -116,7 +113,6 @@
 }
 
 .nt-ep-new-btn {
-  margin-bottom: 6px;
   flex-shrink: 0;
 }
 
@@ -135,6 +131,21 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+.nt-ep-toolbar .u-btn-52.u-row-btn--danger {
+  width: 52px;
+  min-width: 52px;
+  height: 28px;
+  min-height: 28px;
+  border: 1px solid var(--u-err-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.nt-ep-toolbar .u-btn-52.u-row-btn--danger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .nt-ep-view-switch {
@@ -263,7 +274,7 @@
 
 .nt-ep-surface {
   border: 1px solid var(--n-line);
-  border-radius: 9px;
+  border-radius: 12px;
   background: var(--n-panel);
   overflow: hidden;
 }
@@ -279,20 +290,21 @@
 }
 
 .nt-ep-table th {
-  height: 36px;
-  padding: 0 16px;
+  height: 32px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--n-line);
-  background: color-mix(in srgb, var(--n-surface) 55%, transparent);
+  background: var(--u-head);
   color: var(--n-muted);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 600;
   text-align: left;
   white-space: nowrap;
 }
 
 .nt-ep-table td {
-  padding: 0 16px;
+  padding: 0 14px;
   border-bottom: 1px solid var(--n-line);
+  text-align: left;
 }
 
 .nt-ep-table tbody > tr:last-child > td {
@@ -300,16 +312,16 @@
 }
 
 .nt-ep-table .nt-ep-col-right {
-  text-align: right;
+  text-align: left;
 }
 
 .nt-ep-parent-row {
-  height: 44px;
+  height: 38px;
 }
 
 .nt-ep-child-row {
-  height: 36px;
-  background: color-mix(in srgb, var(--n-surface) 36%, transparent);
+  height: 34px;
+  background: var(--u-child);
 }
 
 .nt-ep-parent-row:hover,
@@ -319,7 +331,7 @@
 }
 
 .nt-ep-model-row {
-  height: 40px;
+  height: 38px;
 }
 
 .nt-ep-dim {
@@ -395,8 +407,8 @@
 .nt-ep-row-actions {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
+  justify-content: flex-start;
+  gap: 8px;
 }
 
 .nt-ep-icon-btn {
@@ -462,12 +474,18 @@
   width: min(460px, calc(100vw - 32px));
 }
 
+.nt-ep-dialog--rule {
+  width: min(440px, calc(100vw - 32px));
+}
+
 .nt-ep-dialog-list {
   max-height: 52vh;
   overflow-y: auto;
-  border: 1px solid var(--n-line);
-  border-radius: 8px;
-  background: var(--n-panel);
+}
+
+.nt-ep-dialog-group {
+  display: grid;
+  gap: 4px;
 }
 
 .nt-ep-dialog-row {
@@ -475,18 +493,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--n-line);
   font-size: 12px;
 }
 
-.nt-ep-dialog-row:last-child {
-  border-bottom: 0;
-}
-
 .nt-ep-dialog-sublist {
-  background: color-mix(in srgb, var(--n-surface) 38%, transparent);
-  border-bottom: 1px solid var(--n-line);
+  display: grid;
+  gap: 4px;
+  padding-left: 16px;
 }
 
 .nt-ep-dialog-subrow {
@@ -494,26 +507,19 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 7px 14px 7px 34px;
-  border-top: 1px solid color-mix(in srgb, var(--n-line) 60%, transparent);
-  font-size: 12px;
-}
-
-.nt-ep-whole-btn {
-  padding: 3px 9px;
-  border: 1px solid var(--n-line);
+  min-height: 28px;
+  padding: 4px 10px;
   border-radius: 6px;
-  background: var(--n-bg);
-  color: var(--n-text);
+  background: var(--u-child);
   font-size: 12px;
-  font-weight: 500;
   cursor: pointer;
 }
 
 .nt-ep-whole-btn[aria-pressed="true"] {
   background: var(--n-signal);
   border-color: var(--n-signal);
-  color: #fff;
+  color: var(--n-on-primary);
+  font-weight: 600;
 }
 
 .nt-ep-empty {

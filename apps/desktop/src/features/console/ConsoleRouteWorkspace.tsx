@@ -236,6 +236,10 @@ export function ConsoleRouteWorkspace({
         groupOptions={accountLedgerGroupOptions}
         pilotSections={accountPilotSections}
         automationByProvider={credentialPoolAutomationByProvider}
+        automationDrivers={controller.providerCatalogDrivers}
+        onUpdateProviderDriverId={(providerId, automationDriverId) =>
+          updatePilotProviderPolicy(providerId, { automationDriverId })
+        }
         pruneBusyProviderId={credentialPoolPruneBusy}
         refillByProvider={credentialRefillByProvider}
         refillBusyProviderId={credentialRefillBusy}

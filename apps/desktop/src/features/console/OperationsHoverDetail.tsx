@@ -7,8 +7,32 @@ import {
   rejectionReason,
   type RequestOrigin,
 } from "./operationsRequestOrigin";
+import "./OperationsHoverDetail.css";
 
 const MAX_TOOLTIP_SKIPPED = 8;
+
+export type HoverBadgeTone = "danger" | "warn" | "ok" | "info" | "muted";
+
+export function HoverCardHeader({
+  title,
+  badge,
+  tone = "muted",
+}: {
+  title: string;
+  badge?: string | null;
+  tone?: HoverBadgeTone;
+}) {
+  return (
+    <div className="nt-request-hover-head">
+      <span className="nt-request-hover-head__title">{title}</span>
+      {badge ? (
+        <span className="nt-request-hover-badge" data-tone={tone}>
+          {badge}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 /** Lazily mounts the portal and detail tree only while open so 50-row tables stay lightweight. */
 export function HoverDetailCard({
@@ -53,7 +77,7 @@ export function HoverDetailCard({
             side="top"
             align={align}
             sideOffset={6}
-            collisionPadding={10}
+            collisionPadding={12}
           >
             {renderDetail()}
             <Tooltip.Arrow className="nt-request-hover-arrow" />
@@ -77,6 +101,17 @@ export function RequestProviderCell({
   t: TranslateFn;
 }) {
   const providerLabel = origin.provider ?? missing;
+  const badgeTone: HoverBadgeTone = origin.noSend
+    ? "danger"
+    : origin.attempts.length > 1
+      ? "warn"
+      : "info";
+  const badgeText = origin.noSend
+    ? t("未发送", "Not sent")
+    : origin.attempts.length > 1
+      ? t("重试路由", "Retried")
+      : t("路由溯源", "Routing");
+
   return (
     <HoverDetailCard
       renderDetail={() => {
@@ -84,6 +119,11 @@ export function RequestProviderCell({
         const hiddenSkippedCount = origin.rejected.length - skippedSlice.length;
         return (
           <div className="nt-request-hover-body">
+            <HoverCardHeader
+              title={t("供应商路由", "Provider routing")}
+              badge={badgeText}
+              tone={badgeTone}
+            />
             <dl className="nt-request-hover-dl">
               <div>
                 <dt>{t("供应商", "Provider")}</dt>
@@ -122,13 +162,15 @@ export function RequestProviderCell({
                   <div>
                     <dt>{t("实际模型", "Resolved model")}</dt>
                     <dd>
-                      <code>{row.resolvedModel}</code>
+                      <code className="nt-request-hover-mismatch-value">
+                        {row.resolvedModel}
+                      </code>
                     </dd>
                   </div>
                 )}
             </dl>
             {skippedSlice.length > 0 && (
-              <div className="nt-request-hover-section">
+              <div className="nt-request-hover-section nt-request-hover-section--warn">
                 <small className="n-muted">
                   {t("发送前跳过的账号", "Accounts skipped before sending")} (
                   {origin.rejected.length})
@@ -162,7 +204,7 @@ export function RequestProviderCell({
   );
 }
 
-/** Shows a concise status/failure summary inline; reveals full failure diagnostics on hover/focus. */
+/** Shows a concise status/failure summary inline; reveals full status or failure diagnostics on hover/focus. */
 export function RequestStatusCell({
   row,
   origin,
@@ -177,25 +219,20 @@ export function RequestStatusCell({
   t: TranslateFn;
 }) {
   const isFailed = row.status === "failed";
-  const hasDiagnosticDetail =
-    isFailed ||
-    Boolean(
-      row.errorSummary ||
-        origin.code ||
-        origin.terminationReason ||
-        origin.networkCategory,
-    );
   const inlineText = isFailed
     ? `× ${compactFailureSummary(row, origin, t)}`
     : `${row.status === "completed" ? "✓ " : ""}${statusLabel}`;
-
-  if (!hasDiagnosticDetail) {
-    return (
-      <span className="nt-request-status nt-request-status--end" data-status={row.status}>
-        {inlineText}
-      </span>
-    );
-  }
+  const badgeTone: HoverBadgeTone = isFailed
+    ? "danger"
+    : row.status === "completed"
+      ? "ok"
+      : "info";
+  const badgeText =
+    row.upstreamStatus !== null
+      ? `HTTP ${row.upstreamStatus}`
+      : origin.noSend
+        ? t("未发上游", "Gateway")
+        : statusLabel;
 
   return (
     <HoverDetailCard
@@ -207,6 +244,15 @@ export function RequestStatusCell({
           : [];
         return (
           <div className="nt-request-hover-body">
+            <HoverCardHeader
+              title={
+                isFailed
+                  ? t("失败状态诊断", "Failure diagnostics")
+                  : t("请求状态明细", "Status details")
+              }
+              badge={badgeText}
+              tone={badgeTone}
+            />
             <dl className="nt-request-hover-dl">
               <div>
                 <dt>{t("状态", "Status")}</dt>
@@ -216,6 +262,14 @@ export function RequestStatusCell({
                     : statusLabel}
                 </dd>
               </div>
+              {row.endpointKind ? (
+                <div>
+                  <dt>{t("接口端点", "Endpoint")}</dt>
+                  <dd>
+                    <code>{row.endpointKind}</code>
+                  </dd>
+                </div>
+              ) : null}
               {origin.noSend && (
                 <div>
                   <dt>{t("发送状态", "Delivery")}</dt>
@@ -226,7 +280,7 @@ export function RequestStatusCell({
                 <div>
                   <dt>{t("错误码", "Error code")}</dt>
                   <dd>
-                    <code>{origin.code}</code>
+                    <code className="nt-request-hover-mismatch-value">{origin.code}</code>
                   </dd>
                 </div>
               )}
@@ -264,7 +318,7 @@ export function RequestStatusCell({
               </div>
             )}
             {skippedSlice.length > 0 && (
-              <div className="nt-request-hover-section">
+              <div className="nt-request-hover-section nt-request-hover-section--warn">
                 <small className="n-muted">
                   {t("发送前跳过的账号", "Accounts skipped before sending")}
                 </small>

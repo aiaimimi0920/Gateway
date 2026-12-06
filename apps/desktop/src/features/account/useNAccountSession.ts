@@ -23,10 +23,16 @@ function formatNAccountError(
     return t("请先退出当前账号后再重新登录。", "Sign out before signing in again.");
   }
   if (message.includes("naccount_network_unavailable")) {
-    return t("无法连接 NAccount 认证服务，请检查网络设置后重试。", "Cannot reach NAccount service. Check your network settings.");
+    return t(
+      "无法连接云端账户认证服务，请检查网络设置后重试。",
+      "Cannot reach cloud account authentication service. Check your network settings.",
+    );
   }
   if (message.includes("naccount_discovery_invalid")) {
-    return t("NAccount 认证服务配置校验未通过，已停止登录。", "NAccount OIDC discovery verification failed.");
+    return t(
+      "云端账户认证服务配置校验未通过，已停止登录。",
+      "Cloud account authentication discovery verification failed.",
+    );
   }
   return t("无法完成账号操作，请稍后重试。", "Could not complete account action. Please try again.");
 }

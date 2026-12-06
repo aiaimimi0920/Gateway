@@ -1,0 +1,331 @@
+/* V2 unified atomic design tokens, topbar geometry, switches, tables, and modal chrome. */
+.neuro-root.neuro-root {
+  --n-yellow: #a3e635;
+  --n-green: #22c55e;
+  --n-blue: #38bdf8;
+  --n-red: #ef4444;
+  --n-bg: #0b0e14;
+  --n-surface: #0b0e14;
+  --n-rail: #0f131b;
+  --n-panel: #141a24;
+  --n-control: #151c28;
+  --n-control-hover: #1e2736;
+  --n-text: #e6edf5;
+  --n-muted: #94a3b8;
+  --n-line: #263142;
+  --n-signal: #a3e635;
+  --n-success: #22c55e;
+  --n-info: #38bdf8;
+  --n-danger: #ef4444;
+  --n-warning: #f59e0b;
+  --n-hover: rgb(30 39 54 / 58%);
+  --n-overlay: rgb(7 10 16 / 64%);
+  --n-signal-soft: rgb(163 230 53 / 13%);
+  --n-signal-line: rgb(163 230 53 / 38%);
+  --n-on-primary: #0f172a;
+  --n-primary-hover: #bef264;
+  --n-primary-pressed: #84cc16;
+  --n-shadow: 0 2px 8px rgb(0 0 0 / 20%);
+  --u-head: #111722;
+  --u-child: #101620;
+  --u-track: #0e131b;
+  --u-seg: #1e2736;
+  --u-sub: #1a2230;
+  --u-subtle: #1d2634;
+  --u-placeholder: #64748b;
+  --u-soft: rgb(163 230 53 / 13%);
+  --u-soft-line: rgb(163 230 53 / 38%);
+  --u-ok: #22c55e;
+  --u-err: #ef4444;
+  --u-line: #263142;
+  --u-warn: #f59e0b;
+  --u-warn-soft: rgb(245 158 11 / 13%);
+  --u-warn-line: rgb(245 158 11 / 38%);
+  --u-err-soft: rgb(239 68 68 / 13%);
+  --u-err-line: rgb(239 68 68 / 38%);
+  --n-border: var(--n-line);
+  --u-border: var(--n-line);
+  --u-border-subtle: var(--u-subtle);
+  --u-ctrl: var(--n-control);
+  --u-panel: var(--n-panel);
+  --u-rail: var(--n-rail);
+  --u-text: var(--n-text);
+  --u-muted: var(--n-muted);
+  --u-accent: var(--n-signal);
+  --u-accent-soft: var(--u-soft);
+  --u-accent-line: var(--u-soft-line);
+  --u-accent-ink: var(--n-on-primary);
+  --u-danger: var(--u-err);
+  --u-danger-soft: var(--u-err-soft);
+  --u-seg-active: var(--u-seg);
+}
+
+.neuro-root.neuro-root[data-neuro-mode="light"] {
+  --n-yellow: #15803d;
+  --n-green: #15803d;
+  --n-blue: #0284c7;
+  --n-red: #dc2626;
+  --n-bg: #eef2f6;
+  --n-surface: #eef2f6;
+  --n-rail: #e5eaf1;
+  --n-panel: #ffffff;
+  --n-control: #ffffff;
+  --n-control-hover: #f1f5f9;
+  --n-text: #0f172a;
+  --n-muted: #334155;
+  --n-line: #cbd5e1;
+  --n-signal: #15803d;
+  --n-success: #15803d;
+  --n-info: #0284c7;
+  --n-danger: #dc2626;
+  --n-warning: #b45309;
+  --n-hover: #f1f5f9;
+  --n-overlay: rgb(15 23 42 / 42%);
+  --n-signal-soft: #dcfce7;
+  --n-signal-line: #86efac;
+  --n-on-primary: #ffffff;
+  --n-primary-hover: #166534;
+  --n-primary-pressed: #14532d;
+  --n-shadow: 0 1px 3px rgb(15 23 42 / 7%);
+  --u-head: #f1f5f9;
+  --u-child: #f8fafc;
+  --u-track: #dde4ed;
+  --u-seg: #ffffff;
+  --u-sub: #f1f5f9;
+  --u-subtle: #e2e8f0;
+  --u-placeholder: #64748b;
+  --u-soft: #dcfce7;
+  --u-soft-line: #86efac;
+  --u-ok: #15803d;
+  --u-err: #dc2626;
+  --u-line: #cbd5e1;
+  --u-warn: #b45309;
+  --u-warn-soft: #fef3c7;
+  --u-warn-line: #fcd34d;
+  --u-err-soft: #fee2e2;
+  --u-err-line: #fca5a5;
+}
+
+/* Shell & Zero-Jump 44px Unified Single-Row Topbar */
+.nt-shell.nt-shell--compact {
+  --nt-shell-rail-width: 156px;
+  --nt-shell-titlebar-height: 44px;
+}
+:root:has(.nt-shell--compact) .nt-native-controls { height: 44px; }
+.nt-shell.nt-shell--compact .nt-rail__item,
+.nt-shell.nt-shell--compact.nt-shell--rail-collapsed .nt-rail__item,
+.nt-shell.nt-shell--compact.nt-shell--console-rail-collapsed .nt-rail__item {
+  height: 32px;
+  min-height: 32px;
+  border-radius: 8px;
+}
+.nt-shell.nt-shell--compact .nt-rail__item[aria-current="page"] {
+  background: var(--u-seg);
+  border-color: var(--n-line);
+  box-shadow: none;
+}
+.nt-rail__badge {
+  margin-left: auto;
+  margin-right: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--u-err-soft);
+  color: var(--n-danger);
+  font: 600 11px/18px var(--nt-font-mono);
+}
+.nt-shell--rail-collapsed .nt-rail__badge,
+.nt-shell--console-rail-collapsed .nt-rail__badge { display: none; }
+
+.nt-shell.nt-shell--compact .nt-titlebar__drag {
+  gap: 10px;
+  padding: 0 12px 0 16px;
+  overflow: visible;
+}
+.nt-titlebar__title-drag {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
+  flex-shrink: 0;
+}
+.nt-titlebar__drag-spacer {
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 16px;
+}
+.nt-titlebar__sep {
+  width: 1px;
+  height: 16px;
+  flex: 0 0 1px;
+  background: var(--n-line);
+}
+.nt-titlebar__leading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.nt-shell.nt-shell--compact .nt-titlebar__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  max-width: none;
+  padding-inline: 10px;
+  overflow: visible;
+}
+:root:has(.nt-native-controls) .nt-shell.nt-shell--compact .nt-titlebar__controls {
+  padding-right: 140px;
+}
+.nt-shell--compact .nt-titlebar .n-icon-button.nt-titlebar__refresh {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  color: var(--n-muted);
+}
+.nt-shell.nt-shell--compact .nt-stage,
+.nt-shell.nt-shell--compact.nt-shell--settings .nt-stage {
+  padding: 16px;
+}
+
+/* Suppress Edge / Windows WebView2 native password eye & clear icons so custom reveal buttons never duplicate. */
+.neuro-root input::-ms-reveal,
+.neuro-root input::-ms-clear,
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Topbar 180x28 Search Box */
+.u-topbar-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 180px;
+  height: 28px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--n-control);
+  color: var(--n-text);
+  font-size: 12px;
+}
+.u-topbar-search:focus-within {
+  border-color: var(--n-signal);
+}
+.u-topbar-search > svg { flex-shrink: 0; color: var(--n-muted); }
+.u-topbar-search > input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--n-text);
+  font-size: 12px;
+  outline: none;
+}
+.neuro-root .u-topbar-search > input:is(:focus, :focus-visible) {
+  outline: none;
+  box-shadow: none;
+}
+.u-topbar-search > input::placeholder { color: var(--u-placeholder); }
+.u-topbar-search__clear {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--n-muted);
+}
+.u-standalone-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+/* Bare 32x18 Pill Switch */
+.neuro-root .n-switch { gap: 6px; font-size: 12px; }
+.neuro-root .n-switch input {
+  width: 32px;
+  height: 18px;
+  border: 1px solid var(--n-line);
+  border-radius: 999px;
+  background: var(--u-track);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.neuro-root .n-switch input::after {
+  width: 12px;
+  height: 12px;
+  top: 2px;
+  left: 2px;
+  background: var(--n-muted);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+.neuro-root .n-switch input:checked {
+  background: var(--n-signal);
+  border-color: var(--n-signal);
+}
+.neuro-root .n-switch input:checked::after {
+  transform: translateX(14px);
+  background: var(--n-on-primary);
+}
+
+/* Unified 28px Segmented Track + 22px Active Pill */
+.neuro-root .n-segmented,
+.u-segments,
+.nt-titlebar .nt-settings-tabs.n-tab-list {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  min-height: 28px;
+  padding: 2px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--u-track);
+  overflow: visible;
+}
+.neuro-root .n-segment {
+  cursor: pointer;
+}
+.neuro-root .n-segment span,
+.u-segments > button,
+.nt-titlebar .nt-settings-tabs > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--n-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+.neuro-root .n-segment input:checked + span,
+.u-segments > button[aria-pressed="true"],
+.u-segments > button[aria-selected="true"],
+.nt-titlebar .nt-settings-tabs > button[data-state="active"] {
+  background: var(--u-seg);
+  color: var(--n-text);
+  border-color: var(--n-line);
+  font-weight: 600;
+  box-shadow: none;
+}

@@ -1,13 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Button, Switch } from "@neuro/ui";
+import { EmptyState, Switch } from "@neuro/ui";
 import type { ConsoleCredentialPoolAutomationProvider, ConsoleCredentialRefillDemand } from "../../api/contracts";
 import type { AccountsLedgerPilotSection, AccountsLedgerWorkspaceProps } from "./accountsLedgerTypes";
 import type { PendingProviderLifecycleAction } from "./ProviderLifecycleActionDialog";
-import { ProviderLifecycleField } from "./ProviderLifecycleField";
+import { ProviderPoolAdapterBar } from "./ProviderPoolAdapterBar";
+import { ProviderRefillCard } from "./ProviderRefillCard";
+import { useProviderSettingsTab } from "./ProviderSiteHealthSettings";
 import { ProviderStorageConnectionDialog } from "./ProviderStorageConnectionDialog";
 import { storageConnectionLabel, storageSecretIdentity, type StorageTarget } from "./providerStorageConnection";
-import { ProviderStorageEndpoints } from "./ProviderStorageEndpoints";
-import { RequestClientProfileSelect } from "./RequestClientProfileSelect";
 
 export type ProviderLifecycleBackOptions = {
   section: AccountsLedgerPilotSection;
@@ -19,6 +19,7 @@ export type ProviderLifecycleBackOptions = {
   automation?: ConsoleCredentialPoolAutomationProvider;
   refill?: ConsoleCredentialRefillDemand;
 };
+
 type Props = Pick<
   AccountsLedgerWorkspaceProps,
   | "editorLocked"
@@ -31,6 +32,8 @@ type Props = Pick<
   | "onUpdateProviderPoolTargetSize"
   | "onUpdateProviderPoolMinSize"
   | "onUpdateProviderRequestClientProfile"
+  | "automationDrivers"
+  | "onUpdateProviderDriverId"
   | "onUpdateProviderStoragePath"
   | "onUpdateProviderArchivePath"
   | "onToggleProviderAutoRefill"
@@ -54,13 +57,13 @@ export function ProviderLifecycleBack({
   onUpdateProviderPoolTargetSize,
   onUpdateProviderPoolMinSize,
   onUpdateProviderRequestClientProfile,
-  onUpdateProviderStoragePath,
-  onUpdateProviderArchivePath,
-  onToggleProviderAutoRefill,
-  onToggleProviderAutoPrune,
+  automationDrivers,
+  onUpdateProviderDriverId,
   pruneBusyProviderId,
   refillBusyProviderId,
   archivePurgeBusyProviderId,
+  onToggleProviderAutoRefill,
+  onToggleProviderAutoPrune,
   onToggleProviderPermanentDelete,
   onRequestProviderRefill,
   onUpdateProviderStoragePassword,
@@ -68,21 +71,39 @@ export function ProviderLifecycleBack({
   settings,
   t,
 }: Props) {
+  const settingsTab = useProviderSettingsTab();
+  const inUnifiedSettings = settingsTab !== null;
+  const hidePoolSheets = settingsTab === "health";
   const { section, automation, refill } = options;
   const { providerId, providerLabel } = section;
-  const archivedCount = refill?.archivedCredentialCount ?? 0;
-  const archivePurgeUnsupported = refill?.archivePurgeSupported === false;
-  const archiveUnavailable =
-    refill?.archivedCredentialCount === null || Boolean(refill?.archiveStorageError);
+  const disabled = editorLocked || options.active === false;
+  const discardEdits = options.active === false || Boolean(options.discardEdits);
+
   const [editingStorage, setEditingStorage] = useState<StorageTarget | null>(null);
   useEffect(() => {
-    if (options.active === false || options.discardEdits) setEditingStorage(null);
-  }, [options.active, options.discardEdits]);
+    if (discardEdits) setEditingStorage(null);
+  }, [discardEdits]);
 
   const editStorage = (target: StorageTarget) =>
     onUpdateProviderStorageConnection ? () => setEditingStorage(target) : undefined;
   const storagePath = section.credentialStoragePath ?? refill?.credentialStoragePath ?? "";
   const archivePath = section.credentialArchivePath ?? refill?.archiveStoragePath ?? "";
+  const storageSummary = storageConnectionLabel(
+    section.credentialStorageConnection,
+    storagePath || t("本地默认", "Local"),
+  );
+  const archiveSummary =
+    section.credentialArchiveConnection && section.credentialArchiveConnection.type !== "local"
+      ? storageConnectionLabel(section.credentialArchiveConnection, "")
+      : "";
+  const cloudStorage =
+    Boolean(section.credentialStorageConnection) && section.credentialStorageConnection?.type !== "local";
+
+  const archivedCount = refill?.archivedCredentialCount ?? 0;
+  const archivePurgeUnsupported = refill?.archivePurgeSupported === false;
+  const archiveUnavailable =
+    refill?.archivedCredentialCount === null || Boolean(refill?.archiveStorageError);
+
   const lifecycleAction = (kind: PendingProviderLifecycleAction["kind"]) =>
     requestProviderLifecycleAction({
       kind,
@@ -92,202 +113,116 @@ export function ProviderLifecycleBack({
       archivedCredentialCount: archivedCount,
     });
 
-  const field = {
-    providerLabel,
-    disabled: editorLocked || options.active === false,
-    discardDraft: options.active === false || options.discardEdits === true,
-    t,
-  };
-
   return (
     <>
       <div
         className="nt-provider-lifecycle"
         aria-label={t(`${providerLabel} 账号生命周期`, `${providerLabel} credential lifecycle`)}
+        hidden={hidePoolSheets}
+        style={hidePoolSheets ? { display: "none" } : undefined}
       >
-        <section
-          className="nt-provider-lifecycle__group nt-dlg-sheet"
-          aria-label={t("号池容量", "Pool capacity")}
-        >
-          {(onUpdateProviderRequestClientProfile || settings) && (
-            <div className="nt-dlg-row nt-provider-lifecycle__client-row">
-              <div>
-                {onUpdateProviderRequestClientProfile && (
-                  <RequestClientProfileSelect
-                    t={t}
-                    value={section.requestClientProfile}
-                    disabled={editorLocked || options.active === false}
-                    onChange={(profile) => onUpdateProviderRequestClientProfile(providerId, profile)}
-                  />
-                )}
-              </div>
-              <div className="nt-provider-lifecycle__site-health">{settings}</div>
-            </div>
-          )}
-          <div className="nt-dlg-row">
-            <span className="nt-dlg-label">{t("池状态", "Pool status")}</span>
-            <div className="nt-dlg-ctrl" style={{ gap: 12 }}>
-              <span className="nt-provider-lifecycle__metric--available">
-                <span>{t("可用池", "Available")}</span>{" "}
-                <strong>{options.availableCount}</strong>
-              </span>
-              <span className="nt-provider-lifecycle__metric--cooling">
-                <span>{t("冷却池", "Cooling")}</span>{" "}
-                <strong>{options.coolingCount}</strong>
-              </span>
-              <span className="nt-provider-lifecycle__metric--danger">
-                <span>{t("失效池", "Invalid")}</span>{" "}
-                <strong>{options.invalidCount}</strong>
-              </span>
-            </div>
-          </div>
-          <div className="nt-provider-lifecycle__pair">
-            <ProviderLifecycleField
-              {...field}
-              label={t("最小可用池", "Minimum pool")}
-              numeric
-              value={String(section.poolMinSize ?? 1)}
-              maximum={section.poolTargetSize}
-              onSave={
-                onUpdateProviderPoolMinSize
-                  ? (value) => onUpdateProviderPoolMinSize(providerId, Number(value))
-                  : undefined
-              }
-            />
-            <ProviderLifecycleField
-              {...field}
-              label={t("最大可用池", "Maximum pool")}
-              numeric
-              value={String(section.poolTargetSize)}
-              minimum={Math.max(1, section.poolMinSize ?? 1)}
-              onSave={(value) => onUpdateProviderPoolTargetSize(providerId, Number(value))}
-            />
-          </div>
-        </section>
+        <ProviderPoolAdapterBar
+          section={section}
+          showReadonlyUrl={!inUnifiedSettings}
+          disabled={disabled}
+          onUpdateClientProfile={onUpdateProviderRequestClientProfile}
+          settings={settings}
+          t={t}
+        />
+
+        <ProviderRefillCard
+          section={section}
+          availableCount={options.availableCount}
+          disabled={disabled}
+          lifecycleActionsLocked={lifecycleActionsLocked}
+          discardEdits={discardEdits}
+          automation={automation}
+          refill={refill}
+          automationDrivers={automationDrivers}
+          refillBusyProviderId={refillBusyProviderId}
+          storageSummary={storageSummary}
+          cloudStorage={cloudStorage}
+          onEditStorage={editStorage("storage")}
+          onUpdateProviderDriverId={onUpdateProviderDriverId}
+          onUpdateProviderPoolMinSize={onUpdateProviderPoolMinSize}
+          onUpdateProviderPoolTargetSize={onUpdateProviderPoolTargetSize}
+          onToggleProviderAutoRefill={onToggleProviderAutoRefill}
+          onRequestProviderRefill={onRequestProviderRefill}
+          onUpdateProviderStoragePassword={onUpdateProviderStoragePassword}
+          t={t}
+        />
 
         <section
-          className="nt-provider-lifecycle__group nt-dlg-sheet"
-          aria-label={t("补号与存储", "Refill and storage")}
-        >
-          <div className="nt-dlg-row">
-            <span className="nt-dlg-label">{t("自动补号", "Auto refill")}</span>
-            <div className="nt-dlg-ctrl">
-              <Button
-                compact
-                aria-label={t(`${providerLabel} 手动补号`, `Manually refill ${providerLabel}`)}
-                disabled={
-                  editorLocked ||
-                  lifecycleActionsLocked ||
-                  !refill?.userRequestEnabled ||
-                  refillBusyProviderId === providerId ||
-                  options.availableCount >= section.poolTargetSize ||
-                  Boolean(refill?.outstandingTaskId)
-                }
-                onClick={() => onRequestProviderRefill(providerId)}
-              >
-                {refillBusyProviderId === providerId ? t("补号中", "Refilling") : t("补号", "Refill")}
-              </Button>
-              <Switch
-                checked={section.autoRefillEnabled}
-                aria-label={t(`${providerLabel} 自动补号`, `${providerLabel} auto refill`)}
-                disabled={editorLocked}
-                onChange={() => onToggleProviderAutoRefill(providerId, !section.autoRefillEnabled)}
-              />
-            </div>
-          </div>
-          <div className="nt-provider-lifecycle__pair">
-            <ProviderLifecycleField
-              {...field}
-              label={t("存储路径", "Storage path")}
-              value={storageConnectionLabel(section.credentialStorageConnection, storagePath)}
-              onEdit={editStorage("storage")}
-              onSave={
-                onUpdateProviderStoragePath
-                  ? (value) => onUpdateProviderStoragePath(providerId, value)
-                  : undefined
-              }
-            />
-            <ProviderLifecycleField
-              {...field}
-              label={t("存储密码", "Storage password")}
-              secret
-              value=""
-              configured={
-                section.credentialStorageConnection?.type &&
-                section.credentialStorageConnection.type !== "local"
-                  ? refill?.storageAuthConfigured
-                  : refill?.storagePasswordConfigured
-              }
-              onEdit={
-                section.credentialStorageConnection &&
-                section.credentialStorageConnection.type !== "local"
-                  ? editStorage("storage")
-                  : undefined
-              }
-              onSave={(value) => onUpdateProviderStoragePassword(providerId, value)}
-            />
-          </div>
-          {(refill?.notificationApi || refill?.inquiryApi) && (
-            <div className="nt-provider-lifecycle__pair">
-              <ProviderStorageEndpoints
-                providerLabel={providerLabel}
-                label={t("补号通知", "Refill notification")}
-                value={refill?.notificationApi}
-                t={t}
-              />
-              <ProviderStorageEndpoints
-                providerLabel={providerLabel}
-                label={t("信息查询", "Pool inquiry")}
-                value={refill?.inquiryApi}
-                t={t}
-              />
-            </div>
-          )}
-        </section>
-
-        <section
-          className="nt-provider-lifecycle__group nt-dlg-sheet"
+          className="nt-provider-lifecycle__group nt-pool-card"
           aria-label={t("删除与归档", "Deletion and archive")}
         >
-          <div className="nt-dlg-row">
-            <span className="nt-dlg-label">{t("自动删除", "Auto delete")}</span>
-            <div className="nt-dlg-ctrl">
-              <Button
-                compact
-                variant="danger"
+          <div className="nt-pool-row">
+            <span className="nt-pool-row__label">
+              <span>{t("失效清理", "Invalid cleanup")}</span>
+              <code className="nt-pool-row__meta" data-tone={options.invalidCount > 0 ? "warn" : undefined}>
+                {t(`${options.invalidCount} 失效`, `${options.invalidCount} invalid`)}
+              </code>
+              {!section.permanentDeleteEnabled && archiveSummary ? (
+                <code className="nt-pool-row__meta" title={archiveSummary}>
+                  {archiveSummary}
+                </code>
+              ) : null}
+            </span>
+            <div className="nt-pool-row__actions">
+              {!section.permanentDeleteEnabled && editStorage("archive") ? (
+                <button
+                  type="button"
+                  className="u-row-btn"
+                  disabled={disabled}
+                  onClick={editStorage("archive")}
+                >
+                  {t("归档", "Archive")}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="u-row-btn u-row-btn--danger"
                 aria-label={t(
                   `${providerLabel} 手动删除失效号`,
                   `Manually delete invalid ${providerLabel} credentials`,
                 )}
                 disabled={
-                  editorLocked ||
+                  disabled ||
                   lifecycleActionsLocked ||
                   !automation?.driverConfigured ||
                   pruneBusyProviderId === providerId
                 }
                 onClick={() => lifecycleAction("prune")}
               >
-                {pruneBusyProviderId === providerId
-                  ? t("删除中", "Deleting")
-                  : t(`删除（${options.invalidCount}）`, `Delete (${options.invalidCount})`)}
-              </Button>
+                {pruneBusyProviderId === providerId ? t("清理中", "Cleaning") : t("清理", "Clean")}
+              </button>
               <Switch
                 checked={section.autoPruneEnabled}
                 aria-label={t(
                   `${providerLabel} 自动删除失效号`,
                   `${providerLabel} auto delete invalid credentials`,
                 )}
-                disabled={editorLocked}
+                disabled={disabled}
                 onChange={() => onToggleProviderAutoPrune(providerId, !section.autoPruneEnabled)}
               />
             </div>
           </div>
 
-          <div className="nt-dlg-row">
-            <span className="nt-dlg-label">{t("彻底删除", "Permanent delete")}</span>
-            <div className="nt-dlg-ctrl">
-              <Button
-                compact
+          <div className="nt-pool-row">
+            <span className="nt-pool-row__label">
+              <span>{t("彻底删除", "Permanent delete")}</span>
+              <code className="nt-pool-row__meta">
+                {archiveUnavailable
+                  ? t("不可用", "N/A")
+                  : archivePurgeUnsupported
+                    ? `${archivedCount}·${t("受限", "Ltd")}`
+                    : t(`${archivedCount} 归档`, `${archivedCount} archived`)}
+              </code>
+            </span>
+            <div className="nt-pool-row__actions">
+              <button
+                type="button"
+                className="u-row-btn nt-pool-purge-btn"
                 aria-label={t(
                   `${providerLabel} 手动清空账号归档`,
                   `Manually purge the ${providerLabel} account archive`,
@@ -298,7 +233,7 @@ export function ProviderLifecycleBack({
                     .join("; ") || undefined
                 }
                 disabled={
-                  editorLocked ||
+                  disabled ||
                   lifecycleActionsLocked ||
                   archivePurgeUnsupported ||
                   archiveUnavailable ||
@@ -307,21 +242,21 @@ export function ProviderLifecycleBack({
                 }
                 onClick={() => lifecycleAction("purge-archive")}
               >
-                {archivePurgeBusyProviderId === providerId
-                  ? t("清理中", "Purging")
-                  : archiveUnavailable
-                    ? t("清空（不可用）", "Purge (unavailable)")
-                    : archivePurgeUnsupported
-                      ? t(`清空（${archivedCount}，受限）`, `Purge (${archivedCount}, restricted)`)
-                      : t(`清空（${archivedCount}）`, `Purge (${archivedCount})`)}
-              </Button>
+                {archiveUnavailable
+                  ? t("清空（不可用）", "Purge (unavailable)")
+                  : archivePurgeUnsupported
+                    ? t("受限", "Restricted")
+                    : archivePurgeBusyProviderId === providerId
+                      ? t("清理中", "Purging")
+                      : t("清空", "Purge")}
+              </button>
               <Switch
                 checked={section.permanentDeleteEnabled}
                 aria-label={t(
                   `${providerLabel} 彻底删除模式`,
                   `${providerLabel} permanent deletion mode`,
                 )}
-                disabled={editorLocked}
+                disabled={disabled}
                 onChange={() =>
                   section.permanentDeleteEnabled
                     ? onToggleProviderPermanentDelete(providerId, false)
@@ -330,35 +265,19 @@ export function ProviderLifecycleBack({
               />
             </div>
           </div>
-
-          <div className="nt-provider-lifecycle__pair">
-            <ProviderLifecycleField
-              {...field}
-              label={t("归档路径", "Archive path")}
-              value={storageConnectionLabel(section.credentialArchiveConnection, archivePath)}
-              onEdit={editStorage("archive")}
-              onSave={
-                onUpdateProviderArchivePath
-                  ? (value) => onUpdateProviderArchivePath(providerId, value)
-                  : undefined
-              }
-            />
-            <ProviderLifecycleField
-              {...field}
-              label={t("归档密码", "Archive password")}
-              secret
-              value=""
-              configured={refill?.archiveAuthConfigured}
-              onEdit={editStorage("archive")}
-              unavailableReason={
-                onUpdateProviderStorageConnection
-                  ? undefined
-                  : t("未配置云存储认证", "Cloud auth not configured")
-              }
-            />
-          </div>
         </section>
       </div>
+
+      {inUnifiedSettings && settingsTab === "health" ? (
+        <div className="nt-provider-site-health-host">
+          {settings ?? (
+            <EmptyState
+              compact
+              title={t("当前环境未接入站点健康监控", "Site health monitoring is unavailable")}
+            />
+          )}
+        </div>
+      ) : null}
 
       {editingStorage && onUpdateProviderStorageConnection ? (
         <ProviderStorageConnectionDialog

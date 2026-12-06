@@ -34,6 +34,8 @@ it.each([undefined, "openai"])("edits API/custom provider metadata through the r
   await waitFor(() => expect(form.getByRole("status")).toHaveTextContent("已保存"));
   await user.click(screen.getByRole("button", { name: "关闭" }));
   const dialog = await openProviderSettings(user, /My relay/);
+  expect(within(dialog).getByRole("tab", { name: "连接与号池", selected: true })).toBeVisible();
+  expect(within(dialog).getByRole("tab", { name: "站点健康", selected: false })).toBeVisible();
   expect(within(dialog).getByLabelText("目标网址")).toHaveValue("https://new.example/v1");
   expect(api.probeCredential).not.toHaveBeenCalled();
 }, 15000);

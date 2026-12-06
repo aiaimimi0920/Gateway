@@ -1,7 +1,7 @@
 import type { ConsoleRouteDocument } from "../../api/contracts";
 import type { AccountsLedgerPilotAccount } from "./AccountsLedgerWorkspace";
 import type { CredentialDialogValue } from "./CredentialDialog";
-import { optionalString, readStringArray } from "./routeAccountCatalog";
+import { optionalString, readStringArray, routeAccountGroupsFromDocument } from "./routeAccountCatalog";
 import { isRecord } from "./routeDocument";
 import { accountDiscoverySchema } from "./accountDiscovery";
 import { officialCatalogSchema, catalogMatchesProvider } from "./officialModelCatalog";
@@ -111,10 +111,14 @@ export function credentialDialogValueFromDocument(
   // Legacy empty lists inherit provider models; opening the editor must not silently revoke them.
   const effective = selection ? [...selection.manual, ...selection.fetched]
     : [...(discovery?.models ?? (declared.length ? declared : readStringArray(provider.supported_models))), ...(modelCatalog?.models ?? [])];
+  const matchedRoutingGroup = routeAccountGroupsFromDocument(document).find(
+    (group) => group.id !== "default" && group.providerCredentialIds.includes(credentialId),
+  );
   return withModelEditors({
     ...(isBedrockProvider(provider) ? { bedrockMaterial: bedrockMaterialDraft(provider, credential) } : {}),
     providerId,
     credentialId,
+    routingGroupId: matchedRoutingGroup?.id,
     chatgptGroup: optionalString(credential, "credential_identity_category_id") ?? undefined,
     codexBasispointsEnabled: typeof credential.codex_basispoints_enabled === "boolean" ? credential.codex_basispoints_enabled : undefined,
     commandcodeZdr: commandcodeZdrDraft(provider, credential),
@@ -149,6 +153,7 @@ export function duplicateCredentialDialogValue(
   return {
     providerId,
     credentialId: `${account.accountId}-copy`,
+    routingGroupId: copiedValue?.routingGroupId,
     bedrockMaterial: copiedValue?.bedrockMaterial,
     chatgptGroup: copiedValue?.chatgptGroup,
     accountName: "",

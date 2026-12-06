@@ -13,7 +13,7 @@ export function FreebuffDeviceTools({ props, origin, client, catalogBusy, flow, 
   const title = flow.approved?.registration === "stored" ? t("确认重新注册", "Confirm re-registration")
     : flow.approved?.registration === "unconfirmed" ? t("确认再次注册", "Confirm another registration") : t("确认设备注册", "Confirm device registration");
   return <div className="nt-stack" aria-label={t("FreeBuff 设备注册", "FreeBuff device registration")}>
-    <div><Button compact disabled={!flow.enabled || flow.busy || catalogBusy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查设备", "Check device")}</Button>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || flow.busy || catalogBusy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查设备", "Check device")}</Button>
       {flow.state && <Button compact disabled={!flow.enabled || flow.busy || catalogBusy} onClick={flow.prepare}>{label}</Button>}
       {flow.busy && <Button compact onClick={flow.cancel}>{t("停止等待", "Stop waiting")}</Button>}</div>
     {kind === "absent" && <Notice>{t("尚无设备注册记录", "No device registration stored")}</Notice>}

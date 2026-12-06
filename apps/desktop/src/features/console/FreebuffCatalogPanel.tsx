@@ -43,7 +43,7 @@ export function FreebuffCatalogPanel(props: Props) {
       <option value="">{t("请选择", "Select")}</option><option value="cli">CLI</option><option value="desktop">Desktop</option>
     </Select></Field>
     <p className="n-muted">{t("读取将向所选业务站点发送此账号令牌；仅查看目录，不购买会话或修改路由。", "Reading sends this account token to the selected site; no session purchase or route changes.")}</p>
-    <div><Button compact disabled={!flow.enabled || claimBusy || purchaseBusy || flow.busy || device.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取目录", "Read catalog")}</Button>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || claimBusy || purchaseBusy || flow.busy || device.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("读取目录", "Read catalog")}</Button>
       {flow.busy && <Button compact onClick={flow.cancel}>{t("取消读取", "Cancel read")}</Button>}</div>
     {props.disabled && <Notice>{t("请先保存或放弃当前修改。", "Save or discard current changes first.")}</Notice>}
     {flow.error && <Notice tone="danger">{t(flow.error, "Catalog read failed or did not match this account. Check access and target, then retry.")}</Notice>}

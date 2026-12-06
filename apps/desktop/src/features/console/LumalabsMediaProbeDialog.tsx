@@ -46,23 +46,96 @@ export function LumalabsMediaProbeDialog({ document, providerId, credentialId, a
     await runs.run([{ providerId, request: saved.request }]);
   };
   const result = runs.responses.at(-1)?.result.results.find(row => row.credentialId === credentialId);
-  return <Dialog open title={t(`图片任务测试 · ${account?.name ?? credentialId}`, `Image task test · ${account?.name ?? credentialId}`)}
-    closeLabel={t("关闭测试弹窗", "Close test dialog")} className="nt-pool-test-dialog" onOpenChange={open => { if (!open) close(); }}>
-    <div className="nt-test-dialog-body"><div className="nt-test-dialog-form">
-      <Field label={t("模型", "Model")}><Select value={model} disabled={busy || !models.length} onChange={event => setSelected(event.target.value)}>
-        {models.length ? models.map(value => <option key={value}>{value}</option>) : <option value="">{t("没有匹配的已配置模型", "No matching configured model")}</option>}
-      </Select></Field>
-      <Field label={t("提示词", "Prompt")}><Textarea rows={3} value={prompt} maxLength={6000} disabled={busy} onChange={event => setPrompt(event.target.value)} /></Field>
-      {!draftReady || !activeRevision ? <Notice tone="warning">{t("请先保存当前路由草稿，再运行测试。", "Save the route draft before running tests.")}</Notice> : null}
-      {!targetReady ? <Notice tone="danger">{targetError ?? t("账号已停用或不存在。", "The account is disabled or missing.")}</Notice> : null}
-      {error ?? runs.error ? <Notice tone="danger">{error ?? runs.error}</Notice> : null}
-      {result ? <Notice tone={result.status === "failed" ? "danger" : "warning"}>{result.message}</Notice> : null}
-    </div></div>
-    <div className="n-dialog-actions"><Button onClick={close}>{t("关闭", "Close")}</Button><Button variant="primary" disabled={!canRun} loading={runs.busy}
-      onClick={() => { if (canRun) setPending({ identity, request }); }}>{t("运行测试", "Run tests")}</Button></div>
-    <ConfirmDialog open={!!pending} onOpenChange={open => { if (!open) setPending(null); }} title={t("确认图片任务生成", "Confirm image task generation")}
-      description={t(`账号 ${account?.name ?? credentialId} · ${model}：可能消耗生成额度，扣额未知。会下载并验证图片；模型绑定未验证，未恢复模型健康。关闭或取消本地等待不能撤销已受理的生成，也不保证退费。`,
-        `Account ${account?.name ?? credentialId} · ${model}: generation may consume quota; charge unknown. Downloads and validates the image; model binding is unverified and model health is not restored. Closing or cancelling local waiting cannot revoke an accepted generation or guarantee a refund.`)}
-      confirmLabel={t("确认生成", "Confirm generation")} cancelLabel={t("取消", "Cancel")} confirmDisabled={!canRun || pending?.identity !== identity} onConfirm={confirm} />
-  </Dialog>;
+  return (
+    <Dialog
+      open
+      title={t(`图片任务测试 · ${account?.name ?? credentialId}`, `Image task test · ${account?.name ?? credentialId}`)}
+      closeLabel={t("关闭测试弹窗", "Close test dialog")}
+      className="nt-media-probe-dialog u-modal--400"
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+    >
+      <div className="nt-test-dialog-body">
+        <div className="nt-test-dialog-form">
+          <div className="nt-dlg-sheet">
+            <div className="nt-catalog-sheet-row">
+              <Field label={t("模型", "Model")}>
+                <Select
+                  compact
+                  value={model}
+                  disabled={busy || !models.length}
+                  onChange={(event) => setSelected(event.target.value)}
+                >
+                  {models.length ? (
+                    models.map((value) => <option key={value}>{value}</option>)
+                  ) : (
+                    <option value="">{t("没有匹配的已配置模型", "No matching configured model")}</option>
+                  )}
+                </Select>
+              </Field>
+            </div>
+          </div>
+          <Field label={t("提示词", "Prompt")}>
+            <Textarea
+              compact
+              rows={3}
+              value={prompt}
+              maxLength={6000}
+              disabled={busy}
+              onChange={(event) => setPrompt(event.target.value)}
+            />
+          </Field>
+          {!draftReady || !activeRevision ? (
+            <Notice tone="warning">{t("请先保存当前路由草稿，再运行测试。", "Save the route draft before running tests.")}</Notice>
+          ) : null}
+          {!targetReady ? (
+            <Notice tone="danger">{targetError ?? t("账号已停用或不存在。", "The account is disabled or missing.")}</Notice>
+          ) : null}
+          {error ?? runs.error ? <Notice tone="danger">{error ?? runs.error}</Notice> : null}
+          {result ? <Notice tone={result.status === "failed" ? "danger" : "warning"}>{result.message}</Notice> : null}
+        </div>
+      </div>
+      <div className="u-modal-footer n-dialog-actions">
+        <Button compact onClick={close}>
+          {t("关闭", "Close")}
+        </Button>
+        <Button
+          compact
+          variant="primary"
+          aria-label={t("运行测试", "Run tests")}
+          disabled={!canRun}
+          loading={runs.busy}
+          onClick={() => {
+            if (canRun) setPending({ identity, request });
+          }}
+        >
+          {t("运行", "Run")}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={!!pending}
+        onOpenChange={(open) => {
+          if (!open) setPending(null);
+        }}
+        title={t("确认图片任务生成", "Confirm image task generation")}
+        description=""
+        confirmLabel={t("确认生成", "Confirm generation")}
+        cancelLabel={t("取消", "Cancel")}
+        confirmDisabled={!canRun || pending?.identity !== identity}
+        onConfirm={confirm}
+      >
+        <div className="u-confirm-strip u-confirm-strip--warn">
+          <strong>{account?.name ?? credentialId}</strong>
+          <span>{model}</span>
+        </div>
+        <small className="n-muted">
+          {t(
+            "扣额未知（不可退费）；模型绑定未验证，未恢复模型健康。",
+            "Charge unknown (non-refundable); model binding unverified and model health not restored.",
+          )}
+        </small>
+      </ConfirmDialog>
+    </Dialog>
+  );
 }

@@ -19,7 +19,7 @@ function result(): ConsoleCredentialProbeResult {
 it("uses difficulty weights and exposes only explicitly observational ratios", () => {
   expect(testIqRows([result()])[0]).toMatchObject({ iq: 25, observed: 3, quotaPerIq: 0.12, iqPerQuota: 25 / 3, elapsedMs: 1500 });
   render(<CredentialTestModelSummary results={[result()]} t={(zh) => zh} />);
-  for (const name of ["测试 IQ", "额度消耗（账户观测）", "完成用时", "额度 / IQ · 越低越好", "IQ / 额度 · 越高越好"])
+  for (const name of ["测试 IQ", "额度消耗（账户观测）", "耗时", "额度 / IQ · 越低越好", "IQ / 额度"])
     expect(screen.getByText(name)).toBeInTheDocument();
   expect(screen.getByText(/不是请求级账单/)).toBeInTheDocument();
   expect(screen.getByText("1.5 s")).toBeInTheDocument();

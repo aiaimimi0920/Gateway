@@ -34,11 +34,18 @@ export function OperationsAnomalyPanels(props: Props) {
   const [view, setView] = useState("incidents");
   const availability = databaseOperationsAvailability(operatorSummary);
   const visible = selectOperationsAnomalyLists(props, listView);
+  const openInc = props.incidentSummary.data?.openIncidents ?? 0;
   const tabs = [
-    ["incidents", t("事件与告警", "Incidents & alerts")],
-    ["remediation", t("自动处置", "Automated remediation")],
-    ["exports", t("分析与导出", "Analysis & exports")],
-  ];
+    [
+      "incidents",
+      t("事件与告警", "Incidents & alerts"),
+      openInc > 0
+        ? t(`事件告警 ${openInc}`, `Incidents ${openInc}`)
+        : t("事件告警", "Incidents"),
+    ],
+    ["remediation", t("自动处置", "Automated remediation"), t("自动处置", "Remediation")],
+    ["exports", t("分析与导出", "Analysis & exports"), t("限流与导出", "Exports")],
+  ] as const;
   return (
     <div className="nt-operations-anomalies">
       {availability === "unsupported" ? (
@@ -64,15 +71,16 @@ export function OperationsAnomalyPanels(props: Props) {
       ) : (
         <TabsRoot value={view} onValueChange={setView}>
           <TabList
-            className="nt-operations-view-switch"
+            className="nt-operations-view-switch u-modal-head-right u-segments"
             label={t("服务端分析", "Server analysis")}
           >
-            {tabs.map(([id, label]) => (
+            {tabs.map(([id, fullLabel, shortLabel]) => (
               <Tab
                 key={id}
                 value={id}
+                aria-label={fullLabel}
               >
-                {label}
+                {shortLabel}
               </Tab>
             ))}
           </TabList>

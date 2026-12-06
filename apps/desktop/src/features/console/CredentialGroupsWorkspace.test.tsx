@@ -3,6 +3,8 @@ import { resolve } from "node:path";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { NeuroProvider } from "@neuro/ui";
+import { CredentialGroupsWorkspace } from "./CredentialGroupsWorkspace";
 import { emptyWorkspaceProps, populatedWorkspaceProps, renderWorkspace } from "./CredentialGroupsWorkspace.fixtures";
 import { createAccountGroupDraftRow } from "./accountGroupDraft";
 import type { RouteAccountCatalog } from "./accountCatalogTypes";
@@ -159,5 +161,49 @@ describe("CredentialGroupsWorkspace V10 directory", () => {
     expect(css).toMatch(/\.nt-ep-tabs-bar\s*\{[^}]*overflow:\s*visible;/);
     expect(css).toMatch(/\.nt-ep-tabs-list\s*\{[^}]*overflow-y:\s*hidden;[^}]*scrollbar-width:\s*none;/);
     expect(css).not.toMatch(/\.nt-ep-tab\[aria-selected="true"\]\s*\{[^}]*margin-bottom:\s*-1px;/);
+  });
+
+  it("caps visible pool slots at 4, promotes back-ranked pool into slot 4, and searches via +N popover", async () => {
+    const user = userEvent.setup();
+    const onSelectGroup = vi.fn();
+    const draftRows = Array.from({ length: 6 }, (_, i) => ({
+      ...createAccountGroupDraftRow({
+        groupId: i === 0 ? "default" : `pool-${i}`,
+        name: i === 0 ? "default" : `Pool ${i}`,
+        billingMultiplier: "1",
+        enabled: true,
+      }),
+      id: `row-${i}`,
+    }));
+    const view = renderWorkspace(
+      populatedWorkspaceProps({
+        draftRows,
+        selectedGroupRowId: "row-0",
+        onSelectGroup,
+      }),
+    );
+    const tabs = within(screen.getByRole("tablist", { name: "Entitlement pools" }));
+    expect(tabs.getAllByRole("tab")).toHaveLength(4);
+    const moreBtn = screen.getByRole("button", { name: "More pools (+2)" });
+    await user.click(moreBtn);
+    const popover = screen.getByRole("dialog", { name: "All entitlement pools" });
+    await user.type(within(popover).getByRole("searchbox", { name: "Search pools" }), "Pool 5");
+    await user.click(within(popover).getByRole("button", { name: /Pool 5/ }));
+    expect(onSelectGroup).toHaveBeenCalledWith("row-5");
+
+    view.rerender(
+      <NeuroProvider>
+        <CredentialGroupsWorkspace
+          {...populatedWorkspaceProps({
+            draftRows,
+            selectedGroupRowId: "row-5",
+            onSelectGroup,
+          })}
+        />
+      </NeuroProvider>,
+    );
+    const updatedTabs = within(screen.getByRole("tablist", { name: "Entitlement pools" }));
+    expect(updatedTabs.getAllByRole("tab")).toHaveLength(4);
+    expect(updatedTabs.getByRole("tab", { name: /Pool 5/ })).toHaveAttribute("aria-selected", "true");
   });
 });

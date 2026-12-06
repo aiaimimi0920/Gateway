@@ -52,12 +52,12 @@ export function SapAiCoreDeploymentPicker({ resourceGroup, protocol, baseUrl, di
     ? t("选择已确认支持 Converse 的部署", "Select a deployment confirmed to support Converse")
     : protocol === "orchestration" ? t("选择 Orchestration 部署", "Select an Orchestration deployment") : t("选择部署", "Select deployment");
   return <>
-    <CatalogField name={t("查询用 Service Key JSON", "Service Key JSON for lookup")} wide>
-      <Input type="password" autoComplete="off" spellCheck={false} maxLength={65536} value={key}
+    <CatalogField name={t("查询用 Service Key JSON", "Service Key JSON for lookup")} wide mono>
+      <Input compact type="password" autoComplete="off" spellCheck={false} maxLength={65536} value={key}
         onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}
         disabled={disabled || state === "loading"} onChange={(event) => { setKey(event.target.value); setResult(null); setState("idle"); }} />
     </CatalogField>
-    <div><Button type="button" disabled={disabled || state === "loading" || !key.trim() || !/^[A-Za-z0-9_-]{1,253}$/.test(resourceGroup)}
+    <div><Button compact type="button" disabled={disabled || state === "loading" || !key.trim() || !/^[A-Za-z0-9_-]{1,253}$/.test(resourceGroup)}
       onClick={() => void read()}>{state === "loading" ? t("查询中…", "Looking up…") : t("查询部署", "Look up deployments")}</Button></div>
     {state === "error" && <Notice tone="danger">{t("查询失败。请检查 Service Key、资源组和权限后重试。", "Lookup failed. Check the service key, resource group and permissions.")}</Notice>}
     {result && result.deployments.length === 0 && <Notice tone="info">{protocol === "bedrock" ? t("未找到运行中的 Bedrock 部署。", "No running Bedrock deployment found.")
@@ -65,7 +65,7 @@ export function SapAiCoreDeploymentPicker({ resourceGroup, protocol, baseUrl, di
       : t("未找到受支持的运行中 Chat 部署。", "No supported running Chat deployments found.")}</Notice>}
     {result?.truncated && <Notice tone="info">{t("已达到查询上限；未列出的部署可手动填写。", "Lookup limit reached. Unlisted deployments can be entered manually.")}</Notice>}
     {!!result?.deployments.length && <CatalogField name={selectLabel} wide>
-      <Select value={chosen} disabled={disabled} onChange={(event) => {
+      <Select compact value={chosen} disabled={disabled} onChange={(event) => {
         const entry = result.deployments.find(({ id }) => id === event.target.value);
         if (entry) select(entry.deploymentUrl);
       }}>

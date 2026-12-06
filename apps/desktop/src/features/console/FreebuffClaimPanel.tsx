@@ -13,7 +13,7 @@ export function FreebuffClaimPanel(props: Props) {
   useEffect(() => () => props.onBusyChange(false), [props.onBusyChange]);
   return <section className="nt-stack" aria-label={t("FreeBuff 本地会话", "FreeBuff local claims")}>
     <h3>{t("本地会话与结束记录", "Local claims and closeouts")}</h3>
-    <div><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查本地会话", "Check local claims")}</Button>
+    <div className="nt-actions"><Button compact disabled={!flow.enabled || flow.busy} loading={flow.busy} onClick={() => void flow.read()}>{t("检查本地会话", "Check local claims")}</Button>
       {flow.busy && <Button compact onClick={flow.cancel}>{t("停止会话操作等待", "Stop waiting for claim operation")}</Button>}
       {flow.value?.claim && <Button compact disabled={!flow.enabled || flow.busy} onClick={flow.prepare}>{t("结束原会话", "End original claim")}</Button>}</div>
     {flow.error && <Notice tone="danger">{t(flow.error, "Claim operation is unconfirmed. Check the local claim and closeout history.")}</Notice>}

@@ -60,8 +60,10 @@ it("bounds bulk selection, blocks dirty/applying actions and keeps errors visibl
   const close = vi.fn();
   const many = { ...review, preview: { ...review.preview!, items: Array.from({ length: 129 }, (_, i) => ({ credentialId: `id-${i}`, classification: "account_deleted" as const })) } };
   const view = render(<NeuroProvider><UiLocaleProvider><CredentialPruneDialog review={many} locked={false} onClose={close} onApply={vi.fn()} /></UiLocaleProvider></NeuroProvider>);
-  await user.click(screen.getByRole("button", { name: "选择前 128 项" }));
-  expect(screen.getAllByRole("checkbox").filter(item => (item as HTMLInputElement).checked)).toHaveLength(128);
+  const selectAll = screen.getByRole("checkbox", { name: /^全选/ });
+  await user.click(selectAll);
+  const list = screen.getByRole("list");
+  expect(Array.from(list.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')).filter(item => item.checked)).toHaveLength(128);
   expect(screen.getByRole("checkbox", { name: "id-128" })).toBeDisabled();
   view.rerender(<NeuroProvider><UiLocaleProvider><CredentialPruneDialog review={{ ...many, applying: true }} locked onClose={close} onApply={vi.fn()} /></UiLocaleProvider></NeuroProvider>);
   expect(screen.getByRole("button", { name: "归档并移除所选 (128)" })).toHaveAttribute("aria-busy", "true");

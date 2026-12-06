@@ -175,6 +175,7 @@ export function usePilotPolicyEditor({
           | "poolTargetSize"
           | "poolMinSize"
           | "requestClientProfile"
+          | "automationDriverId"
           | "autoRefillEnabled"
           | "autoPruneEnabled"
           | "permanentDeleteEnabled"
@@ -202,6 +203,17 @@ export function usePilotPolicyEditor({
         return;
       }
 
+      if (updates.automationDriverId !== undefined) {
+        const nextDriver = updates.automationDriverId.trim();
+        if (nextDriver) {
+          provider.credential_automation_driver_id = nextDriver;
+        } else {
+          delete provider.credential_automation_driver_id;
+        }
+        replaceEditorDocument(document, true);
+        setError(null);
+        return;
+      }
       if (updates.requestClientProfile !== undefined) {
         if (!writeRequestClientProfile(provider, updates.requestClientProfile)) {
           setError(t("当前调用流程不允许修改 API 客户端指纹。", "The current call flow does not allow changing the API client profile."));

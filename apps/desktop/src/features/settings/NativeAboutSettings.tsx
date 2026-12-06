@@ -4,7 +4,7 @@ import { Button, Dialog, Notice, Switch } from "@neuro/ui";
 import { z } from "zod";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { pollWhileVisible } from "../../utils/documentVisibility";
-import { SettingRow } from "./SettingsControls";
+import { JoinedCopyCapsule, SettingRow } from "./SettingsControls";
 import { projectUrl, releasesUrl } from "./aboutRelease";
 
 const preferencesSchema = z.object({
@@ -109,6 +109,17 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
         <div className="nt-about-inline-title">
           <span className="nt-setting-label">{t("当前版本", "Current version")}</span>
           <code className="nt-settings-version-badge">{status?.currentVersion ?? "—"}</code>
+          {status?.release ? (
+            <span className="nt-setting-pill" data-tone="warn">
+              <span className="nt-setting-pill__dot" aria-hidden="true" />
+              {t(`可更新 ${status.release.version}`, `Update ${status.release.version}`)}
+            </span>
+          ) : status?.lastChecked && !status.error ? (
+            <span className="nt-setting-pill" data-tone="ok">
+              <span className="nt-setting-pill__dot" aria-hidden="true" />
+              {t("已是最新", "Up to date")}
+            </span>
+          ) : null}
         </div>
         <div className="nt-setting-control">
           {status?.release ? (
@@ -120,13 +131,19 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
             {t("检查更新", "Check for updates")}
           </Button>
           {status?.release && !status.downloaded ? (
-            <Button compact variant="primary" disabled={busy} onClick={() => void run("download")}>
-              {t("下载更新", "Download update")} {status.release.version}
+            <Button compact variant="primary" className="u-btn-52" disabled={busy} onClick={() => void run("download")}>
+              {t("更新", "Update")}
             </Button>
           ) : null}
           {status?.downloaded ? (
-            <Button compact variant="primary" disabled={busy || !status.canInstall} onClick={() => setDialog("install")}>
-              {t("重启并更新", "Restart and update")}
+            <Button
+              compact
+              variant="primary"
+              className="u-btn-52"
+              disabled={busy || !status.canInstall}
+              onClick={() => setDialog("install")}
+            >
+              {t("更新", "Update")}
             </Button>
           ) : null}
         </div>
@@ -148,6 +165,7 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
       </SettingRow>
 
       <SettingRow id="config-directory" label={t("数据配置目录", "Data directory")}>
+        <JoinedCopyCapsule value={status?.configDirectory ?? ""} disabled={busy} />
         <Button compact disabled={busy} onClick={() => void run("openDirectory")}>
           {t("打开目录", "Open folder")}
         </Button>
@@ -195,13 +213,6 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
         </div>
       </div>
 
-      {status?.lastChecked !== 0 && status?.lastChecked ? (
-        <Notice>
-          {t("上次检查：", "Last checked: ")}
-          {new Date(status.lastChecked * 1000).toLocaleString()}
-          {!status.release && !status.error ? t(" · 当前已是最新版本", " · Up to date") : ""}
-        </Notice>
-      ) : null}
       {error || status?.error ? (
         <Notice tone="danger">
           {error || status?.error}
@@ -214,29 +225,50 @@ export function NativeAboutSettings({ onInteractionChange }: { onInteractionChan
       <Dialog
         open={!!dialog}
         busy={pending}
+        className={dialog === "install" ? "u-modal--360" : "u-modal--440"}
         onOpenChange={(open) => {
           if (!open) setDialog("");
         }}
         title={dialog === "install" ? t("重启并更新", "Restart and update") : t("更新内容", "Release notes")}
       >
+        {status?.release?.version ? (
+          <div className="u-modal-head-right">
+            <code className="nt-settings-version-badge">{status.release.version}</code>
+          </div>
+        ) : null}
         {dialog === "install" ? (
           <>
-            <Notice tone="warning">
-              {t(
-                "将退出此桌面客户端并更新其托管的本机后端。保留数据与旧版本；远程服务器不受影响。有调用正在执行时会推迟更新。",
-                "Restart this desktop and its managed local backend. Data and previous versions are retained; remote servers are unchanged. Active requests postpone the update.",
-              )}
-            </Notice>
-            <Button compact variant="primary" disabled={pending} onClick={() => void run("install")}>
-              {t("确认更新", "Confirm update")}
-            </Button>
+            <div className="u-confirm-strip u-confirm-strip--warn">
+              <span>
+                {t(
+                  "重启桌面端并更新本机后端（保留数据，远程服务器不受影响）。",
+                  "Restart desktop and update local backend (data kept; remote servers unaffected).",
+                )}
+              </span>
+            </div>
+            {error ? <Notice tone="danger">{error}</Notice> : null}
+            <div className="u-modal-footer u-modal-footer--end">
+              <Button compact className="u-btn-52" disabled={pending} onClick={() => setDialog("")}>
+                {t("取消", "Cancel")}
+              </Button>
+              <Button compact variant="primary" className="u-btn-52" disabled={pending} onClick={() => void run("install")}>
+                {t("更新", "Update")}
+              </Button>
+            </div>
           </>
         ) : (
-          <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
-            {status?.release?.notes || t("此版本未提供更新说明。", "No release notes provided.")}
-          </pre>
+          <>
+            <pre className="nt-release-notes">
+              {status?.release?.notes || t("此版本未提供更新说明。", "No release notes provided.")}
+            </pre>
+            {error ? <Notice tone="danger">{error}</Notice> : null}
+            <div className="u-modal-footer u-modal-footer--end">
+              <Button compact className="u-btn-52" onClick={() => setDialog("")}>
+                {t("关闭", "Close")}
+              </Button>
+            </div>
+          </>
         )}
-        {error ? <Notice tone="danger">{error}</Notice> : null}
       </Dialog>
     </>
   );

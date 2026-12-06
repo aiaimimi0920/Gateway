@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Notice, Select } from "@neuro/ui";
+import { Button, Notice, SegmentedControl } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { useGatewayHost } from "../../platform/HostProvider";
 import { useManagementSession } from "../../session/useManagementSession";
@@ -147,17 +147,30 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
   const disabled = !saved || !!busy;
   const customValid = validProxyDraft(endpoint);
 
+  const latencyBadge =
+    latency !== null ? (
+      <span className="nt-setting-pill" data-tone="ok">
+        <span className="nt-setting-pill__dot" aria-hidden="true" />
+        {t(`HTTPS 测试通过 · ${latency} ms`, `HTTPS test passed · ${latency} ms`)}
+      </span>
+    ) : null;
+
   return (
     <>
       <SettingRow id="proxy" label={t("代理模式", "Proxy mode")}>
-        <Select
-          compact
-          className="nt-setting-select"
-          aria-label={t("代理模式", "Proxy mode")}
+        <SegmentedControl
+          hideLabel
+          name="gateway-proxy-mode"
+          label={t("代理模式", "Proxy mode")}
           value={saved ? mode : "auto"}
           disabled={disabled}
-          onChange={(event) => {
-            const nextMode = event.target.value as ProxyPolicy["mode"];
+          options={[
+            { value: "auto", label: t("跟随系统", "Follow system") },
+            { value: "custom", label: t("自定义", "Custom") },
+            { value: "off", label: t("不使用代理", "No proxy") },
+          ]}
+          onValueChange={( value ) => {
+            const nextMode = value as ProxyPolicy["mode"];
             setMode(nextMode);
             setError(false);
             setLatency(null);
@@ -165,15 +178,11 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
               void run("save", { mode: nextMode, url: "" });
             }
           }}
-        >
-          <option value="auto">{t("跟随系统", "Follow system")}</option>
-          <option value="custom">{t("自定义", "Custom")}</option>
-          <option value="off">{t("不使用代理", "No proxy")}</option>
-        </Select>
+        />
       </SettingRow>
 
       {mode === "custom" ? (
-        <SettingRow id="proxy-address" label={t("代理地址", "Proxy address")}>
+        <SettingRow id="proxy-address" label={t("代理地址", "Proxy address")} badge={latencyBadge}>
           <div className="nt-ep-capsule nt-ep-capsule--wide">
             <select
               className="nt-ep-proto"
@@ -261,12 +270,19 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
             </span>
           </div>
           <div className="nt-ep-actions">
-            <Button compact disabled={disabled || !customValid} loading={busy === "test"} onClick={() => void run("test")}>
+            <Button
+              compact
+              className="u-btn-52"
+              disabled={disabled || !customValid}
+              loading={busy === "test"}
+              onClick={() => void run("test")}
+            >
               {t("测试", "Test")}
             </Button>
             <Button
               compact
               variant="primary"
+              className="u-btn-52"
               disabled={disabled || !changed || !customValid}
               loading={busy === "save"}
               onClick={() => void run("save")}
@@ -280,7 +296,9 @@ export function GatewayProxySettings({ onInteractionChange }: { onInteractionCha
       {saved?.restartRequired ? (
         <Notice>{t("代理设置已保存，重启当前网关后生效。", "Proxy settings saved. Restart this Gateway to apply.")}</Notice>
       ) : null}
-      {latency !== null ? <Notice>{t(`HTTPS 测试通过 · ${latency} ms`, `HTTPS test passed · ${latency} ms`)}</Notice> : null}
+      {mode !== "custom" && latency !== null ? (
+        <Notice>{t(`HTTPS 测试通过 · ${latency} ms`, `HTTPS test passed · ${latency} ms`)}</Notice>
+      ) : null}
       {error ? (
         <Notice tone="danger">
           {t(

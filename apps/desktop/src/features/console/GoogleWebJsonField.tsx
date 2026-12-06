@@ -33,7 +33,16 @@ export function GoogleWebJsonField({ provider, disabled, onImport }: {
       <Textarea rows={5} autoComplete="off" spellCheck={false} value={source} disabled={disabled || busy}
         onChange={event => { generation.current += 1; setSource(event.currentTarget.value); setError(null); }} />
     </Field>
-    <Button disabled={disabled || busy} loading={busy} onClick={() => fileInput.current?.click()}>{t("选择 JSON 文件", "Choose JSON file")}</Button>
+    <div className="nt-actions">
+      <Button disabled={disabled || busy} loading={busy} onClick={() => fileInput.current?.click()}>{t("选择 JSON 文件", "Choose JSON file")}</Button>
+      <Button variant="primary" disabled={disabled || busy || !source.trim()} onClick={() => {
+        if (disabled || busy) return;
+        try { validate(source); }
+        catch (cause) { setError(cause instanceof Error ? cause.message : t("网页会话 JSON 无效。", "Invalid web session JSON.")); return; }
+        const value = source; setSource(""); setError(null);
+        try { onImport(value); } catch { setError(t("网页会话 JSON 导入失败，请重试。", "Web session JSON import failed; try again.")); }
+      }}>{t("导入 JSON", "Import JSON")}</Button>
+    </div>
     <input ref={fileInput} hidden type="file" aria-label={t("选择 JSON 文件", "Choose JSON file")} accept=".json,application/json" disabled={disabled || busy} onChange={async event => {
       const file = event.currentTarget.files?.[0]; event.currentTarget.value = "";
       if (!file || disabled) return;
@@ -49,12 +58,5 @@ export function GoogleWebJsonField({ provider, disabled, onImport }: {
       finally { if (current === generation.current) setBusy(false); }
     }} />
     {error && <Notice tone="danger">{error}</Notice>}
-    <Button variant="primary" disabled={disabled || busy || !source.trim()} onClick={() => {
-      if (disabled || busy) return;
-      try { validate(source); }
-      catch (cause) { setError(cause instanceof Error ? cause.message : t("网页会话 JSON 无效。", "Invalid web session JSON.")); return; }
-      const value = source; setSource(""); setError(null);
-      try { onImport(value); } catch { setError(t("网页会话 JSON 导入失败，请重试。", "Web session JSON import failed; try again.")); }
-    }}>{t("导入 JSON", "Import JSON")}</Button>
   </section>;
 }

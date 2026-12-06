@@ -49,12 +49,14 @@ it("uses the single-row credential pool toolbar with status/access filters, sear
   expect(screen.getByRole("button", { name: "添加服务商" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "添加账号" })).toBeInTheDocument();
 
-  const accessSelect = screen.getByRole("combobox", { name: "接入形式" });
+  const accessGroup = screen.getByRole("group", { name: "接入形式" });
   const search = screen.getByRole("searchbox", { name: "搜索凭据" });
 
-  await user.selectOptions(accessSelect, "oauth");
+  await user.click(within(accessGroup).getByRole("button", { name: "OAuth" }));
   expect(screen.queryByRole("button", { name: /^Beta/ })).not.toBeInTheDocument();
-  await user.selectOptions(accessSelect, "api");
+  expect(within(accessGroup).getByRole("button", { name: "特殊" })).toBeVisible();
+  expect(within(accessGroup).getByRole("button", { name: "自定义" })).toBeVisible();
+  await user.click(within(accessGroup).getByRole("button", { name: "API" }));
   await user.type(search, "BETA.EXAMPLE");
   expect(screen.getByRole("button", { name: /^Beta/ })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Alpha/ })).not.toBeInTheDocument();
@@ -66,11 +68,12 @@ it("uses the single-row credential pool toolbar with status/access filters, sear
 
   await user.clear(search);
   await user.click(screen.getByRole("button", { name: /服务商设置 · Alpha/ }));
-  await user.click(within(screen.getByRole("dialog", { name: "服务商设置" })).getByRole("button", { name: "站点健康" }));
-  const health = within(screen.getByRole("dialog", { name: "Alpha · 站点健康" }));
+  const settingsDialog = screen.getByRole("dialog", { name: "服务商设置" });
+  await user.click(within(settingsDialog).getByRole("tab", { name: "站点健康" }));
+  const health = within(settingsDialog);
   expect(health.getByRole("tablist", { name: "检测方案" })).toBeInTheDocument();
   expect(health.getByRole("tab", { name: "默认方案", selected: true })).toBeInTheDocument();
-  expect(health.getByRole("button", { name: "保存站点策略" })).toHaveTextContent("保存方案");
+  expect(health.getByRole("button", { name: "保存站点策略" })).toHaveTextContent("保存");
   await user.click(health.getByRole("switch", { name: "启用此方案" }));
   await user.selectOptions(health.getByLabelText("适配器"), "openai-status");
   expect(health.getByLabelText("监控站地址（留空使用本站）")).toHaveValue("https://status.openai.com/");

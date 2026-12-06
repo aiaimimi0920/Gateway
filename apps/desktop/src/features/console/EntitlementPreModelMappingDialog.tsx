@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Button, Dialog } from "@neuro/ui";
-import { ChevronDown, Plus, X } from "lucide-react";
+import { Button, Dialog, Switch } from "@neuro/ui";
+import { ChevronDown, X } from "lucide-react";
 import type { AccountGroupDraftRow } from "./accountGroupDraft";
 import type { TranslateFn } from "./credentialGroupsWorkspaceTypes";
 import "./EntitlementPreModelMappingDialog.css";
@@ -341,31 +341,32 @@ export function EntitlementPreModelMappingControl({
     <>
       <button
         type="button"
-        className="nt-ep-premap-trigger"
+        className="u-dot-btn u-dot-btn--bar"
+        data-active={enabled && savedCount > 0 ? "true" : undefined}
         disabled={locked}
         onClick={() => setOpen(true)}
       >
-        {savedCount > 0 ? (
-          <span
-            className="nt-ep-premap-dot"
-            data-active={enabled ? "true" : undefined}
-            aria-hidden="true"
-          />
-        ) : null}
-        <span>{t("前置模型映射", "Pre-model mapping")}</span>
-        {savedCount > 0 ? <span className="nt-ep-premap-count">{savedCount}</span> : null}
+        <span className="u-dot-btn__dot" aria-hidden="true" />
+        <span>{t("前置映射", "Pre-model mapping")}</span>
+        {savedCount > 0 ? <span className="u-segments__count">{savedCount}</span> : null}
       </button>
-
-      <span className="nt-ep-sep" aria-hidden="true" />
 
       <Dialog
         open={open}
         onOpenChange={setOpen}
-        title={t(`前置模型映射 · ${poolName}`, `Pre-model mapping · ${poolName}`)}
+        title={t("前置模型映射", "Pre-model mapping")}
         closeLabel={t("关闭", "Close")}
-        className="nt-ep-dialog nt-ep-premap-dialog"
+        className="nt-ep-dialog nt-ep-premap-dialog u-modal--460"
       >
-        <div style={{ display: "grid", gap: 12 }}>
+        <div className="u-modal-head-right">
+          <Switch
+            aria-label={t("启用前置映射", "Enable pre-model mapping")}
+            checked={enabled}
+            disabled={locked}
+            onChange={handleToggleEnable}
+          />
+        </div>
+        <div style={{ display: "grid", gap: 10 }}>
           <div
             className="nt-ep-premap-rows"
             data-scrollable={rows.length > 6 ? "true" : undefined}
@@ -430,44 +431,37 @@ export function EntitlementPreModelMappingControl({
               {error}
             </div>
           ) : null}
+        </div>
 
-          <div className="n-dialog-actions nt-ep-premap-footer">
-            <div className="nt-ep-premap-footer-left">
-              <Button
-                compact
-                variant="quiet"
-                disabled={locked || rows.length >= 256}
-                onClick={() => {
-                  setError(null);
-                  setRows((prev) => [...prev, makeMappingRow()]);
-                }}
-              >
-                <Plus size={13} aria-hidden="true" />
-                <span>{t("添加", "Add")}</span>
-              </Button>
-              {statusText ? <span className="n-muted">{statusText}</span> : null}
-            </div>
+        <div className="u-modal-footer">
+          <div className="u-modal-footer__group">
+            <Button
+              compact
+              className="u-btn-52"
+              disabled={locked || rows.length >= 256}
+              onClick={() => {
+                setError(null);
+                setRows((prev) => [...prev, makeMappingRow()]);
+              }}
+            >
+              {t("添加", "Add")}
+            </Button>
+            {statusText ? <span className="n-muted">{statusText}</span> : null}
+          </div>
 
-            <div className="nt-ep-premap-footer-right">
-              <button
-                type="button"
-                className="nt-ep-premap-enable-btn"
-                data-enabled={enabled ? "true" : undefined}
-                aria-pressed={enabled}
-                disabled={locked}
-                onClick={handleToggleEnable}
-              >
-                <span
-                  className="nt-ep-premap-dot"
-                  data-active={enabled ? "true" : undefined}
-                  aria-hidden="true"
-                />
-                <span>{enabled ? t("已启用", "Enabled") : t("启用", "Enable")}</span>
-              </button>
-              <Button compact variant="primary" disabled={locked} onClick={handleSave}>
-                {t("保存", "Save")}
-              </Button>
-            </div>
+          <div className="u-modal-footer__group">
+            <Button compact className="u-btn-52" onClick={() => setOpen(false)}>
+              {t("取消", "Cancel")}
+            </Button>
+            <Button
+              compact
+              variant="primary"
+              className="u-btn-52"
+              disabled={locked}
+              onClick={handleSave}
+            >
+              {t("保存", "Save")}
+            </Button>
           </div>
         </div>
       </Dialog>

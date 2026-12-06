@@ -33,13 +33,13 @@ function props() {
   };
 }
 
-it("uses three radios, reveals multiple subpools, and saves only selected targets", async () => {
+it("uses compact scope capsule, reveals multiple subpools, and saves only selected targets", async () => {
   const user = userEvent.setup(); const p = props(); render(<CredentialTestDialog {...p} />);
-  expect(screen.getAllByRole("radio")).toHaveLength(3);
-  expect(screen.getByRole("radio", { name: "全池" })).toBeChecked();
+  const scopeKind = screen.getByRole("combobox", { name: "策略配置对象" });
+  expect(scopeKind).toHaveValue("pool");
   expect(screen.queryByRole("group", { name: "选择子池" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "子池" }));
-  expect(screen.getByRole("button", { name: "保存策略" })).toBeDisabled();
+  await user.selectOptions(scopeKind, "subpool");
+  expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
   const list = within(screen.getByRole("group", { name: "选择子池" }));
   await user.click(list.getByRole("checkbox", { name: /Free/ }));
   await user.click(list.getByRole("checkbox", { name: /Plus/ }));
@@ -47,11 +47,11 @@ it("uses three radios, reveals multiple subpools, and saves only selected target
   const interval = screen.getByRole("spinbutton", { name: "执行间隔（分钟）" });
   await user.clear(interval); await user.type(interval, "7");
   expect(list.getAllByRole("checkbox").every((item) => (item as HTMLInputElement).checked)).toBe(true);
-  await user.click(screen.getByRole("button", { name: "保存策略" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
   expect(p.onSave).toHaveBeenCalledWith([{ kind: "subpool", providerId: "p", id: "free" }, { kind: "subpool", providerId: "p", id: "plus" }], expect.objectContaining({ intervalMinutes: 7 }));
-  await user.click(screen.getByRole("radio", { name: "全池" }));
+  await user.selectOptions(scopeKind, "pool");
   expect(interval).toHaveValue(60);
-  await user.click(screen.getByRole("radio", { name: "子池" }));
+  await user.selectOptions(scopeKind, "subpool");
   expect(interval).toHaveValue(7);
   expect(p.onProbe).not.toHaveBeenCalled();
 });
@@ -59,21 +59,21 @@ it("uses three radios, reveals multiple subpools, and saves only selected target
 it("locks an account-card entry and cannot select another account or scope", async () => {
   const user = userEvent.setup(); const p = props();
   render(<CredentialTestDialog {...p} initialScope={{ kind: "account", providerId: "p", id: "two" }} scopeLocked />);
-  expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "策略配置对象" })).not.toBeInTheDocument();
   expect(screen.queryByRole("combobox", { name: "选择账户" })).not.toBeInTheDocument();
   expect(screen.getByLabelText("固定账户")).toHaveTextContent("Two");
   expect(screen.queryByRole("checkbox", { name: "One" })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "全选账户" })).not.toBeInTheDocument();
   await user.click(screen.getByRole("checkbox", { name: "继承" }));
-  await user.click(screen.getByRole("button", { name: "保存策略" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
   expect(p.onSave).toHaveBeenCalledWith({ kind: "account", providerId: "p", id: "two" }, expect.anything());
-  await user.click(screen.getByRole("button", { name: "运行测试" }));
+  await user.click(screen.getByRole("button", { name: "运行" }));
   expect(p.onProbe).toHaveBeenCalledWith(expect.objectContaining({ scope: { kind: "account", id: "two" }, credentialIds: ["two"] }), "p");
 });
 
 it("selects one account from a pool entry and never sends calls merely by switching", async () => {
   const user = userEvent.setup(); const p = props(); render(<CredentialTestDialog {...p} />);
-  await user.click(screen.getByRole("radio", { name: "账户" }));
+  await user.selectOptions(screen.getByRole("combobox", { name: "策略配置对象" }), "account");
   await user.selectOptions(screen.getByRole("combobox", { name: "选择账户" }), testScopeKey({ kind: "account", providerId: "p", id: "one" }));
   expect(screen.queryByText(/^测试账户/)).not.toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: "Two" })).not.toBeInTheDocument();

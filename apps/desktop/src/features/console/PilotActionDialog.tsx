@@ -20,7 +20,6 @@ import { isCursorProvider } from "./cursorCatalog";
 
 
 import { ProviderTestDialog } from "./ProviderTestDialog";
-import { CredentialTestManager } from "./CredentialTestManager";
 import type { TestPlanChange } from "./credentialTestPlansDocument";
 import type { TestProbeAction, TestResultLoader } from "./useCredentialTestRuns";
 
@@ -170,8 +169,7 @@ export function PilotActionDialog({
         t={t} onProbe={startProviderProbe} onClose={closePilotActionDialog} locked={editorLocked || providerProbeBusy}
         draftReady={!draftDirty && draftMatchesActiveRevision} error={providerProbeError} />;
     }
-    const TestDialog = pilotActionDialog.kind === "probe" ? ProviderTestDialog : CredentialTestManager;
-    return <TestDialog key={pilotActionDialog.kind === "probe" ? JSON.stringify([pilotActionDialog.providerId, pilotActionDialog.account.accountId]) : testSection.providerId}
+    return <ProviderTestDialog key={pilotActionDialog.kind === "probe" ? JSON.stringify([pilotActionDialog.providerId, pilotActionDialog.account.accountId]) : testSection.providerId}
       onPlanChange={applyTestPlanChanges}
       initialTab={pilotActionDialog.kind === "provider-schedule" ? "auto" : "manual"}
       initialScope={pilotActionDialog.kind === "probe" ? { kind: "account", providerId: pilotActionDialog.providerId, id: pilotActionDialog.account.accountId } : undefined}

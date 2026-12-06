@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SegmentedControl } from "@neuro/ui";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,14 +47,59 @@ describe("desktop window chrome", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("supports drag and double-click without stealing toolbar-button interaction", () => {
+  it("supports drag and double-click without stealing toolbar-button or segmented-pill interaction", async () => {
     const send = vi.fn();
     window.__GATEWAY_WINDOW_CHROME__ = { send };
-    render(<><DesktopWindowChrome /><div data-tauri-drag-region data-testid="drag">
-      <button type="button">Back</button>
-    </div></>);
+    function Harness() {
+      const [status, setStatus] = useState("all");
+      const [period, setPeriod] = useState("all");
+      return (
+        <>
+          <DesktopWindowChrome />
+          <div data-tauri-drag-region data-testid="drag">
+            <button type="button">Back</button>
+            <div className="nt-titlebar__leading">
+              <SegmentedControl
+                hideLabel
+                name="key-status"
+                label="密钥状态"
+                value={status}
+                options={[
+                  { value: "all", label: "全部 1" },
+                  { value: "active", label: "生效 1" },
+                  { value: "inactive", label: "停用 0" },
+                ]}
+                onValueChange={setStatus}
+              />
+              <div className="nt-operations-topbar-period">
+                <SegmentedControl
+                  hideLabel
+                  name="operations-period"
+                  label="时间范围"
+                  value={period}
+                  options={[
+                    { value: "today", label: "今天" },
+                    { value: "7", label: "7天" },
+                    { value: "30", label: "30天" },
+                    { value: "all", label: "全部" },
+                    { value: "custom", label: "自定义" },
+                  ]}
+                  onValueChange={setPeriod}
+                />
+              </div>
+            </div>
+          </div>
+        </>
+      );
+    }
+    render(<Harness />);
     send.mockClear();
     fireEvent.mouseDown(screen.getByRole("button", { name: "Back" }), { button: 0 });
+    expect(send).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText("生效 1"));
+    expect(screen.getByRole("radio", { name: "生效 1" })).toBeChecked();
+    await userEvent.click(screen.getByText("7天"));
+    expect(screen.getByRole("radio", { name: "7天" })).toBeChecked();
     expect(send).not.toHaveBeenCalled();
     fireEvent.mouseDown(screen.getByTestId("drag"), { button: 0, detail: 1 });
     expect(send).toHaveBeenLastCalledWith("drag");

@@ -4,16 +4,18 @@ import {
   requestOrigin,
 } from "./OperationsRequestTable";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Button, Input, SegmentedControl } from "@neuro/ui";
+import { Button, Input, Notice, SegmentedControl } from "@neuro/ui";
 import type { ConsoleRequestAudit } from "../../api/contracts";
+import { ConsoleTitlebarPortal, TitlebarSearchInput } from "./ConsoleTitlebarSlots";
 import { OperationsPaginationBar } from "./OperationsPaginationBar";
 import { OperationsTrend } from "./OperationsTrend";
 import { OperationsStatusStrip } from "./OperationsStatusStrip";
-import type {
-  OperationsWorkspaceProps,
-  OperationsRequestFilterDraft,
+import {
+  OPERATIONS_DEFAULT_REQUEST_FILTERS,
+  type OperationsWorkspaceProps,
+  type OperationsRequestFilterDraft,
 } from "./operations-contracts";
-import { isRequestModelMismatch, Panel } from "./OperationsPrimitives";
+import { isRequestModelMismatch } from "./OperationsPrimitives";
 import { operationsPreviewData } from "./operationsPreviewData";
 
 type Props = Pick<
@@ -35,6 +37,10 @@ type Props = Pick<
 > & {
   patchFilters: (patch: Partial<OperationsRequestFilterDraft>) => void;
   summary?: ReactNode;
+  inFlightCount?: number | null;
+  activeServerFilters?: number;
+  serverFilterTrigger?: ReactNode;
+  toolbarTrailing?: ReactNode;
 };
 
 const MAX_CACHED_REMOTE_PAGES = 24;
@@ -74,7 +80,7 @@ export function OperationsRequestPanels(props: Props) {
     return [...byId.values()];
   }, [requests.data, remotePages]);
 
-  const visible = useMemo(() => {
+  const baseFilteredRows = useMemo(() => {
     const query = requestId.trim().toLowerCase();
     return loadedRows.filter((row) => {
       const time = Date.parse(row.createdAt);
@@ -96,13 +102,6 @@ export function OperationsRequestPanels(props: Props) {
         provider === "__all" && !query ? null : requestOrigin(row).provider;
       return (
         (period === "all" || (time >= start && time <= end)) &&
-        (status === "all" ||
-          (status === "failed"
-            ? row.status === "failed"
-            : status === "mismatch"
-              ? isRequestModelMismatch(row)
-              : row.status === "completed" &&
-                Number(row.routeTrace?.routeAttemptCount) > 1)) &&
         (model === "__all" ||
           (row.resolvedModel ?? row.requestedModel) === model) &&
         (provider === "__all" || originProvider === provider) &&
@@ -116,7 +115,33 @@ export function OperationsRequestPanels(props: Props) {
           ].some((value) => value?.toLowerCase().includes(query)))
       );
     });
-  }, [loadedRows, period, from, to, status, model, provider, requestId]);
+  }, [loadedRows, period, from, to, model, provider, requestId]);
+
+  const statusCounts = useMemo(() => {
+    let failed = 0;
+    let retry = 0;
+    let mismatch = 0;
+    for (const row of baseFilteredRows) {
+      if (row.status === "failed") failed += 1;
+      if (row.status === "completed" && Number(row.routeTrace?.routeAttemptCount) > 1) {
+        retry += 1;
+      }
+      if (isRequestModelMismatch(row)) mismatch += 1;
+    }
+    return { failed, retry, mismatch };
+  }, [baseFilteredRows]);
+
+  const visible = useMemo(() => {
+    if (status === "all") return baseFilteredRows;
+    return baseFilteredRows.filter((row) =>
+      status === "failed"
+        ? row.status === "failed"
+        : status === "mismatch"
+          ? isRequestModelMismatch(row)
+          : row.status === "completed" &&
+            Number(row.routeTrace?.routeAttemptCount) > 1,
+    );
+  }, [baseFilteredRows, status]);
 
   const hasLocalFilter =
     period !== "all" ||
@@ -208,6 +233,58 @@ export function OperationsRequestPanels(props: Props) {
 
   return (
     <>
+      <ConsoleTitlebarPortal
+        leading={
+          <div className="nt-operations-topbar-period">
+            <SegmentedControl
+              name="operations-period"
+              hideLabel
+              label={t("时间范围", "Time range")}
+              value={period}
+              onValueChange={setPeriod}
+              options={[
+                { value: "today", label: t("今天", "Today") },
+                { value: "7", label: t("7天", "7 days") },
+                { value: "30", label: t("30天", "30 days") },
+                { value: "all", label: t("全部", "All") },
+                { value: "custom", label: t("自定义", "Custom") },
+              ]}
+            />
+            {period === "custom" && (
+              <div className="nt-operations-date-range">
+                <Input
+                  compact
+                  type="date"
+                  aria-label={t("开始日期", "Start date")}
+                  value={from}
+                  onChange={(event) => setFrom(event.target.value)}
+                />
+                <span>—</span>
+                <Input
+                  compact
+                  type="date"
+                  aria-label={t("结束日期", "End date")}
+                  value={to}
+                  onChange={(event) => setTo(event.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        }
+        search={
+          <TitlebarSearchInput
+            inputRole="textbox"
+            value={requestId}
+            onChange={setRequestId}
+            ariaLabel={t("请求 ID", "Request ID")}
+            clearLabel={t("清除搜索", "Clear search")}
+            placeholder={t(
+              "搜索模型、服务商、请求 ID",
+              "Search model, provider, request ID",
+            )}
+          />
+        }
+      />
       {samples && (
         <small className="n-muted">
           {t(
@@ -216,112 +293,91 @@ export function OperationsRequestPanels(props: Props) {
           )}
         </small>
       )}
-      <div className="nt-operations-request-filters">
-        <SegmentedControl
-          name="operations-period"
-          hideLabel
-          label={t("时间范围", "Time range")}
-          value={period}
-          onValueChange={setPeriod}
-          options={[
-            { value: "today", label: t("今天", "Today") },
-            { value: "7", label: t("7 天", "7 days") },
-            { value: "30", label: t("30 天", "30 days") },
-            { value: "all", label: t("全部", "All") },
-            { value: "custom", label: t("自定义", "Custom") },
-          ]}
-        />
-        {period === "custom" && (
-          <div className="nt-operations-date-range">
-            <Input
+      <div className="u-stage-bar nt-operations-request-filters">
+        <div className="u-stage-bar__left">
+          <SegmentedControl
+            name="operations-status"
+            hideLabel
+            label={t("请求状态", "Request status")}
+            value={status}
+            onValueChange={setStatus}
+            options={[
+              { value: "all", label: t("全部", "All") },
+              {
+                value: "failed",
+                label: t(`失败 ${statusCounts.failed}`, `Failed ${statusCounts.failed}`),
+              },
+              {
+                value: "retry",
+                label: t(
+                  `重试成功 ${statusCounts.retry}`,
+                  `Succeeded after retry ${statusCounts.retry}`,
+                ),
+              },
+              {
+                value: "mismatch",
+                label: t(
+                  `模型不符 ${statusCounts.mismatch}`,
+                  `Model mismatch ${statusCounts.mismatch}`,
+                ),
+              },
+            ]}
+          />
+          {props.serverFilterTrigger}
+          {(hasLocalFilter || (props.activeServerFilters ?? 0) > 0) && (
+            <Button
               compact
-              type="date"
-              aria-label={t("开始日期", "Start date")}
-              value={from}
-              onChange={(event) => setFrom(event.target.value)}
-            />
-            <span>—</span>
-            <Input
-              compact
-              type="date"
-              aria-label={t("结束日期", "End date")}
-              value={to}
-              onChange={(event) => setTo(event.target.value)}
-            />
-          </div>
-        )}
-        <SegmentedControl
-          name="operations-status"
-          hideLabel
-          label={t("请求状态", "Request status")}
-          value={status}
-          onValueChange={setStatus}
-          options={[
-            { value: "all", label: t("全部", "All") },
-            { value: "failed", label: t("失败", "Failed") },
-            {
-              value: "retry",
-              label: t("重试后成功", "Succeeded after retry"),
-            },
-            {
-              value: "mismatch",
-              label: t("模型不符", "Model mismatch"),
-            },
-          ]}
-        />
-        <div className="nt-operations-filter-spacer" />
-        <Input
-          compact
-          aria-label={t("请求 ID", "Request ID")}
-          placeholder={t(
-            "搜索模型、服务商、请求 ID",
-            "Search model, provider, request ID",
+              className="u-btn-52"
+              onClick={() => {
+                setModel("__all");
+                setProvider("__all");
+                setRequestId("");
+                setStatus("all");
+                setPeriod("all");
+                setFrom("");
+                setTo("");
+                setPage(1);
+                if ((props.activeServerFilters ?? 0) > 0) {
+                  props.onRequestFiltersChange({
+                    ...OPERATIONS_DEFAULT_REQUEST_FILTERS,
+                  });
+                  props.onApplyRequestFilters();
+                }
+              }}
+            >
+              {t("重置", "Reset")}
+            </Button>
           )}
-          value={requestId}
-          onChange={(event) => setRequestId(event.target.value)}
-        />
-        <Button
-          compact
-          onClick={() => {
-            setModel("__all");
-            setProvider("__all");
-            setRequestId("");
-            setStatus("all");
-            setPeriod("all");
-            setFrom("");
-            setTo("");
-            setPage(1);
-          }}
-        >
-          {t("重置", "Reset")}
-        </Button>
+        </div>
+
+        <div className="u-stage-bar__right">
+          {props.toolbarTrailing}
+          <OperationsPaginationBar
+            summary={
+              <small className="n-muted">
+                {t(
+                  `已加载记录：${visible.length} / ${totalDenominator}`,
+                  `Loaded records: ${visible.length} / ${totalDenominator}`,
+                )}
+              </small>
+            }
+            currentPage={currentPage}
+            pageCount={pageCount}
+            loading={Boolean(props.requestPageLoading)}
+            showPager={effectiveTotal > 0}
+            onPageChange={setPage}
+            t={t}
+          />
+        </div>
       </div>
-      <OperationsStatusStrip rows={visible} t={t} />
+      <OperationsStatusStrip rows={visible} inFlightCount={props.inFlightCount} t={t} />
       <OperationsTrend rows={visible} t={t} />
-      <OperationsPaginationBar
-        summary={
-          <small className="n-muted">
-            {t(
-              `已加载记录：${visible.length} / ${totalDenominator}`,
-              `Loaded records: ${visible.length} / ${totalDenominator}`,
-            )}
-          </small>
-        }
-        currentPage={currentPage}
-        pageCount={pageCount}
-        loading={Boolean(props.requestPageLoading)}
-        showPager={effectiveTotal > 0}
-        onPageChange={setPage}
-        t={t}
-      />
-      <Panel
-        emptyLabel={t("没有匹配的请求", "No matching requests")}
-        state={requests}
-        t={t}
-        title={t("请求列表", "Requests")}
-      >
-        {() => <OperationsRequestTable rows={pageRows} hidePager t={t} />}
-      </Panel>
+      {requests.error ? <Notice tone="warning">{requests.error}</Notice> : null}
+      {requests.loading && requests.data === null ? (
+        <Notice>{t("正在读取…", "Loading…")}</Notice>
+      ) : requests.data === null && requests.error ? null : (
+        <OperationsRequestTable rows={pageRows} hidePager t={t} />
+      )}
     </>
   );
 }

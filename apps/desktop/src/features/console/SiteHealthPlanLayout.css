@@ -8,14 +8,14 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 12px;
+  gap: 8px;
+  padding-bottom: 8px;
   flex-shrink: 0;
 }
 .nt-health-plan-scroll {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   flex: 1;
   overflow-x: auto;
@@ -27,9 +27,9 @@
 .nt-health-plan-tab {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
-  max-width: 18rem;
+  max-width: 14rem;
 }
 .nt-health-plan-tab > span {
   min-width: 0;
@@ -39,21 +39,32 @@
 .nt-health-plan-body {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 0 4px 14px;
-  scrollbar-gutter: stable;
+  overflow: visible;
+  padding: 0 2px 10px;
+}
+
+.nt-health-policy-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.nt-health-policy-fields .nt-storage-grid-2 .nt-catalog-sheet-row + .nt-catalog-sheet-row,
+.nt-health-policy-fields .nt-storage-grid-3 .nt-catalog-sheet-row + .nt-catalog-sheet-row {
+  margin-top: 0;
 }
 .nt-health-plan-fields {
   display: grid;
-  gap: 16px;
+  gap: 8px;
 }
 .nt-health-profile-fields {
   display: grid;
-  gap: 10px;
+  gap: 0;
 }
 .nt-health-report {
-  margin-top: 22px;
-  padding-top: 15px;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--n-line);
 }
 .nt-health-plan-footer {
@@ -62,22 +73,11 @@
   justify-content: space-between;
   flex-shrink: 0;
   flex-wrap: wrap;
-  gap: 12px;
-  padding-top: 14px;
-  border-top: 1px solid var(--n-line);
+  gap: 8px;
 }
 .nt-health-plan-actions {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
-}
-@media (max-width: 620px) {
-  .nt-health-plan-bar {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .nt-health-plan-scroll {
-    flex-basis: 100%;
-  }
 }

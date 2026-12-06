@@ -64,8 +64,8 @@ describe("Key cash bills", () => {
     expect(table.getAllByRole("row")).toHaveLength(11);
     const pager = within(screen.getByRole("navigation", { name: "账单分页" }));
     await user.click(pager.getByRole("button", { name: "下一页" }));
-    expect(pager.getByText("2 / 3")).toBeInTheDocument();
-    await user.selectOptions(screen.getByRole("combobox", { name: "账单状态" }), "released");
+    expect(pager.getByRole("button", { name: "2" })).toHaveAttribute("aria-current", "page");
+    await user.click(screen.getByRole("radio", { name: "已释放" }));
     expect(table.getAllByRole("row")).toHaveLength(2);
     expect(table.getByText("已释放")).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "账单分页" })).not.toBeInTheDocument();
@@ -99,7 +99,7 @@ describe("Key cash bills", () => {
     expect(within(unknown).getAllByRole("cell")[2]).toHaveTextContent(/^—$/);
     const released = screen.getByText("已释放", { selector: "td span" }).closest("tr")!;
     expect(within(released).getAllByRole("cell")[2]).toHaveTextContent(/^0$/);
-    expect(screen.getByText("已预占", { selector: "td span" })).toBeInTheDocument();
+    expect(screen.getByText("预占中", { selector: "td span" })).toBeInTheDocument();
   });
   it("distinguishes loading, failure and a successfully read empty ledger", async () => {
     const pending = deferred<CashReceipt[]>();
@@ -141,7 +141,7 @@ describe("Key cash bills", () => {
     expect(details).toHaveClass("n-disclosure");
     await user.click(summary);
     expect(details).toHaveAttribute("open");
-    await user.selectOptions(screen.getByRole("combobox", { name: "账单状态" }), "settled");
+    await user.click(screen.getByRole("radio", { name: "已结算" }));
     expect(table.querySelector('[data-row-key="r1"]')).toBe(row);
     expect(row.querySelector("summary")).toBe(summary);
     expect(details).toHaveAttribute("open");
@@ -151,11 +151,14 @@ describe("Key cash bills", () => {
   it("preserves the empty-filter status and the recent-history boundary", async () => {
     const user = userEvent.setup();
     render(<AccessKeyCashDialog {...props} />);
-    await screen.findByRole("table");
-    await user.selectOptions(screen.getByRole("combobox", { name: "账单状态" }), "released");
+    const dialog = await screen.findByRole("dialog", { name: "密钥账单 · Cash Key" });
+    expect(dialog).toHaveClass("u-modal--540");
+    expect(dialog).not.toHaveClass("n-wide");
+    expect(screen.getByRole("radio", { name: "预占中" })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "已释放" }));
     expect(screen.getByRole("status")).toHaveTextContent("没有此状态的账单");
     expect(screen.getByText("没有此状态的账单").closest(".n-empty")).toBeInTheDocument();
-    expect(screen.getByText("仅展示最近 100 条记录，不代表全部历史账单。")).toBeInTheDocument();
+    expect(screen.getByText("最近 100 条流水")).toBeInTheDocument();
     expect(state.api.ledger).toHaveBeenCalledOnce();
   });
   it("aborts a pending read on close and ignores its late result", async () => {

@@ -1,16 +1,30 @@
 import { type FormEvent, useState } from "react";
-import { Button, Field, Input, Notice, Panel } from "@neuro/ui";
-import { LanguageToggleButton } from "../../i18n/LanguageToggleButton";
+import { Button, Notice, Panel } from "@neuro/ui";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import {
+  AuthCardHeader,
+  AuthPasswordInput,
+  AuthStandaloneToolbar,
+  type AuthConnectionMode,
+} from "./AuthCardChrome";
 
 export type BootstrapPageProps = {
   busy: boolean;
   error?: string | null;
   embedded?: boolean;
+  connectionMode?: AuthConnectionMode;
+  onOpenNetworkSettings?(): void;
   onSubmit(token: string): Promise<void>;
 };
 
-export function BootstrapPage({ busy, error, embedded = false, onSubmit }: BootstrapPageProps) {
+export function BootstrapPage({
+  busy,
+  error,
+  embedded = false,
+  connectionMode,
+  onOpenNetworkSettings,
+  onSubmit,
+}: BootstrapPageProps) {
   const [token, setToken] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -19,7 +33,12 @@ export function BootstrapPage({ busy, error, embedded = false, onSubmit }: Boots
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (token.trim() !== confirmation.trim()) {
-      setLocalError(t("两次输入的管理密钥不一致。", "The management token confirmation does not match."));
+      setLocalError(
+        t(
+          "两次输入的管理密钥不一致。",
+          "The management token confirmation does not match.",
+        ),
+      );
       return;
     }
     setLocalError(null);
@@ -32,35 +51,51 @@ export function BootstrapPage({ busy, error, embedded = false, onSubmit }: Boots
 
   const Root = embedded ? "div" : "main";
   return (
-    <Root className={`auth-page${embedded ? " auth-page--embedded" : ""}`} aria-labelledby="bootstrap-title">
-      {!embedded ? (
-        <div className="auth-page__toolbar">
-          <LanguageToggleButton />
-        </div>
-      ) : null}
-      <Panel className="auth-panel"><form className="auth-form" onSubmit={(event) => void submit(event)}>
-        <h1 id="bootstrap-title">{t("初始化管理员", "Set up administrator")}</h1>
-        <Field label={t("管理密钥", "Management token")}><Input
-          id="bootstrap-token"
-          name="management-token"
-          type="password"
-          autoComplete="new-password"
-          value={token}
-          onChange={(event) => setToken(event.currentTarget.value)}
-          required
-        /></Field>
-        <Field label={t("确认管理密钥", "Confirm management token")}><Input
-          id="bootstrap-confirmation"
-          name="management-token-confirmation"
-          type="password"
-          autoComplete="new-password"
-          value={confirmation}
-          onChange={(event) => setConfirmation(event.currentTarget.value)}
-          required
-        /></Field>
-        {(localError || error) && <Notice tone="danger">{localError ?? error}</Notice>}
-        <Button variant="primary" type="submit" loading={busy}>{t("创建管理员", "Create administrator")}</Button>
-      </form></Panel>
+    <Root
+      className={`auth-page${embedded ? " auth-page--embedded" : ""}`}
+      aria-labelledby="bootstrap-title"
+    >
+      <AuthStandaloneToolbar embedded={embedded} />
+      <Panel className="auth-panel">
+        <form className="auth-form" onSubmit={(event) => void submit(event)}>
+          <AuthCardHeader
+            id="bootstrap-title"
+            title={t("初始化管理员", "Set up administrator")}
+            embedded={embedded}
+            connectionMode={connectionMode}
+            onOpenNetworkSettings={onOpenNetworkSettings}
+          />
+          <AuthPasswordInput
+            id="bootstrap-token"
+            name="management-token"
+            autoComplete="new-password"
+            ariaLabel={t("管理密钥", "Management token")}
+            placeholder={t("设置管理密钥", "Set management token")}
+            value={token}
+            onChange={setToken}
+          />
+          <AuthPasswordInput
+            id="bootstrap-confirmation"
+            name="management-token-confirmation"
+            autoComplete="new-password"
+            ariaLabel={t("确认管理密钥", "Confirm management token")}
+            placeholder={t("确认管理密钥", "Confirm management token")}
+            value={confirmation}
+            onChange={setConfirmation}
+          />
+          {(localError || error) && (
+            <Notice tone="danger">{localError ?? error}</Notice>
+          )}
+          <Button
+            variant="primary"
+            className="auth-submit-btn"
+            type="submit"
+            loading={busy}
+          >
+            {t("创建", "Create")}
+          </Button>
+        </form>
+      </Panel>
     </Root>
   );
 }

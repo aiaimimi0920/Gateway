@@ -1,6 +1,7 @@
 import type { StorageConnection, StorageSecretChanges, StorageTarget } from "./providerStorageConnection";
 import type { ReactNode } from "react";
 import type {
+  ConsoleCredentialPoolAutomationDriver,
   ConsoleCredentialPoolAutomationProvider,
   ConsoleCredentialRefillDemand,
   ConsoleGeminiAuthFamily,
@@ -42,7 +43,9 @@ export type AccountsLedgerPilotSection = {
   authMode?: string | null;
   adapter: string | null;
   protocolProfile: string | null;
+  baseUrl?: string | null;
   hostLabel: string | null;
+  automationDriverId?: string;
   defaultAccountId: string | null;
   manualAddFamily: ConsoleGeminiAuthFamily | null;
   hasExplicitAccounts: boolean;
@@ -55,6 +58,7 @@ export type AccountsLedgerPilotSection = {
   autoRefillEnabled: boolean;
   autoPruneEnabled: boolean;
   permanentDeleteEnabled: boolean;
+  scheduledProbeMinutes?: number | null;
   supportsIdentityCategories: boolean;
   identityCategories: AccountsLedgerPilotCategory[];
   directAccounts: AccountsLedgerPilotAccount[];
@@ -92,6 +96,8 @@ export type AccountsLedgerWorkspaceProps = {
   groupOptions: Option[];
   pilotSections: AccountsLedgerPilotSection[];
   automationByProvider: ReadonlyMap<string, ConsoleCredentialPoolAutomationProvider>;
+  automationDrivers?: readonly ConsoleCredentialPoolAutomationDriver[];
+  onUpdateProviderDriverId?: (providerId: string, driverId: string) => void;
   pruneBusyProviderId: string | null;
   refillByProvider: ReadonlyMap<string, ConsoleCredentialRefillDemand>;
   refillBusyProviderId: string | null;

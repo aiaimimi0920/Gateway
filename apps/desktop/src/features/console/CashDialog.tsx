@@ -14,7 +14,7 @@ export function CashDialog({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   busy?: boolean;
   wide?: boolean;
   className?: string;
