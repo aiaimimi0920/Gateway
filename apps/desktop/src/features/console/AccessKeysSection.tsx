@@ -85,22 +85,6 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
   const busy = creatingKey || keyBusyId !== null;
   const locked = editorLocked || busy || Boolean(revealedSecret);
 
-  // Measure available card height so each page fills the screen without a scrollbar.
-  useEffect(() => {
-    const el = ledgerFrameRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const inner = el.clientHeight - KEY_TABLE_HEADER_HEIGHT;
-      if (inner >= KEY_BASE_ROW_HEIGHT * MIN_DYNAMIC_PAGE_SIZE) {
-        setViewportBodyHeight(inner);
-      }
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [catalog.data, catalog.loading]);
-
   const allKeys = catalog.data?.accessKeys ?? [];
   const counts = useMemo(() => {
     const summary = {
@@ -143,6 +127,24 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
       )
       .sort((left, right) => compareAccessKeys(left, right, sort));
   }, [allKeys, query, sort, status]);
+
+  const hasRows = rows.length > 0;
+  // A filter can unmount the frame without changing the catalog. Follow the
+  // frame's lifetime so the old node is detached and a new frame is measured.
+  useEffect(() => {
+    const el = ledgerFrameRef.current;
+    if (!hasRows || !el || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const inner = el.clientHeight - KEY_TABLE_HEADER_HEIGHT;
+      if (inner >= KEY_BASE_ROW_HEIGHT * MIN_DYNAMIC_PAGE_SIZE) {
+        setViewportBodyHeight(inner);
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasRows]);
 
   const pageSize = viewportBodyHeight
     ? Math.max(
@@ -332,7 +334,7 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
           />
         </div>
         <div className="u-stage-bar__right">
-          {rows.length > 0 ? (
+          {hasRows ? (
             <PagerA
               currentPage={currentPage}
               pageCount={pageCount}
@@ -363,7 +365,7 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
         <div role="status">
           <EmptyState title={t("正在读取密钥…", "Loading keys…")} />
         </div>
-      ) : rows.length === 0 ? (
+      ) : !hasRows ? (
         <div role="status">
           <EmptyState
             title={

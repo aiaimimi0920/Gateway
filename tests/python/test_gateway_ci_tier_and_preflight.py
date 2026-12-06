@@ -80,7 +80,7 @@ class GatewayCiTierAndPreflightTests(unittest.TestCase):
                 decision = TIER.decide_tier(["README.md", critical])
                 self.assertEqual(decision["tier"], "full")
 
-    def test_git_rename_out_of_rust_and_symlink_modes_are_detected(self):
+    def test_git_rename_and_force_push_do_not_reduce_product_coverage(self):
         with tempfile.TemporaryDirectory(prefix="gw-tier-git-") as tmp:
             repo = pathlib.Path(tmp)
 
@@ -106,6 +106,19 @@ class GatewayCiTierAndPreflightTests(unittest.TestCase):
             self.assertTrue(regular)
             self.assertEqual(set(paths), {"src/core.rs", "docs/notes.md"})
             self.assertEqual(TIER.decide_tier(paths, regular_files=regular)["tier"], "full")
+
+            (repo / "docs/notes.md").write_text("# Updated notes\n", encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-qm", "docs")
+            docs_head = git("rev-parse", "HEAD")
+            # Same endpoint trees, but the second head replaces the old history.
+            rewritten_head = git("commit-tree", f"{docs_head}^{{tree}}", "-p", base, "-m", "rewritten")
+            for after, forced, expected in [(docs_head, False, "skip"), (rewritten_head, True, "full")]:
+                with self.subTest(forced=forced):
+                    paths, regular = TIER.resolve_event_paths(
+                        "push", {"before": head, "forced": forced}, after, repo,
+                    )
+                    self.assertEqual(TIER.decide_tier(paths, regular_files=regular)["tier"], expected)
 
     def test_previous_failure_parser_extracts_ansi_and_plain_nextest_failures_only(self):
         sample_log = "\n".join([

@@ -234,7 +234,7 @@ def resolve_event_paths(event_name: str, event: dict, head_sha: str, root: pathl
         base = event["pull_request"]["base"]["sha"]
         merge_base = _git(root, "merge-base", base, head_sha).decode("ascii").strip()
         return changed_paths_between(merge_base, head_sha, root)
-    if event_name == "push" and not event.get("created") and not event.get("deleted"):
+    if event_name == "push" and not any(event.get(key) for key in ("created", "deleted", "forced")):
         base = event["before"]
         return changed_paths_between(base, head_sha, root)
     return None, False

@@ -74,6 +74,8 @@ describe("standard lifecycle controls", () => {
     const write = vi.spyOn(navigator.clipboard, "writeText").mockReturnValue(new Promise<void>(done => { resolve = done; }));
     const endpoint = `https://example.test/${"long-endpoint/".repeat(20)}`;
     render(<ProviderStorageEndpoints providerLabel="Pool" label="Inquiry" value={endpoint} t={t} />);
+    expect(screen.getByText(endpoint)).toBeVisible();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
     const copy = screen.getByRole("button", { name: "Copy Pool Inquiry API" });
     expect(copy).toHaveClass("n-icon-button");
     await user.click(copy);

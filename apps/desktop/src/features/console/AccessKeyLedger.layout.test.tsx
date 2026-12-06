@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { KEY_BASE_ROW_HEIGHT, KEY_TABLE_HEADER_HEIGHT } from "./AccessKeyLedger";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi } from "./BrowserConsoleApp.api-fixture";
 import { fixture, Harness, key } from "./AccessKeysSection.fixtures";
@@ -29,7 +30,11 @@ it("renders single-line rows with progressive hover disclosure, selection column
     screen.getAllByRole("columnheader").map((node) => node.textContent?.trim()),
   ).toEqual(["", "密钥", "权益组", "剩余额度", "最近使用", "状态", "操作"]);
 
-  expect(screen.getByText("https://gateway.test", { exact: true })).toBeVisible();
+  const address = screen.getByText(window.location.origin, { exact: true });
+  expect(address).toBeVisible();
+  const addressCapsule = within(address.parentElement!);
+  await user.click(addressCapsule.getByRole("button", { name: "复制" }));
+  expect(await navigator.clipboard.readText()).toBe(window.location.origin);
   expect(
     screen.getByRole("navigation", { name: "密钥分页" }),
   ).toBeVisible();
@@ -55,6 +60,32 @@ it("renders single-line rows with progressive hover disclosure, selection column
   }
   await user.keyboard("{Escape}");
   expect(row.getByRole("button", { name: "更多操作" })).toHaveFocus();
+});
+
+it("remeasures the ledger when clearing a search that hid the table", async () => {
+  let visibleRows = 8;
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return this.classList.contains("nt-key-ledger-scroll")
+        ? KEY_TABLE_HEADER_HEIGHT + visibleRows * KEY_BASE_ROW_HEIGHT
+        : 0;
+    },
+  );
+  const { api } = fixture(Array.from({ length: 25 }, (_, i) => key(`key-${i}`)));
+  const user = userEvent.setup();
+  renderWithProviders(<Harness api={api} />);
+  const table = await screen.findByRole("table", { name: "API Key 列表" });
+  expect(within(table).getAllByRole("row")).toHaveLength(1 + visibleRows);
+
+  const search = screen.getByRole("searchbox", { name: "搜索密钥" });
+  await user.type(search, "no-matching-key");
+  expect(screen.queryByRole("table", { name: "API Key 列表" })).not.toBeInTheDocument();
+
+  visibleRows = 11;
+  await user.clear(search);
+  const restoredTable = screen.getByRole("table", { name: "API Key 列表" });
+  expect(restoredTable).not.toBe(table);
+  expect(within(restoredTable).getAllByRole("row")).toHaveLength(1 + visibleRows);
 });
 
 it("hides local attribution inputs while retaining local creation defaults", async () => {

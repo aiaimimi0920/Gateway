@@ -6,7 +6,7 @@
 
 1. **`skip`（仅文档变更）**：仅修改已知普通文件（`100644`）的 Markdown 文档或 `docs/assets/` 图片时，Windows 与 Linux 产品任务仅运行有效行数检查器、manifest 校验及文档/CI 契约单测，跳过 600+ Rust 依赖编译、前端打包与 Tauri 检查；符号链接、重命名移出源码目录、空 diff 均自动回退至 `full`。
 2. **`slim`（有界叶子模块变更）**：Nextest 保留 `smoke`、`prebuilt_web_ui_build_contract` 和变更域的聚合测试及库测试。仅经审查的 UI 文件变更显式限定根库和上述两个集成目标，并执行管理 UI 能力合同；混合变更不用这一目标裁剪。`--no-tests=fail` 拒绝空集合。
-3. **`full`（核心或全量回归）**：触及 `Cargo.toml` / `Cargo.lock`、`src/pipeline/`、`src/routing/`、`src/http/`、`src/db/`、`crates/`、`build.rs`、工作流、`tools/` 或未知路径，以及每周日定时任务、`Vx.y.z` 标签和手动勾选 `full_tests=true` 时，执行 100% 全量 Nextest 套件加 Cargo doctests。
+3. **`full`（核心或全量回归）**：触及 `Cargo.toml` / `Cargo.lock`、`src/pipeline/`、`src/routing/`、`src/http/`、`src/db/`、`crates/`、`build.rs`、工作流、`tools/` 或未知路径，以及强制推送、每周日定时任务、`Vx.y.z` 标签和手动勾选 `full_tests=true` 时，执行 100% 全量 Nextest 套件加 Cargo doctests。
 
 在 `main` 分支修复 push 上，`tools/ci-previous-failures.py` 会先提取上一提交失败 run 中的精确 Nextest 用例（自动剥离重定向 `Authorization` 头并限制日志体积）做秒级前置重测：前置重测失败立即快速中止，前置重测通过或日志缺失仍继续执行完整的必跑分层门禁。
 
