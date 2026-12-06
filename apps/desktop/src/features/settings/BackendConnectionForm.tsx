@@ -78,7 +78,6 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
   };
 
   const currentOrigin = originOf(props.current);
-  const apiEndpoint = currentOrigin;
   const target = props.mode === "local" ? props.localAddress : props.remote;
   const changed = !props.current || originOf(target) !== currentOrigin;
   const localPort = props.localAddress.match(/^http:\/\/127\.0\.0\.1:(\d+)\/?$/)?.[1] ?? "";
@@ -96,7 +95,7 @@ export function BackendConnectionForm(props: BackendConnectionFormProps) {
   return (
     <>
       <SettingRow id="endpoint" label={t("API 接入地址", "API endpoint")}>
-        <JoinedCopyCapsule value={apiEndpoint} />
+        <JoinedCopyCapsule value={currentOrigin} />
       </SettingRow>
 
       <SettingRow id="connection-mode" label={t("连接方式", "Connection mode")}>

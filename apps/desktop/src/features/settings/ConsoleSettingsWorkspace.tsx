@@ -24,7 +24,7 @@ function formatApiEndpoint(raw: string): string {
   try {
     return new URL(raw).origin;
   } catch {
-    return raw.replace(/\/+$/, "");
+    return "";
   }
 }
 

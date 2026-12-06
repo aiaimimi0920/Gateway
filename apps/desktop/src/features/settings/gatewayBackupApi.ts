@@ -45,7 +45,7 @@ export function saveBackupFile(content: string) {
 function isValidHttpsUrl(raw: string, requireFilePath = false): boolean {
   try {
     const parsed = new URL(raw.trim());
-    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || parsed.hash) {
+    if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password || /[?#]/.test(parsed.href)) {
       return false;
     }
     if (requireFilePath && (parsed.pathname.length <= 1 || parsed.pathname.endsWith("/"))) {

@@ -133,7 +133,10 @@ export function ConsoleModelWorkspace({
           }
         }}
         title={t("删除模型", "Delete model")}
-        description=""
+        description={t(
+          "删除会同时移除该模型的服务商顺序、账号模型声明、别名、模型映射及兜底引用。",
+          "Deletion also removes this model’s provider order, account declarations, aliases, model maps, and fallback references.",
+        )}
         confirmLabel={t("删除", "Delete")}
         cancelLabel={t("取消", "Cancel")}
         confirmDisabled={editorLocked}

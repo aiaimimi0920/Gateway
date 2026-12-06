@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ConsoleCredentialProbeResult, ConsoleProviderProbeResponse } from "../../api/contracts";
 import { isDocumentVisible, subscribeDocumentVisible } from "../../utils/documentVisibility";
 import type { TestResultLoader } from "./useCredentialTestRuns";
@@ -7,7 +7,7 @@ import type { TestPlanRow } from "./credentialTestPlansDocument";
 export const TEST_RESULT_REFRESH_MS = 5_000;
 
 // Polls are serial, bounded and paused in the editor/during model calls. Auth owns request aborts.
-export function useTestPlanResults(providerIds: string[], loader: TestResultLoader | undefined, enabled: boolean) {
+export function useTestPlanResults(providerIds: string[], loader: TestResultLoader | undefined, enabled: boolean, accountId?: string) {
   const generation = useRef(0);
   const inFlight = useRef(false);
   const expanded = useRef(new Map<string, TestPlanRow>());
@@ -17,8 +17,9 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const scope = useMemo(() => accountId === undefined ? undefined : { kind: "account" as const, id: accountId }, [accountId]);
   const key = JSON.stringify(providerIds);
-  useEffect(() => { expanded.current.clear(); lastSummaries.current.clear(); setResponses([]); setSummaryResponses([]); }, [key]);
+  useEffect(() => { expanded.current.clear(); lastSummaries.current.clear(); setResponses([]); setSummaryResponses([]); }, [key, scope]);
   useEffect(() => {
     const current = ++generation.current;
     if (!enabled || !loader) { setLoading(false); return; }
@@ -36,7 +37,7 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
         for (let idx = 0; idx < targetProviders.length; idx += 4) {
           const batch = targetProviders.slice(idx, idx + 4);
           const settled = await Promise.allSettled(
-            batch.map((providerId) => loader(providerId, undefined, { includePlans: true })),
+            batch.map((providerId) => loader(providerId, scope, { includePlans: true })),
           );
           if (current !== generation.current) return;
           for (const [i, item] of settled.entries()) {
@@ -50,7 +51,7 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
         for (let idx = 0; idx < expandedRows.length; idx += 4) {
           const batch = expandedRows.slice(idx, idx + 4);
           const settled = await Promise.allSettled(
-            batch.map((row) => loader(row.providerId, undefined, { planId: row.id })),
+            batch.map((row) => loader(row.providerId, scope, { planId: row.id })),
           );
           if (current !== generation.current) return;
           for (const [i, item] of settled.entries()) {
@@ -91,7 +92,7 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
       if (timer !== undefined) clearTimeout(timer);
       unsubscribeVisible();
     };
-  }, [key, loader, enabled, refresh]);
+  }, [key, scope, loader, enabled, refresh]);
   const expand = useCallback(async (row: TestPlanRow, open = true) => {
     if (!open) { expanded.current.delete(row.key); return; }
     if (row.legacy || !loader || !enabled) return;
@@ -101,11 +102,11 @@ export function useTestPlanResults(providerIds: string[], loader: TestResultLoad
     const current = generation.current;
     inFlight.current = true; setLoading(true);
     try {
-      const response = await loader(row.providerId, undefined, { planId: row.id });
+      const response = await loader(row.providerId, scope, { planId: row.id });
       if (current === generation.current && response) { setResponses((previous) => mergeResponses([response], previous, [[row.providerId, row.id]])); setError(null); }
     } catch (cause) { if (current === generation.current) setError(cause instanceof Error ? cause.message : String(cause)); }
     finally { inFlight.current = false; if (current === generation.current) setLoading(false); }
-  }, [loader, enabled]);
+  }, [loader, enabled, scope]);
   return { responses, summaryResponses, summaryResults: summaryResponses.flatMap((entry) => entry.result.results),
     results: responses.flatMap((entry) => entry.result.results), loading, error, expand,
     refresh: () => setRefresh((value) => value + 1) };

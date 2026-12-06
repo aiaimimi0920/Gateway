@@ -131,8 +131,8 @@ export function UdioMediaProbeDialog({ document, providerId, credentialId, activ
         </div>
         <small className="n-muted">
           {t(
-            "扣额未知（不可退费）；只验证任务元数据，不下载音频。",
-            "Charge unknown (non-refundable); verifies task metadata only, no audio download.",
+            "扣额未知。只验证任务元数据，不下载音频，不证明可播放或恢复模型健康。关闭本地等待无法撤回已受理的任务，也不保证退费。",
+            "Charge unknown. Task metadata only: no audio download, playback proof or model health recovery. Closing the local wait does not revoke an accepted task or guarantee a refund.",
           )}
         </small>
       </ConfirmDialog>

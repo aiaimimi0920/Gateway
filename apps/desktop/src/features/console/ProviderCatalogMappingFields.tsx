@@ -1,8 +1,11 @@
 import { Notice } from "@neuro/ui";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { CatalogFieldsProps } from "./ProviderCatalogFields";
 import { ProviderModelMappingRow, type ModelMappingRowItem } from "./ProviderModelMappingRow";
 import "./ProviderModelMappingDialog.css";
+
+type MappingResult = { mappings: Record<string, string[]> } | { error: string };
+export type ReadCatalogMappings = () => MappingResult;
 
 function validCatalogModelName(value: string): boolean {
   return (
@@ -32,8 +35,10 @@ export function ProviderCatalogMappingFields({
   update,
   locked,
   models,
-}: CatalogFieldsProps & { models: string[] }) {
-  const seqRef = useRef(1);
+  readMappingsRef,
+}: CatalogFieldsProps & { models: string[]; readMappingsRef: Ref<ReadCatalogMappings> }) {
+  const seqRef = useRef(0);
+  const sourceDrafts = useRef(new Map<string, string>());
   const [rows, setRows] = useState<ModelMappingRowItem[]>(() =>
     initialCatalogMappingRows(workflow.mappings),
   );
@@ -41,6 +46,31 @@ export function ProviderCatalogMappingFields({
     Object.values(workflow.mappings).flat(),
   );
   const [error, setError] = useState("");
+
+  const missingSource = () =>
+    t("请为已选目标模型填写或选择请求模型。", "Select or enter a requested model for mapped targets.");
+  const invalidSource = () =>
+    t("请输入精确模型名，最多 512 个映射。", "Enter an exact model name, at most 512 mappings.");
+  const duplicateSource = (source: string) =>
+    t(`模型 ${source} 已存在映射行。`, `Model ${source} already has a mapping row.`);
+
+  // The dialog can submit from another tab, after blur rejected a draft.
+  useImperativeHandle(readMappingsRef, () => () => {
+    const sources = new Set<string>();
+    const entries: [string, string[]][] = [];
+    for (const row of rows) {
+      const source = sourceDrafts.current.get(row.id)?.trim() ?? row.source;
+      if (!source) {
+        if (row.targets.length) return { error: missingSource() };
+        continue;
+      }
+      if (!validCatalogModelName(source)) return { error: invalidSource() };
+      if (sources.has(source)) return { error: duplicateSource(source) };
+      sources.add(source);
+      entries.push([source, [...row.targets]]);
+    }
+    return { mappings: Object.fromEntries(entries) };
+  });
 
   const syncRows = (nextRows: ModelMappingRowItem[]): boolean => {
     const namedRows = nextRows.filter((row) => row.source.length > 0);
@@ -89,25 +119,26 @@ export function ProviderCatalogMappingFields({
               maxModelLength={256}
               disabled={locked}
               t={t}
+              onSourceDraftChange={(next) => {
+                if (next === null) sourceDrafts.current.delete(row.id);
+                else sourceDrafts.current.set(row.id, next);
+              }}
               onCommitSource={(nextSource) => {
                 if (!nextSource) {
+                  if (row.targets.length) {
+                    setError(missingSource());
+                    return false;
+                  }
                   return syncRows(
                     rows.map((item, i) => (i === idx ? { ...item, source: "" } : item)),
                   );
                 }
                 if (!validCatalogModelName(nextSource)) {
-                  setError(
-                    t("请输入精确模型名，最多 512 个映射。", "Enter an exact model name, at most 512 mappings."),
-                  );
+                  setError(invalidSource());
                   return false;
                 }
                 if (otherSources.has(nextSource)) {
-                  setError(
-                    t(
-                      `模型 ${nextSource} 已存在映射行。`,
-                      `Model ${nextSource} already has a mapping row.`,
-                    ),
-                  );
+                  setError(duplicateSource(nextSource));
                   return false;
                 }
                 return syncRows(
@@ -159,6 +190,7 @@ export function ProviderCatalogMappingFields({
                 syncRows(rows.map((item, i) => (i === idx ? { ...item, targets: [] } : item)));
               }}
               onDeleteRow={() => {
+                sourceDrafts.current.delete(row.id);
                 const remaining = rows.filter((_, i) => i !== idx);
                 syncRows(
                   remaining.length > 0 ? remaining : [{ id: "cat-map-0", source: "", targets: [] }],
@@ -179,7 +211,7 @@ export function ProviderCatalogMappingFields({
             seqRef.current += 1;
             setRows((prev) => [
               ...prev,
-              { id: `cat-map-${seqRef.current}`, source: "", targets: [] },
+              { id: `cat-map-new-${seqRef.current}`, source: "", targets: [] },
             ]);
             setError("");
           }}

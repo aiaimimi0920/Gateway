@@ -23,6 +23,7 @@ it("requires fresh cost consent, sends one exact configured alias, and never sch
   expect(props.startProviderProbe).not.toHaveBeenCalled();
   expect(screen.getByRole("alertdialog")).toHaveTextContent("可能消耗生成额度");
   expect(screen.getByRole("alertdialog")).toHaveTextContent("不执行另收费的下载或转换");
+  expect(screen.getByRole("alertdialog")).toHaveTextContent("不保证退费");
   await user.click(screen.getByRole("button", { name: "确认生成" }));
   expect(props.startProviderProbe).toHaveBeenCalledExactlyOnceWith({ prompt: "合成音乐", model: "my-song", credentialIds: ["exact"],
     media: { operation: "music", confirmCharge: true, parameters: {} } }, "suno");

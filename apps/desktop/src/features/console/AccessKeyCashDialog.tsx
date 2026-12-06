@@ -140,6 +140,7 @@ export function AccessKeyCashDialog({
               { value: "settled", label: status.settled },
               { value: "reserved", label: status.reserved },
               { value: "released", label: status.released },
+              { value: "unresolved", label: status.unresolved },
             ]}
             onValueChange={(next) => {
               setFilter(next as typeof filter);

@@ -260,8 +260,8 @@ export function LumaMediaProbeDialog({ document, providerId, credentialId, t, on
         </div>
         <small className="n-muted">
           {t(
-            "可能消耗供应商额度，提交后不可撤销或退费。",
-            "May consume provider quota; irreversible and non-refundable once accepted.",
+            "可能消耗供应商额度。关闭本地等待无法撤回已受理的任务，也不保证退费。",
+            "May consume provider quota. Closing the local wait does not revoke an accepted task or guarantee a refund.",
           )}
         </small>
       </ConfirmDialog>

@@ -54,6 +54,20 @@ describe("Key lifecycle", () => {
     );
   });
 
+  it.each([
+    ["inactive", { status: "inactive" }],
+    ["expired", { expiresAt: "2000-01-01T00:00:00Z" }],
+  ] as const)("does not offer rotation for a %s key", async (name, overrides) => {
+    const { api } = fixture([key(name, overrides)]);
+    const user = userEvent.setup();
+    renderWithProviders(<Harness api={api} />);
+    const row = (await screen.findByText(name)).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "更多操作" }));
+    expect(screen.queryByRole("menuitem", { name: "轮转" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "删除" })).toBeVisible();
+    expect(api.rotateAccessKey).not.toHaveBeenCalled();
+  });
+
   it("keeps failed deletion visible and leaves the key intact", async () => {
     const { api } = fixture([key("failed-key")]);
     vi.mocked(api.deleteAccessKey!).mockRejectedValue(

@@ -81,8 +81,9 @@ export type OperationsWorkspaceProps = {
   exports: OperationsPanelState<ConsolePersistedAnalysisExport[]>;
   exportInventory: OperationsPanelState<ConsoleAnalysisExportInventorySummary>;
   requestFilters: OperationsRequestFilterDraft;
+  appliedRequestFilters?: OperationsRequestFilterDraft;
   onRequestFiltersChange: (next: OperationsRequestFilterDraft) => void;
-  onApplyRequestFilters: () => void;
+  onApplyRequestFilters: (next?: OperationsRequestFilterDraft) => void;
   requestsTotalCount?: number | null;
   requestPageLoading?: boolean;
   onLoadRequestRange?: (

@@ -187,6 +187,7 @@ export function OperationsLoadDialog({
 > & {
   alertCount: number;
 }) {
+  const loadKnown = Boolean(readiness.data && pressure.data && !readiness.error && !pressure.error);
   return (
     <Dialog
       className="u-modal--540 nt-operations-load-dialog"
@@ -196,7 +197,7 @@ export function OperationsLoadDialog({
         <button
           type="button"
           className="u-dot-btn u-dot-btn--bar"
-          data-dot={alertCount === 0 ? "ok" : undefined}
+          data-dot={alertCount === 0 && loadKnown ? "ok" : undefined}
           data-alert={alertCount > 0 ? "true" : undefined}
           aria-label={t("运行负载与依赖", "Runtime load & dependencies")}
         >
@@ -204,7 +205,7 @@ export function OperationsLoadDialog({
           <span>
             {alertCount > 0
               ? t(`负载 ${alertCount}`, `Load ${alertCount}`)
-              : t("负载", "Load")}
+              : loadKnown ? t("负载", "Load") : t("负载 —", "Load —")}
           </span>
         </button>
       }

@@ -100,7 +100,7 @@ it("saves the selected sync provider inside the configure dialog and reveals upl
   const cfgDialog = screen.getByRole("dialog", { name: "云端同步配置" });
   expect(cfgDialog).toHaveClass("u-modal--440");
   await user.click(screen.getByRole("radio", { name: "GitHub" }));
-  await user.click(screen.getByRole("button", { name: "测试" }));
+  await user.click(screen.getByRole("button", { name: "校验格式" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("请完整填写 GitHub");
   for (const [label, value] of [
     ["仓库所有者", "fixture"],
@@ -110,8 +110,10 @@ it("saves the selected sync provider inside the configure dialog and reveals upl
   ]) {
     await user.type(screen.getByLabelText(label, { exact: true }), value);
   }
-  await user.click(screen.getByRole("button", { name: "测试" }));
-  expect(await screen.findByText(/GitHub 参数格式与网关备份通道校验通过/)).toBeVisible();
+  const requestsBeforeCheck = mocks.request.mock.calls.length;
+  await user.click(screen.getByRole("button", { name: "校验格式" }));
+  expect(await screen.findByText(/未检查远端连通性或访问权限/)).toBeVisible();
+  expect(mocks.request).toHaveBeenCalledTimes(requestsBeforeCheck);
   await user.click(screen.getByRole("button", { name: "保存" }));
   await screen.findByText("同步设置已保存。");
   expect(screen.getByRole("button", { name: "上传" })).toBeEnabled();

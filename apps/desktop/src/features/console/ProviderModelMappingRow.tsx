@@ -15,6 +15,7 @@ export type ProviderModelMappingRowProps = {
   disabled: boolean;
   autoFocusRef?: React.RefObject<HTMLInputElement | null>;
   t(zh: string, en: string): string;
+  onSourceDraftChange?(next: string | null): void;
   onCommitSource(nextSource: string): boolean;
   onToggleTarget(target: string, checked: boolean): boolean;
   onAddCustomTarget(target: string): boolean;
@@ -31,6 +32,7 @@ export function ProviderModelMappingRow({
   disabled,
   autoFocusRef,
   t,
+  onSourceDraftChange,
   onCommitSource,
   onToggleTarget,
   onAddCustomTarget,
@@ -80,6 +82,7 @@ export function ProviderModelMappingRow({
     const trimmed = raw.trim();
     if (trimmed === row.source) {
       setSourceDraft(row.source);
+      onSourceDraftChange?.(null);
       return true;
     }
     if (!trimmed && row.targets.length === 0 && !row.source) {
@@ -89,6 +92,7 @@ export function ProviderModelMappingRow({
     const ok = onCommitSource(trimmed);
     if (ok) {
       setSourceDraft(trimmed);
+      onSourceDraftChange?.(null);
     }
     return ok;
   };
@@ -136,7 +140,11 @@ export function ProviderModelMappingRow({
                 ? t(`请求模型 ${row.source}`, `Requested model ${row.source}`)
                 : t("请求模型", "Requested model")
             }
-            onChange={(event) => setSourceDraft(event.currentTarget.value)}
+            onChange={(event) => {
+              const next = event.currentTarget.value;
+              setSourceDraft(next);
+              onSourceDraftChange?.(next);
+            }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();

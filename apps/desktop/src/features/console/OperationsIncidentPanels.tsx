@@ -112,6 +112,29 @@ export function OperationsIncidentPanels({
         </div>
       </section>
 
+      {alertQueue.data && alertQueue.data.items.length > 0 ? (
+        <details className="n-disclosure">
+          <summary>{t("待告警队列", "Alert queue")} · {formatCount(alertQueue.data.incidentCount)}</summary>
+          <div className="nt-operations-table nt-operations-table--alert-queue">
+            <DataTable
+              label={t("待告警事件", "Queued alerts")}
+              rows={alertQueue.data.items}
+              getRowKey={(item) => item.incident.id}
+              columns={[
+                { key: "id", header: t("事件", "Incident"), rowHeader: true,
+                  cell: (item) => <span title={item.incident.summary}>{item.incident.id} · {formatText(item.incident.code)}</span> },
+                { key: "severity", header: t("等级", "Severity"),
+                  cell: (item) => <Badge tone={severityTone(item.webhookSeverity)}>{formatText(item.webhookSeverity)}</Badge> },
+                { key: "next", header: t("下次告警", "Next alert"),
+                  cell: (item) => <span title={formatTimestampFull(item.nextAlertDueAt)}>{formatTimeShort(item.nextAlertDueAt)} {item.alertDue ? t("到期", "Due") : null}</span> },
+                { key: "actions", header: t("处置动作", "Actions"),
+                  cell: (item) => item.remediationActionKeys.join(", ") || PLACEHOLDER },
+              ]}
+            />
+          </div>
+        </details>
+      ) : null}
+
       {incidents.loading && incidents.data === null ? (
         <Notice>{t("正在读取…", "Loading…")}</Notice>
       ) : sortedIncidents.length === 0 ? (

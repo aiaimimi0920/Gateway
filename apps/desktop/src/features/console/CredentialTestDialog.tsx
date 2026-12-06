@@ -56,10 +56,12 @@ export function CredentialTestDialog({
   const runs = useCredentialTestRuns(state.selectionKey, targets, onProbe);
   const busy = providerProbeBusy || runs.busy;
   const locked = busy || schedule.editorLocked;
+  const lockedAccount = scopeLocked && initialScope?.kind === "account" ? initialScope : null;
   const iqResults = useTestPlanResults(
-    section.providerIds,
+    lockedAccount ? [lockedAccount.providerId] : section.providerIds,
     onLoadResults,
     !embedded && tab === "iq" && !busy,
+    lockedAccount?.id,
   );
   const modelPolicy = testScopeModelPolicy(document, targets);
   const policyError =

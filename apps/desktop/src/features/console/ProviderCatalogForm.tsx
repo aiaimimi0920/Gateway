@@ -1,5 +1,5 @@
 import { Button, Input, Notice, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
-import { useCallback, useMemo, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useMemo, type Dispatch, type Ref, type SetStateAction } from "react";
 import type { ConsoleCredentialPoolAutomationDriver } from "../../api/contracts";
 import type { DiscoverSapDeployments } from "../../api/sapAiCoreDeployments";
 import { CatalogFirstAccountFields } from "./CatalogFirstAccountFields";
@@ -9,7 +9,7 @@ import type { ProviderCatalogDraft, ProviderCatalogTemplate } from "./providerCa
 import type { CatalogTab } from "./ProviderCatalogDialog";
 import { CatalogField } from "./ProviderCatalogFields";
 import { ProviderCatalogHealthFields } from "./ProviderCatalogHealthFields";
-import { ProviderCatalogMappingFields } from "./ProviderCatalogMappingFields";
+import { ProviderCatalogMappingFields, type ReadCatalogMappings } from "./ProviderCatalogMappingFields";
 import { ProviderCatalogPoolFields } from "./ProviderCatalogPoolFields";
 import { ProviderCatalogRequestFields } from "./ProviderCatalogRequestFields";
 import { ProviderCatalogTestFields } from "./ProviderCatalogTestFields";
@@ -34,6 +34,7 @@ export type ProviderCatalogFormProps = {
   tab: CatalogTab;
   setTab(tab: CatalogTab): void;
   drivers: readonly ConsoleCredentialPoolAutomationDriver[];
+  readMappingsRef: Ref<ReadCatalogMappings>;
   validationError: string | null;
   discoverSapDeployments?: DiscoverSapDeployments;
   hasSecretAccess: boolean;
@@ -50,6 +51,7 @@ export function ProviderCatalogForm({
   tab,
   setTab,
   drivers,
+  readMappingsRef,
   validationError,
   discoverSapDeployments,
   hasSecretAccess,
@@ -265,9 +267,10 @@ export function ProviderCatalogForm({
         update={update}
         locked={locked}
         models={draft.supportedModels}
+        readMappingsRef={readMappingsRef}
       />
     ),
-    [draft.templateId, draft.workflow, draft.supportedModels, locked, t, update],
+    [draft.templateId, draft.workflow, draft.supportedModels, locked, readMappingsRef, t, update],
   );
   const testsPanel = useMemo(
     () => (

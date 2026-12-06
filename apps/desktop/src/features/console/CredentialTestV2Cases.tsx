@@ -61,7 +61,7 @@ export function CredentialTestV2Cases({ policy, locked, t, onChange }: Props) {
   const [expected, setExpected] = useState("");
   const [difficulty, setDifficulty] = useState(1);
   const [temporaryError, setTemporaryError] = useState<string | null>(null);
-  const newPromptRef = useRef<HTMLInputElement | null>(null);
+  const newPromptRef = useRef<HTMLTextAreaElement | null>(null);
 
   const enabledCount = policy.cases.filter((item) => item.enabled).length;
 
@@ -218,8 +218,9 @@ export function CredentialTestV2Cases({ policy, locked, t, onChange }: Props) {
 
               {isEditing ? (
                 <div className="nt-v2-case-editor">
-                  <input
+                  <textarea
                     className="nt-v2-case-input"
+                    rows={1}
                     aria-label={`Prompt · ${item.name}`}
                     maxLength={8192}
                     disabled={locked}
@@ -263,9 +264,10 @@ export function CredentialTestV2Cases({ policy, locked, t, onChange }: Props) {
 
         {addingCase ? (
           <div className="nt-v2-case-editor">
-            <input
+            <textarea
               ref={newPromptRef}
               className="nt-v2-case-input"
+              rows={1}
               aria-label={t("临时提示词", "Temporary prompt")}
               placeholder={t("测试提示词 Prompt…", "Test prompt…")}
               value={prompt}

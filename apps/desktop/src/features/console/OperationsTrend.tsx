@@ -73,7 +73,16 @@ export function OperationsTrend({ rows, t }: { rows: ConsoleRequestAudit[]; t: T
         }),
       };
     });
-    return { times, groups };
+    const bucketMeans = metric === "speed" ? times.map((time) => {
+      let sum = 0;
+      let count = 0;
+      for (const sample of points.get(time)!.values()) {
+        sum += sample.sum;
+        count += sample.count;
+      }
+      return sum / count;
+    }) : null;
+    return { times, groups, bucketMeans };
   }, [rows, metric, group, t]);
 
   const { times, groups } = series;
@@ -272,7 +281,11 @@ export function OperationsTrend({ rows, t }: { rows: ConsoleRequestAudit[]; t: T
                   <span className="n-muted">
                     {formatTimeShort(new Date(times[safeHover]).toISOString())}
                   </span>
-                  <strong>{formatMetricValue(metric, totals[safeHover])}</strong>
+                  <strong>
+                    {series.bucketMeans
+                      ? `${t("平均", "Avg")} ${formatMetricValue(metric, series.bucketMeans[safeHover])}`
+                      : formatMetricValue(metric, totals[safeHover])}
+                  </strong>
                 </div>
                 {groups
                   .filter((item) => item.values[safeHover] > 0)

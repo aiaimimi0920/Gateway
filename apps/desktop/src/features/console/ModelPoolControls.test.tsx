@@ -86,6 +86,7 @@ it("uses cancel-first deletion, revokes confirmation with editor lock and restor
   const dialog = screen.getByRole("alertdialog");
   await waitFor(() => expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus());
   expect(dialog).toHaveTextContent("model");
+  expect(dialog).toHaveTextContent("fallback references");
   view.rerender(<Workspace locked />);
   expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: "Cancel" }));

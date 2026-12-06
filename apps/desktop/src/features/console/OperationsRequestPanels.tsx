@@ -341,7 +341,7 @@ export function OperationsRequestPanels(props: Props) {
                   props.onRequestFiltersChange({
                     ...OPERATIONS_DEFAULT_REQUEST_FILTERS,
                   });
-                  props.onApplyRequestFilters();
+                  props.onApplyRequestFilters(OPERATIONS_DEFAULT_REQUEST_FILTERS);
                 }
               }}
             >

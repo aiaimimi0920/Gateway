@@ -136,8 +136,8 @@ export function SunoMediaProbeDialog({ document, providerId, credentialId, activ
         </div>
         <small className="n-muted">
           {t(
-            "可能消耗生成额度（不可退费），不执行另收费的下载或转换。",
-            "May consume generation quota (non-refundable); no separately billed download or conversion.",
+            "可能消耗生成额度，扣额未知。不执行另收费的下载或转换。关闭本地等待无法撤回已受理的任务，也不保证退费。",
+            "May consume generation quota; charge unknown. No separately billed download or conversion. Closing local wait does not revoke an accepted task or guarantee a refund.",
           )}
         </small>
       </ConfirmDialog>

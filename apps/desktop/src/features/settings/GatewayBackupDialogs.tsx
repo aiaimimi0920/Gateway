@@ -113,7 +113,7 @@ export function GatewayBackupDialogs({
               disabled={busy}
               onClick={onTestDestination}
             >
-              {t("测试", "Test")}
+              {t("校验格式", "Check format")}
             </Button>
             <div className="u-modal-footer__group">
               <Button

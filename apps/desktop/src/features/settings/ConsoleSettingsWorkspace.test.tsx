@@ -44,7 +44,10 @@ it("renders the streamlined network card with API endpoint at top, proxy dropdow
   await user.click(category(/^网络$/));
   expect(category(/^网络$/)).toHaveAttribute("aria-current", "page");
   expect(screen.getByRole("tabpanel")).toHaveClass("nt-settings-workspace__content--network");
-  expect(screen.getByText(/^https?:\/\/[^/]+$/)).toBeVisible();
+  const endpoint = screen.getByText(/^https?:\/\/[^/]+$/);
+  expect(endpoint).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制" }));
+  expect(await navigator.clipboard.readText()).toBe(endpoint.textContent);
   expect(await screen.findByRole("radio", { name: "跟随系统" })).toBeEnabled();
   expect(await screen.findByRole("switch", { name: "局域网共享" })).toBeChecked();
   expect(screen.queryByLabelText("管理密钥一")).not.toBeInTheDocument();

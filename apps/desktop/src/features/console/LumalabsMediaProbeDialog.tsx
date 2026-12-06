@@ -131,8 +131,8 @@ export function LumalabsMediaProbeDialog({ document, providerId, credentialId, a
         </div>
         <small className="n-muted">
           {t(
-            "扣额未知（不可退费）；模型绑定未验证，未恢复模型健康。",
-            "Charge unknown (non-refundable); model binding unverified and model health not restored.",
+            "扣额未知；模型绑定未验证，未恢复模型健康。关闭本地等待无法撤回已受理的任务，也不保证退费。",
+            "Charge unknown; model binding unverified and model health not restored. Closing the local wait does not revoke an accepted task or guarantee a refund.",
           )}
         </small>
       </ConfirmDialog>

@@ -40,6 +40,18 @@ it("preserves request rows and keyboard focus when only sort, read state or metr
   expect(within(screen.getByRole("region", { name: "Request details" })).getByText("upstream rate limited")).toBeVisible();
 });
 
+it("shows due alerts and their action keys even if the incidents query does not contain them", async () => {
+  const props = operationsWorkspaceFixture();
+  const user = userEvent.setup();
+  render(<OperationsWorkspace {...props} incidents={{ ...props.incidents, data: [] }} />);
+  await user.click(screen.getByRole("button", { name: "Incident records" }));
+  await user.click(screen.getByText(/^Alert queue/));
+  const table = screen.getByRole("table", { name: "Queued alerts" });
+  expect(table).toHaveTextContent("incident-a");
+  expect(table).toHaveTextContent("Due");
+  expect(table).toHaveTextContent("retry-a");
+});
+
 it("keeps three independent server views, stable incident targets, automation and truncation semantics", async () => {
   const user = userEvent.setup();
   const props = operationsWorkspaceFixture({ onResolveIncident: vi.fn() });

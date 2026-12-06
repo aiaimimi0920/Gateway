@@ -71,6 +71,20 @@ it("restores independent drafts after inheritance toggles and scope roundtrips",
   expect(p.onSave).toHaveBeenCalledWith({ kind: "account", providerId: "managed-provider", id: "one" }, expect.objectContaining({ intervalMinutes: 17, models: ["a"] }));
 });
 
+it("preserves a pasted multiline prompt in the saved test policy", async () => {
+  const user = userEvent.setup();
+  const p = props();
+  render(<CredentialTestDialog {...p} />);
+  const prompt = "Return the following code verbatim:\nif (ready) {\n  run();\n}";
+  await user.click(screen.getByRole("button", { name: "+ 用例" }));
+  await user.click(screen.getByRole("textbox", { name: "临时提示词" }));
+  await user.paste(prompt);
+  await user.click(screen.getByRole("button", { name: "加入测试集" }));
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(p.onSave).toHaveBeenCalledWith({ kind: "pool", providerId: "managed-provider" },
+    expect.objectContaining({ cases: expect.arrayContaining([expect.objectContaining({ prompt })]) }));
+});
+
 it("does not load results or send calls inside the configuration editor until switching to IQ board", async () => {
   const user = userEvent.setup();
   const p = props(); const first = vi.fn().mockResolvedValue(undefined); const authorized = vi.fn().mockResolvedValue(undefined);
@@ -81,6 +95,19 @@ it("does not load results or send calls inside the configuration editor until sw
   expect(p.onProbe).not.toHaveBeenCalled();
   await user.click(screen.getByRole("tab", { name: "IQ 看板" }));
   expect(authorized).toHaveBeenCalledWith("managed-provider", undefined, { includePlans: true });
+});
+
+it("reads IQ history only for the locked account when opened from its account row", async () => {
+  const user = userEvent.setup();
+  const onLoadResults = vi.fn().mockResolvedValue(undefined);
+  render(<CredentialTestDialog {...props()} scopeLocked
+    initialScope={{ kind: "account", providerId: "managed-provider", id: "two" }}
+    onLoadResults={onLoadResults} />);
+  expect(onLoadResults).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("tab", { name: "IQ 看板" }));
+  expect(onLoadResults).toHaveBeenCalledExactlyOnceWith(
+    "managed-provider", { kind: "account", id: "two" }, { includePlans: true },
+  );
 });
 
 it("keeps the feedback slot, preserves error priority and omits empty notices", async () => {

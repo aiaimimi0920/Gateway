@@ -68,6 +68,7 @@ export function ProviderModelMappingDialog({
   const rowSeqRef = useRef(1);
   const openedEntriesRef = useRef<ProviderModelMappingEntry[]>([]);
   const entriesRef = useRef<ProviderModelMappingEntry[]>([]);
+  const sourceDrafts = useRef(new Map<string, string>());
   const [rows, setRows] = useState<ModelMappingRowItem[]>([{ id: "row-0", source: "", targets: [] }]);
   const [extraTargets, setExtraTargets] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -77,6 +78,7 @@ export function ProviderModelMappingDialog({
     const cloned = initialEntries.map((entry) => ({ ...entry }));
     openedEntriesRef.current = cloned;
     entriesRef.current = cloned;
+    sourceDrafts.current.clear();
     setRows(buildRowsFromEntries(cloned));
     setExtraTargets(
       cloned
@@ -154,7 +156,12 @@ export function ProviderModelMappingDialog({
 
   const handleSave = () => {
     if (locked || savePending) return;
-    for (const row of rows) {
+    const nextRows = rows.map((row) => ({
+      ...row,
+      source: sourceDrafts.current.get(row.id)?.trim() ?? row.source,
+    }));
+    const sources = new Set<string>();
+    for (const row of nextRows) {
       if (!row.source && row.targets.length > 0) {
         setError(t("请为已选目标模型填写或选择请求模型。", "Select or enter a requested model for mapped targets."));
         return;
@@ -163,8 +170,14 @@ export function ProviderModelMappingDialog({
         setError(invalidSyntaxMsg());
         return;
       }
+      if (row.source && sources.has(row.source)) {
+        setError(t(`模型 ${row.source} 已存在映射行。`, `Model ${row.source} already has a mapping row.`));
+        return;
+      }
+      if (row.source) sources.add(row.source);
     }
-    if (!commitRows(rows)) return;
+    if (!commitRows(nextRows)) return;
+    sourceDrafts.current.clear();
     if (!saveError) {
       onOpenChange(false);
     }
@@ -198,8 +211,16 @@ export function ProviderModelMappingDialog({
                 disabled={locked}
                 autoFocusRef={idx === 0 ? firstInputRef : undefined}
                 t={t}
+                onSourceDraftChange={(next) => {
+                  if (next === null) sourceDrafts.current.delete(row.id);
+                  else sourceDrafts.current.set(row.id, next);
+                }}
                 onCommitSource={(nextSource) => {
                   if (!nextSource) {
+                    if (row.targets.length) {
+                      setError(t("请为已选目标模型填写或选择请求模型。", "Select or enter a requested model for mapped targets."));
+                      return false;
+                    }
                     const nextRows = rows.map((item, i) =>
                       i === idx ? { ...item, source: "" } : item,
                     );

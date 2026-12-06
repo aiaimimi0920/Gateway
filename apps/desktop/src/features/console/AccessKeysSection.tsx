@@ -63,6 +63,7 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
     onDismissSecret,
   } = props;
   const { apiOrigin } = useGatewayHost();
+  // This is the gateway address, not a protocol-specific base URL.
   const apiBaseUrl = apiOrigin.replace(/\/+$/, "");
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
@@ -302,6 +303,14 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
             )}
             locked={locked}
             busy={busy}
+            selectableFilteredCount={
+              (status !== "all" || query.trim()) && rows.some((item) => !selectedIds.has(item.id))
+                ? rows.length
+                : 0
+            }
+            onSelectAllFiltered={() =>
+              setSelectedIds((previous) => new Set([...previous, ...rows.map((item) => item.id)]))
+            }
             onSelectAllInvalid={() => {
               const next = new Set(selectedIds);
               for (const item of allKeys) {
@@ -400,6 +409,13 @@ export function AccessKeysSection(props: AccessKeysSectionProps) {
         onClosePending={() => setPending(null)}
         onConfirmPending={() => {
           if (!pending || busy || editorLocked) return;
+          if (pending.kind === "rotate") {
+            const currentKey = allKeys.find((key) => key.id === pending.key.id);
+            if (!currentKey || accessKeyStatus(currentKey) !== "active") {
+              setPending(null);
+              return;
+            }
+          }
           void (
             pending.kind === "rotate"
               ? props.onRotateKey(pending.key.id)

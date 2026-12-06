@@ -19,6 +19,8 @@ export function AccessKeySummaryBar({
   canBatchEdit,
   locked,
   busy,
+  selectableFilteredCount,
+  onSelectAllFiltered,
   onSelectAllInvalid,
   onClearSelection,
   onOpenBatchEdit,
@@ -38,6 +40,8 @@ export function AccessKeySummaryBar({
   canBatchEdit: boolean;
   locked: boolean;
   busy: boolean;
+  selectableFilteredCount: number;
+  onSelectAllFiltered: () => void;
   onSelectAllInvalid: () => void;
   onClearSelection: () => void;
   onOpenBatchEdit: () => void;
@@ -47,12 +51,18 @@ export function AccessKeySummaryBar({
   t: TranslateFn;
 }) {
   const invalidTotal = counts.expired + counts.revoked;
+  const selectFiltered = selectableFilteredCount > 0 && !locked ? (
+    <Button compact type="button" className="nt-key-quick-select-btn" onClick={onSelectAllFiltered}>
+      {t(`选中筛选结果 · ${selectableFilteredCount}`, `Select filtered results · ${selectableFilteredCount}`)}
+    </Button>
+  ) : null;
 
   if (selectedCount === 0) {
     return (
       <div className="nt-key-ledger-summary">
         <JoinedCopyCapsule value={apiBaseUrl} />
         <AccessKeySortSelect sort={sort} onSort={onSort} t={t} />
+        {selectFiltered}
         {invalidTotal > 0 && !locked ? (
           <Button
             compact
@@ -89,6 +99,7 @@ export function AccessKeySummaryBar({
         </button>
       </span>
       <span className="nt-key-batch-sep" aria-hidden="true" />
+      {selectFiltered}
       <Button
         compact
         type="button"

@@ -9,6 +9,7 @@ import {
   type CatalogCategoryFilter,
 } from "./ProviderCatalogDirectory";
 import { ProviderCatalogForm } from "./ProviderCatalogForm";
+import type { ReadCatalogMappings } from "./ProviderCatalogMappingFields";
 import type { DiscoverAccount } from "./accountDiscovery";
 import type { DiscoverSapDeployments } from "../../api/sapAiCoreDeployments";
 import { availableCatalogId } from "./providerCatalogIdentity";
@@ -58,9 +59,11 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
   onOpenChange, onRequestSecretAccess, onSubmit, onDiscoverSapDeployments }: ProviderCatalogDialogProps) {
   const { t } = useUiLocale();
   const wasOpen = useRef(false);
+  const readMappingsRef = useRef<ReadCatalogMappings>(null);
   const first = PROVIDER_CATALOG_TEMPLATES[0];
   const [category, setCategory] = useState<CatalogCategoryFilter>("all");
   const [draft, setDraft] = useState(() => draftFromTemplate(first, existingProviderIds));
+  const [draftRevision, setDraftRevision] = useState(0);
   const [tab, setTab] = useState<CatalogTab>("basics");
   const [validationError, setValidationError] = useState<string | null>(null);
   const selectedTemplate = PROVIDER_CATALOG_TEMPLATES.find((entry) => entry.id === draft.templateId) ?? first;
@@ -69,6 +72,7 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
     if (wasOpen.current) return; // Background refresh must not erase a partially edited draft.
     wasOpen.current = true;
     setCategory("all"); setTab("basics"); setDraft(draftFromTemplate(first, existingProviderIds)); setValidationError(null);
+    setDraftRevision((revision) => revision + 1);
   }, [open, first, existingProviderIds]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -92,10 +96,15 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
     if (selectedTemplate.id === "vertex-express-api" && baseUrl !== selectedTemplate.baseUrl) return fail(t("Vertex Express API Key 仅支持固定的 global publisher-model 地址。", "Vertex Express API Key requires its fixed global publisher-model endpoint."));
     if (selectedTemplate.id === "lumalabs-api" && baseUrl !== selectedTemplate.baseUrl) return fail(t("Luma Agents 仅支持固定官方地址。", "Luma Agents requires its fixed official endpoint."));
     if (selectedTemplate.id === "quick-oauth" && baseUrl !== selectedTemplate.baseUrl) return fail(t("Amazon Quick 仅支持固定的 https://quick.aws.com 地址。", "Amazon Quick requires its fixed https://quick.aws.com endpoint."));
-    const workflow = draft.workflow!;
+    const mapping = readMappingsRef.current?.();
+    if (mapping && "error" in mapping) {
+      setTab("mapping");
+      return fail(mapping.error);
+    }
+    const workflow = mapping ? { ...draft.workflow!, mappings: mapping.mappings } : draft.workflow!;
     const error = catalogWorkflowError(workflow, draft.secrets);
     if (error) return fail(error);
-    if (["lumalabs-api", "lumalabs-mcp", "sap-aicore-chat"].includes(selectedTemplate.id)) { try { providerDefinitionFromCatalogDraft(selectedTemplate, { ...draft, baseUrl }); }
+    if (["lumalabs-api", "lumalabs-mcp", "sap-aicore-chat"].includes(selectedTemplate.id)) { try { providerDefinitionFromCatalogDraft(selectedTemplate, { ...draft, baseUrl, workflow }); }
       catch (cause) { return fail(cause instanceof Error ? cause.message : String(cause)); } }
     if (workflow.specialAdapter === "basispoints" && baseUrl !== "https://chatgpt.com/backend-api/codex") return fail(t("Basispoints 仅支持 ChatGPT 原生 Codex 地址。", "Basispoints requires the native ChatGPT Codex endpoint."));
     const available = compatibleCatalogDrivers(drivers, providerId);
@@ -123,6 +132,7 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
   existingProviderIdsRef.current = existingProviderIds;
   const handleSelectTemplate = useCallback((template: ProviderCatalogTemplate) => {
     setDraft(draftFromTemplate(template, existingProviderIdsRef.current));
+    setDraftRevision((revision) => revision + 1);
     setTab("basics");
     setValidationError(null);
   }, []);
@@ -147,8 +157,8 @@ export function ProviderCatalogDialog({ open, existingProviderIds, existingCrede
       <ProviderCatalogDirectory t={t} category={category} setCategory={handleCategoryChange}
         filteredTemplates={filteredTemplates}
         selectedTemplateId={draft.templateId} selectTemplate={handleSelectTemplate} />
-      <ProviderCatalogForm t={t} selectedTemplate={selectedTemplate} draft={draft} setDraft={setDraft}
-        tab={tab} setTab={setTab} locked={locked} drivers={drivers} validationError={validationError}
+      <ProviderCatalogForm key={draftRevision} t={t} selectedTemplate={selectedTemplate} draft={draft} setDraft={setDraft}
+        tab={tab} setTab={setTab} locked={locked} drivers={drivers} readMappingsRef={readMappingsRef} validationError={validationError}
         onCancel={() => onOpenChange(false)}
         discoverSapDeployments={open ? onDiscoverSapDeployments : undefined} hasSecretAccess={hasSecretAccess} onRequestSecretAccess={onRequestSecretAccess} />
     </form>

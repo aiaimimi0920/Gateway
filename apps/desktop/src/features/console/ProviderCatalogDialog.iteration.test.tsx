@@ -103,3 +103,40 @@ it("treats prototype-like model names as ordinary mapping keys", async () => {
     ["__proto__", ["constructor"]],
   ]);
 });
+
+it("blocks provider creation while a mapping source draft is invalid, even from another tab", async () => {
+  localStorage.setItem("gateway-ui-locale", "zh-CN");
+  const user = userEvent.setup();
+  const onSubmit = vi.fn();
+  const onOpenChange = vi.fn();
+  render(
+    <UiLocaleProvider>
+      <ProviderCatalogDialog open existingProviderIds={[]} existingCredentialIds={[]} locked={false}
+        hasSecretAccess={false} onOpenChange={onOpenChange} onRequestSecretAccess={vi.fn()} onSubmit={onSubmit} />
+    </UiLocaleProvider>,
+    { wrapper: NeuroProvider },
+  );
+  const mappingTab = screen.getByRole("tab", { name: "模型映射" });
+  await user.click(mappingTab);
+  const source = screen.getByRole("textbox", { name: "请求模型" });
+  await user.type(source, "alias{Enter}");
+  await user.clear(source);
+  await user.type(source, "broken*");
+  await user.click(screen.getByRole("tab", { name: "基础与账号" }));
+  await user.click(screen.getByRole("button", { name: "添加" }));
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  expect(mappingTab).toHaveAttribute("aria-selected", "true");
+  expect(source).toHaveValue("broken*");
+
+  await user.clear(source);
+  await user.type(source, "repaired");
+  await user.click(screen.getByRole("button", { name: "添加" }));
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    workflow: expect.objectContaining({ mappings: { repaired: [] } }),
+  }));
+
+  await user.click(screen.getByRole("button", { name: /^bedrock-api/ }));
+  await user.click(screen.getByRole("tab", { name: "模型映射" }));
+  expect(screen.getByRole("textbox", { name: "请求模型" })).toHaveValue("");
+}, 15_000);

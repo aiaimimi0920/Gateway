@@ -52,6 +52,7 @@ export function ConsoleIndependentWorkspace({
         exports={operations.panels.exports}
         exportInventory={operations.panels.exportInventory}
         requestFilters={operations.requestFilters}
+        appliedRequestFilters={operations.appliedRequestFilters}
         onRequestFiltersChange={operations.setRequestFilters}
         onApplyRequestFilters={operations.applyRequestFilters}
         requestsTotalCount={operations.requestsTotalCount}

@@ -285,7 +285,7 @@ describe("operations workspace boundaries", () => {
     expect(onApplyRequestFilters).toHaveBeenCalledOnce();
   });
 
-  it("uses neutral data-dot='ok' when healthy and resets server filters only when active", () => {
+  it("does not mark unavailable data healthy and resets the applied filters, not the draft", () => {
     const onApplyRequestFilters = vi.fn();
     const onRequestFiltersChange = vi.fn();
     const { rerender } = render(
@@ -298,9 +298,9 @@ describe("operations workspace boundaries", () => {
     );
     const loadBtn = screen.getByRole("button", { name: "Runtime load & dependencies" });
     const incBtn = screen.getByRole("button", { name: "Incident records" });
-    expect(loadBtn).toHaveAttribute("data-dot", "ok");
+    expect(loadBtn).not.toHaveAttribute("data-dot");
     expect(loadBtn).not.toHaveAttribute("data-active");
-    expect(incBtn).toHaveAttribute("data-dot", "ok");
+    expect(incBtn).not.toHaveAttribute("data-dot");
     expect(incBtn).not.toHaveAttribute("data-active");
     expect(screen.queryByRole("button", { name: "Reset" })).not.toBeInTheDocument();
 
@@ -309,7 +309,7 @@ describe("operations workspace boundaries", () => {
         {...fixture({
           onApplyRequestFilters,
           onRequestFiltersChange,
-          requestFilters: {
+          appliedRequestFilters: {
             ...OPERATIONS_DEFAULT_REQUEST_FILTERS,
             status: "failed",
           },
@@ -322,6 +322,6 @@ describe("operations workspace boundaries", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect(onRequestFiltersChange).toHaveBeenCalledWith(OPERATIONS_DEFAULT_REQUEST_FILTERS);
-    expect(onApplyRequestFilters).toHaveBeenCalledOnce();
+    expect(onApplyRequestFilters).toHaveBeenCalledExactlyOnceWith(OPERATIONS_DEFAULT_REQUEST_FILTERS);
   });
 });

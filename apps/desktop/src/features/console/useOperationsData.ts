@@ -141,8 +141,9 @@ export type UseOperationsDataResult = {
   refreshing: boolean;
   refresh: () => void;
   requestFilters: OperationsRequestFilterDraft;
+  appliedRequestFilters: OperationsRequestFilterDraft;
   setRequestFilters: (next: OperationsRequestFilterDraft) => void;
-  applyRequestFilters: () => void;
+  applyRequestFilters: (next?: OperationsRequestFilterDraft) => void;
   requestsTotalCount: number | null;
   requestPageLoading: boolean;
   loadRequestRange: (
@@ -392,9 +393,9 @@ export function useOperationsData({
     void loadAll(generation, filters);
   }, [filters, loadAll, managementToken]);
 
-  const applyRequestFilters = useCallback(() => {
+  const applyRequestFilters = useCallback((next = requestFilters) => {
     // Committing the draft changes `filters`, and the effect above reloads.
-    setAppliedFilters({ ...requestFilters });
+    setAppliedFilters({ ...next });
   }, [requestFilters]);
 
   const loadRequestRange = useCallback(
@@ -489,6 +490,7 @@ export function useOperationsData({
     refreshing,
     refresh,
     requestFilters,
+    appliedRequestFilters: appliedFilters,
     setRequestFilters,
     applyRequestFilters,
     requestsTotalCount,

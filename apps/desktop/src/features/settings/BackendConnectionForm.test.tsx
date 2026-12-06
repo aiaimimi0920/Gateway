@@ -31,6 +31,8 @@ it("keeps fixed-right test and save buttons on unchanged local port and only ena
   renderWithProviders(<Form />);
   const user = userEvent.setup();
   expect(screen.getByText("http://127.0.0.1:4400")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "复制" }));
+  expect(await navigator.clipboard.readText()).toBe("http://127.0.0.1:4400");
   expect(screen.getByRole("button", { name: "保存" })).toBeDisabled();
 
   const port = screen.getByRole("textbox", { name: "本机端口" });

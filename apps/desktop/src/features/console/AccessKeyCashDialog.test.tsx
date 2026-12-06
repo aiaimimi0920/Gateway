@@ -82,6 +82,7 @@ describe("Key cash bills", () => {
     expect(screen.getByText("— / 20")).toBeInTheDocument();
   });
   it("keeps unknown settlement distinct from zero and displays all lifecycle states", async () => {
+    const user = userEvent.setup();
     state.api.ledger.mockResolvedValue([
       {
         ...receipt,
@@ -100,6 +101,9 @@ describe("Key cash bills", () => {
     const released = screen.getByText("已释放", { selector: "td span" }).closest("tr")!;
     expect(within(released).getAllByRole("cell")[2]).toHaveTextContent(/^0$/);
     expect(screen.getByText("预占中", { selector: "td span" })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "待核对" }));
+    expect(within(screen.getByRole("table", { name: "最近 100 条账单" })).getAllByRole("row")).toHaveLength(2);
+    expect(unknown).toBeVisible();
   });
   it("distinguishes loading, failure and a successfully read empty ledger", async () => {
     const pending = deferred<CashReceipt[]>();

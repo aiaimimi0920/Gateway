@@ -77,6 +77,32 @@ it("deletes only the selected row's mappings and preserves another source's targ
   expect(screen.getByLabelText("请求模型 other")).toHaveValue("other");
 });
 
+it("does not dismiss or save the previous mapping when the source draft is invalid", async () => {
+  const user = userEvent.setup();
+  const onSubmit = vi.fn();
+  const onOpenChange = vi.fn();
+  render(
+    <UiLocaleProvider>
+      <ProviderModelMappingDialog open providerId="p" providerLabel="Pool" locked={false}
+        modelOptions={["a"]} upstreamModelOptions={["b"]} initialEntries={[{ model: "a", upstreamModel: "b" }]}
+        onOpenChange={onOpenChange} onSubmit={onSubmit} />
+    </UiLocaleProvider>,
+  );
+  const source = screen.getByRole("textbox", { name: "请求模型 a" });
+  await user.clear(source);
+  await user.type(source, "bad*");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(source).toHaveValue("bad*");
+  expect(screen.getByRole("alert")).toHaveTextContent("不含通配符");
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
+  await user.clear(source);
+  await user.type(source, "valid");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith([{ model: "valid", upstreamModel: "b" }]);
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
 it("rejects invalid or over-limit edits without autosaving and exposes persistence errors", async () => {
   const user = userEvent.setup();
   const onSubmit = vi.fn();

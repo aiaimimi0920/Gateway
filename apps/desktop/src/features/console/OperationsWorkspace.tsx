@@ -81,6 +81,7 @@ export function OperationsWorkspace({
   exports,
   exportInventory,
   requestFilters,
+  appliedRequestFilters = requestFilters,
   onRequestFiltersChange,
   onApplyRequestFilters,
   requestsTotalCount,
@@ -106,26 +107,27 @@ export function OperationsWorkspace({
   );
 
   const activeServerFilters = useMemo(() => {
+    const filters = appliedRequestFilters;
     let n = 0;
-    if (requestFilters.status.trim()) n += 1;
-    if (requestFilters.projectId.trim()) n += 1;
-    if (requestFilters.providerAccountId.trim()) n += 1;
-    if (requestFilters.endpointKind.trim()) n += 1;
-    if (requestFilters.errorCode.trim()) n += 1;
+    if (filters.status.trim()) n += 1;
+    if (filters.projectId.trim()) n += 1;
+    if (filters.providerAccountId.trim()) n += 1;
+    if (filters.endpointKind.trim()) n += 1;
+    if (filters.errorCode.trim()) n += 1;
     if (
-      requestFilters.limit.trim() &&
-      requestFilters.limit.trim() !== OPERATIONS_DEFAULT_REQUEST_FILTERS.limit
+      filters.limit.trim() &&
+      filters.limit.trim() !== OPERATIONS_DEFAULT_REQUEST_FILTERS.limit
     ) {
       n += 1;
     }
     return n;
-  }, [requestFilters]);
+  }, [appliedRequestFilters]);
 
   const loadAlertCount = useMemo(
     () => computeLoadAlertCount(readiness, pressure),
     [readiness, pressure],
   );
-  const openIncidents = incidentSummary.data?.openIncidents ?? 0;
+  const openIncidents = incidentSummary.error ? null : incidentSummary.data?.openIncidents ?? null;
   const dbAvailable = databaseOperationsAvailability(operatorSummary) === "available";
   const inFlightCount =
     pressure.data?.totalRunningRequests ??
@@ -187,12 +189,14 @@ export function OperationsWorkspace({
                       type="button"
                       className="u-dot-btn u-dot-btn--bar"
                       data-dot={openIncidents === 0 ? "ok" : undefined}
-                      data-alert={openIncidents > 0 ? "true" : undefined}
+                      data-alert={openIncidents != null && openIncidents > 0 ? "true" : undefined}
                       aria-label={t("事件记录", "Incident records")}
                     >
                       <span className="u-dot-btn__dot" aria-hidden="true" />
                       <span>
-                        {openIncidents > 0
+                        {openIncidents == null
+                          ? t("事件 —", "Incidents —")
+                          : openIncidents > 0
                           ? t(`事件 ${openIncidents}`, `Incidents ${openIncidents}`)
                           : t("事件", "Incidents")}
                       </span>

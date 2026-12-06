@@ -1,6 +1,7 @@
 import { Check, Copy, Eye, EyeOff } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
+import { pushAppToast } from "../../components/AppToast";
 
 export function SettingRow({
   id,
@@ -53,6 +54,7 @@ export function JoinedCopyCapsule({
       window.setTimeout(() => setCopied(false), 1400);
     } catch {
       setCopied(false);
+      pushAppToast("error", t("复制失败，请检查剪贴板权限。", "Copy failed. Check clipboard permissions."));
     }
   };
 

@@ -29,7 +29,7 @@ it("renders single-line rows with progressive hover disclosure, selection column
     screen.getAllByRole("columnheader").map((node) => node.textContent?.trim()),
   ).toEqual(["", "密钥", "权益组", "剩余额度", "最近使用", "状态", "操作"]);
 
-  expect(screen.getByText("https://gateway.test")).toBeVisible();
+  expect(screen.getByText("https://gateway.test/v1")).toBeVisible();
   expect(
     screen.getByRole("navigation", { name: "密钥分页" }),
   ).toBeVisible();

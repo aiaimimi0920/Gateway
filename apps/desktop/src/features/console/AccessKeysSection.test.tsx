@@ -134,6 +134,10 @@ describe("API Key manager", () => {
       within(result).getByRole("textbox", { name: "API Base URL" }),
     ).toHaveValue("https://gateway.test");
     await user.click(
+      within(result).getByRole("button", { name: "复制 API 地址" }),
+    );
+    expect(await navigator.clipboard.readText()).toBe("https://gateway.test");
+    await user.click(
       within(result).getByRole("button", { name: "复制 API Key" }),
     );
     expect(await navigator.clipboard.readText()).toBe("sk-gw-fixture-secret");
@@ -315,6 +319,18 @@ describe("API Key manager", () => {
       { groups: { mode: "replace", ids: ["group-b"] } },
     );
     expect(await within(editDialog).findByText(/已完成 1\/2，失败项 .*fixture write failed/)).toBeVisible();
+  });
+
+  it("adds only filtered keys to the selection, including matches beyond the current page", async () => {
+    const { api } = fixture([key("outside"), ...Array.from({ length: 20 }, (_, i) => key(`matched-${i}`))]);
+    const user = userEvent.setup();
+    renderWithProviders(<Harness api={api} />);
+    const search = await screen.findByRole("searchbox", { name: "搜索密钥" });
+    await user.type(search, "matched");
+    expect(screen.getAllByRole("row")).toHaveLength(16);
+    await user.click(screen.getByRole("checkbox", { name: "全选本页密钥" }));
+    await user.click(screen.getByRole("button", { name: "选中筛选结果 · 20" }));
+    expect(screen.getByRole("region", { name: "批量密钥操作" })).toHaveTextContent("已选 20 项");
   });
 
   it("blocks duplicate submissions and discards a late secret after leaving the workspace", async () => {

@@ -340,16 +340,11 @@ export function GatewayBackupSettings({
             setError(t(...invalid));
             return;
           }
-          void run({ action: "status" }, (value) => {
-            setPending(value.pending === true);
-            if (value.revision) setRevision(value.revision);
-            setTestNotice(
-              t(
-                `${destinationName(draft.kind)} 参数格式与网关备份通道校验通过，保存后可执行上传或下载。`,
-                `${destinationName(draft.kind)} configuration format and backup channel verified. Save to upload or download.`,
-              ),
-            );
-          });
+          setError("");
+          setTestNotice(t(
+            `${destinationName(draft.kind)} 输入格式校验通过；未检查远端连通性或访问权限。`,
+            `${destinationName(draft.kind)} input format checked; connectivity and permissions were not verified.`,
+          ));
         }}
         onSaveDestination={() =>
           void run({ action: "saveDestination", destination: draft }, (value) => {

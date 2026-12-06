@@ -161,12 +161,12 @@ export function AccessKeyLedger({
 
             const standardMenuItems = [
               ...billItem,
-              {
+              ...(status === "active" ? [{
                 id: "rotate",
                 label: t("轮转", "Rotate"),
                 disabled: locked,
                 onSelect: () => onAction({ kind: "rotate", key }),
-              },
+              }] : []),
               {
                 id: "delete",
                 label: t("删除", "Delete"),

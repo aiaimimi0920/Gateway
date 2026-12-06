@@ -5,7 +5,7 @@ import type { AccountsLedgerPilotAccount } from "./AccountsLedgerWorkspace";
 import type { CredentialDialogMode, CredentialDialogValue } from "./CredentialDialog";
 import { addExplicitCredential, deleteExplicitCredential, updateExplicitCredential, type CredentialSecretEdit } from "./credentialDocument";
 import { emptyCredentialDialogValue, credentialDialogValueFromDocument, duplicateCredentialDialogValue, parseSupportedModelsText } from "./providerCredentialDraft";
-import { parseRouteDocument } from "./routeDocument";
+import { isRecord, parseRouteDocument } from "./routeDocument";
 import { removeProviderDocument } from "./providerRemovalDocument";
 import { applyAccountDiscovery, supportsAccountDiscovery } from "./accountDiscovery";
 import { registerChatgptCredentialModels } from "./chatgptCredentialModels";
@@ -36,41 +36,36 @@ import { lobsteraiCatalogFields } from "./lobsteraiModelCatalog";
 import { commandcodeZdrFields } from "./commandcodeZdr";
 import { filterVercelAccountModels, registerVercelModels, VERCEL_CREDIT_AUTH_MODE, VERCEL_PRESET } from "./vercelFreeCatalog";
 import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
-import { accountGroupDraftRowsFromDocument, parseAccountGroupBillingMultiplier } from "./accountGroupDraft";
-import { serializeAccountGroupDraftRow } from "./entitlementPoolMutations";
 
 function applyCredentialRoutingGroup(
   document: ConsoleRouteDocument,
-  providerId: string,
   credentialId: string,
+  previousGroupId: string | undefined,
   routingGroupId: string | undefined,
+  t: CredentialDialogEditorOptions["t"],
 ): ConsoleRouteDocument {
-  if (routingGroupId === undefined) return document;
-  const rows = accountGroupDraftRowsFromDocument(document);
-  if (rows.length === 0) return document;
-  const targetId = routingGroupId.trim();
-  if (targetId && !rows.some((row) => row.groupId.trim() === targetId)) return document;
-  const updatedGroups = rows.map((row) => {
-    const withoutAccount = row.providerCredentialIds.filter((id) => id !== credentialId);
-    const nextRow =
-      row.groupId.trim() === targetId
-        ? {
-            ...row,
-            excludedCredentialIds: row.excludedCredentialIds.filter((id) => id !== credentialId),
-            providerCredentialIds: [...withoutAccount, credentialId],
-          }
-        : {
-            ...row,
-            providerCredentialIds: withoutAccount,
-            excludedCredentialIds:
-              row.providerIds.includes(providerId) && !row.excludedCredentialIds.includes(credentialId)
-                ? [...row.excludedCredentialIds, credentialId]
-                : row.excludedCredentialIds,
-          };
-    return serializeAccountGroupDraftRow(
-      nextRow,
-      parseAccountGroupBillingMultiplier(nextRow.billingMultiplier) ?? 1,
-    );
+  const targetId = routingGroupId?.trim();
+  if (targetId === undefined || targetId === (previousGroupId ?? "")) return document;
+  const groups = Array.isArray(document.account_groups) ? document.account_groups : [];
+  if (targetId && !groups.some((group) => isRecord(group) && group.id === targetId)) {
+    throw new Error(t("所选路由分组已不存在。", "The selected routing group no longer exists."));
+  }
+  // This picker edits one explicit assignment, not all memberships or pool inheritance.
+  const updatedGroups = groups.map((group) => {
+    if (!isRecord(group) || typeof group.id !== "string"
+      || (group.id !== targetId && group.id !== previousGroupId)) return group;
+    const members: unknown[] = Array.isArray(group.provider_credential_ids) ? group.provider_credential_ids : [];
+    if (group.id !== targetId) {
+      return { ...group, provider_credential_ids: members.filter((id) => id !== credentialId) };
+    }
+    const excluded: unknown[] = Array.isArray(group.excluded_credential_ids) ? group.excluded_credential_ids : [];
+    return {
+      ...group,
+      provider_credential_ids: members.includes(credentialId) ? members : [...members, credentialId],
+      ...(excluded.includes(credentialId)
+        ? { excluded_credential_ids: excluded.filter((id) => id !== credentialId) }
+        : {}),
+    };
   });
   return { ...document, account_groups: updatedGroups };
 }
@@ -295,6 +290,13 @@ export function useCredentialDialogEditor({
           : value.sessionMaterial
           ? applyProviderSessionMaterial(selectedDocument, value.providerId, value.credentialId, value.sessionMaterial)
           : value.webSessionMaterial ? applyChatgptWebMaterial(selectedDocument, value.providerId, value.credentialId, value.webSessionMaterial) : null;
+        const finalDocument = applyCredentialRoutingGroup(
+          webImport?.document ?? selectedDocument,
+          value.credentialId,
+          credentialDialogState?.mode === "edit" ? credentialDialogState.initialValue?.routingGroupId : undefined,
+          value.routingGroupId,
+          t,
+        );
         if (!value.sessionMaterial && !sessionProductForPreset(provider?.preset) && !isBedrockProvider(provider)
           // Metadata-only Keep must retain a previously staged, audience-bound Key until autosave.
           && (!isQwenProvider(provider) && provider?.preset !== "kiro-api-key" && provider?.preset !== "agnes-api" && provider?.preset !== "amd-radeon-api" && provider?.preset !== "opencode-api" && provider?.preset !== "opencode-go-api" && provider?.preset !== "sensenova-token-plan" && provider?.preset !== "commandcode-api" && provider?.preset !== "sap-aicore-chat" && provider?.preset !== "minimax-m-plan" && provider?.preset !== "minimax-m-plan-cn" && !isVertexExpressProvider(provider) && !isLumaAgentsProvider(provider) || value.apiKeyOperation !== "keep")) updateCredentialSecretEdit(value,
@@ -308,12 +310,6 @@ export function useCredentialDialogEditor({
           setCredentialSecretEdits(current => current.map(edit => edit.providerId === value.providerId
             && edit.credentialId === value.credentialId && edit.field === "api_key" ? { ...edit, lumaInferenceBinding: binding } : edit));
         }
-        const finalDocument = applyCredentialRoutingGroup(
-          webImport?.document ?? selectedDocument,
-          value.providerId,
-          value.credentialId,
-          value.routingGroupId,
-        );
         replaceEditorDocument(finalDocument, true);
         setError(null);
         pushAppToast(
@@ -329,6 +325,7 @@ export function useCredentialDialogEditor({
     },
     [
       credentialDialogState?.mode,
+      credentialDialogState?.initialValue?.routingGroupId,
       editorText,
       replaceEditorDocument,
       t,

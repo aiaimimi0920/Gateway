@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ConsoleApi } from "../../api/console";
 import { useOperationsData } from "./useOperationsData";
 import { operationsRequestFixture } from "./OperationsWorkspace.fixtures";
+import { OPERATIONS_DEFAULT_REQUEST_FILTERS } from "./operations-contracts";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -20,6 +21,20 @@ function OperationsProbe({ api }: { api: ConsoleApi }): ReactNode {
 }
 
 describe("useOperationsData", () => {
+  it("reloads with default request filters when clearing draft and applied filters in one event", async () => {
+    const listRequestAudits = vi.fn().mockResolvedValue({ requests: [] });
+    const api = { listRequestAudits } as unknown as ConsoleApi;
+    const { result } = renderHook(() => useOperationsData({ api, active: true, managementToken: "fixture" }));
+    await act(async () => result.current.setRequestFilters({ ...OPERATIONS_DEFAULT_REQUEST_FILTERS, status: "failed" }));
+    await act(async () => result.current.applyRequestFilters());
+    await waitFor(() => expect(listRequestAudits).toHaveBeenLastCalledWith("fixture", expect.objectContaining({ status: "failed" })));
+    await act(async () => {
+      result.current.setRequestFilters(OPERATIONS_DEFAULT_REQUEST_FILTERS);
+      result.current.applyRequestFilters(OPERATIONS_DEFAULT_REQUEST_FILTERS);
+    });
+    await waitFor(() => expect(listRequestAudits.mock.lastCall?.[1]?.status).toBeUndefined());
+    expect(result.current.appliedRequestFilters).toEqual(OPERATIONS_DEFAULT_REQUEST_FILTERS);
+  });
   it("keeps the initial range contiguous after a nonsequential page jump", async () => {
     const head = [operationsRequestFixture("first")];
     const far = [operationsRequestFixture("offset-100")];
