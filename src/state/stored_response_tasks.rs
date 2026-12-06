@@ -2,13 +2,14 @@
 //! waiter signals pre-send cancellation, not permission to abort settlement.
 use crate::error::GatewayError;
 use std::{future::Future, sync::Arc};
-use tokio::sync::{oneshot, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{oneshot, Notify, OwnedSemaphorePermit, Semaphore};
 
 const CAPACITY: u32 = 32;
 
 #[derive(Debug)]
 pub(crate) struct StoredResponseTasks {
     closed: parking_lot::Mutex<bool>,
+    closed_notify: Notify,
     permits: Arc<Semaphore>,
 }
 
@@ -16,15 +17,22 @@ impl Default for StoredResponseTasks {
     fn default() -> Self {
         Self {
             closed: parking_lot::Mutex::new(false),
+            closed_notify: Notify::new(),
             permits: Arc::new(Semaphore::new(CAPACITY as usize)),
         }
     }
 }
 
 #[derive(Clone, Default)]
-pub(crate) struct StoredResponseWaiter(Arc<parking_lot::Mutex<bool>>);
+pub(crate) struct StoredResponseWaiter(Arc<WaiterState>);
 
-pub(crate) struct CancelOnDrop(Arc<parking_lot::Mutex<bool>>);
+#[derive(Default)]
+struct WaiterState {
+    cancelled: parking_lot::Mutex<bool>,
+    notify: Notify,
+}
+
+pub(crate) struct CancelOnDrop(Arc<WaiterState>);
 
 /// Acquire before transferring an existing audit owner. This permit also makes
 /// drain wait for an admitted task that has not been spawned yet.
@@ -32,17 +40,25 @@ pub(crate) struct StoredResponseAdmission(OwnedSemaphorePermit);
 
 impl Drop for CancelOnDrop {
     fn drop(&mut self) {
-        *self.0.lock() = true;
+        *self.0.cancelled.lock() = true;
+        self.0.notify.notify_waiters();
     }
 }
 
 impl StoredResponseWaiter {
     pub(crate) fn check(&self) -> Result<(), GatewayError> {
-        if *self.0.lock() {
+        if *self.0.cancelled.lock() {
             return Err(GatewayError::service_unavailable("Caller disconnected.")
                 .with_code("sap_aicore_response_caller_disconnected"));
         }
         Ok(())
+    }
+
+    pub(crate) async fn cancelled(&self) {
+        let notified = self.0.notify.notified();
+        if self.check().is_ok() {
+            notified.await;
+        }
     }
 }
 
@@ -55,7 +71,7 @@ impl StoredResponseTasks {
         begin: impl FnOnce() -> Result<(), GatewayError>,
     ) -> Result<(), GatewayError> {
         let closed = self.closed.lock();
-        let cancelled = waiter.0.lock();
+        let cancelled = waiter.0.cancelled.lock();
         if *closed || *cancelled {
             return Err(
                 GatewayError::service_unavailable("Stored response send cancelled.")
@@ -67,6 +83,15 @@ impl StoredResponseTasks {
 
     pub(crate) fn close(&self) {
         *self.closed.lock() = true;
+        self.closed_notify.notify_waiters();
+    }
+
+    pub(crate) async fn closed(&self) {
+        let notified = self.closed_notify.notified();
+        let closed = *self.closed.lock();
+        if !closed {
+            notified.await;
+        }
     }
 
     pub(crate) async fn join(&self) {
@@ -159,6 +184,23 @@ mod tests {
         assert!(tasks
             .begin_send(&waiter, || panic!("draining send"))
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn sap_stored_response_tasks_wake_waiters_on_cancel_and_drain() {
+        let tasks = StoredResponseTasks::default();
+        let waiter = StoredResponseWaiter::default();
+        let cancelled = waiter.cancelled();
+        let closed = tasks.closed();
+        tokio::pin!(cancelled, closed);
+        assert!(futures::poll!(&mut cancelled).is_pending());
+        assert!(futures::poll!(&mut closed).is_pending());
+        drop(CancelOnDrop(waiter.0.clone()));
+        tasks.close();
+        assert!(futures::poll!(&mut cancelled).is_ready());
+        assert!(futures::poll!(&mut closed).is_ready());
+        assert!(futures::poll!(std::pin::pin!(waiter.cancelled())).is_ready());
+        assert!(futures::poll!(std::pin::pin!(tasks.closed())).is_ready());
     }
 
     #[tokio::test]

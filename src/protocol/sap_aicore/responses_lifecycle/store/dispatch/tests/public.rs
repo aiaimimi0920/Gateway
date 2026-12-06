@@ -3,6 +3,7 @@ use super::*;
 use tower::ServiceExt;
 
 const MODEL: &str = "public-sap_aicore";
+mod account_limit;
 mod admission;
 mod circuit;
 mod health;

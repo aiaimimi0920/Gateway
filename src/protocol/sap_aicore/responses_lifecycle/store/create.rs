@@ -71,6 +71,10 @@ pub(super) async fn submit(
         previous.zip(upstream_previous.as_ref()),
     )?;
     let prepared = Prepared::prepare(&state.upstream_client, payload, plan).await?;
+    // Durable creates bypass the ordinary send stage but must share its exact
+    // account ceiling. Wait before reserving balance and keep the permit through
+    // stream consumption, even when the HTTP waiter has disconnected.
+    let _account = acquire_account(state, &candidate, &hooks).await?;
     let recheck = || async {
         (hooks.check)()?;
         ensure_running(state)?;
@@ -88,6 +92,12 @@ pub(super) async fn submit(
                 != Some(binding.as_str())
         {
             return Err(not_found());
+        }
+        if current.max_concurrent_requests != candidate.max_concurrent_requests {
+            return Err(GatewayError::service_unavailable(
+                "Stored response account limit changed before send.",
+            )
+            .with_code("sap_aicore_response_not_sent"));
         }
         if let Some(id) = previous {
             let current_id = predecessor_id(&store, state, session, target, id, &binding).await?;
@@ -189,6 +199,40 @@ pub(super) async fn submit(
         .map_err(|_| DispatchError::SettlementPending(receipt.id.clone()))?
         .unwrap_or(receipt);
     Ok(Observation { receipt, body })
+}
+
+async fn acquire_account(
+    state: &AppState,
+    candidate: &RouteCandidate,
+    hooks: &SendHooks<'_>,
+) -> Result<Option<crate::account_concurrency::AccountPermit>, GatewayError> {
+    let tasks = &state.lifecycle.stored_response_tasks;
+    let draining = async {
+        tokio::select! { _ = tasks.closed() => {}, _ = state.shutdown.wait() => {} }
+    };
+    tokio::select! {
+        biased;
+        _ = draining => ensure_running(state).and(Err(GatewayError::service_unavailable(
+            "Stored response send cancelled.",
+        ).with_code("sap_aicore_response_not_sent"))),
+        _ = async {
+            match hooks.waiter {
+                Some(waiter) => waiter.cancelled().await,
+                None => std::future::pending().await,
+            }
+        } => (hooks.check)().and(Err(GatewayError::service_unavailable(
+            "Caller disconnected.",
+        ).with_code("sap_aicore_response_caller_disconnected"))),
+        _ = async {
+            match hooks.deadline {
+                Some(deadline) => tokio::time::sleep_until(deadline).await,
+                None => std::future::pending().await,
+            }
+        } => (hooks.check)().and(Err(GatewayError::service_unavailable(
+            "Stored response account admission timed out.",
+        ).with_code("sap_aicore_response_not_sent"))),
+        permit = state.lifecycle.account_concurrency.acquire(state, candidate) => permit,
+    }
 }
 
 async fn current_target(

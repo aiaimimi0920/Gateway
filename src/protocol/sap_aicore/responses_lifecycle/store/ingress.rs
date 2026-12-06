@@ -21,6 +21,7 @@ pub(crate) struct SendHooks<'a> {
     pub record: &'a (dyn Fn(&str) + Sync),
     pub observe: &'a (dyn Fn(super::super::evidence::Evidence) + Sync),
     pub deadline: Option<tokio::time::Instant>,
+    pub waiter: Option<&'a crate::state::StoredResponseWaiter>,
 }
 
 #[cfg(test)]
@@ -32,6 +33,7 @@ impl Default for SendHooks<'_> {
             record: &|_| {},
             observe: &|_| {},
             deadline: None,
+            waiter: None,
         }
     }
 }

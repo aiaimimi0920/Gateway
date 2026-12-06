@@ -38,10 +38,14 @@ writer lock; do not manually delete its intent. The active revision, first-save
 backup and OAuth provenance archives are protected separately from the history limit.
 
 The desktop rotates matching sidecar logs on launch (20 files including the new
-log, up to 100 MiB of inactive logs; busy logs are left alone). SQLite maintenance
-removes only `analysisProfile` from up to 200 non-running audits older than seven
-days per cycle. New databases use incremental page reclamation (up to 64 pages per
-cycle); upgrading an existing database does not run a full `VACUUM`.
+log, up to 100 MiB of inactive logs; busy logs are left alone). For audits older
+than seven days, SQLite maintenance removes `analysisProfile` from up to 200
+non-running rows per cycle. It also compacts detailed route traces on up to 300
+completed rows per cycle, excluding Luma reconciliation records. The compact
+trace retains credential attribution, the provider label, and the recorded
+attempt count when present, so older retried successes remain identifiable.
+New databases use incremental page reclamation (up to 64 pages per cycle);
+upgrading an existing database does not run a full `VACUUM`.
 
 | Path below .ng | Owner |
 | --- | --- |

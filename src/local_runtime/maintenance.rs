@@ -78,8 +78,8 @@ impl LocalRuntime {
               WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL
               AND julianday(created) < julianday('now','-7 days') ORDER BY julianday(created) LIMIT 200)")
             .execute(&mut *tx).await.map_err(storage_error)?;
-        // Compact aged completed routeTrace blobs while preserving $.routeTrace.realCredentialRef
-        // so SQLite rollup triggers (local_audit_rollups) see zero key/count delta.
+        // Keep rollup attribution and the attempt count used by the console's
+        // retried-success filter while dropping bulky candidate diagnostics.
         sqlx::query(
             "UPDATE request_audits
              SET payload = json_set(
@@ -89,7 +89,8 @@ impl LocalRuntime {
                      json('{}'),
                      json_object(
                          'realCredentialRef', json_extract(payload, '$.routeTrace.realCredentialRef'),
-                         'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel')
+                         'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel'),
+                         'routeAttemptCount', payload -> '$.routeTrace.routeAttemptCount'
                      )
                  )
              )

@@ -97,6 +97,7 @@ async fn slims_aged_completed_route_traces_without_perturbing_audit_rollups() {
         "status": "completed",
         "routeTrace": {
             "realCredentialRef": "cred-primary",
+            "routeAttemptCount": 2,
             "rejectedCandidates": [{"providerAccountId": "off", "reason": "account_disabled"}],
             "selectedCandidate": {
                 "providerAccountId": "managed-openai",
@@ -156,7 +157,8 @@ async fn slims_aged_completed_route_traces_without_perturbing_audit_rollups() {
         slimmed["routeTrace"],
         serde_json::json!({
             "realCredentialRef": "cred-primary",
-            "providerLabel": "Managed OpenAI"
+            "providerLabel": "Managed OpenAI",
+            "routeAttemptCount": 2
         })
     );
 
