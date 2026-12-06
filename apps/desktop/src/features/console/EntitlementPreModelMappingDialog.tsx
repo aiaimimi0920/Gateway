@@ -57,7 +57,10 @@ function ModelCombobox(props: {
   const syncPosition = useCallback(() => {
     const el = anchorRef.current;
     if (!el || typeof document === "undefined") return;
-    const host = (el.closest('[role="dialog"]') as HTMLElement | null) ?? document.body;
+    const host =
+      (el.closest('[role="dialog"]') as HTMLElement | null) ??
+      el.closest<HTMLElement>(".neuro-root") ??
+      document.body;
     setPortalHost(host);
     const rect = el.getBoundingClientRect();
     const hostRect = host === document.body ? null : host.getBoundingClientRect();

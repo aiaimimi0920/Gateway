@@ -48,6 +48,18 @@ export function ProviderPoolAdapterBar({
     : t("无", "None");
   const profile = section.requestClientProfile ?? "auto";
   const managedClient = profile === "session" || profile === "antigravity" || specialKey !== null;
+  const lockedClientValue =
+    profile === "antigravity"
+      ? "antigravity"
+      : profile === "session" || specialKey !== null
+        ? "session"
+        : profile;
+  const lockedClientLabel =
+    lockedClientValue === "antigravity"
+      ? "Antigravity"
+      : lockedClientValue === "session"
+        ? t("站点会话", "Site session")
+        : t("自动", "Auto");
 
   return (
     <section
@@ -100,13 +112,9 @@ export function ProviderPoolAdapterBar({
               ))}
             </select>
           ) : (
-            <span className="nt-pool-capsule-val">
-              {profile === "antigravity"
-                ? "Antigravity"
-                : profile === "session" || specialKey
-                  ? t("会话", "Session")
-                  : t("自动", "Auto")}
-            </span>
+            <select aria-label={t("客户端", "Client")} value={lockedClientValue} disabled>
+              <option value={lockedClientValue}>{lockedClientLabel}</option>
+            </select>
           )}
         </label>
 

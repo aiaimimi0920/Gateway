@@ -25,6 +25,26 @@
   --n-on-primary: #0f172a;
   --n-primary-hover: #bef264;
   --n-primary-pressed: #84cc16;
+  --n-tooltip-bg: #1e293b;
+  --n-tooltip-ink: #f8fafc;
+  --n-font-sans: var(
+    --nt-ui-font,
+    "Inter",
+    "Segoe UI Variable Text",
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei UI",
+    "Microsoft YaHei",
+    sans-serif
+  );
+  --n-mono: var(
+    --nt-font-mono,
+    "JetBrains Mono",
+    "Cascadia Mono",
+    ui-monospace,
+    Consolas,
+    monospace
+  );
   --n-shadow: 0 2px 8px rgb(0 0 0 / 20%);
   --u-head: #111722;
   --u-child: #101620;
@@ -36,6 +56,10 @@
   --u-soft: rgb(163 230 53 / 13%);
   --u-soft-line: rgb(163 230 53 / 38%);
   --u-ok: #22c55e;
+  --u-ok-soft: rgb(34 197 94 / 13%);
+  --u-ok-line: rgb(34 197 94 / 36%);
+  --u-info-soft: rgb(56 189 248 / 14%);
+  --u-info-line: rgb(56 189 248 / 38%);
   --u-err: #ef4444;
   --u-line: #263142;
   --u-warn: #f59e0b;
@@ -43,6 +67,8 @@
   --u-warn-line: rgb(245 158 11 / 38%);
   --u-err-soft: rgb(239 68 68 / 13%);
   --u-err-line: rgb(239 68 68 / 38%);
+  --u-border-strong: color-mix(in srgb, var(--n-text) 24%, var(--n-line));
+  --u-pop-shadow: 0 12px 32px rgb(0 0 0 / 38%);
   --n-border: var(--n-line);
   --u-border: var(--n-line);
   --u-border-subtle: var(--u-subtle);
@@ -58,6 +84,7 @@
   --u-danger: var(--u-err);
   --u-danger-soft: var(--u-err-soft);
   --u-seg-active: var(--u-seg);
+  font-family: var(--n-font-sans);
 }
 
 .neuro-root.neuro-root[data-neuro-mode="light"] {
@@ -69,10 +96,10 @@
   --n-surface: #eef2f6;
   --n-rail: #e5eaf1;
   --n-panel: #ffffff;
-  --n-control: #ffffff;
+  --n-control: #f8fafc;
   --n-control-hover: #f1f5f9;
   --n-text: #0f172a;
-  --n-muted: #334155;
+  --n-muted: #475569;
   --n-line: #cbd5e1;
   --n-signal: #15803d;
   --n-success: #15803d;
@@ -86,6 +113,8 @@
   --n-on-primary: #ffffff;
   --n-primary-hover: #166534;
   --n-primary-pressed: #14532d;
+  --n-tooltip-bg: #0f172a;
+  --n-tooltip-ink: #f8fafc;
   --n-shadow: 0 1px 3px rgb(15 23 42 / 7%);
   --u-head: #f1f5f9;
   --u-child: #f8fafc;
@@ -97,6 +126,10 @@
   --u-soft: #dcfce7;
   --u-soft-line: #86efac;
   --u-ok: #15803d;
+  --u-ok-soft: #dcfce7;
+  --u-ok-line: #86efac;
+  --u-info-soft: #e0f2fe;
+  --u-info-line: #7dd3fc;
   --u-err: #dc2626;
   --u-line: #cbd5e1;
   --u-warn: #b45309;
@@ -104,6 +137,32 @@
   --u-warn-line: #fcd34d;
   --u-err-soft: #fee2e2;
   --u-err-line: #fca5a5;
+  --u-pop-shadow: 0 8px 24px rgb(15 23 42 / 12%);
+}
+
+.neuro-root a:not(.n-button-link) {
+  color: var(--n-info);
+  text-underline-offset: 3px;
+}
+
+.neuro-root select option,
+.neuro-root select optgroup {
+  background-color: var(--n-panel);
+  color: var(--n-text);
+}
+
+.neuro-root .n-tone-warning {
+  --n-tone: var(--n-warning);
+}
+
+.neuro-root .n-notice,
+.neuro-root .n-toast {
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.neuro-root .n-check {
+  font-size: 12px;
 }
 
 /* Shell & Zero-Jump 44px Unified Single-Row Topbar */
@@ -111,7 +170,10 @@
   --nt-shell-rail-width: 156px;
   --nt-shell-titlebar-height: 44px;
 }
-:root:has(.nt-shell--compact) .nt-native-controls { height: 44px; }
+:root:has(.nt-shell--compact) .nt-native-controls {
+  height: 44px;
+  border-bottom: 1px solid var(--nt-border);
+}
 .nt-shell.nt-shell--compact .nt-rail__item,
 .nt-shell.nt-shell--compact.nt-shell--rail-collapsed .nt-rail__item,
 .nt-shell.nt-shell--compact.nt-shell--console-rail-collapsed .nt-rail__item {
@@ -158,8 +220,9 @@
   flex: 0 0 1px;
   background: var(--n-line);
 }
-.nt-titlebar__leading {
-  display: flex;
+.nt-titlebar__leading,
+.nt-console-titlebar-slot {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
@@ -167,6 +230,7 @@
 .nt-shell.nt-shell--compact .nt-titlebar__controls {
   display: flex;
   align-items: center;
+  height: 100%;
   gap: 6px;
   flex: 0 0 auto;
   max-width: none;
@@ -185,6 +249,11 @@
   border-radius: 8px;
   background: var(--n-control);
   color: var(--n-muted);
+}
+.nt-shell--compact .nt-titlebar .n-icon-button.nt-titlebar__refresh:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
+  color: var(--n-text);
 }
 .nt-shell.nt-shell--compact .nt-stage,
 .nt-shell.nt-shell--compact.nt-shell--settings .nt-stage {
@@ -222,11 +291,13 @@ input::-ms-clear {
 .u-topbar-search > input {
   width: 100%;
   min-width: 0;
+  height: 100%;
   border: 0;
   padding: 0;
   background: transparent;
   color: var(--n-text);
   font-size: 12px;
+  line-height: 1;
   outline: none;
 }
 .neuro-root .u-topbar-search > input:is(:focus, :focus-visible) {
@@ -244,6 +315,10 @@ input::-ms-clear {
   border-radius: 4px;
   background: transparent;
   color: var(--n-muted);
+}
+.u-topbar-search__clear:hover {
+  background: var(--n-hover);
+  color: var(--n-text);
 }
 .u-standalone-topbar {
   display: flex;
@@ -279,6 +354,9 @@ input::-ms-clear {
 .neuro-root .n-switch input:checked::after {
   transform: translateX(14px);
   background: var(--n-on-primary);
+}
+.neuro-root .n-switch:has(input:disabled) {
+  opacity: 0.48;
 }
 
 /* Unified 28px Segmented Track + 22px Active Pill */
@@ -318,6 +396,17 @@ input::-ms-clear {
   white-space: nowrap;
   box-shadow: none;
   cursor: pointer;
+}
+.neuro-root .n-segment:hover:not(:has(input:disabled)):not(:has(input:checked)) span,
+.u-segments > button:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]),
+.nt-titlebar .nt-settings-tabs > button:hover:not(:disabled):not([data-state="active"]) {
+  background: var(--n-hover);
+  color: var(--n-text);
+}
+.u-segments > button:disabled,
+.nt-titlebar .nt-settings-tabs > button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .neuro-root .n-segment input:checked + span,
 .u-segments > button[aria-pressed="true"],

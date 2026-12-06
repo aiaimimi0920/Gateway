@@ -57,10 +57,10 @@
   gap: 6px;
   height: 28px;
   padding: 0 8px 0 10px;
-  border: 1px solid var(--u-soft-line);
+  border: 1px solid var(--u-ok-line);
   border-radius: 8px;
-  background: var(--u-soft);
-  color: var(--u-ok);
+  background: var(--u-ok-soft);
+  color: var(--n-success);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -77,6 +77,9 @@
   font-size: 11px;
   cursor: pointer;
 }
+.nt-key-batch-clear:hover {
+  background: var(--n-hover);
+}
 .nt-key-batch-sep {
   width: 1px;
   height: 14px;
@@ -88,6 +91,17 @@
   background: var(--u-err-soft);
   border-color: var(--u-err-line);
   color: var(--n-danger);
+  font-weight: 600;
+}
+.neuro-root .n-button.nt-key-batch-delete-btn:hover:not(:disabled),
+.nt-key-batch-delete-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--n-danger) 20%, var(--n-panel));
+  border-color: var(--n-danger);
+}
+.neuro-root .n-button.nt-key-batch-delete-btn:disabled,
+.nt-key-batch-delete-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
 }
 
 /* Zero-scrollbar full-page ledger card. */
@@ -127,8 +141,8 @@
 .nt-key-table > tbody > tr:last-child > td {
   border-bottom: 0;
 }
-.nt-key-table tr[data-status="revoked"] {
-  opacity: 0.76;
+.nt-key-table tr[data-status="revoked"] > td:not(:last-child) {
+  opacity: 0.72;
 }
 .nt-key-table tr[data-selected="true"] {
   background: var(--u-soft);
@@ -218,10 +232,12 @@
 }
 .nt-key-exp-pill {
   padding: 1px 6px;
+  border: 1px solid var(--u-warn-line);
   border-radius: 4px;
-  background: var(--n-control);
+  background: var(--u-warn-soft);
   color: var(--u-warn);
   font-size: 11px;
+  font-weight: 500;
 }
 
 .nt-key-status-dot {
@@ -260,10 +276,14 @@
   cursor: not-allowed;
 }
 .nt-key-row-btn--enable {
-  background: var(--u-soft);
-  border-color: var(--u-soft-line);
-  color: var(--u-ok);
+  background: var(--u-ok-soft);
+  border-color: var(--u-ok-line);
+  color: var(--n-success);
   font-weight: 600;
+}
+.nt-key-row-btn--enable:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--n-success) 20%, var(--n-panel));
+  border-color: var(--n-success);
 }
 .neuro-root .nt-key-row-actions .nt-key-more-btn,
 .nt-key-more-btn,
@@ -304,7 +324,7 @@
   border-radius: 8px;
   background: var(--n-panel);
   color: var(--n-text);
-  box-shadow: var(--n-shadow);
+  box-shadow: var(--u-pop-shadow);
   font-size: 12px;
   line-height: 1.45;
 }

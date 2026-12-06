@@ -61,8 +61,8 @@
 
 .auth-panel h1 {
   margin: 0;
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
   line-height: 1.25;
 }
 
@@ -72,9 +72,9 @@
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid var(--u-soft-line);
+  border: 1px solid var(--u-ok-line);
   border-radius: 999px;
-  background: var(--u-soft);
+  background: var(--u-ok-soft);
   color: var(--n-success);
   font-size: 11px;
   font-weight: 600;
@@ -83,8 +83,8 @@
 }
 
 .auth-conn-pill[data-remote="true"] {
-  border-color: var(--n-line);
-  background: var(--u-sub);
+  border-color: var(--u-info-line);
+  background: var(--u-info-soft);
   color: var(--n-info);
 }
 
@@ -145,7 +145,8 @@
 
 .auth-secret-input > input::placeholder {
   color: var(--u-placeholder);
-  font-family: var(--nt-ui-font, sans-serif);
+  font-family: var(--n-font-sans);
+  font-weight: 400;
 }
 
 .auth-secret-reveal {

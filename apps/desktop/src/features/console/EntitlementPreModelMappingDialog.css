@@ -41,7 +41,7 @@
   padding: 6px 24px 6px 9px;
   border: 1px solid var(--n-line);
   border-radius: 6px;
-  background: var(--n-bg);
+  background: var(--n-control);
   color: var(--n-text);
   font-family: var(--nt-font-mono);
   font-size: 12px;
@@ -51,8 +51,8 @@
 
 .nt-ep-premap-input::placeholder {
   font-family: inherit;
-  color: var(--n-muted);
-  opacity: 0.72;
+  color: var(--u-placeholder);
+  opacity: 1;
 }
 
 .nt-ep-premap-input:focus {
@@ -88,9 +88,9 @@
   padding: 4px;
   border: 1px solid var(--n-line);
   border-radius: 7px;
-  background: var(--n-panel, #14171a);
-  color: var(--n-text, #eef2f5);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  background: var(--n-panel);
+  color: var(--n-text);
+  box-shadow: var(--u-pop-shadow);
 }
 
 .nt-ep-premap-option {
@@ -111,7 +111,7 @@
 }
 
 .nt-ep-premap-option:hover {
-  background: var(--n-surface, rgba(255, 255, 255, 0.08));
+  background: var(--n-hover);
 }
 
 .nt-ep-premap-del {
@@ -128,7 +128,7 @@
 }
 
 .nt-ep-premap-del:hover:not(:disabled) {
-  background: var(--n-surface);
+  background: var(--u-err-soft);
   color: var(--n-danger);
 }
 

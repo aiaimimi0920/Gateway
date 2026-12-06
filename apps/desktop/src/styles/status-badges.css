@@ -10,11 +10,11 @@
 .nt-api-context span {
   max-width: 100%;
   overflow-wrap: anywhere;
-  border: 1px solid rgba(125, 249, 255, 0.18);
+  border: 1px solid var(--n-line);
   border-radius: 999px;
-  background: rgba(125, 249, 255, 0.07);
-  padding: 6px 10px;
-  color: color-mix(in srgb, var(--nt-text) 78%, transparent);
+  background: var(--u-sub);
+  padding: 4px 10px;
+  color: var(--n-muted);
   font-family: var(--nt-font-mono);
-  font-size: 0.72rem;
+  font-size: 11px;
 }

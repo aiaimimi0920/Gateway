@@ -87,6 +87,11 @@
   flex-shrink: 0;
 }
 
+.nt-mm-src-toggle:hover:not(:disabled) {
+  background: var(--n-hover);
+  color: var(--n-text);
+}
+
 .nt-mm-src-toggle:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -121,7 +126,7 @@
   background: var(--u-sub, var(--n-surface));
   color: var(--u-text, var(--n-text));
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -149,17 +154,24 @@
 }
 
 .nt-mm-add-target-btn {
+  display: inline-flex;
+  align-items: center;
   height: 22px;
-  padding: 0 5px;
+  padding: 0 6px;
   border: 0;
   border-radius: 5px;
   background: transparent;
-  color: var(--u-ok, var(--n-success, #22c55e));
+  color: var(--n-success);
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.nt-mm-add-target-btn:hover:not(:disabled) {
+  background: var(--u-ok-soft);
 }
 
 .nt-mm-add-target-btn:disabled {
@@ -191,7 +203,7 @@
   border-radius: 8px;
   border: 1px solid var(--u-border, var(--n-border));
   background: var(--u-panel, var(--n-panel));
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  box-shadow: var(--u-pop-shadow);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -214,21 +226,30 @@
   background: var(--u-ctrl, var(--n-surface));
   color: var(--u-text, var(--n-text));
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   outline: none;
 }
 
 .nt-mm-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 28px;
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--u-border, var(--n-border));
   background: var(--u-sub, var(--n-surface));
   color: var(--u-text, var(--n-text));
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
+}
+
+.nt-mm-mini-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
 }
 
 .nt-mm-mini-btn:disabled {
@@ -256,7 +277,7 @@
   background: var(--u-panel, var(--n-panel));
   color: var(--u-text, var(--n-text));
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   display: flex;
   align-items: center;
   text-align: left;
@@ -267,16 +288,21 @@
   cursor: pointer;
 }
 
+.nt-mm-opt-btn:hover:not(:disabled) {
+  background: var(--n-hover);
+}
+
 .nt-mm-opt-btn[aria-selected="true"] {
-  border-color: var(--u-border, var(--n-border));
-  background: var(--u-seg-active, var(--n-surface));
+  border-color: var(--u-soft-line);
+  background: var(--u-soft);
+  color: var(--n-signal);
   font-weight: 600;
 }
 
 .nt-mm-empty {
   margin: 0;
   padding: 6px 4px;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--u-muted, var(--n-muted));
 }
 
@@ -296,26 +322,39 @@
 }
 
 .nt-mm-footer-btn {
-  width: 52px;
   min-width: 52px;
+  width: auto;
   height: 28px;
-  padding: 0;
+  padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--u-border, var(--n-border));
-  background: var(--u-panel, var(--n-panel));
-  color: var(--u-text, var(--n-text));
+  border: 1px solid var(--n-line);
+  background: var(--n-control);
+  color: var(--n-text);
   font-size: 12px;
   font-weight: 500;
-  display: inline-grid;
-  place-items: center;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
   cursor: pointer;
 }
 
+.nt-mm-footer-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
+}
+
 .nt-mm-footer-btn--primary {
-  background: var(--u-accent, var(--n-accent, #a3e635));
-  border-color: var(--u-accent, var(--n-accent, #a3e635));
-  color: var(--u-accent-ink, #0f172a);
+  background: var(--n-signal);
+  border-color: var(--n-signal);
+  color: var(--n-on-primary);
   font-weight: 600;
+}
+
+.nt-mm-footer-btn--primary:hover:not(:disabled) {
+  background: var(--n-primary-hover);
+  border-color: var(--n-primary-hover);
 }
 
 .nt-mm-footer-btn:disabled {

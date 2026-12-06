@@ -1,9 +1,14 @@
 /* Document reset and application aliases. The component Provider owns the palette. */
 :root {
   color-scheme: dark;
-  font-family:
-    "Bahnschrift", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-  --nt-font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, monospace;
+  --nt-ui-font:
+    "Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --nt-font-sans: var(--nt-ui-font);
+  --nt-font-ui: var(--nt-ui-font);
+  --nt-font-mono:
+    "JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace;
+  font-family: var(--nt-ui-font);
   background: Canvas;
   color: CanvasText;
 }
@@ -24,7 +29,7 @@
   --nt-text: var(--n-text);
   --nt-text-muted: var(--n-muted);
   --nt-danger: var(--n-danger);
-  --nt-warning: var(--n-signal);
+  --nt-warning: var(--n-warning);
   --nt-success: var(--n-success);
   --nt-info: var(--n-info);
   --nt-radius-sm: 4px;
@@ -78,6 +83,11 @@ input,
 textarea,
 select {
   font: inherit;
+}
+
+.nt-mono {
+  font-family: var(--nt-font-mono);
+  font-variant-numeric: tabular-nums;
 }
 
 @property --nt-shell-rail-width {

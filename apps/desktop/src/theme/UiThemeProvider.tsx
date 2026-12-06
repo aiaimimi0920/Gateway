@@ -104,8 +104,8 @@ export function UiThemeProvider({ children, initialMode }: PropsWithChildren<{ i
   );
 
   return <UiThemeContext.Provider value={value}><NeuroProvider mode={resolved} inheritTypography style={{ height: "100%", minHeight: 0,
-    "--n-font-sans": "var(--nt-ui-font, 'Bahnschrift', 'Segoe UI', 'Microsoft YaHei', sans-serif)",
-    "--n-mono": "var(--nt-font-mono)" } as CSSProperties}>{children}</NeuroProvider></UiThemeContext.Provider>;
+    "--n-font-sans": "var(--nt-ui-font, 'Inter', 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif)",
+    "--n-mono": "var(--nt-font-mono, 'JetBrains Mono', 'Cascadia Mono', ui-monospace, Consolas, monospace)" } as CSSProperties}>{children}</NeuroProvider></UiThemeContext.Provider>;
 }
 
 export function useUiTheme(): UiThemeContextValue {

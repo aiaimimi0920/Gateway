@@ -126,7 +126,7 @@ export function ProviderLifecycleBack({
           showReadonlyUrl={!inUnifiedSettings}
           disabled={disabled}
           onUpdateClientProfile={onUpdateProviderRequestClientProfile}
-          settings={settings}
+          settings={hidePoolSheets ? undefined : settings}
           t={t}
         />
 

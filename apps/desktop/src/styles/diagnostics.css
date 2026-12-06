@@ -2,22 +2,21 @@
 
 .nt-code {
   overflow: auto;
-  border-radius: 18px;
-  background: rgba(3, 6, 10, 0.78);
-  color: color-mix(in srgb, var(--nt-text) 86%, transparent);
-}
-
-.nt-code {
   max-height: 360px;
   margin: 12px 0 0;
-  border: 1px solid color-mix(in srgb, var(--nt-text) 8%, transparent);
-  padding: 14px;
+  border: 1px solid var(--n-line);
+  border-radius: 8px;
+  background: var(--u-track);
+  padding: 12px 14px;
+  color: var(--n-text);
+  font-family: var(--nt-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
   white-space: pre-wrap;
 }
 
 .nt-diagnostics-report .nt-code {
   max-height: 420px;
-  border-color: color-mix(in srgb, var(--nt-signal) 16%, transparent);
 }
 
 .nt-diagnostics-report ul {

@@ -39,7 +39,7 @@
 .nt-storage-capsule > .u-prefix-field__label {
   min-width: 44px;
   padding: 0 8px;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-storage-grid-2 {
@@ -64,7 +64,7 @@
 
 .nt-storage-mono {
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-storage-clear-check {

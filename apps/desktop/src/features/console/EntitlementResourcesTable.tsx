@@ -192,7 +192,7 @@ export function EntitlementResourcesTable({
                       </td>
                       <td className={dimChild}>
                         {!acc.globalEnabled ? (
-                          <span style={{ color: "var(--n-signal)" }}>{t("源停用", "Source off")}</span>
+                          <span style={{ color: "var(--n-warning)" }}>{t("源停用", "Source off")}</span>
                         ) : !b.enabledInPool || !acc.enabledInPool ? (
                           <span className="n-muted">{t("已停用", "Disabled")}</span>
                         ) : (

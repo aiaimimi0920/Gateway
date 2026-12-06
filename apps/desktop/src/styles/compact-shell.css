@@ -86,8 +86,9 @@ body:has(.nt-shell--compact) { overflow: hidden; }
 .nt-shell.nt-shell--compact .nt-brand__name {
   flex: 0 1 auto;
   max-width: none;
-  font-size: 0.86rem;
-  font-weight: 650;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--nt-text);
   opacity: 1;
   transform: none;
   transition: none;
@@ -146,12 +147,19 @@ body:has(.nt-shell--compact) { overflow: hidden; }
   flex: 0 0 33px;
 }
 .nt-shell.nt-shell--compact .nt-rail__icon svg { width: 16px; height: 16px; }
+.nt-shell.nt-shell--compact .nt-rail__item {
+  color: var(--nt-text-muted);
+}
+.nt-shell.nt-shell--compact .nt-rail__item:hover:not([aria-current="page"]) {
+  background: var(--nt-hover);
+  color: var(--nt-text);
+}
 .nt-shell.nt-shell--compact .nt-rail__label {
   margin-left: 4px;
   padding-right: 10px;
   max-width: 128px;
-  font-size: 0.8125rem;
-  font-weight: 450;
+  font-size: 12px;
+  font-weight: 500;
   line-height: 1.25;
   opacity: 1;
   transform: none;
@@ -171,7 +179,7 @@ body:has(.nt-shell--compact) { overflow: hidden; }
   box-shadow: inset 3px 0 0 var(--nt-signal);
 }
 .nt-shell.nt-shell--compact .nt-rail__item[aria-current="page"] .nt-rail__icon { color: var(--nt-signal); }
-.nt-shell.nt-shell--compact .nt-rail__item[aria-current="page"] .nt-rail__label { font-weight: 550; }
+.nt-shell.nt-shell--compact .nt-rail__item[aria-current="page"] .nt-rail__label { font-weight: 600; }
 .nt-shell.nt-shell--compact .nt-titlebar {
   position: relative;
   grid-column: 2;
@@ -192,16 +200,16 @@ body:has(.nt-shell--compact) { overflow: hidden; }
   padding: 0 18px;
 }
 .nt-shell.nt-shell--compact .nt-titlebar__controls {
-  height: var(--nt-shell-titlebar-height);
+  height: 100%;
   gap: 6px;
   min-width: 0;
   max-width: 75%;
   padding-inline: 12px;
   overflow-x: auto;
 }
-.nt-shell--compact .nt-titlebar .n-icon-button { width: 26px; min-height: 26px; height: 26px; padding: 3px; }
-.nt-shell--compact .nt-titlebar .n-icon-button svg { width: 14px; height: 14px; }
-.nt-page-title { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: 0.84375rem; font-weight: 600; white-space: nowrap; }
+.nt-shell--compact .nt-titlebar .n-icon-button:not(.nt-titlebar__refresh):not(.gateway-window-action) { width: 26px; min-height: 26px; height: 26px; padding: 3px; }
+.nt-shell--compact .nt-titlebar .n-icon-button:not(.gateway-window-action) svg { width: 14px; height: 14px; }
+.nt-page-title { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: 13px; font-weight: 600; color: var(--nt-text); white-space: nowrap; }
 .nt-shell.nt-shell--compact .nt-board { grid-column: 2; grid-row: 2; min-height: 0; }
 .nt-settings-subheader {
   display: flex;
@@ -237,10 +245,10 @@ body:has(.nt-shell--compact) { overflow: hidden; }
 }
 .nt-settings-subheader .nt-settings-tabs > button:hover:not(:disabled) { background: var(--nt-hover); }
 .nt-settings-subheader .nt-settings-tabs > button[data-state="active"] {
-  background: color-mix(in srgb, var(--nt-signal) 14%, var(--nt-color-panel));
-  border-color: color-mix(in srgb, var(--nt-signal) 48%, var(--nt-border));
+  background: var(--u-seg, var(--nt-color-panel));
+  border-color: var(--nt-border);
   color: var(--nt-text);
-  font-weight: 500;
+  font-weight: 600;
   box-shadow: none;
 }
 .nt-shell.nt-shell--compact.nt-shell--settings .nt-stage {

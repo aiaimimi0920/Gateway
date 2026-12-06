@@ -51,7 +51,7 @@
   border-right: 1px solid var(--u-border, var(--n-border));
   background: var(--u-sub, var(--n-surface));
   color: var(--u-muted, var(--n-muted));
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -87,7 +87,7 @@
   background: var(--u-sub, var(--n-surface));
   color: var(--u-muted, var(--n-muted));
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
 }
@@ -152,23 +152,37 @@
 }
 
 .nt-catalog-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   height: 22px;
   padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--u-border, var(--n-border));
   background: var(--u-panel, var(--n-panel));
   color: var(--u-text, var(--n-text));
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   cursor: pointer;
   white-space: nowrap;
 }
 
+.nt-catalog-mini-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
+}
+
 .nt-catalog-mini-btn--accent {
-  background: var(--u-soft, rgba(163, 230, 53, 0.13));
-  border-color: var(--u-accent-line, rgba(163, 230, 53, 0.38));
-  color: var(--u-ok, var(--n-success, #22c55e));
+  background: var(--u-ok-soft);
+  border-color: var(--u-ok-line);
+  color: var(--n-success);
   font-weight: 600;
+}
+
+.nt-catalog-mini-btn--accent:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--n-success) 20%, var(--n-panel));
+  border-color: var(--n-success);
 }
 
 .nt-catalog-mini-btn:disabled {

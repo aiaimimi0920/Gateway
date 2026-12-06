@@ -79,6 +79,10 @@
   font-weight: 500;
   white-space: nowrap;
 }
+.nt-key-radio-pill:hover:not(:has(input:disabled)):not(:has(input:checked)) > span {
+  background: var(--n-hover);
+  color: var(--n-text);
+}
 .nt-key-radio-pill > input:checked + span {
   background: var(--u-seg);
   color: var(--n-text);
@@ -125,8 +129,14 @@
   background: var(--n-panel);
   color: var(--n-muted);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
+}
+.nt-key-group-chip:hover:not(.is-disabled):not(.is-selected) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
+  color: var(--n-text);
 }
 .nt-key-group-chip input {
   position: absolute;
@@ -136,10 +146,10 @@
   pointer-events: none;
 }
 .nt-key-group-chip.is-selected {
-  border-color: var(--u-soft-line);
-  background: var(--u-soft);
+  border-color: var(--u-ok-line);
+  background: var(--u-ok-soft);
   color: var(--n-text);
-  font-weight: 600;
+  font-weight: 500;
 }
 .nt-key-group-chip.is-selected .nt-key-group-chip__mark {
   color: var(--u-ok);
@@ -209,8 +219,9 @@
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.nt-key-preset-btn:hover {
-  border-color: var(--u-soft-line);
+.nt-key-preset-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
   color: var(--n-text);
 }
 .nt-key-quota-usage {

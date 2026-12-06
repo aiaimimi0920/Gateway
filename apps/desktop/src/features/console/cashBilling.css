@@ -10,7 +10,7 @@
   min-width: 680px;
 }
 .nt-cash-ledger .n-table :is(th, td) {
-  vertical-align: top;
+  vertical-align: middle;
 }
 .nt-cash-receipt dt {
   white-space: normal;

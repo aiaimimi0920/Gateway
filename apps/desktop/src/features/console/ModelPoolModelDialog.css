@@ -85,7 +85,7 @@
 
 .nt-mp-dlg-count {
   color: var(--n-muted);
-  font: 500 11.5px/1 var(--nt-font-mono);
+  font: 500 12px/1 var(--nt-font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -95,7 +95,7 @@
   background: transparent;
   color: var(--n-muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -157,20 +157,27 @@
 }
 
 .nt-mp-dlg-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  height: 21px;
-  padding: 0 6px;
+  height: 22px;
+  padding: 0 7px;
   border: 1px solid var(--n-line);
   border-radius: 5px;
   background: var(--u-sub);
   color: var(--n-muted);
   font: inherit;
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
 
 .nt-mp-dlg-toggle-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
   color: var(--n-text);
 }
 
@@ -301,14 +308,16 @@
 }
 
 .nt-model-dialog__chain-order {
-  display: inline-grid;
-  place-items: center;
-  min-width: 17px;
-  height: 17px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
   padding: 0 4px;
+  border: 1px solid var(--u-ok-line);
   border-radius: 4px;
-  background: var(--u-soft);
-  color: var(--u-ok);
+  background: var(--u-ok-soft);
+  color: var(--n-success);
   font: 600 11px/1 var(--nt-font-mono);
   flex-shrink: 0;
 }
@@ -349,8 +358,9 @@
 }
 
 .nt-mp-dlg-step-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
   color: var(--n-text);
-  border-color: var(--n-muted);
+  border-color: var(--u-border-strong);
 }
 
 .nt-mp-dlg-step-btn:disabled {
@@ -363,7 +373,7 @@
   padding: 14px 10px;
   text-align: center;
   color: var(--n-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-model-dialog .u-btn-56 {

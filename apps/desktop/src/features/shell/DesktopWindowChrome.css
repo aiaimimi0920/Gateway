@@ -18,6 +18,18 @@
   width: 46px;
   height: 100%;
   min-height: 0;
+  border-radius: 0;
+  color: var(--n-muted);
+}
+
+.gateway-window-action.n-icon-button:hover:not(:disabled) {
+  color: var(--n-text);
+  background: var(--n-hover);
+}
+
+.gateway-window-action.n-icon-button:last-child:hover:not(:disabled) {
+  background: var(--n-danger);
+  color: #ffffff;
 }
 
 :root:has(.nt-native-controls) .nt-titlebar__controls {

@@ -50,10 +50,11 @@ export function HoverDetailCard({
 }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLSpanElement | null>(null);
+  const neuroRoot = triggerRef.current?.closest<HTMLElement>(".neuro-root");
   const portalContainer = open
-    ? (triggerRef.current
-        ?.closest(".neuro-root")
-        ?.querySelector<HTMLElement>(".n-portal-host") ?? undefined)
+    ? (neuroRoot?.querySelector<HTMLElement>(".n-portal-host") ??
+      neuroRoot ??
+      undefined)
     : undefined;
   return (
     <Tooltip.Root open={open} onOpenChange={setOpen}>

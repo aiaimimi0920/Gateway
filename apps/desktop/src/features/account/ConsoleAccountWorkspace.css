@@ -21,10 +21,10 @@
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--nt-signal) 22%, var(--nt-color-control));
-  border: 1px solid color-mix(in srgb, var(--nt-signal) 45%, var(--nt-border));
-  color: var(--nt-text);
-  font-size: 0.68rem;
+  background: var(--u-soft);
+  border: 1px solid var(--u-soft-line);
+  color: var(--n-signal);
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -105,11 +105,11 @@
   overflow: hidden;
   align-items: center;
   justify-content: center;
-  background: color-mix(in srgb, var(--n-signal) 18%, var(--n-control));
-  border: 1px solid color-mix(in srgb, var(--n-signal) 42%, var(--n-line));
-  color: var(--n-text);
+  background: var(--u-soft);
+  border: 1px solid var(--u-soft-line);
+  color: var(--n-signal);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   flex-shrink: 0;
 }
 
@@ -165,9 +165,9 @@
 }
 
 .nt-account-badge--ok {
-  background: var(--u-soft);
-  border: 1px solid var(--u-soft-line);
-  color: var(--u-ok);
+  background: var(--u-ok-soft);
+  border: 1px solid var(--u-ok-line);
+  color: var(--n-success);
 }
 
 .nt-account-badge--pending {
@@ -201,6 +201,11 @@
   background: var(--u-sub);
   border-color: var(--n-line);
   color: var(--n-text);
+}
+
+.nt-account-portal-btn.n-button:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
 }
 
 .nt-account-grid {
@@ -296,16 +301,17 @@
 
 .nt-account-kv__v--mono {
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-account-link-btn {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--n-signal);
+  color: var(--n-info);
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 

@@ -24,7 +24,7 @@
 
 .nt-provider-connection__status {
   color: var(--n-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-provider-connection__status:empty {

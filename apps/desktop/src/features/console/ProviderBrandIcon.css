@@ -23,8 +23,8 @@
   background: var(--n-surface);
   color: var(--n-text);
   font-family: var(--nt-font-ui);
-  font-size: 10.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1;
   flex-shrink: 0;
   overflow: hidden;
@@ -42,8 +42,8 @@
   background: var(--n-surface);
   color: var(--n-text);
   font-family: var(--nt-font-ui);
-  font-size: 9.5px;
-  font-weight: 700;
+  font-size: 10px;
+  font-weight: 600;
   line-height: 1;
   flex-shrink: 0;
   overflow: hidden;
@@ -63,9 +63,9 @@
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--trademark,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--trademark {
-  background: #eef2f6;
+  background: #f8fafc;
   color: #0f172a;
-  border-color: transparent;
+  border-color: var(--n-line);
 }
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--anthropic,
@@ -77,27 +77,28 @@
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--google,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--google {
   background: #ffffff;
+  border-color: var(--n-line);
 }
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--antigravity,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--antigravity {
-  background: rgba(184, 230, 46, 0.13);
+  background: var(--u-soft);
   color: var(--n-signal);
-  border-color: var(--n-signal-line);
+  border-color: var(--u-soft-line);
 }
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--aws,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--aws {
-  background: rgba(245, 158, 11, 0.14);
-  color: #fbbf24;
-  border-color: rgba(245, 158, 11, 0.3);
+  background: var(--u-warn-soft);
+  color: var(--u-warn);
+  border-color: var(--u-warn-line);
 }
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--cloudflare,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--cloudflare {
-  background: rgba(249, 115, 22, 0.14);
-  color: #fb923c;
-  border-color: rgba(249, 115, 22, 0.3);
+  background: var(--u-warn-soft);
+  color: var(--u-warn);
+  border-color: var(--u-warn-line);
 }
 
 .nt-provider-card__icon[data-monogram]::before {
@@ -106,7 +107,7 @@
 
 .nt-provider-card__icon--size-sm.nt-provider-card__icon--sap,
 .nt-provider-card__icon--size-xs.nt-provider-card__icon--sap {
-  background: rgba(14, 165, 233, 0.15);
-  color: #38bdf8;
-  border-color: rgba(14, 165, 233, 0.32);
+  background: var(--u-info-soft);
+  color: var(--n-info);
+  border-color: var(--u-info-line);
 }

@@ -3,14 +3,14 @@ import { useSyncExternalStore } from "react";
 const key = "gateway-ui-display";
 const changeEvent = "gateway:display-preferences";
 export const interfaceFonts = {
-  system: '"Bahnschrift", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
-  segoe: '"Segoe UI", "Microsoft YaHei", sans-serif',
-  yahei: '"Microsoft YaHei", sans-serif',
+  system: '"Inter", "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  segoe: '"Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
+  yahei: '"PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif',
 };
 export const codeFonts = {
-  system: '"Cascadia Mono", "JetBrains Mono", Consolas, monospace',
-  cascadia: '"Cascadia Mono", Consolas, monospace',
-  consolas: 'Consolas, monospace',
+  system: '"JetBrains Mono", "Cascadia Mono", ui-monospace, Consolas, monospace',
+  cascadia: '"Cascadia Mono", ui-monospace, Consolas, monospace',
+  consolas: "Consolas, ui-monospace, monospace",
 };
 export type DisplayPreferences = {
   providerNames: "off" | "except-custom" | "on";

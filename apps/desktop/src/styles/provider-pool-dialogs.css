@@ -160,7 +160,7 @@
 
 .nt-test-cases p,
 .nt-test-case-result p {
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   margin: 4px 0;
@@ -183,14 +183,14 @@
 }
 
 .nt-test-result p {
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-test-model-result {
   display: grid;
   gap: 4px;
   padding: 6px 0;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-test-case-result {
@@ -270,7 +270,7 @@
 .nt-model-map-column .nt-copy {
   margin: 0;
   color: var(--n-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -295,7 +295,7 @@
   text-align: left;
   justify-content: start;
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-model-map-source > .n-button-label {
@@ -323,7 +323,7 @@
   min-width: 0;
   min-height: 26px;
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-model-map-target > span {

@@ -21,7 +21,7 @@
 .gateway-onboarding-step { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
 .gateway-onboarding-step p { overflow-wrap: anywhere; }
 .gateway-desktop-terminal { min-width: 0; max-height: 60vh; overflow: auto; }
-.gateway-desktop-terminal__line { display: grid; grid-template-columns: 3ch minmax(0, 1fr); gap: 12px; font-family: var(--n-mono); }
+.gateway-desktop-terminal__line { display: grid; grid-template-columns: 3ch minmax(0, 1fr); gap: 12px; font-family: var(--nt-font-mono); }
 .gateway-desktop-terminal__line > span { color: var(--n-muted); }
 .gateway-desktop-terminal__line code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gateway-desktop-panel :is(.nt-code, .nt-api-context) { max-width: 100%; min-width: 0; overflow: auto; }

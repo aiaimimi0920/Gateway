@@ -25,7 +25,11 @@
   padding: 0 42px 0 14px;
   border-bottom: 1px solid var(--n-line);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
+}
+
+.neuro-root .n-dialog:not([role="alertdialog"]):has(> .u-modal-head-right) > .n-dialog-title {
+  padding-right: 180px;
 }
 
 .neuro-root .n-dialog:not([role="alertdialog"]) > .n-dialog-close {
@@ -83,14 +87,15 @@
   background: transparent;
 }
 
-.neuro-root .u-modal-footer > .n-dialog-actions .n-button {
+.neuro-root .u-modal-footer .n-button {
   min-width: 52px;
   min-height: 28px;
   height: 28px;
 }
 
 .neuro-root .n-dialog:not([role="alertdialog"]) > .n-dialog-actions,
-.neuro-root .n-dialog:not([role="alertdialog"]) > form > .n-dialog-actions {
+.neuro-root .n-dialog:not([role="alertdialog"]) > form > .n-dialog-actions,
+.neuro-root .n-dialog:not([role="alertdialog"]) > .n-stack > .n-dialog-actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -104,7 +109,8 @@
 }
 
 .neuro-root .n-dialog:not([role="alertdialog"]) > .n-dialog-actions .n-button,
-.neuro-root .n-dialog:not([role="alertdialog"]) > form > .n-dialog-actions .n-button {
+.neuro-root .n-dialog:not([role="alertdialog"]) > form > .n-dialog-actions .n-button,
+.neuro-root .n-dialog:not([role="alertdialog"]) > .n-stack > .n-dialog-actions .n-button {
   min-width: 52px;
   min-height: 28px;
   height: 28px;
@@ -132,13 +138,19 @@
   color: var(--n-text);
   font-size: 12px;
   font-weight: 500;
+  line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
 
+.u-dot-btn:hover:not(:disabled) {
+  background: var(--n-control-hover);
+  border-color: var(--u-border-strong);
+}
+
 .u-dot-btn:not(.u-dot-btn--bar) {
-  width: 52px;
-  padding: 0 4px;
+  min-width: 52px;
+  padding: 0 6px;
 }
 
 .u-dot-btn--bar {
@@ -154,10 +166,15 @@
 }
 
 .u-dot-btn[data-active="true"] {
-  background: var(--u-soft);
-  border-color: var(--u-soft-line);
+  background: var(--u-ok-soft);
+  border-color: var(--u-ok-line);
   color: var(--n-success);
   font-weight: 600;
+}
+
+.u-dot-btn[data-active="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--n-success) 20%, var(--n-panel));
+  border-color: var(--n-success);
 }
 
 .u-dot-btn[data-alert="true"] {
@@ -165,6 +182,11 @@
   border-color: var(--u-err-line);
   color: var(--n-danger);
   font-weight: 600;
+}
+
+.u-dot-btn[data-alert="true"]:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--n-danger) 20%, var(--n-panel));
+  border-color: var(--n-danger);
 }
 
 .u-dot-btn__dot {
@@ -201,7 +223,7 @@
   padding: 0 14px;
   border-bottom: 1px solid var(--n-line);
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .neuro-root .n-dialog[role="alertdialog"] .n-dialog-description {
@@ -279,4 +301,5 @@
 .neuro-root table th,
 .neuro-root table td {
   text-align: left;
+  vertical-align: middle;
 }

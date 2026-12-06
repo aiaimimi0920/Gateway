@@ -53,7 +53,7 @@
   height: 19px;
   padding: 0 4px;
   border-radius: 5px;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 
 .nt-provider-catalog__search {
@@ -85,12 +85,12 @@
   background: transparent;
   color: var(--u-text, var(--n-text));
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .nt-provider-catalog__search-input::placeholder {
   color: var(--u-placeholder, var(--n-muted));
-  opacity: 0.85;
+  opacity: 1;
 }
 
 .nt-provider-catalog__search-input::-webkit-search-cancel-button {
@@ -152,13 +152,13 @@
   color: var(--u-muted, var(--n-muted));
   overflow: hidden;
   font-family: var(--nt-font-mono);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 400;
   text-align: left;
 }
 
 .nt-provider-catalog__item:hover:not([aria-pressed="true"]) {
-  background: rgba(148, 163, 184, 0.08);
+  background: var(--n-hover);
   color: var(--u-text, var(--n-text));
 }
 
@@ -177,10 +177,9 @@
   flex: 0 0 auto;
   margin-left: auto;
   font-family: var(--nt-font-sans);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 400;
   color: var(--u-muted, var(--n-muted));
-  opacity: 0.78;
 }
 
 .nt-provider-catalog__item .nt-ep-truncate {
@@ -229,10 +228,16 @@
   padding: 0 8px;
   border: 0;
   border-radius: 5px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 18px;
   color: var(--u-muted, var(--n-muted));
   background: transparent;
+  cursor: pointer;
+}
+
+.nt-provider-catalog__tabs.u-modal-head-right [role="tab"]:hover:not([aria-selected="true"]):not([data-state="active"]) {
+  background: var(--n-hover);
+  color: var(--n-text);
 }
 
 .nt-provider-catalog__tabs.u-modal-head-right [role="tab"][aria-selected="true"],
@@ -272,7 +277,7 @@
   background: var(--u-track, var(--n-bg));
   color: var(--u-muted, var(--n-muted));
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: left;
   cursor: pointer;
   transition: border-color 120ms ease, opacity 120ms ease;
@@ -289,9 +294,9 @@
 
 .nt-provider-catalog__adapter-jump {
   flex-shrink: 0;
-  color: var(--u-ok, var(--n-success, #22c55e));
+  color: var(--n-success);
   font-family: var(--nt-font-sans);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -344,7 +349,7 @@
   border-right: 1px solid var(--u-border, var(--n-line));
   background: var(--u-sub, var(--n-surface));
   color: var(--u-muted, var(--n-muted));
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   margin: 0;
   white-space: nowrap;
@@ -371,7 +376,7 @@
 .nt-catalog-sheet-row > .n-field > select {
   border: 0 !important;
   border-radius: 0 !important;
-  background: transparent !important;
+  background-color: transparent !important;
   box-shadow: none !important;
   min-height: 28px;
   height: 28px;

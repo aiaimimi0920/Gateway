@@ -74,12 +74,12 @@ it("mounts client and site controls inside settings and removes them on close", 
   })} />, { wrapper: NeuroProvider });
   expect(screen.queryByRole("combobox", { name: "客户端" })).not.toBeInTheDocument();
   const dialog = await openSettings(user);
-  const row = dialog.querySelector(".nt-provider-lifecycle__client-row") as HTMLElement;
-  const client = within(row).getByRole("combobox");
-  const health = within(row).getByRole("button");
-  expect(row.children).toHaveLength(2);
-  expect(row.children[0]).toContainElement(client);
-  expect(row.children[1]).toContainElement(health);
+  const grid = dialog.querySelector(".nt-pool-grid-3") as HTMLElement;
+  const client = within(grid).getByRole("combobox", { name: "客户端" });
+  const health = within(dialog).getByRole("button", { name: "站点健康" });
+  expect(grid.children).toHaveLength(3);
+  expect(grid.children[1]).toContainElement(client);
+  expect(health).toBeVisible();
   expect(client).toBeEnabled();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("combobox", { name: "客户端" })).not.toBeInTheDocument();

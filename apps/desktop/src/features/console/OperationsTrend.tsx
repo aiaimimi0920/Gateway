@@ -7,7 +7,7 @@ import { computeSpeedTps, formatTimeShort } from "./OperationsPrimitives";
 import { requestOrigin } from "./OperationsRequestTable";
 import "./OperationsHoverDetail.css";
 
-const colors = ["var(--n-signal)", "var(--n-info)", "var(--n-success)", "var(--n-danger)", "#d9a441", "#9da9b8"];
+const colors = ["var(--n-signal)", "var(--n-info)", "var(--n-success)", "var(--n-danger)", "var(--n-warning)", "var(--n-muted)"];
 
 function formatMetricValue(metric: string, value: number): string {
   if (metric === "cost") return `$${value.toFixed(4)}`;
