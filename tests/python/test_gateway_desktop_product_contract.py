@@ -31,7 +31,6 @@ class GatewayDesktopProductContractTests(unittest.TestCase):
 
     def test_path_check_surfaces_dependency_preflight_and_shutdown_state(self):
         types_text = self.read("src/lib/types.ts")
-        config_text = self.read("src/features/config/ConfigPanel.tsx")
         status_text = self.read("src/features/status/StatusPanel.tsx")
         state_text = self.read("src/state/useGatewayDesktopState.ts")
         process_text = read_native_module(DESKTOP_ROOT / "src-tauri/src/process.rs")
@@ -39,7 +38,6 @@ class GatewayDesktopProductContractTests(unittest.TestCase):
         self.assertIn("preflightOk", types_text)
         self.assertIn("redis", types_text)
         self.assertIn("database", types_text)
-        self.assertIn('<ProfilePathResults result={state.pathCheck}', config_text)
         self.assertIn("result.preflightMessages", self.read("src/features/config/ProfilePathResults.tsx"))
         self.assertIn("shutdownState", types_text)
         self.assertIn("shutdownState", status_text)

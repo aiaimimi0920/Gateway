@@ -68,22 +68,15 @@ class GatewayStandaloneCiTests(GatewayRepositoryTextFixture, unittest.TestCase):
 
     def test_docker_builder_uses_node22_ui_stage_and_prebuilt_web_assets(self):
         dockerfile = (GATEWAY_ROOT / "Dockerfile").read_text(encoding="utf-8")
-        build_sources = [
-            GATEWAY_ROOT / "build.rs",
-            GATEWAY_ROOT / "crates/gateway-embedded-ui/build.rs",
-            *sorted((GATEWAY_ROOT / "build_support").glob("*.rs")),
-        ]
-        build_entry = build_sources[0].read_text(encoding="utf-8")
-        for owner in ("embed_source.rs", "manifest.rs", "publish_lock.rs", "snapshot.rs"):
-            self.assertIn(f'#[path = "build_support/{owner}"]', build_entry)
-        build_script = "\n".join(
-            path.read_text(encoding="utf-8") for path in build_sources
-        )
-        cargo = (GATEWAY_ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        embed_crate = GATEWAY_ROOT / "crates/gateway-embedded-ui"
+        build_script = (embed_crate / "build.rs").read_text(encoding="utf-8")
+        cargo = (embed_crate / "Cargo.toml").read_text(encoding="utf-8")
 
         self.assertIn("FROM node:22-bookworm-slim AS ui-builder", dockerfile)
         self.assertIn("FROM node:22-bookworm-slim", dockerfile)
         self.assertNotIn("FROM node:20-bookworm-slim", dockerfile)
+        self.assertIn("COPY crates ./crates", dockerfile)
+        self.assertIn("COPY build_support ./build_support", dockerfile)
         self.assertIn("COPY --from=ui-builder /app/apps/desktop/dist/web", dockerfile)
         self.assertIn(
             "COPY --from=ui-builder /app/apps/desktop/dist/.gateway-web-ready",
@@ -100,22 +93,8 @@ class GatewayStandaloneCiTests(GatewayRepositoryTextFixture, unittest.TestCase):
             'println!("cargo:rerun-if-env-changed={PREBUILT_WEB_UI_ENV}");',
             build_script,
         )
-        self.assertIn("prebuilt_web_ui_enabled", build_script)
-        self.assertIn("prebuilt web console assets requested", build_script)
-        self.assertIn("use sha2::{Digest, Sha256};", build_script)
-        self.assertIn('"indexSha256"', build_script)
-        self.assertIn('"schemaVersion"', build_script)
-        self.assertIn('"files"', build_script)
-        self.assertIn("DIST_WEB_PUBLISH_LOCK_PATH", build_script)
-        self.assertIn("struct PublishValidationLock", build_script)
-        self.assertIn("with_publish_validation_lock", build_script)
-        self.assertIn("snapshot_prebuilt_web_ui", build_script)
-        self.assertIn("write_embedded_ui_source", build_script)
-        self.assertIn("index_referenced_asset_paths", build_script)
-        self.assertIn("marker changed during validation", build_script)
-        self.assertIn("thread::sleep", build_script)
+        # Marker, lock and snapshot behavior is exercised by the Rust build contract.
         self.assertIn('env("GATEWAY_WEB_PRUNE_LIVE", "1")', build_script)
-        self.assertIn('"apps/desktop/public"', build_script)
         self.assertIn("GATEWAY_WEB_PRUNE_LIVE=1", dockerfile)
         self.assertIn("[build-dependencies]", cargo)
 

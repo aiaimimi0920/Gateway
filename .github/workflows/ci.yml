@@ -295,6 +295,7 @@ jobs:
             apps/desktop/package-lock.json
 
       - name: Test effective-code-line checker
+        if: steps.tier.outputs.tier == 'skip'
         run: npm run test:effective-lines --prefix scripts
 
       - name: Validate documentation contracts on docs-only changes

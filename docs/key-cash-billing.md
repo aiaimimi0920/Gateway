@@ -155,6 +155,6 @@ Key 仍可查看保留的现金记录；轮换后的账单可能包含旧 Key ID
 现金配置。SQLite 备份使用在线备份 API，或停止所有使用该数据根的 Gateway 后连同
 WAL 状态一起备份，不复制仍在写入的单个主数据库文件。
 
-测试入口为 `cargo test --lib cash_billing` 和 `cargo test --test cash_billing_contract`。
+测试入口为 `cargo nextest run --lib -E 'test(cash_billing)' --no-tests=fail` 和 `cargo nextest run --test suite_auth_and_billing -E 'test(cash_billing_contract)' --no-tests=fail`。
 后者使用隔离 SQLite、真实管理路由和 loopback 上游，不调用真实供应商。PostgreSQL
 部署、真实支付、真实供应商计价与全协议业务验收须单独报告，不能由本地测试推断。

@@ -6,9 +6,13 @@ const allTests = "src/**/*.test.{ts,tsx}";
 const nodeTests = [
   "src/api/schemas/modelHealthRecovery.test.ts",
   "src/features/console/cashAmount.test.ts",
+  "src/features/console/chataibotProbeModels.test.ts",
   "src/features/console/declarativeProviderSpec.test.ts",
   "src/features/console/displayLabel.test.ts",
+  "src/features/console/lumalabsProbeModels.test.ts",
+  "src/features/console/modelCompanyFamilies.test.ts",
   "src/features/console/requestWait.test.ts",
+  "src/features/console/udioProbeModels.test.ts",
 ];
 const excluded = ["e2e/**/*.spec.ts", "node_modules/**", "dist/**"];
 

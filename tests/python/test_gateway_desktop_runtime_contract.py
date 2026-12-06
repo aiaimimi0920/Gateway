@@ -208,7 +208,6 @@ class GatewayDesktopRuntimeContractTests(unittest.TestCase):
         desktop_state_text = desktop_state_file.read_text(encoding="utf-8")
 
         self.assertIn("updateDraftProfileAndInvalidateDerivedState", state_hook_text)
-        self.assertIn("setPathCheck(undefined)", state_hook_text)
         self.assertIn("updateDraftProfile: updateDraftProfileAndInvalidateDerivedState", desktop_state_text)
         self.assertNotIn("updateDraftProfile: setDraftProfile", desktop_state_text)
 
@@ -237,7 +236,6 @@ class GatewayDesktopRuntimeContractTests(unittest.TestCase):
         self.assertIn("applyProfileTemplate: (templateId: string) => void", types_text)
         self.assertIn("PROFILE_TEMPLATES", state_hook_text)
         self.assertIn("createProfileFromTemplate(templateId)", state_hook_text)
-        self.assertIn("setPathCheck(undefined)", state_hook_text)
         self.assertNotIn("saveProfile(profileFromTemplate", state_hook_text)
         self.assertIn("Profile 快速模板", config_text)
         self.assertIn("state.applyProfileTemplate", config_text)

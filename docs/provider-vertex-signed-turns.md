@@ -130,4 +130,4 @@ function_call items 表示的工具轮，按既有公共 ID 关联规则聚合�
 同日尝试的旧 Gemini API 签名 URL 已重定向到 AI Studio Interactions 文档，
 未再含第二个特殊字符串，因此不作为它的当前 Cloud 可用性证据。
 
-定向验证入口：`cargo test --locked --no-default-features --features runtime-defaults --test suite_bedrock_and_cloud vertex`。
+定向验证入口：`cargo nextest run --locked --no-default-features --features runtime-defaults --test suite_bedrock_and_cloud_contracts -E 'test(vertex)' --no-tests=fail`。

@@ -24,17 +24,6 @@ it("collects explicit S3 configuration and sends secrets separately", async () =
   );
   expect(JSON.stringify(onSave.mock.calls[0][0])).not.toContain("synthetic");
 });
-it("does not reuse saved auth after changing the destination", async () => {
-  const user = userEvent.setup();
-  const onSave = vi.fn<(connection: StorageConnection, secrets: StorageSecretChanges) => boolean>(() => true);
-  render(<ProviderStorageConnectionDialog {...base} configuredSecrets={["password"]}
-    connection={{ type: "webdav", endpoint: "https://first.example.invalid", directory: "pool", username: "fixture" }} onSave={onSave} />);
-  await user.clear(screen.getByLabelText("服务地址"));
-  await user.type(screen.getByLabelText("服务地址"), "https://second.example.invalid");
-  await user.click(screen.getByRole("button", { name: "保存" }));
-  expect(onSave).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert")).toHaveTextContent("不能自动沿用");
-});
 it("requires an explicit warning checkbox for an HTTP connection", async () => {
   const user = userEvent.setup();
   const onSave = vi.fn<(connection: StorageConnection, secrets: StorageSecretChanges) => boolean>(() => true);
@@ -81,6 +70,9 @@ it("keeps configured authentication blank and sends only an explicit clear after
   expect(onCancel).not.toHaveBeenCalled();
   await user.clear(screen.getByLabelText("服务地址"));
   await user.type(screen.getByLabelText("服务地址"), "https://second.example.invalid");
+  await user.click(screen.getByRole("button", { name: "保存" }));
+  expect(onSave).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("alert")).toHaveTextContent("不能自动沿用");
   await user.click(screen.getByRole("checkbox", { name: "WebDAV 密码：清除已保存的认证值" }));
   await user.click(screen.getByRole("button", { name: "保存" }));
   expect(onSave).toHaveBeenLastCalledWith(expect.objectContaining({ endpoint: "https://second.example.invalid" }), { password: { operation: "clear" } });

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi, preserveCommittedRouteDocument } from "./BrowserConsoleApp.api-fixture";
 import {
@@ -14,6 +14,7 @@ describe("BrowserConsoleApp entitlement pools", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
+  afterEach(() => vi.useRealTimers());
 
   it("renames a pool by double-clicking its tab and confirms multiplier changes via Enter dialog", async () => {
     const consoleApi = createConsoleApi();
@@ -293,13 +294,13 @@ describe("BrowserConsoleApp entitlement pools", () => {
     await waitForConsoleReady();
     await openWorkspace(user, /权益池/i);
 
-    await user.click(screen.getByRole("button", { name: "新建池" }));
-    expect(screen.getByRole("textbox", { name: "编辑权益池名称" })).toHaveFocus();
-    await user.keyboard("{Escape}");
+    vi.useFakeTimers();
+    fireEvent.click(screen.getByRole("button", { name: "新建池" }));
+    const name = screen.getByRole("textbox", { name: "编辑权益池名称" });
+    expect(name).toHaveFocus();
+    fireEvent.keyDown(name, { key: "Escape" });
     expect(within(screen.getByRole("tablist", { name: "权益池列表" })).getAllByRole("tab")).toHaveLength(1);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 1300));
-    });
+    await act(() => vi.advanceTimersByTimeAsync(1300));
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
   });
 });

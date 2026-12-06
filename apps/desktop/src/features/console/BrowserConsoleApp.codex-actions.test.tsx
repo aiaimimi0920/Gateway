@@ -23,43 +23,6 @@ describe("BrowserConsoleApp", () => {
     window.localStorage.clear();
   });
 
-  it("renders a collapsed codex provider row before expanding its identity subcategories", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
-    const initialResponse = await consoleApi.getRouteConfig("management-secret");
-    vi.mocked(consoleApi.getRouteConfig).mockResolvedValue({
-      routeConfig: {
-        ...initialResponse.routeConfig,
-        document: {
-          providers: [
-            {
-              id: "codex",
-              label: "codex",
-              vendor_key: "openai",
-              vendor_name: "OpenAI",
-              base_url: "https://chatgpt.com/backend-api",
-              enabled: true,
-            },
-          ],
-          model_routes: [],
-          aliases: {},
-          account_groups: [],
-        },
-        mutationSupported: true,
-      },
-    });
-
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-
-    expect(screen.getByRole("button", { name: /^codex/i })).toBeInTheDocument();
-    expect(screen.queryByText("Free")).not.toBeInTheDocument();
-    expect(screen.queryByText("Plus")).not.toBeInTheDocument();
-    expect(screen.queryByRole("table", { name: /账号台账表/i })).not.toBeInTheDocument();
-  });
-
   it("expands the codex account library and shows routing metadata on child rows", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();

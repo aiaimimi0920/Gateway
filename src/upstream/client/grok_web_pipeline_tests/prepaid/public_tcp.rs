@@ -15,6 +15,8 @@ async fn success() {
                 let fixture = Prepaid::new(&peer).await;
                 if tokens {
                     fixture.token_mode().await;
+                } else {
+                    fixture.balance(2).await;
                 }
                 let tcp = Tcp::start_state(fixture.state.clone(), &peer).await;
                 let response = tcp.request_token(endpoint, stream, &fixture.token).await;

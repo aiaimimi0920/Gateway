@@ -10,55 +10,8 @@ mod public_tcp;
 #[path = "prepaid/tokens.rs"]
 mod tokens;
 
-#[test]
-fn grok_web_prepaid_success_charges_one_unknown_usage() {
-    run(success);
-}
-async fn success() {
-    for endpoint in ["chat/completions", "responses"] {
-        for stream in [false, true] {
-            let peer = wire::Server::start(Default::default()).await;
-            let fixture = Prepaid::new(&peer).await;
-            fixture.balance(2).await;
-            let response = fixture.request(&peer, endpoint, stream).await;
-            assert_eq!(response.status(), StatusCode::OK);
-            let bytes = response.into_body().collect().await.unwrap().to_bytes();
-            assert!(String::from_utf8_lossy(&bytes).contains("合成答案"));
-            fixture.audit("completed").await;
-            fixture.balance(1).await;
-            assert_wire(&peer);
-            fixture.finish().await;
-            peer.finish().await;
-        }
-    }
-}
-#[test]
-fn grok_web_prepaid_failed_terminal_refunds() {
-    run(failed);
-}
-async fn failed() {
-    for endpoint in ["chat/completions", "responses"] {
-        for stream in [false, true] {
-            let mut reply = wire::Reply::default();
-            reply.frames[1] = "<close>".into();
-            let peer = wire::Server::start(reply).await;
-            let fixture = Prepaid::new(&peer).await;
-            let response = fixture.request(&peer, endpoint, stream).await;
-            if !stream {
-                assert_ne!(response.status(), StatusCode::OK);
-            }
-            if let Ok(bytes) = response.into_body().collect().await {
-                let text = String::from_utf8_lossy(&bytes.to_bytes()).into_owned();
-                assert!(!text.contains("[DONE]") && !text.contains("response.completed"));
-            }
-            fixture.audit("failed").await;
-            fixture.balance(2).await;
-            assert_wire(&peer);
-            fixture.finish().await;
-            peer.finish().await;
-        }
-    }
-}
+// Public TCP covers settlement and truncated replies. Dropping an in-process
+// body is a separate cancellation boundary and retains its own check.
 #[test]
 fn grok_web_prepaid_cancel_after_delta_refunds() {
     run(cancelled);

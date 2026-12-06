@@ -15,14 +15,6 @@ test("standalone reuse: program RPC discovery requires an app path, supported op
   assert.equal(derive("video", { appPath }, state(capture("event"), capture("request", { label: "other" }))), null);
 });
 
-test("standalone reuse: RPC model hints retain legacy delimiters and the first matching model", () => {
-  assert.equal(app.extractModelHintFromRpcText(null), null);
-  assert.equal(app.extractModelHintFromRpcText('prefix models/veo-test"; models/later'), "veo-test");
-  assert.equal(app.extractModelHintFromRpcText("MODELS/music-test, extra"), "music-test");
-  assert.equal(app.extractModelHintFromRpcText("models/model-test]"), "model-test");
-  assert.equal(app.extractModelHintFromRpcText("model/unsupported"), null);
-});
-
 test("standalone reuse: RPC app path resolution preserves explicit and URL field precedence", () => {
   const captures = state(capture("request"));
   for (const key of ["pageUrl", "canvasProgramUrl", "url"]) {
@@ -117,55 +109,8 @@ for (const operation of ["music", "video"]) {
 const input = '{"prompt":"synthetic action prompt","duration_seconds":8,"aspect_ratio":"16:9"}';
 const actionText = `"action": "generate_video",\n"action_input": ${input},\n`;
 
-test("standalone reuse: action extraction returns no contract for absent text", () => {
-  for (const value of [null, undefined, " ", "ordinary page text"]) {
-    assert.deepEqual(app.extractCanvasProgramActionContractFromText(value), { canvasProgramAction: null, canvasProgramActionInput: null });
-  }
-});
-
-test("standalone reuse: action merging fills missing fields without replacing an earlier usable value", () => {
-  const target = { canvasProgramAction: "generate_video", canvasProgramActionInput: null, untouched: true };
-  app.mergeActionContract(target, Object.freeze({ canvasProgramAction: "ignored-later-action", canvasProgramActionInput: input }));
-  app.mergeActionContract(target, { canvasProgramActionInput: "ignored-later-input" });
-  app.mergeActionContract(target, null);
-  app.mergeActionContract(null, { canvasProgramAction: "ignored" });
-  assert.deepEqual(target, { canvasProgramAction: "generate_video", canvasProgramActionInput: input, untouched: true });
-});
-
-test("standalone reuse: action extraction retains a line-delimited object payload without its trailing comma", () => {
-  assert.deepEqual(app.extractCanvasProgramActionContractFromText(actionText), {
-    canvasProgramAction: "generate_video", canvasProgramActionInput: input,
-  });
-});
-
-test("standalone reuse: quoted action input remains usable by escaped scalar extraction", () => {
-  const contract = app.extractCanvasProgramActionContractFromText(`"action": "generate_video",\n"action_input": ${JSON.stringify(input)},\n`);
-  assert.equal(contract.canvasProgramAction, "generate_video");
-  assert.equal(app.extractQuotedScalar(contract.canvasProgramActionInput, ["prompt"]), "synthetic action prompt");
-  assert.equal(app.extractQuotedScalar(contract.canvasProgramActionInput, ["aspect_ratio"]), "16:9");
-});
-
-test("standalone reuse: quoted scalar extraction respects alias precedence and either quote style", () => {
-  assert.equal(app.extractQuotedScalar("'aspect': ' 4:3 ', \"aspect_ratio\": \"16:9\"", ["aspect_ratio", "aspect"]), "16:9");
-  assert.equal(app.extractQuotedScalar("'prompt': ' synthetic text '", ["prompt"]), "synthetic text");
-  assert.equal(app.extractQuotedScalar("'prompt': ''", ["prompt"]), null);
-  assert.equal(app.extractQuotedScalar(null, ["prompt"]), null);
-});
-
-test("standalone reuse: number scalar extraction retains decimals and resolves aliases in caller order", () => {
-  assert.equal(app.extractNumberScalar('"duration": 3, "duration_seconds": 8.5', ["duration_seconds", "duration"]), 8.5);
-  assert.equal(app.extractNumberScalar("'duration': 0", ["duration"]), 0);
-  for (const value of [null, '"duration": "unknown"', '"duration": -5', "unrelated"]) {
-    assert.equal(app.extractNumberScalar(value, ["duration"]), null);
-  }
-});
-
-test("standalone reuse: duration fallback uses total player time including whole minutes", () => {
-  assert.equal(app.extractDurationSecondsFromBodyText("Player 0:03 / 1:05"), 65);
-  assert.equal(app.extractDurationSecondsFromBodyText("0:00 / 12:34"), 754);
-  for (const value of [null, "", "Generating your video", "0:03"]) assert.equal(app.extractDurationSecondsFromBodyText(value), null);
-});
-
+// The shared parser's edge cases live in gemini-canvas-browser-pool.action-contract.test.mjs.
+// Keep the standalone path's assembly and fallback checks here.
 test("standalone reuse: video ready body and English controls remain insufficient", () => {
   for (const bodyText of ["Your video is ready", "视频已准备好", "视频已生成"]) {
     const snapshot = { bodyText, buttons: [{ text: "Play video", title: "Download video" }] };

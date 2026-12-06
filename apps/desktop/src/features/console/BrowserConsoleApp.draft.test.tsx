@@ -7,6 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -27,6 +28,7 @@ describe("BrowserConsoleApp", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
+  afterEach(() => vi.useRealTimers());
 
   it("refreshes draft state even when the active revision ID is unchanged", async () => {
     const consoleApi = createConsoleApi();
@@ -42,16 +44,17 @@ describe("BrowserConsoleApp", () => {
     await user.click(screen.getByRole("button", { name: /新建/i }));
     const renameInput = screen.getByRole("textbox", { name: "编辑权益池名称" });
     await user.clear(renameInput);
-    await user.type(renameInput, "temporary-group{Enter}");
+    await user.type(renameInput, "temporary-group");
+    vi.useFakeTimers();
+    fireEvent.keyDown(renameInput, { key: "Enter" });
     expect(within(screen.getByRole("tablist", { name: "权益池列表" })).getByRole("tab", { name: /^temporary-group/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /^刷新$/i }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole("tab", { name: /^temporary-group/i })).not.toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^刷新$/i }));
     });
+    expect(screen.queryByRole("tab", { name: /^temporary-group/i })).not.toBeInTheDocument();
     expect(consoleApi.getRouteConfig).toHaveBeenCalledTimes(2);
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    await act(() => vi.advanceTimersByTimeAsync(1300));
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
   }, 10000);
 
@@ -275,6 +278,7 @@ describe("BrowserConsoleApp", () => {
     await user.click(screen.getByRole("button", { name: "计费倍率 1.5×" }));
     const multiplier = screen.getByRole("textbox", { name: "计费倍率" });
 
+    vi.useFakeTimers();
     fireEvent.change(multiplier, { target: { value: "1abc" } });
     fireEvent.keyDown(multiplier, { key: "Enter" });
     expect(multiplier).toHaveValue("1abc");
@@ -282,9 +286,10 @@ describe("BrowserConsoleApp", () => {
     expect(multiplier).toHaveAttribute("aria-describedby");
     expect(screen.getByRole("alert")).toHaveTextContent(/计费倍率必须是大于等于 0 的数字/i);
 
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+    await act(() => vi.advanceTimersByTimeAsync(1300));
     expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
     expect(consoleApi.validateRouteConfig).not.toHaveBeenCalled();
+    vi.useRealTimers();
 
     fireEvent.change(multiplier, { target: { value: "-1" } });
     fireEvent.keyDown(multiplier, { key: "Enter" });

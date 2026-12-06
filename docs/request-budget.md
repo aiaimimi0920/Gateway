@@ -161,9 +161,9 @@ x-gateway-stop-reason: attempt_limit | deadline | cancelled | caller_cancelled |
 ## 聚焦验证入口
 
 ```powershell
-cargo test --locked --offline --test request_budget_contract --test request_fallback_authorization_contract --test pipeline_send_runtime_contract -- --test-threads=1
-cargo test --locked --offline --test retry_wait_contract --test retry_wait_budget_contract --test retry_wait_logging_contract --test attempt_cancellation_metrics_contract
-cargo test --locked --offline --lib -- local_runtime::access_keys:: routing::config:: pipeline::stage_send:: retry::
+cargo nextest run --locked --offline --test suite_provider_contracts --test suite_auth_and_billing --test suite_runtime_and_storage --no-tests=fail -E 'test(/^(request_budget_contract|request_fallback_authorization_contract|pipeline_send_runtime_contract)::/)'
+cargo nextest run --locked --offline --test suite_provider_contracts --no-tests=fail -E 'test(/^(retry_wait_contract|retry_wait_budget_contract|retry_wait_logging_contract|attempt_cancellation_metrics_contract)::/)'
+cargo nextest run --locked --offline --lib --no-tests=fail -E 'test(/^local_runtime::access_keys::|^routing::config::|^pipeline::stage_send::|^retry::/)'
 ```
 
 测试只用虚拟时钟、内存对象、临时 SQLite 和无代理 loopback HTTP，不调用真实

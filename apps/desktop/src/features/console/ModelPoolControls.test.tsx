@@ -1,31 +1,15 @@
 import { NeuroProvider } from "@neuro/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState, type ComponentProps } from "react";
+import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { UiLocaleProvider } from "../../i18n/UiLocaleProvider";
 import { ModelPoolChainBoard } from "./ModelPoolChainBoard";
-import { ProviderPoolToolbar } from "./ProviderPoolToolbar";
 import { ConsoleModelWorkspace } from "./ConsoleModelWorkspace";
 import { ProviderModelMappingDialog } from "./ProviderModelMappingDialog";
 
 const t = (_zh: string, en: string) => en;
 beforeEach(() => localStorage.setItem("gateway-ui-locale", "en-US"));
-it("reserves the search-clear node without duplicating directory access filters", async () => {
-  function Toolbar() {
-    const [value, setValue] = useState<ComponentProps<typeof ProviderPoolToolbar>["value"]>({ query: "", sort: "default" });
-    return <ProviderPoolToolbar value={value} onChange={setValue} t={t} />;
-  }
-  render(<Toolbar />, { wrapper: NeuroProvider }); const user = userEvent.setup();
-  const clear = screen.getByRole("button", { name: "Clear site search" });
-  expect(clear).toBeDisabled();
-  await user.type(screen.getByRole("searchbox"), "model");
-  expect(screen.getByRole("button", { name: "Clear site search" })).toBe(clear);
-  await user.click(clear);
-  expect(clear).toBeDisabled(); expect(screen.getByRole("searchbox")).toHaveValue("");
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-});
-
 it("keeps per-row scope nodes, unknown exclusions and page boundaries while forwarding exact moves", async () => {
   const onMove = vi.fn(); const changes = vi.fn();
   const chain = Array.from({ length: 6 }, (_, i) => ({

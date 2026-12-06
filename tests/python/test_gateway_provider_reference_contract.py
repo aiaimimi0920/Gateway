@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from functools import cache
 from unittest import mock
 
 
@@ -36,7 +37,8 @@ SECRET_LIKE_RE = re.compile(
 
 
 class GatewayProviderReferenceContractTests(unittest.TestCase):
-    def run_generator(self, report_path: pathlib.Path, guide_path: pathlib.Path):
+    @staticmethod
+    def run_generator(report_path: pathlib.Path, guide_path: pathlib.Path):
         return subprocess.run(
             [
                 sys.executable,
@@ -53,6 +55,26 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
+
+    @classmethod
+    @cache
+    def generated_fixture(cls) -> tuple[bytes, bytes]:
+        # Reuse only the immutable baseline; every validator case gets its own files.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = pathlib.Path(temp_dir)
+            report, guide = root / "report.json", root / "guide.md"
+            result = cls.run_generator(report, guide)
+            if result.returncode != 0:
+                raise AssertionError(result.stderr or result.stdout)
+            return report.read_bytes(), guide.read_bytes()
+
+    def install_fixture(self, directory: str) -> tuple[pathlib.Path, pathlib.Path]:
+        root = pathlib.Path(directory)
+        report, guide = root / "report.json", root / "guide.md"
+        report_bytes, guide_bytes = self.generated_fixture()
+        report.write_bytes(report_bytes)
+        guide.write_bytes(guide_bytes)
+        return report, guide
 
     def run_validator(self, report_path: pathlib.Path, guide_path: pathlib.Path):
         return subprocess.run(
@@ -73,12 +95,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_report_classifies_every_manifest_reference_exactly_once(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "provider-reference-report.json"
-            guide_path = root / "provider-reference-guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
-
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(
                 payload["schemaVersion"], "gateway-provider-reference-report/v1"
@@ -160,11 +177,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_legacy_paths_are_explicitly_classified_and_point_to_local_guide(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
 
             local_count = 0
@@ -181,11 +194,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_guide_uses_only_obvious_placeholders(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            _, guide_path = self.install_fixture(temp_dir)
             guide = guide_path.read_text(encoding="utf-8")
             self.assertIn("INSERT_PROVIDER_VALUE_HERE", guide)
             self.assertIn("PATH_TO_LOCAL_STATE_FILE", guide)
@@ -201,11 +210,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_validator_rejects_duplicate_reference_classification(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             payload["references"].append(dict(payload["references"][0]))
             report_path.write_text(
@@ -225,12 +230,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_validator_rejects_stale_source_metadata_but_allows_legal_timestamp_change(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
-
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             payload["generatedAt"] = "2030-01-02T03:04:05Z"
             report_path.write_text(
@@ -269,11 +269,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
             ),
         )
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             for field, mutate in mutations:
                 with self.subTest(field=field):
@@ -306,11 +302,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
             "docs/" + ("a" * 5000),
         )
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             for unsafe_path in unsafe_paths:
                 with self.subTest(path=unsafe_path):
@@ -333,11 +325,7 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
 
     def test_validator_rejects_missing_reference_declaration(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = pathlib.Path(temp_dir)
-            report_path = root / "report.json"
-            guide_path = root / "guide.md"
-            result = self.run_generator(report_path, guide_path)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            report_path, guide_path = self.install_fixture(temp_dir)
             payload = json.loads(report_path.read_text(encoding="utf-8"))
             payload["references"][0]["path"] = ""
             report_path.write_text(
@@ -434,18 +422,15 @@ class GatewayProviderReferenceContractTests(unittest.TestCase):
                 self.assertEqual(issues, [], value)
 
     def test_generation_is_byte_for_byte_deterministic(self):
+        first_report, first_guide = self.generated_fixture()
         with tempfile.TemporaryDirectory() as temp_dir:
             root = pathlib.Path(temp_dir)
-            first_report = root / "first" / "report.json"
-            first_guide = root / "first" / "guide.md"
-            second_report = root / "second" / "report.json"
-            second_guide = root / "second" / "guide.md"
-            first = self.run_generator(first_report, first_guide)
+            second_report = root / "report.json"
+            second_guide = root / "guide.md"
             second = self.run_generator(second_report, second_guide)
-            self.assertEqual(first.returncode, 0, first.stderr)
             self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(first_report.read_bytes(), second_report.read_bytes())
-            self.assertEqual(first_guide.read_bytes(), second_guide.read_bytes())
+            self.assertEqual(first_report, second_report.read_bytes())
+            self.assertEqual(first_guide, second_guide.read_bytes())
 
     def test_checked_in_report_and_guide_are_current_and_valid(self):
         result = self.run_validator(CHECKED_IN_REPORT, CHECKED_IN_GUIDE)

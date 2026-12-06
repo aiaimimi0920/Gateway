@@ -1,9 +1,11 @@
 #[allow(dead_code)]
 mod build_script {
-    include!("../build.rs");
+    include!("../crates/gateway-embedded-ui/build.rs");
 
     #[cfg(test)]
     mod contract_tests {
+        use super::publish_lock::{process_is_alive, recover_stale_publish_lock_with};
+        use super::snapshot::copy_validated_files_to_directory;
         use super::*;
         use std::cell::Cell;
         use std::collections::BTreeSet;
@@ -95,6 +97,10 @@ mod build_script {
             CURRENT_DIR_LOCK
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
+        }
+
+        fn validate_prebuilt_web_ui() -> Result<(), String> {
+            with_publish_validation_lock(|| validate_prebuilt_web_ui_locked().map(|_| ()))
         }
 
         fn relative_files(root: &Path) -> BTreeSet<String> {
@@ -363,15 +369,11 @@ mod build_script {
             let fixture = Fixture::new(index, &[]);
             fixture.write_marker(&[("index.html", index)]);
             let snapshot = fixture.snapshot_path("prebuilt-mode");
-            let builder_called = Cell::new(false);
-
             prepare_web_ui_snapshot(true, &snapshot, || {
-                builder_called.set(true);
-                Err("source builder must not run".to_string())
+                panic!("source builder must not run");
             })
             .expect("snapshot prebuilt publish");
 
-            assert!(!builder_called.get());
             assert_eq!(fs::read(snapshot.join("index.html")).unwrap(), index);
         }
 
@@ -387,7 +389,6 @@ mod build_script {
                 builder_called.set(true);
                 fs::write(DIST_WEB_INDEX_PATH, index).expect("publish source-built index");
                 fixture.write_marker(&[("index.html", index)]);
-                Ok(())
             })
             .expect("snapshot source-built publish");
 

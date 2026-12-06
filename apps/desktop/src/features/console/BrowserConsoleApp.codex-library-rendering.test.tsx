@@ -62,7 +62,7 @@ describe("BrowserConsoleApp", () => {
               base_url: "https://chatgpt.com/backend-api",
               enabled: true,
               credentials: [
-                { id: "codex-card-a", account_name: "Card A", credential_identity_category_id: "free" },
+                { id: "codex-card-a", account_name: "Card A", enabled: true, credential_identity_category_id: "free" },
                 { id: "codex-card-b", account_name: "Card B", credential_identity_category_id: "plus" },
                 { id: "codex-card-c", account_name: "Card C", credential_identity_category_id: "plus" },
               ],
@@ -76,101 +76,30 @@ describe("BrowserConsoleApp", () => {
       },
     });
 
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: /^codex/i }));
-    const table = screen.getByRole("table", { name: "凭据池列表" });
-    expect(within(table).getAllByRole("row")).toHaveLength(5);
-    for (const name of ["Card A", "Card B", "Card C"]) {
-      expect(within(table).getByRole("button", { name })).toBeVisible();
-    }
-  });
-
-  it("does not expose legacy codex identity-category pool rows or add-category prompt", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
-    const initialResponse = await consoleApi.getRouteConfig("management-secret");
-    vi.mocked(consoleApi.getRouteConfig).mockResolvedValue({
-      routeConfig: {
-        ...initialResponse.routeConfig,
-        document: {
-          providers: [
-            {
-              id: "codex",
-              label: "codex",
-              vendor_key: "openai",
-              vendor_name: "OpenAI",
-              base_url: "https://chatgpt.com/backend-api",
-              enabled: true,
-            },
-          ],
-          model_routes: [],
-          aliases: {},
-          account_groups: [],
-        },
-        mutationSupported: true,
-      },
-    });
     const prompt = vi.spyOn(window, "prompt").mockReturnValue("Enterprise");
 
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: /^codex/i }));
+    const table = screen.getByRole("table", { name: "凭据池列表" });
+    const directory = within(table);
+    const opener = directory.getByRole("button", { name: /^codex/i });
+    expect(opener).toHaveAttribute("aria-expanded", "false");
+    expect(directory.getAllByRole("row")).toHaveLength(2);
 
-    expect(screen.getByRole("table", { name: "凭据池列表" })).toBeVisible();
+    await user.click(opener);
+    expect(opener).toHaveAttribute("aria-expanded", "true");
+    expect(directory.getAllByRole("row")).toHaveLength(5);
+    for (const name of ["Card A", "Card B", "Card C"]) {
+      expect(directory.getByRole("button", { name })).toBeVisible();
+    }
+    expect(directory.getByRole("switch", { name: "调度 Card A" })).toBeEnabled();
+    expect(directory.queryByText(/demo/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("spinbutton", { name: /Plus 目标号池容量/i })).not.toBeInTheDocument();
     expect(document.querySelector(".nt-provider-subtab-row")).toBeNull();
     expect(screen.queryByRole("button", { name: /添加账号类别/i })).not.toBeInTheDocument();
     expect(prompt).not.toHaveBeenCalled();
-  });
-
-  it("renders only configured Codex credentials without synthetic demo accounts", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
-    const initialResponse = await consoleApi.getRouteConfig("management-secret");
-    vi.mocked(consoleApi.getRouteConfig).mockResolvedValue({
-      routeConfig: {
-        ...initialResponse.routeConfig,
-        document: {
-          providers: [
-            {
-              id: "codex",
-              label: "codex",
-              vendor_key: "openai",
-              vendor_name: "OpenAI",
-              base_url: "https://chatgpt.com/backend-api",
-              enabled: true,
-              credentials: [
-                {
-                  id: "codex-configured-1",
-                  account_name: "Configured Codex account",
-                  enabled: true,
-                  credential_identity_category_id: "free",
-                },
-              ],
-            },
-          ],
-          model_routes: [],
-          aliases: {},
-          account_groups: [],
-        },
-        mutationSupported: true,
-      },
-    });
-
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: /^codex/i }));
-    const table = screen.getByRole("table", { name: "凭据池列表" });
-    expect(within(table).getByRole("button", { name: "Configured Codex account" })).toBeVisible();
-    expect(within(table).getByRole("switch", { name: "调度 Configured Codex account" })).toBeEnabled();
-    expect(within(table).queryByText(/demo/i)).not.toBeInTheDocument();
   });
 
   it("filters pool status locally without changing the route draft", async () => {

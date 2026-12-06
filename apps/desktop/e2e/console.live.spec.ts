@@ -1,264 +1,159 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { signIntoLiveConsole } from "./console.live.helpers";
 
-test.describe.configure({ mode: "serial" });
+const routeConfigPath = "/v1/internal/gateway/console/route-config";
+const revisionsPath = "/v1/internal/gateway/console/revisions";
 
-const REQUIRED_LIVE_ENVIRONMENT = [
-  "GATEWAY_LIVE_MANAGEMENT_TOKEN",
-  "GATEWAY_LIVE_API_BASE_URL",
-  "GATEWAY_LIVE_API_TOKEN",
-  "GATEWAY_LIVE_EXPECT_PROVIDER_ID",
-  "GATEWAY_LIVE_EXPECT_MODEL",
-  "GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID",
-  "GATEWAY_LIVE_EXPECT_ADDED_MODEL",
-  "GATEWAY_LIVE_EXPECT_RESTORED_MODEL",
-  "GATEWAY_LIVE_EXPECT_REMOVED_MODEL",
-  "GATEWAY_LIVE_UPSTREAM_BASE_URL",
-  "GATEWAY_LIVE_CHAT_MODEL",
-  "GATEWAY_LIVE_CHAT_EXPECT_TEXT",
-] as const;
-
-test.beforeEach(() => {
-  const missingEnvironment = REQUIRED_LIVE_ENVIRONMENT.filter((name) => {
-    const value = process.env[name];
-    return !value || value.trim().length === 0;
-  });
-
-  test.skip(
-    missingEnvironment.length > 0,
-    `Live Gateway E2E requires environment variables: ${missingEnvironment.join(", ")}`,
-  );
-});
-
-type ModelsPayload = {
-  data?: Array<{ id?: string }>;
+type RouteDocument = {
+  providers: Array<{ id: string; base_url?: string }>;
+  model_routes: Array<{ pattern: string; provider_ids: string[] }>;
 };
 
-type ChatCompletionsPayload = {
-  model?: string;
-  choices?: Array<{
-    message?: {
-      content?: string;
-    };
-    finish_reason?: string;
-  }>;
-};
-
-type RevisionEntry = {
-  revision?: {
-    id?: string;
-    sequence?: number;
-    message?: string;
-  };
-  active?: boolean;
-  hasArchive?: boolean;
-  source?: string;
-};
-
-type RevisionListPayload = {
-  revisions?: RevisionEntry[];
+type RouteConfig = {
+  revision: { id: string };
+  document: RouteDocument;
+  secrets: Array<{ path: string; configured: boolean }>;
 };
 
 function requiredEnvironment(name: string): string {
   const value = process.env[name];
-  if (!value || value.trim().length === 0) {
-    throw new Error(`Missing required environment variable: ${name}`);
-  }
+  if (!value?.trim()) throw new Error(`Missing fixture environment variable: ${name}`);
   return value;
 }
 
-async function signIntoConsole(page: Page, managementToken: string): Promise<void> {
-  await page.goto("/ui/");
-
-  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
-  await page.getByLabel("管理密钥").fill(managementToken);
-  await page.getByRole("button", { name: "登录" }).click();
-
-  await expect(page.getByRole("heading", { name: "Gateway 网页控制台" })).toBeVisible();
+function loopbackOrigin(value: string): string {
+  const url = new URL(value);
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
+      url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("The mutating test requires a dedicated HTTP loopback fixture origin");
+  }
+  return url.origin;
 }
 
-async function fetchModelIds(
+async function readJson<T>(
   request: APIRequestContext,
-  apiBaseUrl: string,
-  apiToken: string,
-): Promise<string[]> {
-  const modelsResponse = await request.get(`${apiBaseUrl}/v1/models`, {
-    headers: { Authorization: `Bearer ${apiToken}` },
-  });
-  expect(modelsResponse.ok()).toBeTruthy();
-  const modelsPayload = (await modelsResponse.json()) as ModelsPayload;
-  return (modelsPayload.data ?? [])
-    .map((entry) => entry.id)
-    .filter((entry): entry is string => typeof entry === "string");
+  url: string,
+  headers: Record<string, string>,
+): Promise<T> {
+  const response = await request.get(url, { headers });
+  expect(response.ok(), `GET ${new URL(url).pathname}: HTTP ${response.status()}`).toBe(true);
+  return await response.json() as T;
 }
 
-async function fetchRevisionEntries(
-  request: APIRequestContext,
-  apiBaseUrl: string,
-  managementToken: string,
-): Promise<RevisionEntry[]> {
-  const revisionsResponse = await request.get(
-    `${apiBaseUrl}/v1/internal/gateway/console/revisions`,
-    { headers: { "x-management-token": managementToken } },
-  );
-  expect(revisionsResponse.ok()).toBeTruthy();
-  const revisionsPayload = (await revisionsResponse.json()) as RevisionListPayload;
-  return revisionsPayload.revisions ?? [];
+async function addProvider(page: Page, id: string, upstreamBaseUrl: string) {
+  await page.getByRole("button", { name: "添加服务商", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "添加服务商" });
+  await dialog.getByRole("button", { name: "自定义", exact: true }).click();
+  await dialog.getByRole("button", { name: "custom-api", exact: true }).click();
+  await dialog.getByLabel("Provider ID", { exact: true }).fill(id);
+  await dialog.getByLabel("名称", { exact: true }).fill(id);
+  await dialog.getByLabel("Base URL", { exact: true }).fill(upstreamBaseUrl);
+  await dialog.getByRole("checkbox", { name: "同时添加首个账号" }).check();
+  await dialog.getByLabel("API Key", { exact: true }).fill(requiredEnvironment("GATEWAY_LIVE_UPSTREAM_TOKEN"));
+  await dialog.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }
 
-function revisionId(entry: RevisionEntry): string | null {
-  const id = entry.revision?.id;
-  return typeof id === "string" && id.trim().length > 0 ? id : null;
+async function addModel(page: Page, provider: string, model: string) {
+  await page.getByRole("navigation", { name: "Gateway console navigation" })
+    .getByRole("button", { name: "模型池", exact: true }).click();
+  await page.getByRole("button", { name: "添加模型", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "添加模型" });
+  await dialog.getByRole("textbox", { name: "模型名称" }).fill(model);
+  await dialog.getByRole("button", { name: `添加 ${provider}`, exact: true }).click();
+  await dialog.getByRole("button", { name: "添加", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }
 
-test("signs into a live Gateway browser console and reads /v1/models", async ({ page, request }) => {
+test("persists browser provider and model changes, routes a fixture request and reapplies the archived configuration", async ({
+  page, request, baseURL,
+}) => {
+  test.skip(process.env.GATEWAY_LIVE_DISPOSABLE_FIXTURE !== "1", "Use the isolated Gateway console runner");
+  const apiBase = loopbackOrigin(requiredEnvironment("GATEWAY_LIVE_API_BASE_URL"));
+  expect(new URL(baseURL ?? "").origin).toBe(apiBase);
   const managementToken = requiredEnvironment("GATEWAY_LIVE_MANAGEMENT_TOKEN");
-  const apiBaseUrl = requiredEnvironment("GATEWAY_LIVE_API_BASE_URL");
-  const apiToken = requiredEnvironment("GATEWAY_LIVE_API_TOKEN");
-  const expectedProviderId = requiredEnvironment("GATEWAY_LIVE_EXPECT_PROVIDER_ID");
-  const expectedModel = requiredEnvironment("GATEWAY_LIVE_EXPECT_MODEL");
-
-  await signIntoConsole(page, managementToken);
-
-  await expect(
-    page
-      .locator("article")
-      .filter({ has: page.getByRole("heading", { name: "当前路由配置" }) })
-      .getByText(expectedProviderId, { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(expectedModel);
-
-  await expect.poll(() => fetchModelIds(request, apiBaseUrl, apiToken)).toContain(expectedModel);
-});
-
-test("saves a live provider update through the browser console and extends /v1/models", async ({ page, request }) => {
-  const managementToken = requiredEnvironment("GATEWAY_LIVE_MANAGEMENT_TOKEN");
-  const apiBaseUrl = requiredEnvironment("GATEWAY_LIVE_API_BASE_URL");
-  const apiToken = requiredEnvironment("GATEWAY_LIVE_API_TOKEN");
-  const addedProviderId = requiredEnvironment("GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID");
-  const addedModelId = requiredEnvironment("GATEWAY_LIVE_EXPECT_ADDED_MODEL");
-
-  await signIntoConsole(page, managementToken);
-
-  await page.getByRole("button", { name: "添加 Provider 行" }).click();
-  await page.getByLabel("Provider ID 2").fill(addedProviderId);
-  await page.getByLabel("Provider 预设 2").fill("openai");
-  await page.getByLabel("Provider 基础 URL 2").fill("https://api.backup.example.com");
-  await page.getByLabel("Provider 支持模型 2").fill(addedModelId);
-
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(`"id": "${addedProviderId}"`);
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(`"${addedModelId}"`);
-
-  await page.getByRole("button", { name: "保存路由配置" }).click();
-
-  await expect(
-    page.getByRole("status", { name: "Gateway console last action" }),
-  ).toContainText("已将路由配置保存为激活修订");
-  await expect(
-    page
-      .locator("article")
-      .filter({ has: page.getByRole("heading", { name: "当前路由配置" }) })
-      .getByText(addedProviderId, { exact: true }),
-  ).toBeVisible();
-
-  await expect.poll(() => fetchModelIds(request, apiBaseUrl, apiToken)).toContain(addedModelId);
-});
-
-test("restores a live archived revision through the browser console", async ({ page, request }) => {
-  const managementToken = requiredEnvironment("GATEWAY_LIVE_MANAGEMENT_TOKEN");
-  const apiBaseUrl = requiredEnvironment("GATEWAY_LIVE_API_BASE_URL");
-  const apiToken = requiredEnvironment("GATEWAY_LIVE_API_TOKEN");
-  const expectedProviderId = requiredEnvironment("GATEWAY_LIVE_EXPECT_PROVIDER_ID");
-  const restoredModelId = requiredEnvironment("GATEWAY_LIVE_EXPECT_RESTORED_MODEL");
-  const addedProviderId = requiredEnvironment("GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID");
-  const removedModelId = requiredEnvironment("GATEWAY_LIVE_EXPECT_REMOVED_MODEL");
-
-  await expect.poll(() => fetchModelIds(request, apiBaseUrl, apiToken)).toContain(removedModelId);
-
-  await signIntoConsole(page, managementToken);
-
-  const activeConfigCard = page
-    .locator("article")
-    .filter({ has: page.getByRole("heading", { name: "当前路由配置" }) });
-  await expect(activeConfigCard.getByText(addedProviderId, { exact: true })).toBeVisible();
-
-  const archivedRevision = (await fetchRevisionEntries(request, apiBaseUrl, managementToken)).find(
-    (entry) => entry.active === false && entry.hasArchive === true && revisionId(entry) !== null,
-  );
-  const archivedRevisionId = archivedRevision ? revisionId(archivedRevision) : null;
-  expect(archivedRevisionId).toBeTruthy();
-
-  await page.getByRole("button", { name: `查看修订 ${archivedRevisionId}` }).click();
-
-  const selectedRevisionDetail = page.getByLabel("Selected revision detail");
-  await expect(selectedRevisionDetail.getByText(expectedProviderId, { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Selected revision route document snapshot")).toContainText(restoredModelId);
-  await expect(page.getByLabel("Selected revision route document snapshot")).not.toContainText(removedModelId);
-
-  await page.getByRole("button", { name: "恢复为激活配置" }).click();
-
-  await expect(page.getByRole("dialog", { name: "确认恢复修订" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "确认恢复修订" })).toContainText(
-    archivedRevisionId ?? "",
-  );
-
-  await page.getByRole("button", { name: "确认恢复" }).click();
-
-  await expect(
-    page.getByRole("status", { name: "Gateway console last action" }),
-  ).toContainText(`已将修订 ${archivedRevisionId} 恢复为激活修订`);
-  await expect(activeConfigCard.getByText(addedProviderId, { exact: true })).toHaveCount(0);
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(restoredModelId);
-  await expect(page.getByLabel("路由配置 JSON")).not.toContainText(removedModelId);
-
-  await expect
-    .poll(async () => (await fetchModelIds(request, apiBaseUrl, apiToken)).includes(removedModelId))
-    .toBe(false);
-  await expect.poll(() => fetchModelIds(request, apiBaseUrl, apiToken)).toContain(restoredModelId);
-});
-
-test("routes a live chat completion through a browser-configured provider", async ({ page, request }) => {
-  const managementToken = requiredEnvironment("GATEWAY_LIVE_MANAGEMENT_TOKEN");
-  const apiBaseUrl = requiredEnvironment("GATEWAY_LIVE_API_BASE_URL");
-  const apiToken = requiredEnvironment("GATEWAY_LIVE_API_TOKEN");
-  const upstreamBaseUrl = requiredEnvironment("GATEWAY_LIVE_UPSTREAM_BASE_URL");
-  const chatModel = requiredEnvironment("GATEWAY_LIVE_CHAT_MODEL");
+  const auth = { "x-management-token": managementToken };
+  const apiAuth = { Authorization: `Bearer ${requiredEnvironment("GATEWAY_LIVE_API_TOKEN")}` };
+  const seedProvider = requiredEnvironment("GATEWAY_LIVE_EXPECT_PROVIDER_ID");
+  const seedModel = requiredEnvironment("GATEWAY_LIVE_EXPECT_MODEL");
+  const addedProvider = requiredEnvironment("GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID");
+  const model = requiredEnvironment("GATEWAY_LIVE_CHAT_MODEL");
   const expectedText = requiredEnvironment("GATEWAY_LIVE_CHAT_EXPECT_TEXT");
+  const upstreamBaseUrl = loopbackOrigin(requiredEnvironment("GATEWAY_LIVE_UPSTREAM_BASE_URL"));
+  expect(upstreamBaseUrl).not.toBe(apiBase);
+  const routeConfigUrl = apiBase + routeConfigPath;
+  const getActive = async () =>
+    (await readJson<{ routeConfig: RouteConfig }>(request, routeConfigUrl, auth)).routeConfig;
+  const getModelIds = async () => {
+    const models = await readJson<{ data: Array<{ id: string }> }>(request, `${apiBase}/v1/models`, apiAuth);
+    return models.data.map(({ id }) => id);
+  };
 
-  await signIntoConsole(page, managementToken);
+  const seed = await getActive();
+  expect(seed.document.providers.map(({ id }) => id)).toContain(seedProvider);
+  const initialModels = await getModelIds();
+  expect(initialModels).toContain(seedModel);
+  expect(initialModels).not.toContain(model);
 
-  await page
-    .getByRole("navigation", { name: "Gateway console navigation" })
-    .getByRole("button", { name: /路由编辑/ })
-    .click();
-  await page.getByLabel("Provider 基础 URL 1").fill(upstreamBaseUrl);
-  await page.getByLabel("Provider 支持模型 1").fill(chatModel);
-  await page.getByLabel("模型路由模式 1").fill(chatModel);
-
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(
-    `"base_url": "${upstreamBaseUrl}"`,
-  );
-  await expect(page.getByLabel("路由配置 JSON")).toContainText(`"${chatModel}"`);
-
-  await page.getByRole("button", { name: "保存路由配置" }).click();
-
-  await expect(
-    page.getByRole("status", { name: "Gateway console last action" }),
-  ).toContainText("已将路由配置保存为激活修订");
-  await expect.poll(() => fetchModelIds(request, apiBaseUrl, apiToken)).toContain(chatModel);
-
-  const chatResponse = await request.post(`${apiBaseUrl}/v1/chat/completions`, {
-    headers: { Authorization: `Bearer ${apiToken}` },
-    data: {
-      model: chatModel,
-      messages: [{ role: "user", content: "Say fixture" }],
-      stream: false,
-    },
+  await test.step("create a provider and add its model through the current console", async () => {
+    await signIntoLiveConsole(page, managementToken);
+    await page.getByRole("navigation", { name: "Gateway console navigation" })
+      .getByRole("button", { name: "凭据池", exact: true }).click();
+    await expect(page.getByRole("table", { name: "凭据池列表" })).toContainText(seedProvider);
+    await addProvider(page, addedProvider, upstreamBaseUrl);
+    await expect.poll(async () => (await getActive()).document.providers, { timeout: 12_000 }).toContainEqual(
+      expect.objectContaining({ id: addedProvider, base_url: upstreamBaseUrl }),
+    );
+    await addModel(page, addedProvider, model);
+    await expect.poll(async () => (await getActive()).document.model_routes, { timeout: 12_000 }).toContainEqual(
+      expect.objectContaining({ pattern: model, provider_ids: [addedProvider] }),
+    );
+    await expect.poll(getModelIds).toContain(model);
   });
-  const chatResponseText = await chatResponse.text();
-  expect(chatResponse.ok(), chatResponseText).toBeTruthy();
 
-  const chatPayload = JSON.parse(chatResponseText) as ChatCompletionsPayload;
-  expect(chatPayload.model).toBe(chatModel);
-  expect(chatPayload.choices?.[0]?.message?.content).toContain(expectedText);
-  expect(chatPayload.choices?.[0]?.finish_reason).toBe("stop");
+  await test.step("complete a real Gateway request against the loopback upstream", async () => {
+    const response = await request.post(`${apiBase}/v1/chat/completions`, {
+      headers: apiAuth,
+      data: { model, messages: [{ role: "user", content: "Say fixture" }], stream: false },
+    });
+    expect(response.ok(), `Chat fixture returned HTTP ${response.status()}`).toBe(true);
+    expect(await response.json()).toMatchObject({
+      model,
+      choices: [{ message: { content: expect.stringContaining(expectedText) }, finish_reason: "stop" }],
+    });
+  });
+
+  // The runner disposes the whole fixture on failure; archive replay is a test
+  // assertion, not teardown that could mask the original browser failure.
+  await test.step("read the original archive and reapply it through the route-config API", async () => {
+    const active = await getActive();
+    expect(active.revision.id).not.toBe(seed.revision.id);
+    const revisions = await readJson<{ revisions: unknown[] }>(request, apiBase + revisionsPath, auth);
+    expect(revisions.revisions).toContainEqual(expect.objectContaining({
+      revision: expect.objectContaining({ id: seed.revision.id }),
+      active: false, hasArchive: true,
+    }));
+    const archive = await readJson<{ routeConfig: RouteConfig; active: boolean; hasArchive: boolean }>(
+      request, `${apiBase}${revisionsPath}/${encodeURIComponent(seed.revision.id)}`, auth,
+    );
+    expect(archive).toMatchObject({ active: false, hasArchive: true });
+    expect(archive.routeConfig.revision.id).toBe(seed.revision.id);
+    expect(archive.routeConfig.document).toEqual(seed.document);
+    const restored = await request.put(routeConfigUrl, {
+      headers: auth,
+      data: {
+        expectedRevision: active.revision.id,
+        document: archive.routeConfig.document,
+        secretPatches: seed.secrets.filter(({ configured }) => configured)
+          .map(({ path }) => ({ path, operation: "keep" })),
+      },
+    });
+    expect(restored.ok(), `Archive reapply returned HTTP ${restored.status()}`).toBe(true);
+    const current = await getActive();
+    expect(current.revision.id).not.toBe(active.revision.id);
+    expect(current.document).toEqual(seed.document);
+    const models = await getModelIds();
+    expect(models).toContain(seedModel);
+    expect(models).not.toContain(model);
+  });
 });

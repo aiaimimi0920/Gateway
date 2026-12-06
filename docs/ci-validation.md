@@ -40,3 +40,15 @@ Linux 托管 runner 曾在全量 Nextest 编译、尚未运行用例时收到终
 根 Workspace 显式包含 Gateway、`gateway-core` 和 `gateway-provider-kit`。默认 package 仍是 Gateway；全量产品、Windows 候选和正式发布将成员测试一起纳入 Nextest。Tauri、已有独立锁的构建根和 vendored patch crates 不并入根 Workspace，原锁文件和 OSV 扫描入口保留。
 
 Search family feature 启用 `gateway-provider-kit/search`。协议公开函数、账号/线路 feature 判定及请求计划留在根包；wire payload 转换和 Jina Reader 输入合同由子包负责，不依赖根运行时或账号类型。未将 AWS S3 客户端从默认能力中移除。
+
+## 5. 回归入口与覆盖归属
+
+| 需要验证的行为 | 测试入口 |
+| --- | --- |
+| 路由方法、状态码、响应内容与 `x-request-id` | `cargo nextest run --locked --test smoke`。需要进程启动与二进制证据时，另用 Windows 候选验证的原生 runtime smoke；两者不是替代关系。 |
+| Web 资源预制及开发构建的输入合同 | `cargo nextest run --locked --test prebuilt_web_ui_build_contract`。测试调用 `gateway-embedded-ui` 的实际准备实现，不再维护根构建脚本副本。 |
+| 新控制台的弹窗、焦点、窄屏交互与复制值 | `pool-card-ui.yml` 驱动 Chromium 和真实 Web 构建，管理 API 使用夹具；Vitest 补组件状态、边界输入和取消路径。 |
+| 新控制台的配置保存、真实路由、修订归档与刷新 | Windows 本地 `.\tools\run-gateway-console-live-e2e.ps1 -CargoProfile devtest -Project desktop-chromium`；移动尺寸用 `-Project mobile-chromium`。使用独立 Gateway、Redis 容器和 loopback 合成上游，不依赖日用实例或付费账号。`-UseBuiltGateway` 仅在确认同一检出的二进制和 Web 快照未变时用于复测。 |
+| 发布包和 Windows 原生运行 | 保留独立包完整性、桌面与 headless 运行门禁，前端 mock 或本地 live 测试不能替代。 |
+
+裁剪用例时，先确认相同的生产入口、触发条件与可观察断言都仍有归属。不同 feature、鉴权失败、取消边界、协议形态或持久化后端，即使测试函数同形，也不按重复删除。根 Workspace 的执行回执不覆盖独立 Tauri、`gateway-local-data`、`gateway-copilot-runtime` 或独立传输 crate；要验证这些测试，须用各自的 `Cargo.toml` 入口。

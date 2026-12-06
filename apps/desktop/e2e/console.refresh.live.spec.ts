@@ -1,48 +1,51 @@
 import { expect, test } from "@playwright/test";
+import { signIntoLiveConsole } from "./console.live.helpers";
 
-test.describe.configure({ mode: "serial" });
-
-test("keeps an unsaved group across language changes and discards it on refresh in a live console", async ({
+test("refresh discards an entitlement pool edit without committing to the live runtime", async ({
   page,
 }) => {
-  const managementToken = process.env.GATEWAY_LIVE_MANAGEMENT_TOKEN;
-  test.skip(!managementToken, "GATEWAY_LIVE_MANAGEMENT_TOKEN is required");
-
-  await page.goto("/ui/");
-  await expect(page.getByRole("heading", { name: "登录" })).toBeVisible();
-  await page.getByLabel("管理密钥").fill(managementToken ?? "");
-  await page.getByRole("button", { name: "登录" }).click();
-  await expect(page.getByRole("heading", { name: "Gateway 网页控制台" })).toBeVisible();
-
-  await page
-    .getByRole("navigation", { name: "Gateway console navigation" })
-    .getByRole("button", { name: /分组策略/ })
-    .click();
-
-  const existingGroupIds = page.getByLabel(/^分组 ID \d+$/);
-  const existingGroupCount = await existingGroupIds.count();
-  await page.getByRole("button", { name: "添加分组" }).click();
-
-  const draftIndex = existingGroupCount + 1;
-  const temporaryGroupId = `playwright-refresh-${Date.now()}`;
-  await page.getByLabel(`分组 ID ${draftIndex}`).fill(temporaryGroupId);
-  await expect(page.getByRole("status", { name: "Draft status" })).toContainText(
-    "有未保存修改",
+  test.skip(process.env.GATEWAY_LIVE_DISPOSABLE_FIXTURE !== "1", "Use the isolated Gateway console runner");
+  const token = process.env.GATEWAY_LIVE_MANAGEMENT_TOKEN;
+  if (!token) throw new Error("GATEWAY_LIVE_MANAGEMENT_TOKEN is required");
+  const configPath = "/v1/internal/gateway/console/route-config";
+  let commits = 0;
+  await page.route(`**${configPath}`, (route) => {
+    if (route.request().method() !== "PUT") return route.continue();
+    commits++;
+    // Even if autosave regresses, this read-only scenario must never persist its draft.
+    return route.abort();
+  });
+  const routeRead = () => page.waitForResponse((response) =>
+    new URL(response.url()).pathname === configPath && response.request().method() === "GET",
   );
-
-  await page.getByRole("button", { name: "切换界面语言" }).click();
-  await expect(page.getByLabel(`Group ID ${draftIndex}`)).toHaveValue(temporaryGroupId);
-  await expect(page.getByRole("status", { name: "Draft status" })).toContainText(
-    "Unsaved changes",
-  );
-
-  await page.getByRole("button", { name: "Refresh" }).click();
-  const discardDialog = page.getByRole("dialog", { name: "Discard unsaved changes" });
-  await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "Discard and refresh" }).click();
-  await expect(page.getByText(temporaryGroupId, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("status", { name: "Draft status" })).toContainText(
-    "Draft in sync",
-  );
-  await expect(page.getByLabel(/^Group ID \d+$/)).toHaveCount(existingGroupCount);
+  const initial = routeRead();
+  await signIntoLiveConsole(page, token);
+  const first = await initial;
+  expect(first.ok()).toBe(true);
+  const etag = first.headers().etag;
+  expect(etag).toBeTruthy();
+  await page.getByRole("navigation", { name: "Gateway console navigation" })
+    .getByRole("button", { name: "权益池", exact: true }).click();
+  const enabled = page.getByRole("switch", { name: "default 启用状态" });
+  await expect(enabled).toBeChecked();
+  // Freeze autosave until refresh completes. Keyboard activation does not need
+  // animation frames to pass Playwright's pointer stability check.
+  const now = new Date();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(new Date(now.getTime() + 1_000));
+  await expect(enabled).toBeVisible();
+  await expect(enabled).toBeEnabled();
+  await enabled.press("Space");
+  await expect(enabled).not.toBeChecked();
+  const refresh = routeRead();
+  const refreshButton = page.getByRole("button", { name: "刷新", exact: true });
+  await expect(refreshButton).toBeVisible();
+  await expect(refreshButton).toBeEnabled();
+  await refreshButton.press("Enter");
+  const latest = await refresh;
+  expect([200, 304]).toContain(latest.status());
+  expect(latest.headers().etag).toBe(etag);
+  await expect(enabled).toBeChecked();
+  await page.clock.runFor(1_500);
+  expect(commits).toBe(0);
 });

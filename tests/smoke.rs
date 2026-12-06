@@ -7,7 +7,7 @@
 use std::process::Command;
 
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{Method, Request, StatusCode};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use tower::ServiceExt; // for `oneshot`
@@ -139,13 +139,17 @@ async fn parse_body(resp: axum::response::Response) -> Value {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
-async fn healthz_returns_json_200() {
+async fn healthz_returns_json_and_request_id_without_auth() {
     let app = test_app();
     let resp = app
         .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    assert!(
+        resp.headers().get("x-request-id").is_some(),
+        "response should include X-Request-Id header"
+    );
     let body = parse_body(resp).await;
     assert_eq!(body["status"], "ok");
 }
@@ -175,17 +179,6 @@ fn binary_help_does_not_require_runtime_config() {
 }
 
 #[tokio::test]
-async fn healthz_no_auth_required() {
-    // healthz should work without any auth header.
-    let app = test_app();
-    let resp = app
-        .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
-}
-
-#[tokio::test]
 async fn models_returns_list() {
     let app = test_app();
     let resp = app
@@ -200,6 +193,46 @@ async fn models_returns_list() {
     assert_eq!(resp.status(), StatusCode::OK);
     let body = parse_body(resp).await;
     assert_eq!(body["object"], "list");
+    assert!(body["data"].is_array());
+}
+
+#[tokio::test]
+async fn head_models_preserves_request_id() {
+    let resp = test_app()
+        .oneshot(
+            Request::builder()
+                .method(Method::HEAD)
+                .uri("/v1/models")
+                .header("authorization", "Bearer test-key")
+                .header("x-request-id", "smoke-head-models")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.headers()["x-request-id"], "smoke-head-models");
+    assert!(resp
+        .into_body()
+        .collect()
+        .await
+        .unwrap()
+        .to_bytes()
+        .is_empty());
+}
+
+#[tokio::test]
+async fn chat_completions_rejects_get() {
+    let resp = test_app()
+        .oneshot(
+            Request::get("/v1/chat/completions")
+                .header("authorization", "Bearer test-key")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
 }
 
 #[tokio::test]
@@ -487,17 +520,4 @@ async fn search_uses_smaller_body_limit_than_chat() {
         .await
         .unwrap();
     assert_ne!(chat_resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
-}
-
-#[tokio::test]
-async fn response_has_x_request_id() {
-    let app = test_app();
-    let resp = app
-        .oneshot(Request::get("/healthz").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert!(
-        resp.headers().get("x-request-id").is_some(),
-        "response should include X-Request-Id header"
-    );
 }

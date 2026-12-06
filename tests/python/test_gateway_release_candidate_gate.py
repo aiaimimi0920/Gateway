@@ -95,7 +95,6 @@ class GatewayReleaseCandidateGateTests(unittest.TestCase):
         self.assertIn("Authorization", script)
         self.assertIn('"standalone"', script)
         self.assertNotIn('"bash"', script)
-        self.assertNotIn("tests/e2e.sh", script)
 
     def test_release_candidate_live_canary_preflight_cannot_enable_live_calls(self):
         repo_root = pathlib.Path(__file__).resolve().parents[2]

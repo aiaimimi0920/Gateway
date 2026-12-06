@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  afterEach,
   beforeEach,
   describe,
   expect,
@@ -15,6 +16,7 @@ describe("BrowserConsoleApp", () => {
   beforeEach(() => {
     window.localStorage.clear();
   });
+  afterEach(() => vi.useRealTimers());
 
   it("shows configured LongCat accounts and unavailable telemetry without demo metrics", async () => {
     const consoleApi = createConsoleApi();
@@ -86,19 +88,21 @@ describe("BrowserConsoleApp", () => {
     const dialog = screen.getByRole("dialog", { name: "添加服务商" });
     await user.click(within(dialog).getByRole("button", { name: "自定义" }));
     await user.click(within(dialog).getByRole("button", { name: "custom-api" }));
-    await user.clear(within(dialog).getByLabelText("Provider ID"));
-    await user.type(within(dialog).getByLabelText("Provider ID"), "partner-openai");
-    await user.type(within(dialog).getByLabelText("名称"), "Partner");
+    fireEvent.change(within(dialog).getByLabelText("Provider ID"), { target: { value: "partner-openai" } });
+    fireEvent.change(within(dialog).getByLabelText("名称"), { target: { value: "Partner" } });
     await user.click(within(dialog).getByRole("checkbox", { name: "同时添加首个账号" }));
-    await user.type(within(dialog).getByLabelText("Base URL"), "https://partner.example.test/v1");
+    fireEvent.change(within(dialog).getByLabelText("Base URL"), { target: { value: "https://partner.example.test/v1" } });
     expect(within(dialog).queryByLabelText("支持模型与聚合路由")).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText("API Key")).not.toBeInTheDocument();
-    await user.click(within(dialog).getByRole("button", { name: "添加" }));
+    const add = within(dialog).getByRole("button", { name: "添加" });
+    expect(add).toBeEnabled();
+    vi.useFakeTimers();
+    fireEvent.click(add);
 
     expect(screen.queryByRole("dialog", { name: "添加服务商" })).not.toBeInTheDocument();
-    await waitFor(() => expect(consoleApi.commitRouteConfig).toHaveBeenCalled(), { timeout: 3000 });
-
-    await waitFor(() => expect(consoleApi.commitRouteConfig).toHaveBeenCalledTimes(1));
+    expect(consoleApi.commitRouteConfig).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(1_300));
+    expect(consoleApi.commitRouteConfig).toHaveBeenCalledTimes(1);
     const commitRequest = vi.mocked(consoleApi.commitRouteConfig).mock.calls[0]?.[1];
     expect(commitRequest?.document.providers).toEqual(
       expect.arrayContaining([
@@ -106,6 +110,7 @@ describe("BrowserConsoleApp", () => {
           id: "partner-openai",
           adapter: "openai_compatible",
           protocol_profile: "openai_compatible_generic",
+          base_url: "https://partner.example.test/v1",
           explicit_credentials_only: true,
           credentials: [],
         }),

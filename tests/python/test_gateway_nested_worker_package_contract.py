@@ -22,7 +22,6 @@ class GatewayNestedWorkerPackageContractTests(unittest.TestCase):
             "tools/run-gateway-console-live-e2e.ps1",
             "tools/console-live-e2e/runtime.ps1",
             "tools/console-live-e2e/redis.ps1",
-            "tools/console-live-e2e/revision-seed.ps1",
             "tools/console-live-e2e/upstream.ps1",
             "tools/generate-gateway-provider-inventory.py",
             "tools/provider_inventory/__init__.py",

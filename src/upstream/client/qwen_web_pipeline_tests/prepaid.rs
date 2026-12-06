@@ -61,33 +61,8 @@ async fn success() {
         }
     }
 }
-#[test]
-fn qwen_web_prepaid_truncated_terminal_refunds() {
-    run(failed);
-}
-async fn failed() {
-    for endpoint in ["chat/completions", "responses"] {
-        for stream in [false, true] {
-            let mut reply = wire::Reply::default();
-            reply.chunks.pop();
-            let peer = wire::Server::start(reply).await;
-            let fixture = Prepaid::new(&peer).await;
-            let response = fixture.request(&peer, endpoint, stream).await;
-            if !stream {
-                assert_ne!(response.status(), StatusCode::OK);
-            }
-            if let Ok(bytes) = response.into_body().collect().await {
-                let text = String::from_utf8_lossy(&bytes.to_bytes()).into_owned();
-                assert!(!text.contains("[DONE]") && !text.contains("response.completed"));
-            }
-            fixture.audit("failed", false).await;
-            fixture.balance(2).await;
-            assert_wire(&peer);
-            fixture.finish().await;
-            peer.finish().await;
-        }
-    }
-}
+// Truncation runs over public TCP for both balances; keep body-drop
+// cancellation here because it does not require a socket disconnect.
 #[test]
 fn qwen_web_prepaid_cancel_after_delta_refunds() {
     run(cancelled);

@@ -44,8 +44,9 @@ function Invoke-LoggedCommand {
   )
 
   Write-LiveLog ("running: " + ($Command -join " "))
-  $stdoutCapture = Join-Path $env:TEMP ("gateway-live-e2e-stdout-" + [guid]::NewGuid().ToString("N") + ".log")
-  $stderrCapture = Join-Path $env:TEMP ("gateway-live-e2e-stderr-" + [guid]::NewGuid().ToString("N") + ".log")
+  $captureRoot = Split-Path -Parent $LogPath
+  $stdoutCapture = Join-Path $captureRoot ("gateway-live-e2e-stdout-" + [guid]::NewGuid().ToString("N") + ".log")
+  $stderrCapture = Join-Path $captureRoot ("gateway-live-e2e-stderr-" + [guid]::NewGuid().ToString("N") + ".log")
   try {
     $filePath = Resolve-Executable -Command $Command[0]
     $process = Start-Process `

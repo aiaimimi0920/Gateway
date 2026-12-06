@@ -32,4 +32,4 @@
 ## 3. 官方依据与验证入口
 
 - 官方参考：[Bedrock API Keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html)、[Converse](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_Converse.html)、[ConverseStream](https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_ConverseStream.html)、[AWS EventStream 规范](https://smithy.io/2.0/aws/amazon-eventstream.html)。
-- 本地验证：`cargo test --locked --no-default-features --features runtime-defaults --test suite_bedrock_and_cloud`。真实 AWS 账号权限与模型开通按 [服务商接入路线图](providers/roadmap.md) 独立核验。
+- 本地验证：`cargo nextest run --locked --no-default-features --features runtime-defaults --test suite_bedrock_and_cloud_contracts -E 'test(bedrock)' --no-tests=fail`。真实 AWS 账号权限与模型开通按 [服务商接入路线图](providers/roadmap.md) 独立核验。

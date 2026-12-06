@@ -129,12 +129,10 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
 
     def test_browser_console_uses_shared_theme_scoped_dismissible_toasts(self):
         toast_file = DESKTOP_ROOT / "src" / "components" / "AppToast.tsx"
-        toast_test_file = DESKTOP_ROOT / "src" / "components" / "AppToast.test.tsx"
         main_file = DESKTOP_ROOT / "src" / "main.tsx"
         styles_file = DESKTOP_ROOT / "src" / "styles.css"
 
         toast_text = toast_file.read_text(encoding="utf-8")
-        toast_test_text = toast_test_file.read_text(encoding="utf-8")
         main_text = main_file.read_text(encoding="utf-8")
         css = read_styles(styles_file)
 
@@ -151,8 +149,6 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
         self.assertIn(".n-toast-stack", shared_css)
         self.assertIn("position: fixed", shared_css)
         self.assertIn("@media (prefers-reduced-motion: reduce)", css)
-        self.assertIn("portals the notification viewport inside the current theme", toast_test_text)
-        self.assertIn("preserves the longer error lifetime", toast_test_text)
 
     def test_account_ledger_filters_orphans_and_wires_trusted_pool_automation(self):
         browser_console_text = "\n".join(
@@ -205,7 +201,7 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
             / "AccountsLedgerWorkspace.tsx"
         )
         lifecycle_file = account_ledger_file.with_name("ProviderLifecycleBack.tsx")
-        endpoints_file = account_ledger_file.with_name("ProviderStorageEndpoints.tsx")
+        refill_card_file = account_ledger_file.with_name("ProviderRefillCard.tsx")
 
         self.assertTrue(refill_file.is_file())
         self.assertTrue(refill_route_file.is_file())
@@ -221,7 +217,7 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
         redis_keys_text = redis_keys_file.read_text(encoding="utf-8")
         ledger_text = account_ledger_file.read_text(encoding="utf-8")
         lifecycle_text = lifecycle_file.read_text(encoding="utf-8")
-        endpoints_text = endpoints_file.read_text(encoding="utf-8")
+        refill_card_text = refill_card_file.read_text(encoding="utf-8")
 
         for trigger in ["Notification", "Inquiry", "UserRequested"]:
             self.assertIn(trigger, refill_text)
@@ -241,14 +237,14 @@ class GatewayDesktopUiContractTests(unittest.TestCase):
         self.assertIn("mod creation;", refill_text)
         self.assertIn("credential_lifecycle::mount(router)", router_text)
         self.assertIn("<ProviderLifecycleBack", ledger_text)
-        self.assertIn("onRequestProviderRefill={onRequestProviderRefill}", ledger_text)
-        self.assertIn("<ProviderStorageEndpoints", lifecycle_text)
-        self.assertIn("value={refill?.notificationApi}", lifecycle_text)
-        self.assertIn("value={refill?.inquiryApi}", lifecycle_text)
-        self.assertIn("navigator.clipboard.writeText(value)", endpoints_text)
-        self.assertNotIn("<a ", endpoints_text)
-        self.assertIn("!refill?.userRequestEnabled", lifecycle_text)
-        self.assertIn("onRequestProviderRefill(providerId)", lifecycle_text)
+        self.assertIn("<ProviderRefillCard", lifecycle_text)
+        for owner in (ledger_text, lifecycle_text):
+            self.assertIn("onRequestProviderRefill={onRequestProviderRefill}", owner)
+        self.assertIn("<ProviderStorageEndpoints", refill_card_text)
+        self.assertIn("value={refill?.notificationApi}", refill_card_text)
+        self.assertIn("value={refill?.inquiryApi}", refill_card_text)
+        self.assertIn("!refill?.userRequestEnabled", refill_card_text)
+        self.assertIn("onRequestProviderRefill(providerId)", refill_card_text)
 
         stream_event = re.search(
             r"redis\.call\('XADD'.*?return \{1, ARGV\[2\]\}",

@@ -126,24 +126,6 @@ describe("BrowserConsoleApp", () => {
     expect(shell).not.toHaveClass("nt-shell--console-rail-collapsed");
   });
 
-  it("removes the browser-console hero and the accounts ledger overview shell chrome", async () => {
-    const consoleApi = createConsoleApi();
-    const user = userEvent.setup();
-
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
-
-    await waitForConsoleReady();
-    expect(screen.queryByRole("heading", { name: /Gateway 网页控制台/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/直接通过 Gateway 本体托管的浏览器控制台/i)).not.toBeInTheDocument();
-
-    await openWorkspace(user, /凭据池/i);
-    expect(screen.queryByRole("heading", { name: /账号台账/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/统一查看 Gateway 当前可路由账号与启用状态/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("账号总数")).not.toBeInTheDocument();
-    expect(screen.getByRole("searchbox", { name: /搜索凭据/i })).toBeVisible();
-    expect(screen.queryByText(/^当前显示$/)).not.toBeInTheDocument();
-  });
-
   it("renders non-codex providers in the same compact tree ledger layout", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
@@ -196,12 +178,15 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
+    expect(screen.queryByRole("heading", { name: /Gateway 网页控制台/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/直接通过 Gateway 本体托管的浏览器控制台/i)).not.toBeInTheDocument();
     await openWorkspace(user, /凭据池/i);
 
     expect(screen.queryByRole("heading", { name: /账号台账/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/统一查看 Gateway 当前可路由账号与启用状态/i)).not.toBeInTheDocument();
     expect(screen.queryByText("账号总数")).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: /搜索凭据/i })).toBeVisible();
+    expect(screen.queryByText(/^当前显示$/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /^Managed OpenAI/ }));
     expect(screen.getByRole("button", { name: "生产账号 A" })).toBeVisible();
     expect(screen.getByRole("button", { name: "生产账号 B" })).toBeVisible();

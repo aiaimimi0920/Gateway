@@ -1,4 +1,4 @@
-//! Isolated build script for embedded Web UI assets so frontend rebuilds never recompile neuro_gateway.
+// Isolated build script for embedded Web UI assets so frontend rebuilds never recompile neuro_gateway.
 #[path = "../../build_support/embed_source.rs"]
 mod embed_source;
 #[path = "../../build_support/manifest.rs"]
@@ -58,6 +58,7 @@ fn sha256_hex(contents: impl AsRef<[u8]>) -> String {
 
 fn snapshot_prebuilt_web_ui(snapshot_root: &Path) -> Result<(), String> {
     with_publish_validation_lock(|| {
+        // Verify, copy and recheck the published marker under the same lock.
         let published = validate_prebuilt_web_ui_locked()?;
         publish_web_ui_snapshot(snapshot_root, &published)?;
         assert_ready_marker_unchanged(&published.marker_text)
@@ -76,6 +77,17 @@ fn wait_for_prebuilt_web_ui_snapshot(snapshot_root: &Path) -> Result<(), String>
         }
     }
     Err(last_error)
+}
+
+fn prepare_web_ui_snapshot(
+    prebuilt_enabled: bool,
+    snapshot_root: &Path,
+    build_web_ui: impl FnOnce(),
+) -> Result<(), String> {
+    if !prebuilt_enabled {
+        build_web_ui();
+    }
+    wait_for_prebuilt_web_ui_snapshot(snapshot_root)
 }
 
 fn normalize_repo_root(manifest_dir: &Path) -> PathBuf {
@@ -126,7 +138,7 @@ fn main() {
 
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let snapshot_root = out_dir.join(WEB_UI_SNAPSHOT_DIR_NAME);
-    if !prebuilt_enabled {
+    let prepared = prepare_web_ui_snapshot(prebuilt_enabled, &snapshot_root, || {
         let npm_program = if cfg!(windows) { "npm.cmd" } else { "npm" };
         let status = Command::new(npm_program)
             .current_dir(&repo_root)
@@ -140,8 +152,8 @@ fn main() {
             status.success(),
             "Gateway web console build failed with status: {status}"
         );
-    }
-    if let Err(error) = wait_for_prebuilt_web_ui_snapshot(&snapshot_root) {
+    });
+    if let Err(error) = prepared {
         if prebuilt_enabled {
             panic!("prebuilt web console assets requested via {PREBUILT_WEB_UI_ENV}, but snapshot failed: {error}");
         }

@@ -21,7 +21,8 @@ test("product validation is independent of advisory checks and preserves functio
     }
     assert.match(product, /if: steps\.tier\.outputs\.tier == 'slim' && steps\.tier\.outputs\.ui_targets != 'true'\s+run: cargo check --locked --bins --examples/);
     assert.match(product, /if: steps\.tier\.outputs\.tier == 'full' \|\| \(steps\.tier\.outputs\.tier == 'slim' && steps\.tier\.outputs\.ui_targets == 'true'\)\s+run: cargo check --locked --examples/);
-    assert.match(product, /--test[' ]+smoke/);
+    const smokeTarget = os === "windows" ? "'--test', 'smoke'" : "--test smoke";
+    assert.ok(product.includes(smokeTarget), `${os}: select the smoke integration target`);
   }
   const frontend = jobBody("frontend-and-workers");
   assert.doesNotMatch(["windows", "linux", "frontend-and-workers"].map(jobBody).join("\n"),

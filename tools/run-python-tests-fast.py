@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Parallel runner for tests/python/test_*.py contract suites.
 
-Standard `python -m unittest discover -s tests/python` executes all ~77 files
+Standard `python -m unittest discover -s tests/python` executes all test modules
 serially (~10+ minutes on Windows). Spawning too many packaging suites at once
 (>4) can stall Windows Defender's synchronous `%TEMP%` scan and trip internal
 30s/90s child timeouts. This runner schedules heavy suites first (LPT) across a
@@ -51,6 +51,11 @@ def _default_workers() -> int:
     return max(2, min(4, logical))
 
 
+def _output_text(output: str | bytes | None) -> str:
+    # POSIX can attach raw bytes to TimeoutExpired even with text=True.
+    return output.decode("utf-8", errors="replace") if isinstance(output, bytes) else output or ""
+
+
 def _run_module(module_name: str, timeout_secs: int) -> tuple[str, int, float, str]:
     started = time.perf_counter()
     env = os.environ.copy()
@@ -76,14 +81,14 @@ def _run_module(module_name: str, timeout_secs: int) -> tuple[str, int, float, s
         return (module_name, completed.returncode, elapsed, combined)
     except subprocess.TimeoutExpired as exc:
         elapsed = time.perf_counter() - started
-        out = ((exc.stdout or "") + "\n" + (exc.stderr or "")).strip()
+        out = "\n".join((_output_text(exc.stdout), _output_text(exc.stderr))).strip()
         return (module_name, 124, elapsed, f"TIMEOUT after {timeout_secs}s\n{out}".strip())
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run Gateway Python contract tests in parallel.")
     parser.add_argument("filters", nargs="*", help="Optional case-insensitive filename substrings.")
-    parser.add_argument("-j", "--jobs", type=int, default=_default_workers(), help="Parallel worker processes.")
+    parser.add_argument("-j", "--jobs", type=int, default=_default_workers(), help="Maximum concurrent unittest subprocesses.")
     parser.add_argument("--timeout", type=int, default=360, help="Per-file timeout in seconds.")
     args = parser.parse_args(argv)
 
@@ -102,7 +107,8 @@ def main(argv: list[str] | None = None) -> int:
 
     failures: list[tuple[str, int, float, str]] = []
     slowest: list[tuple[float, str]] = []
-    with concurrent.futures.ProcessPoolExecutor(max_workers=workers) as pool:
+    # The unittest subprocess is the isolation boundary; the scheduler only waits for I/O.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         future_map = {
             pool.submit(_run_module, path.stem, args.timeout): path.stem
             for path in candidates

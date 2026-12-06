@@ -19,6 +19,12 @@ function props(): ComponentProps<typeof PilotActionDialog> {
     pilotScheduleIntervalMinutes:"60",setPilotScheduleIntervalMinutes:vi.fn(),applyProviderProbeSchedule:vi.fn(),telemetryError:null,
     activePilotStatsView:null,applyPilotProbeSchedule:vi.fn() };
 }
+
+// Reference values are setup for the operation/payload tests, not keyboard behavior.
+function setReference(name: string, value: string) {
+  fireEvent.change(screen.getByRole("textbox", { name }), { target: { value } });
+}
+
 it("confirms layering with an empty optional prompt, exact uni-1 and selected layer resolution",async()=>{
   const user=userEvent.setup(),p=props();render(<PilotActionDialog {...p}/>,{wrapper:NeuroProvider});
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"layering");
@@ -26,7 +32,7 @@ it("confirms layering with an empty optional prompt, exact uni-1 and selected la
   expect(screen.queryByRole("combobox",{name:"时长"})).not.toBeInTheDocument();
   expect(screen.getByRole("textbox",{name:"分层指引（可选）"})).toHaveValue("");
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
-  await user.type(screen.getByRole("textbox",{name:"源图片引用"}),"https://images.example.test/source.png");
+  setReference("源图片引用", "https://images.example.test/source.png");
   await user.selectOptions(screen.getByRole("combobox",{name:"图层分辨率"}),"2k");
   await user.click(screen.getByRole("button",{name:"运行测试"}));expect(p.startProviderProbe).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button",{name:"确认生成"}));
@@ -36,10 +42,10 @@ it("confirms layering with an empty optional prompt, exact uni-1 and selected la
 it("layering clears old sources, rejects overlong guidance and does not substitute another image model",async()=>{
   const user=userEvent.setup(),p=props();const view=render(<PilotActionDialog {...p}/>,{wrapper:NeuroProvider});
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"image_edit");
-  await user.type(screen.getByRole("textbox",{name:"源图片引用"}),"https://images.example.test/old.png");
+  setReference("源图片引用", "https://images.example.test/old.png");
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"layering");
   expect(screen.getByRole("textbox",{name:"源图片引用"})).toHaveValue("");
-  await user.type(screen.getByRole("textbox",{name:"源图片引用"}),"https://images.example.test/source.png");
+  setReference("源图片引用", "https://images.example.test/source.png");
   fireEvent.change(screen.getByRole("textbox",{name:"分层指引（可选）"}),{target:{value:"分".repeat(501)}});
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
   fireEvent.change(screen.getByRole("textbox",{name:"分层指引（可选）"}),{target:{value:""}});
@@ -88,7 +94,7 @@ it("requires an edit source and submits only that explicit source",async()=>{
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"image_edit");
   await user.type(screen.getByRole("textbox",{name:"提示词"}),"合成编辑");
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
-  await user.type(screen.getByRole("textbox",{name:"源图片引用"}),"https://images.example.test/source.png");
+  setReference("源图片引用", "https://images.example.test/source.png");
   await user.click(screen.getByRole("button",{name:"运行测试"}));await user.click(screen.getByRole("button",{name:"确认生成"}));
   expect(p.startProviderProbe).toHaveBeenCalledWith(expect.objectContaining({media:{operation:"image_edit",confirmCharge:true,parameters:{source:{url:"https://images.example.test/source.png"}}}}),"luma");
 });
@@ -98,7 +104,7 @@ it("requires a video source and confirms reframe with its ratio and exact video 
   expect(screen.getByRole("combobox",{name:"模型"})).toHaveValue("ray-3.2");
   await user.type(screen.getByRole("textbox",{name:"提示词"}),"扩展为宽屏");
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
-  await user.type(screen.getByRole("textbox",{name:"源视频引用"}),"https://media.example.test/source.mp4");
+  setReference("源视频引用", "https://media.example.test/source.mp4");
   await user.selectOptions(screen.getByRole("combobox",{name:"目标比例"}),"21:9");
   await user.click(screen.getByRole("button",{name:"运行测试"}));
   expect(p.startProviderProbe).not.toHaveBeenCalled();
@@ -109,11 +115,11 @@ it("requires a video source and confirms reframe with its ratio and exact video 
 it("blocks vertical 1080p reframe and discards image source when switching operations",async()=>{
   const user=userEvent.setup(),p=props();render(<PilotActionDialog {...p}/>,{wrapper:NeuroProvider});
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"image_edit");
-  await user.type(screen.getByRole("textbox",{name:"源图片引用"}),"https://images.example.test/private.png");
+  setReference("源图片引用", "https://images.example.test/private.png");
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"video_reframe");
   expect(screen.getByRole("textbox",{name:"源视频引用"})).toHaveValue("");
   await user.type(screen.getByRole("textbox",{name:"提示词"}),"扩画");
-  await user.type(screen.getByRole("textbox",{name:"源视频引用"}),"https://media.example.test/source.mp4");
+  setReference("源视频引用", "https://media.example.test/source.mp4");
   await user.selectOptions(screen.getByRole("combobox",{name:"目标比例"}),"9:16");
   await user.selectOptions(screen.getByRole("combobox",{name:"分辨率"}),"1080p");
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
@@ -130,7 +136,7 @@ it("confirms an exact-account video edit with automatic conditioning and no igno
   expect(screen.queryByRole("combobox",{name:"目标比例"})).not.toBeInTheDocument();
   await user.type(screen.getByRole("textbox",{name:"提示词"}),"重绘为胶片风格");
   expect(screen.getByRole("button",{name:"运行测试"})).toBeDisabled();
-  await user.type(screen.getByRole("textbox",{name:"源视频引用"}),"https://media.example.test/input.mp4");
+  setReference("源视频引用", "https://media.example.test/input.mp4");
   await user.selectOptions(screen.getByRole("combobox",{name:"分辨率"}),"720p");
   await user.click(screen.getByRole("button",{name:"运行测试"}));expect(p.startProviderProbe).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button",{name:"确认生成"}));
@@ -140,11 +146,11 @@ it("confirms an exact-account video edit with automatic conditioning and no igno
 it("uses a manual edit strength and clears previous reframe source on operation changes",async()=>{
   const user=userEvent.setup(),p=props();render(<PilotActionDialog {...p}/>,{wrapper:NeuroProvider});
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"video_reframe");
-  await user.type(screen.getByRole("textbox",{name:"源视频引用"}),"https://media.example.test/old.mp4");
+  setReference("源视频引用", "https://media.example.test/old.mp4");
   await user.selectOptions(screen.getByRole("combobox",{name:"操作"}),"video_edit");
   expect(screen.getByRole("textbox",{name:"源视频引用"})).toHaveValue("");
   await user.selectOptions(screen.getByRole("combobox",{name:"源视频类型"}),"generation_id");
-  await user.type(screen.getByRole("textbox",{name:"源视频引用"}),"d290f1ee-6c54-4b01-90e6-d701748f0851");
+  setReference("源视频引用", "d290f1ee-6c54-4b01-90e6-d701748f0851");
   await user.selectOptions(screen.getByRole("combobox",{name:"重绘强度"}),"flex_2");
   await user.type(screen.getByRole("textbox",{name:"提示词"}),"风格重绘");
   await user.click(screen.getByRole("button",{name:"运行测试"}));await user.click(screen.getByRole("button",{name:"确认生成"}));

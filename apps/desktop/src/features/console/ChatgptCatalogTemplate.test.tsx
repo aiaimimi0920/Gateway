@@ -1,5 +1,4 @@
-import { act, render, renderHook, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { UiLocaleProvider } from "../../i18n/UiLocaleProvider";
 import { NeuroProvider } from "@neuro/ui";
@@ -12,20 +11,25 @@ import { credentialDialogValueFromDocument } from "./providerCredentialDraft";
 
 const template = PROVIDER_CATALOG_TEMPLATES.find((entry) => entry.id === "chatgpt")!;
 
-it("creates the fixed native Codex template without importing an account or enabling Basispoints", async () => {
+it("creates the fixed native Codex template without importing an account or enabling Basispoints", () => {
   localStorage.setItem("gateway-ui-locale", "zh-CN");
-  const user = userEvent.setup(); const onSubmit = vi.fn();
+  const onSubmit = vi.fn();
   render(<UiLocaleProvider><ProviderCatalogDialog open existingProviderIds={[]} existingCredentialIds={[]}
     locked={false} hasSecretAccess={false} onOpenChange={vi.fn()} onRequestSecretAccess={vi.fn()} onSubmit={onSubmit} />
   </UiLocaleProvider>, { wrapper: NeuroProvider });
-  await user.click(screen.getByRole("button", { name: /^codex-oauth(?:新调用流程已验收)?$/ }));
+  const codex = screen.getByRole("button", { name: /^codex-oauth(?:新调用流程已验收)?$/ });
+  expect(codex).toBeEnabled();
+  fireEvent.click(codex);
   expect(screen.getByLabelText("Base URL")).toHaveValue("https://chatgpt.com/backend-api/codex");
   for (const label of ["Base URL", "调用适配器", "指纹适配器", "专用适配器"]) {
     expect(screen.getByLabelText(label)).toHaveAttribute("readonly");
   }
   expect(screen.getByLabelText("调用适配器")).toHaveValue("OpenAI Responses");
   expect(screen.getByLabelText("指纹适配器")).toHaveValue("Codex");
-  await user.click(screen.getByRole("button", { name: "添加" }));
+  const add = screen.getByRole("button", { name: "添加" });
+  expect(add).toBeEnabled();
+  fireEvent.click(add);
+  expect(onSubmit).toHaveBeenCalledTimes(1);
   const draft = onSubmit.mock.calls[0][0] as ProviderCatalogDraft;
   const result = addCatalogProvider({ providers: [], model_routes: [], aliases: {} }, template, draft);
   expect(result.providers[0]).toMatchObject({

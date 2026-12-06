@@ -37,17 +37,19 @@ async function custom(user: ReturnType<typeof userEvent.setup>) {
 it("keeps the draft, field node and focus on background inventory refresh and revalidates collisions", async () => {
   const user = userEvent.setup();
   const submit = vi.fn();
-  const view = render(<Tree onSubmit={submit} />);
+  const onOpenChange = vi.fn();
+  const view = render(<Tree onSubmit={submit} onOpenChange={onOpenChange} />);
   const input = screen.getByLabelText("Provider ID");
   await user.clear(input);
   await user.type(input, "kept-draft");
-  view.rerender(<Tree existingProviderIds={["kept-draft"]} onSubmit={submit} />);
+  view.rerender(<Tree existingProviderIds={["kept-draft"]} onSubmit={submit} onOpenChange={onOpenChange} />);
   expect(screen.getByLabelText("Provider ID")).toBe(input);
   expect(input).toHaveValue("kept-draft");
   expect(input).toHaveFocus();
   await user.click(screen.getByRole("button", { name: "添加" }));
   expect(screen.getByRole("alert")).toHaveTextContent("Provider ID kept-draft 已存在");
   expect(submit).not.toHaveBeenCalled();
+  expect(onOpenChange).not.toHaveBeenCalled();
   expect(input).toBeInTheDocument();
 });
 

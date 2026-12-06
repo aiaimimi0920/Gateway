@@ -96,15 +96,7 @@ describe("ProviderCatalogDialog", () => {
     expect(screen.getByLabelText("Base URL")).not.toHaveAttribute("readonly");
     expect(screen.getByLabelText("调用适配器")).toHaveAttribute("readonly");
   });
-  it("rejects ID collisions and credential-bearing URLs without closing", async () => {
-    const user = userEvent.setup(); const props = renderDialog({ existingProviderIds: ["openai-api"] });
-    await user.click(screen.getByRole("button", { name: /^openai-api(?:\s*新调用流程已验收)?$/ }));
-    await user.clear(screen.getByLabelText("Provider ID")); await user.type(screen.getByLabelText("Provider ID"), "openai-api");
-    await user.click(screen.getByRole("button", { name: "添加" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("Provider ID openai-api 已存在");
-    expect(props.onSubmit).not.toHaveBeenCalled(); expect(props.onOpenChange).not.toHaveBeenCalled();
-  });
-  it("supports keyboard tab navigation and keeps the draft on inventory refresh", async () => {
+  it("supports ArrowRight and End navigation between catalog tabs", async () => {
     const user = userEvent.setup(); renderDialog();
     await user.click(screen.getByRole("tab", { name: "调用配置" })); await user.keyboard("{ArrowRight}");
     expect(screen.getByRole("tab", { name: "模型映射" })).toHaveFocus();

@@ -46,8 +46,8 @@ OCR 任务参数、专属内容块或未知原生字段不能静默转给普通 
 
 ```powershell
 cargo test --locked --lib dashscope -- --test-threads=1
-cargo test --locked --test dashscope_bridge_contract -- --test-threads=1
-cargo test --locked --test provider_discovery_inventory_contract -- --test-threads=1
+cargo nextest run --locked --test suite_bedrock_and_cloud_contracts -E 'test(dashscope_bridge_contract)' --no-tests=fail
+cargo nextest run --locked --test suite_provider_contracts -E 'test(provider_discovery_inventory_contract)' --no-tests=fail
 ```
 
 测试使用本地隔离上游，不修改持久账号或正在运行的服务。官方云端账号验收必须另行记录，

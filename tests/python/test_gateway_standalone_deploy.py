@@ -105,7 +105,7 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
         self.assertIn("health: starting", deploy_readme)
         self.assertIn("-Mode dev", deploy_readme)
 
-    def test_repository_build_entrypoints_enforce_single_process_without_incremental_compilation(self):
+    def test_repository_release_build_entrypoints_enforce_cargo_resource_policy(self):
         cargo_config = (GATEWAY_ROOT / ".cargo/config.toml").read_text(
             encoding="utf-8"
         )
@@ -113,12 +113,6 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
         dockerfile_dev = (GATEWAY_ROOT / "Dockerfile.dev").read_text(
             encoding="utf-8"
         )
-        compose_dev = (GATEWAY_ROOT / "deploy/docker-compose.dev.yml").read_text(
-            encoding="utf-8"
-        )
-        entrypoint = (
-            GATEWAY_ROOT / "deploy/docker-dev-entrypoint.sh"
-        ).read_text(encoding="utf-8")
         release_builder = (
             GATEWAY_ROOT / "tools/build-gateway-release.ps1"
         ).read_text(encoding="utf-8")
@@ -128,26 +122,7 @@ class GatewayStandaloneDeployTests(unittest.TestCase):
         self.assertIn("COPY .cargo/config.toml ./.cargo/config.toml", dockerfile)
         self.assertIn("CARGO_BUILD_JOBS=1", dockerfile)
         self.assertIn("CARGO_INCREMENTAL=0", dockerfile)
-        self.assertIn("GATEWAY_DEV_CARGO_BUILD_JOBS=4", dockerfile_dev)
-        self.assertIn("GATEWAY_DEV_CARGO_INCREMENTAL=1", dockerfile_dev)
         self.assertNotIn("CARGO_BUILD_JOBS=1", dockerfile_dev)
-        self.assertIn(
-            "GATEWAY_DEV_CARGO_BUILD_JOBS=${GATEWAY_DEV_CARGO_BUILD_JOBS:-4}",
-            compose_dev,
-        )
-        self.assertIn(
-            "GATEWAY_DEV_CARGO_INCREMENTAL=${GATEWAY_DEV_CARGO_INCREMENTAL:-1}",
-            compose_dev,
-        )
-        self.assertIn(': "${GATEWAY_DEV_CARGO_BUILD_JOBS:=4}"', entrypoint)
-        self.assertIn(': "${GATEWAY_DEV_CARGO_INCREMENTAL:=1}"', entrypoint)
-        self.assertIn(
-            'export CARGO_BUILD_JOBS="${GATEWAY_DEV_CARGO_BUILD_JOBS}"', entrypoint
-        )
-        self.assertIn(
-            'export CARGO_INCREMENTAL="${GATEWAY_DEV_CARGO_INCREMENTAL}"',
-            entrypoint,
-        )
         # Release parallelism is resource-assessed (never inherited) and stays non-incremental.
         self.assertIn("function Get-GatewayReleaseBuildJobs", release_builder)
         self.assertIn("$maxDefaultCargoBuildJobs = 6", release_builder)

@@ -3,6 +3,11 @@ param(
   [ValidateSet("desktop-chromium", "mobile-chromium")]
   [string] $Project = "desktop-chromium",
 
+  [ValidateSet("dev", "devtest")]
+  [string] $CargoProfile = "dev",
+
+  [switch] $UseBuiltGateway,
+
   [switch] $InstallBrowsers,
 
   [switch] $AsJson
@@ -14,25 +19,33 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $UiRoot = Join-Path $RepoRoot "apps\desktop"
 $RuntimeRoot = Join-Path $RepoRoot ".runtime\console-live-e2e"
-$RunId = Get-Date -Format "yyyyMMdd-HHmmss"
+$RunId = "$((Get-Date).ToString('yyyyMMdd-HHmmss'))-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $SessionRoot = Join-Path $RuntimeRoot $RunId
 $LogsRoot = Join-Path $SessionRoot "logs"
 $GatewayStateRoot = Join-Path $SessionRoot "gateway-state"
 $RoutesPath = Join-Path $SessionRoot "routes.yaml"
 $ResultsRoot = Join-Path $SessionRoot "test-results"
 $ArtifactsRoot = Join-Path $SessionRoot "artifacts"
-$GatewayBinary = Join-Path $RepoRoot "target\debug\gateway.exe"
+$GatewayBinaryRelative = if ($CargoProfile -eq "dev") { "target\debug\gateway.exe" } else { "target\devtest\gateway.exe" }
+$GatewayBinary = Join-Path $RepoRoot $GatewayBinaryRelative
 $LiveSpecPath = "e2e/console.live.spec.ts"
+$RefreshSpecPath = "e2e/console.refresh.live.spec.ts"
 $RedisImage = "redis:7-alpine"
 $RedisNamespace = "default"
 
 . (Join-Path $PSScriptRoot "console-live-e2e\runtime.ps1")
 . (Join-Path $PSScriptRoot "console-live-e2e\redis.ps1")
-. (Join-Path $PSScriptRoot "console-live-e2e\revision-seed.ps1")
 . (Join-Path $PSScriptRoot "console-live-e2e\upstream.ps1")
 
 if (-not (Test-Path -LiteralPath $UiRoot -PathType Container)) {
   throw "UI workspace is missing: $UiRoot"
+}
+
+# The server-mode binary otherwise loads an ancestor .env at startup.
+for ($ancestor = [System.IO.DirectoryInfo]::new($SessionRoot); $null -ne $ancestor; $ancestor = $ancestor.Parent) {
+  if (Test-Path -LiteralPath (Join-Path $ancestor.FullName ".env")) {
+    throw "Run the disposable console fixture from a checkout without an ancestor .env: $($ancestor.FullName)"
+  }
 }
 
 $null = Ensure-Directory -Path $RuntimeRoot
@@ -51,28 +64,6 @@ $upstreamRequests = Join-Path $LogsRoot "openai-compatible-upstream.requests.jso
 $upstreamStdout = Join-Path $LogsRoot "openai-compatible-upstream.stdout.log"
 $upstreamStderr = Join-Path $LogsRoot "openai-compatible-upstream.stderr.log"
 
-$SeedRouteDocument = [ordered]@{
-  providers = @(
-    [ordered]@{
-      id = "managed-provider"
-      preset = "openai"
-      base_url = "https://api.primary.example.com"
-      api_key = "sk-test"
-      supported_models = @("gpt-5.4")
-    }
-  )
-  model_routes = @(
-    [ordered]@{
-      pattern = "gpt-5.4"
-      provider_ids = @("managed-provider")
-      priority = 10
-    }
-  )
-  aliases = [ordered]@{
-    answer = "gpt-5.4"
-  }
-}
-
 $routesYaml = @'
 providers:
   - id: managed-provider
@@ -88,53 +79,6 @@ aliases:
   answer: gpt-5.4
 '@
 
-$SeedCanonicalDocumentJson = '{"aliases":{"answer":"gpt-5.4"},"model_routes":[{"pattern":"gpt-5.4","priority":10,"provider_ids":["managed-provider"]}],"providers":[{"account_name":null,"adapter":null,"api_key":"sk-test","audio_speech_path":null,"audio_transcriptions_path":null,"auth_token":null,"balance_path":null,"base_url":"https://api.primary.example.com","chat_completions_path":null,"completions_path":null,"credentials":[],"default_model":null,"embeddings_path":null,"endpoint_execution_modes":null,"execution_mode":null,"expires_at":null,"extra_body":{},"fetch_path":null,"fetch_urls_field":null,"headers":{},"id":"managed-provider","keepalive":null,"label":null,"messages_path":null,"model_map":{},"preset":"openai","protocol_family":null,"protocol_profile":null,"research_path":null,"responses_path":null,"runtime_state_object_key":null,"search_path":null,"search_query_field":null,"session_auth":null,"supported_models":["gpt-5.4"]}]}'
-$SeedCanonicalRoutesYaml = (@(
-  'aliases:',
-  '  answer: gpt-5.4',
-  'model_routes:',
-  '- pattern: gpt-5.4',
-  '  priority: 10',
-  '  provider_ids:',
-  '  - managed-provider',
-  'providers:',
-  '- account_name: null',
-  '  adapter: null',
-  '  api_key: sk-test',
-  '  audio_speech_path: null',
-  '  audio_transcriptions_path: null',
-  '  auth_token: null',
-  '  balance_path: null',
-  '  base_url: https://api.primary.example.com',
-  '  chat_completions_path: null',
-  '  completions_path: null',
-  '  credentials: []',
-  '  default_model: null',
-  '  embeddings_path: null',
-  '  endpoint_execution_modes: null',
-  '  execution_mode: null',
-  '  expires_at: null',
-  '  extra_body: {}',
-  '  fetch_path: null',
-  '  fetch_urls_field: null',
-  '  headers: {}',
-  '  id: managed-provider',
-  '  keepalive: null',
-  '  label: null',
-  '  messages_path: null',
-  '  model_map: {}',
-  '  preset: openai',
-  '  protocol_family: null',
-  '  protocol_profile: null',
-  '  research_path: null',
-  '  responses_path: null',
-  '  runtime_state_object_key: null',
-  '  search_path: null',
-  '  search_query_field: null',
-  '  session_auth: null',
-  '  supported_models:',
-  '  - gpt-5.4'
-) -join "`n") + "`n"
 [System.IO.File]::WriteAllText(
   $RoutesPath,
   $routesYaml.Replace("`r`n", "`n") + "`n",
@@ -152,24 +96,25 @@ if ($InstallBrowsers) {
   )
 }
 
-Invoke-LoggedCommand -LogPath $buildLog -Command @(
-  "npm.cmd",
-  "run",
-  "build:web",
-  "--prefix",
-  $UiRoot
-)
-
-Invoke-LoggedCommand -LogPath $buildLog -Command @(
-  "cargo",
-  "build",
-  "--locked",
-  "--bin",
-  "gateway"
-)
+if ($UseBuiltGateway) {
+  Write-LiveLog "skipping build by request; reusing $GatewayBinaryRelative"
+} else {
+  Invoke-LoggedCommand -LogPath $buildLog -Command @(
+    "npm.cmd", "run", "build:web", "--prefix", $UiRoot
+  )
+  $previousPrebuilt = [Environment]::GetEnvironmentVariable("GATEWAY_PREBUILT_WEB_UI", "Process")
+  try {
+    [Environment]::SetEnvironmentVariable("GATEWAY_PREBUILT_WEB_UI", "1", "Process")
+    Invoke-LoggedCommand -LogPath $buildLog -Command @(
+      "cargo", "build", "--locked", "--profile", $CargoProfile, "--bin", "gateway"
+    )
+  } finally {
+    [Environment]::SetEnvironmentVariable("GATEWAY_PREBUILT_WEB_UI", $previousPrebuilt, "Process")
+  }
+}
 
 if (-not (Test-Path -LiteralPath $GatewayBinary -PathType Leaf)) {
-  throw "Expected debug gateway binary was not produced: target\debug\gateway.exe"
+  throw "Expected Gateway binary was not produced: $GatewayBinary"
 }
 
 $dockerExecutable = (Get-Command docker -ErrorAction Stop | Select-Object -First 1).Source
@@ -179,8 +124,13 @@ $upstreamProcess = $null
 $previousEnvironment = @{}
 $environmentKeys = @(
   "GATEWAY_RUNTIME_ROLE",
+  "GATEWAY_STORAGE_MODE",
+  "GATEWAY_DESKTOP_MANAGED",
+  "GATEWAY_BIND_HOST",
   "PORT",
   "GATEWAY_REDIS_URL",
+  "GATEWAY_DATABASE_URL",
+  "DATABASE_URL",
   "GATEWAY_API_KEY",
   "GATEWAY_API_KEY_SECRET",
   "GATEWAY_MANAGEMENT_TOKEN",
@@ -191,16 +141,15 @@ $environmentKeys = @(
   "RUST_LOG",
   "GATEWAY_UI_BASE_URL",
   "PLAYWRIGHT_SKIP_WEBSERVER",
+  "GATEWAY_LIVE_DISPOSABLE_FIXTURE",
   "GATEWAY_LIVE_MANAGEMENT_TOKEN",
   "GATEWAY_LIVE_API_BASE_URL",
   "GATEWAY_LIVE_API_TOKEN",
   "GATEWAY_LIVE_EXPECT_PROVIDER_ID",
   "GATEWAY_LIVE_EXPECT_MODEL",
   "GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID",
-  "GATEWAY_LIVE_EXPECT_ADDED_MODEL",
-  "GATEWAY_LIVE_EXPECT_RESTORED_MODEL",
-  "GATEWAY_LIVE_EXPECT_REMOVED_MODEL",
   "GATEWAY_LIVE_UPSTREAM_BASE_URL",
+  "GATEWAY_LIVE_UPSTREAM_TOKEN",
   "GATEWAY_LIVE_CHAT_MODEL",
   "GATEWAY_LIVE_CHAT_EXPECT_TEXT",
   "PLAYWRIGHT_HTML_OUTPUT_DIR"
@@ -220,6 +169,8 @@ try {
   $apiHeaders = @{ Authorization = "Bearer $apiToken" }
   $chatModel = "gpt-live-e2e"
   $chatExpectedText = "live upstream ok: $chatModel"
+  [System.Environment]::SetEnvironmentVariable(
+    "GATEWAY_LIVE_UPSTREAM_TOKEN", "gateway-live-upstream-$([guid]::NewGuid().ToString('N'))", "Process")
 
   $upstreamPort = Get-FreeTcpPort
   $upstreamFixture = Start-LiveOpenAiCompatibleUpstream `
@@ -236,19 +187,25 @@ try {
   Write-LiveLog "started deterministic OpenAI-compatible upstream pid=$($upstreamProcess.Id) baseUrl=$($upstreamFixture.BaseUrl)"
 
   [System.Environment]::SetEnvironmentVariable("GATEWAY_RUNTIME_ROLE", "standalone", "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_STORAGE_MODE", "server", "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_DESKTOP_MANAGED", "0", "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_BIND_HOST", "127.0.0.1", "Process")
   [System.Environment]::SetEnvironmentVariable("PORT", [string]$port, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_REDIS_URL", $temporaryRedis.Url, "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_DATABASE_URL", $null, "Process")
+  [System.Environment]::SetEnvironmentVariable("DATABASE_URL", $null, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_API_KEY", $apiToken, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_API_KEY_SECRET", "gateway-live-secret-$([guid]::NewGuid().ToString('N'))", "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_MANAGEMENT_TOKEN", $managementToken, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_PUBLIC_BASE_URL", $baseUrl, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_ROUTES_FILE", $RoutesPath, "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_CONSOLE_REDIS_NAMESPACE", $RedisNamespace, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_STATE_DIR", $GatewayStateRoot, "Process")
   [System.Environment]::SetEnvironmentVariable("RUST_LOG", "info", "Process")
 
   $gatewayProcess = Start-LiveGatewayProcess `
     -BinaryPath $GatewayBinary `
-    -WorkingDirectory $RepoRoot `
+    -WorkingDirectory $SessionRoot `
     -StdoutPath $gatewayStdout `
     -StderrPath $gatewayStderr
   Write-LiveLog "started Gateway pid=$($gatewayProcess.Id) port=$port"
@@ -267,71 +224,63 @@ try {
     throw "/v1/models did not contain the expected gpt-5.4 entry."
   }
 
-  $routeConfigResponse = Invoke-SmokeHttpRequest `
-    -Method "GET" `
-    -Uri "$baseUrl/v1/internal/gateway/console/route-config" `
-    -Headers @{ "x-management-token" = $managementToken } `
-    -RetryCount 3
+  $routeConfigUri = "$baseUrl/v1/internal/gateway/console/route-config"
+  $managementHeaders = @{ "x-management-token" = $managementToken }
+  $routeConfigResponse = Invoke-SmokeHttpRequest -Method "GET" -Uri $routeConfigUri `
+    -Headers $managementHeaders -RetryCount 3
   Assert-StatusCode -Name "/console/route-config" -Expected 200 -Response $routeConfigResponse
-  $routeConfigPayload = $routeConfigResponse.Content | ConvertFrom-Json
-  $revisionId = [string]$routeConfigPayload.routeConfig.revision.id
-  if ([string]::IsNullOrWhiteSpace($revisionId)) {
+  $baseline = ($routeConfigResponse.Content | ConvertFrom-Json).routeConfig
+  $initialRevision = [string]$baseline.revision.id
+  if ([string]::IsNullOrWhiteSpace($initialRevision)) {
     throw "Live console route-config response did not include an active revision id."
   }
-  $revisionKey = "gw:console:route-config:$($RedisNamespace):revisions:$revisionId"
-  $activeRevisionKey = "gw:console:route-config:$($RedisNamespace):active_revision"
-  $activeDocumentKey = "gw:console:route-config:$($RedisNamespace):active_document"
-  $revisionPayload = @{
-    metadata = $routeConfigPayload.routeConfig.revision
-    document = $SeedRouteDocument
+
+  # Let the Gateway create its own revision archive and Redis state. A fixture
+  # must not duplicate the production serialization or persistence protocol.
+  $baselineBody = @{
+    expectedRevision = $initialRevision
+    document = $baseline.document
+    message = "Disposable browser fixture baseline"
+    secretPatches = @($baseline.secrets | Where-Object { $_.configured } |
+      ForEach-Object { @{ path = $_.path; operation = "keep" } })
   } | ConvertTo-Json -Depth 100 -Compress
-  $activeDocumentPayload = $SeedRouteDocument | ConvertTo-Json -Depth 100 -Compress
-  Set-RedisString -Port $temporaryRedis.HostPort -Key $revisionKey -Value $revisionPayload
-  Set-RedisString -Port $temporaryRedis.HostPort -Key $activeRevisionKey -Value $revisionId
-  Set-RedisString -Port $temporaryRedis.HostPort -Key $activeDocumentKey -Value $activeDocumentPayload
-  $activeRevisionReadback = Get-RedisString -Port $temporaryRedis.HostPort -Key $activeRevisionKey
-  if ($activeRevisionReadback.Trim() -ne $revisionId) {
-    throw "Redis seed readback for active revision did not match: expected '$revisionId', actual '$activeRevisionReadback'"
+  $baselineCommit = Invoke-SmokeHttpRequest -Method "PUT" -Uri $routeConfigUri `
+    -Headers $managementHeaders -Body $baselineBody
+  Assert-StatusCode -Name "/console/route-config baseline commit" -Expected 200 -Response $baselineCommit
+  $committed = $baselineCommit.Content | ConvertFrom-Json
+  $revisionId = [string]$committed.routeConfig.revision.id
+  if (-not $committed.committed -or [string]::IsNullOrWhiteSpace($revisionId) -or $revisionId -eq $initialRevision) {
+    throw "Gateway did not create a new baseline revision."
   }
-  Install-SeedRouteRevisionArchive `
-    -StateRoot $GatewayStateRoot `
-    -RevisionId $revisionId `
-    -RevisionMetadata $routeConfigPayload.routeConfig.revision `
-    -CanonicalDocumentJson $SeedCanonicalDocumentJson `
-    -CanonicalRoutesYaml $SeedCanonicalRoutesYaml
 
   Stop-Process -Id $gatewayProcess.Id -Force -ErrorAction SilentlyContinue
   $gatewayProcess.WaitForExit(5000) | Out-Null
   $gatewayProcess = Start-LiveGatewayProcess `
     -BinaryPath $GatewayBinary `
-    -WorkingDirectory $RepoRoot `
+    -WorkingDirectory $SessionRoot `
     -StdoutPath $gatewayStdout `
     -StderrPath $gatewayStderr
-  Write-LiveLog "restarted Gateway pid=$($gatewayProcess.Id) after Redis seeding"
+  Write-LiveLog "restarted Gateway pid=$($gatewayProcess.Id) after baseline commit"
   Wait-ForGatewayReady -Process $gatewayProcess -BaseUrl $baseUrl -StderrPath $gatewayStderr
 
-  $redisBackedRouteConfig = Invoke-SmokeHttpRequest `
-    -Method "GET" `
-    -Uri "$baseUrl/v1/internal/gateway/console/route-config" `
-    -Headers @{ "x-management-token" = $managementToken } `
-    -RetryCount 3
+  $redisBackedRouteConfig = Invoke-SmokeHttpRequest -Method "GET" -Uri $routeConfigUri `
+    -Headers $managementHeaders -RetryCount 3
   Assert-StatusCode -Name "/console/route-config after Redis seed" -Expected 200 -Response $redisBackedRouteConfig
   $redisBackedPayload = $redisBackedRouteConfig.Content | ConvertFrom-Json
-  if ([string]$redisBackedPayload.routeConfig.source -ne "redis") {
-    throw "Gateway did not adopt the seeded Redis revision state before live browser mutation."
+  if ([string]$redisBackedPayload.routeConfig.source -ne "redis" -or `
+      [string]$redisBackedPayload.routeConfig.revision.id -ne $revisionId) {
+    throw "Gateway did not recover the committed Redis revision after restart."
   }
 
   [System.Environment]::SetEnvironmentVariable("GATEWAY_UI_BASE_URL", "$baseUrl/ui/", "Process")
   [System.Environment]::SetEnvironmentVariable("PLAYWRIGHT_SKIP_WEBSERVER", "1", "Process")
+  [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_DISPOSABLE_FIXTURE", "1", "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_MANAGEMENT_TOKEN", $managementToken, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_API_BASE_URL", $baseUrl, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_API_TOKEN", $apiToken, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_PROVIDER_ID", "managed-provider", "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_MODEL", "gpt-5.4", "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_ADDED_PROVIDER_ID", "backup-provider", "Process")
-  [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_ADDED_MODEL", "gpt-5.4-mini", "Process")
-  [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_RESTORED_MODEL", "gpt-5.4", "Process")
-  [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_EXPECT_REMOVED_MODEL", "gpt-5.4-mini", "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_UPSTREAM_BASE_URL", $upstreamFixture.BaseUrl, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_CHAT_MODEL", $chatModel, "Process")
   [System.Environment]::SetEnvironmentVariable("GATEWAY_LIVE_CHAT_EXPECT_TEXT", $chatExpectedText, "Process")
@@ -345,18 +294,22 @@ try {
     $UiRoot,
     "--",
     "--project=$Project",
+    "--workers=1",
+    "--retries=0",
     "--output",
     $ResultsRoot,
-    $LiveSpecPath
+    $LiveSpecPath,
+    $RefreshSpecPath
   )
 
   if (-not (Test-Path -LiteralPath $upstreamRequests -PathType Leaf)) {
     throw "OpenAI-compatible fixture upstream did not record any chat completion requests."
   }
-  $upstreamRequestLog = [System.IO.File]::ReadAllText($upstreamRequests, [System.Text.Encoding]::UTF8)
-  if ($upstreamRequestLog -notmatch [regex]::Escape("/v1/chat/completions") -or
-      $upstreamRequestLog -notmatch [regex]::Escape($chatModel)) {
-    throw "OpenAI-compatible fixture upstream request log did not contain the expected chat completion model $chatModel."
+  $matchingPosts = @(Get-Content -LiteralPath $upstreamRequests -Encoding UTF8 |
+    ForEach-Object { ConvertFrom-Json $_ } |
+    Where-Object { $_.method -eq "POST" -and $_.path -eq "/v1/chat/completions" -and $_.model -eq $chatModel })
+  if ($matchingPosts.Count -ne 1 -or -not $matchingPosts[0].authorized) {
+    throw "Expected exactly one authenticated fixture upstream request for $chatModel."
   }
 
   $payload = [pscustomobject]@{
@@ -366,8 +319,9 @@ try {
     gatewayBaseUrl = $baseUrl
     redisUrl = $temporaryRedis.Url
     routesPath = $RoutesPath
-    gatewayBinary = "target\debug\gateway.exe"
+    gatewayBinary = $GatewayBinaryRelative
     playwrightSpec = $LiveSpecPath
+    playwrightRefreshSpec = $RefreshSpecPath
     resultsRoot = $ResultsRoot
     artifactsRoot = $ArtifactsRoot
     logs = [pscustomobject]@{

@@ -1,7 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { pilotAccount, pilotSection, renderWorkspace, workspaceProps } from "./AccountsLedgerWorkspace.fixtures";
+import type { AccountsLedgerPilotSection } from "./accountsLedgerTypes";
 import { providerAccessKind, providerAccessLabel } from "./providerAccessKind";
 
 it("renders the two-level tree table and keeps provider/account statistics independent", async () => {
@@ -61,6 +62,46 @@ it("preserves provider actions, status filters, and locked dispatch", async () =
   expect(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   expect(screen.getByRole("dialog", { name: "服务商设置" })).toBeVisible();
+});
+
+it("preserves the full name, brand and two unobserved accounts in the provider directory", async () => {
+  const user = userEvent.setup();
+  const label = "NVIDIA 凭据池 " + "LongUnbrokenName".repeat(30);
+  renderWorkspace(workspaceProps({ pilotSections: [pilotSection({
+    providerId: "nvidia", providerIds: ["nvidia"], providerPreset: "nvidia-openai",
+    providerLabel: label, poolTargetSize: 30,
+    directAccounts: ["First credential", "Second credential"].map((displayName) => pilotAccount({
+      providerId: "nvidia", accountId: displayName, displayName, statusLabel: "待观测", requestCount: 0,
+    })),
+  })] }));
+
+  const expand = screen.getByRole("button", { name: (name) => name.startsWith(label) });
+  expect(expand.querySelector('[data-provider-icon="nvidia"] svg')).not.toBeNull();
+  const row = within(expand.closest("tr")!);
+  expect(row.getByText("0/2 可用")).toBeVisible();
+  const availability = row.getByRole("group", { name: `${label} 可用分格` });
+  expect(within(availability).getAllByRole("img")).toEqual([within(availability).getByRole("img", { name: "暂无调用数据" })]);
+  await user.click(expand);
+  for (const displayName of ["First credential", "Second credential"]) {
+    const account = screen.getByRole("button", { name: displayName });
+    expect(within(account.closest("tr")!).getByText("待观测")).toBeVisible();
+  }
+});
+
+it("mounts settings only for the provider selected by the user", async () => {
+  const user = userEvent.setup();
+  const renderProviderSettings = vi.fn((section: AccountsLedgerPilotSection) => <span>Settings for {section.providerLabel}</span>);
+  renderWorkspace(workspaceProps({ renderProviderSettings, pilotSections: [
+    pilotSection(),
+    pilotSection({ providerId: "second", providerIds: ["second"], providerLabel: "Second provider" }),
+  ] }));
+
+  expect(renderProviderSettings).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "服务商设置 · Second provider" }));
+  const dialog = screen.getByRole("dialog", { name: "服务商设置" });
+  expect(within(dialog).getByText("Settings for Second provider")).toBeVisible();
+  expect(renderProviderSettings.mock.calls).not.toHaveLength(0);
+  expect(renderProviderSettings.mock.calls.every(([section]) => section.providerId === "second")).toBe(true);
 });
 
 it("classifies custom compatibility metadata without renaming legacy labels", () => {

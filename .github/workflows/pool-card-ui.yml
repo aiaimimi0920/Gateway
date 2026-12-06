@@ -30,12 +30,13 @@ jobs:
       - name: Install Chromium
         working-directory: apps/desktop
         run: npx playwright install --with-deps chromium
-      - name: Check provider settings interactions and layout
+      - name: Check console sign-in, pool directories and provider settings
         id: playwright
         working-directory: apps/desktop
         env:
           GATEWAY_E2E_CAPTURE_CARDS: '1'
-        run: npx playwright test e2e/console.pool.spec.ts e2e/console.pool-inline.spec.ts --grep 'opens provider pool settings|keeps inline editors' --workers=1
+          GATEWAY_E2E_USE_BUILD: '1'
+        run: npx playwright test e2e/console.credentials.spec.ts e2e/console.provider-settings.spec.ts e2e/console.model-pool.spec.ts e2e/console.spec.ts --workers=1
       - name: Preserve real browser screenshots and failure traces
         if: ${{ always() && (steps.playwright.outcome == 'success' || steps.playwright.outcome == 'failure') }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
