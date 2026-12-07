@@ -281,8 +281,10 @@ See [Basispoints and site health](docs/basispoints-and-site-health.md) and
   select the intended ref, set `scan_only=false`, and download
   `gateway-windows-x64-<commit-sha>` from that successful run's Artifacts.
   Published Windows releases are available separately in GitHub Releases.
-- `docker.yml` builds on pull requests and publishes
-  `ghcr.io/aiaimimi0920/gateway` only for `main` and `Vx.y.z` tag pushes.
+- `docker.yml` verifies Docker builds on `main` and pull requests without writing
+  to GHCR. A `Vx.y.z` tag push publishes the version and commit image tags.
+  `ghcr-stable-latest.yml` promotes the same digest to `latest` only after the
+  highest stable version has both a published GitHub Release and a verified image.
 - `release-tag.yml` accepts only `Vx.y.z` tags on `main`'s history. For a manual
   run, use the tag as the workflow ref (not a branch plus a separate tag
   input). It validates the tree, packages the release, creates a deterministic

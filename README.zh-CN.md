@@ -227,8 +227,10 @@ node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
   [Actions → Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
   选择目标 ref，将 `scan_only` 设为 `false`，从成功运行的 Artifacts 下载
   `gateway-windows-x64-<commit-sha>`。正式版另从 GitHub Releases 下载。
-- `docker.yml`：PR 只构建；只有 `main` 或 `Vx.y.z` tag push 才发布
-  `ghcr.io/aiaimimi0920/gateway`，并会先用官方 Compose 栈做本地部署验证。
+- `docker.yml`：`main` 和 PR 只验证 Docker 构建，不写 GHCR；推送 `Vx.y.z`
+  标签时，先验官方 Compose 栈，再发布版本和提交镜像标签。
+  `ghcr-stable-latest.yml` 仅在最高稳定版本的 GitHub Release 和镜像均验证后，
+  将同一镜像摘要提升为 `latest`。
 - `release-tag.yml`：只接受 `Vx.y.z`，校验后生成 ZIP、SHA-256，并发布
   GitHub Release；同时会附带 `Gateway-Vx.y.z-docker-deploy.zip` 与对应校验文件。
 

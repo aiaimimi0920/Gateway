@@ -6,6 +6,8 @@
 
 - `build-windows.yml`: immutable Windows candidates;
 - `docker.yml`: verified container images and optional GHCR publication;
+- `ghcr-stable-latest.yml`: promotes a verified image digest only when the
+  highest published stable GitHub Release and its exact tag build are green;
 - `release-tag.yml`: tagged Windows and Docker deployment bundles.
 
 CodeQL remains a separate source-analysis workflow. Each language queues

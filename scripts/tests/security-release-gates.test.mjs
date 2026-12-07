@@ -338,8 +338,10 @@ test("release source gate rejects non-tags, unmerged commits and invalid API res
 });
 
 function assertDockerPolicy(workflow) {
-  assert.ok(workflow.includes("PUBLISH_IMAGE: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/V')) }}"));
-  assert.equal((workflow.match(/if: env.PUBLISH_IMAGE == 'true'/g) ?? []).length, 2);
+  assert.ok(workflow.includes("PUBLISH_IMAGE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/V') }}"));
+  assert.equal((workflow.match(/if: env.PUBLISH_IMAGE == 'true'/g) ?? []).length, 3);
+  assert.match(workflow, /flavor: latest=false/);
+  assert.doesNotMatch(workflow, /value=latest|is_default_branch/);
   assert.equal((workflow.match(/push: true/g) ?? []).length, 1);
   assert.ok(job(workflow, "security").includes("enforce_findings: ${{ github.event_name != 'pull_request' }}"));
   assert.ok(workflow.includes("NPM_AUDIT_MODE: ${{ github.event_name == 'pull_request' && 'advisory' || 'strict' }}"));
@@ -353,7 +355,7 @@ function assertDockerPolicy(workflow) {
   assert.doesNotMatch(publishing, /GATEWAY_AUDIT_MODE=\$|advisory/);
 }
 
-test("Docker main publication remains explicit and never enabled for pull requests", () => {
+test("Docker publishes only versions from tag pushes, never latest from a branch", () => {
   assertDockerPolicy(readWorkflow("docker.yml"));
 });
 
@@ -367,6 +369,8 @@ test("Docker contract rejects missing audits, release bypasses and advisory publ
     workflow.replace(" || needs.security.outputs.release_ready == 'true'", " || true"),
     workflow.replace("enforce_findings: ${{ github.event_name != 'pull_request' }}", "enforce_findings: false"),
     workflow.replace("if: env.PUBLISH_IMAGE == 'true'", "if: always()"),
+    workflow.replace("flavor: latest=false", "flavor: latest=auto"),
+    workflow.replace("type=ref,event=tag", "type=raw,value=latest"),
   ]) assert.throws(() => assertDockerPolicy(changed));
 });
 
