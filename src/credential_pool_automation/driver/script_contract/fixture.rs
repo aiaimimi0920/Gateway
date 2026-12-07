@@ -27,7 +27,7 @@ impl Fixture {
             std::env::temp_dir().join(format!("gateway-automation-script-{}", Uuid::new_v4()));
         fs::create_dir(&directory).expect("create unique automation script fixture directory");
         let (script, source) = if cfg!(windows) && mode == "closed-input" {
-            (format!("{mode}.ps1"), include_str!("closed_input.ps1"))
+            (format!("{mode}.py"), include_str!("closed_input.py"))
         } else {
             (format!("{mode}.mjs"), include_str!("fixture.mjs"))
         };
