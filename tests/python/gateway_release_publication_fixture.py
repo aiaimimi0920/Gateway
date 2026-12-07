@@ -38,6 +38,23 @@ class ReleasePublicationFixture:
             )
 
     @staticmethod
+    def _insert_staging_barrier(script_path: pathlib.Path, marker: str) -> None:
+        # Instrument only a disposable copy of the publisher.
+        source = script_path.read_text(encoding="utf-8")
+        if source.count(marker) != 1:
+            raise AssertionError("publisher staging barrier anchor changed")
+        barrier = "\n".join((
+            marker,
+            "    [IO.File]::WriteAllText($env:GATEWAY_TEST_STAGE_READY, $stagingRoot)",
+            "    $testDeadline = [DateTime]::UtcNow.AddSeconds(60)",
+            "    while (-not (Test-Path -LiteralPath $env:GATEWAY_TEST_STAGE_GATE)) {",
+            "        if ([DateTime]::UtcNow -ge $testDeadline) { throw 'Test staging gate timeout' }",
+            "        Start-Sleep -Milliseconds 10",
+            "    }",
+        ))
+        script_path.write_text(source.replace(marker, barrier), encoding="utf-8")
+
+    @staticmethod
     def _create_docker_fixture(
         fixture_root: pathlib.Path, payload_size: int = 0, staging_barrier: bool = False
     ) -> pathlib.Path:
@@ -55,21 +72,10 @@ class ReleasePublicationFixture:
             tools_dir / "release-publication",
         )
         if staging_barrier:
-            # Instrument only the temporary fixture, never the production publisher.
-            source = script_path.read_text(encoding="utf-8")
-            marker = "    New-Item -ItemType Directory -Path $bundleRoot -Force | Out-Null"
-            if source.count(marker) != 1:
-                raise AssertionError("publisher staging barrier anchor changed")
-            barrier = "\n".join((
-                marker,
-                "    [IO.File]::WriteAllText($env:GATEWAY_TEST_STAGE_READY, $stagingRoot)",
-                "    $testDeadline = [DateTime]::UtcNow.AddSeconds(60)",
-                "    while (-not (Test-Path -LiteralPath $env:GATEWAY_TEST_STAGE_GATE)) {",
-                "        if ([DateTime]::UtcNow -ge $testDeadline) { throw 'Test staging gate timeout' }",
-                "        Start-Sleep -Milliseconds 10",
-                "    }",
-            ))
-            script_path.write_text(source.replace(marker, barrier), encoding="utf-8")
+            ReleasePublicationFixture._insert_staging_barrier(
+                script_path,
+                "    New-Item -ItemType Directory -Path $bundleRoot -Force | Out-Null",
+            )
         files = {
             "README.md": b"# Gateway\n",
             "README.zh-CN.md": b"# Gateway\n",
@@ -192,11 +198,18 @@ class ReleasePublicationFixture:
                 process.communicate(timeout=10)
 
     @staticmethod
-    def _wait_for_path(path: pathlib.Path, timeout: float = 15) -> None:
+    def _wait_for_path(
+        path: pathlib.Path, timeout: float = 15, *, child: subprocess.Popen[str] | None = None
+    ) -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if path.exists():
                 return
+            if child is not None and child.poll() is not None:
+                stdout, stderr = child.communicate(timeout=5)
+                raise AssertionError(
+                    f"child exited {child.returncode} before {path.name}: {stdout}\n{stderr}"
+                )
             time.sleep(0.01)
         raise AssertionError(f"timed out waiting for path: {path}")
 
@@ -339,50 +352,22 @@ class ReleasePublicationFixture:
         )
 
     @classmethod
-    def _start_staging_file_holder(
-        cls,
-        staging_parent: pathlib.Path,
-        staging_pattern: str,
-        ready_path: pathlib.Path,
-        release_path: pathlib.Path,
-    ) -> subprocess.Popen[str]:
-        command = (
-            "$ErrorActionPreference='Stop'; "
-            "$staging=$null; "
-            "while($null -eq $staging){ "
-            "$staging=Get-ChildItem -LiteralPath "
-            f"{cls._ps_quote(staging_parent)} "
-            f"-Directory -Filter {cls._ps_quote(staging_pattern)} "
-            "-ErrorAction SilentlyContinue | Select-Object -First 1; "
-            "if($null -eq $staging){ Start-Sleep -Milliseconds 1 } }; "
-            "$path=Join-Path $staging.FullName 'contract-hold.lock'; "
-            "$stream=[System.IO.File]::Open("
-            "$path,"
-            "[System.IO.FileMode]::Create,"
-            "[System.IO.FileAccess]::ReadWrite,"
-            "[System.IO.FileShare]::None); "
-            "try { "
-            "[System.IO.File]::WriteAllText("
-            f"{cls._ps_quote(ready_path)},$staging.FullName); "
-            f"while(-not (Test-Path -LiteralPath {cls._ps_quote(release_path)}))"
-            "{ Start-Sleep -Milliseconds 10 } "
-            "} finally { $stream.Dispose() }"
+    def _cleanup_barrier_copy(
+        cls, script_path: pathlib.Path, private_root: pathlib.Path | None
+    ) -> pathlib.Path:
+        # Docker already runs from a copied repository tree. Windows needs its
+        # own tools directory so the unmodified lock owner still loads normally.
+        tools = script_path.parent if private_root is None else private_root / "tools"
+        if private_root is not None:
+            tools.mkdir(parents=True)
+            shutil.copytree(script_path.parent / "release-publication", tools / "release-publication")
+        copied = tools / "cleanup-fixture.ps1"
+        shutil.copyfile(script_path, copied)
+        cls._insert_staging_barrier(
+            copied,
+            "    $publishedZipHash = (Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()",
         )
-        return subprocess.Popen(
-            [
-                POWERSHELL,
-                "-NoLogo",
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-Command",
-                command,
-            ],
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
+        return copied
 
     @staticmethod
     def _lock_residue(zip_path: pathlib.Path) -> list[pathlib.Path]:

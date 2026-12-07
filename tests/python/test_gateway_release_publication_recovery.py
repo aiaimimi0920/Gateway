@@ -204,12 +204,8 @@ class GatewayReleasePublicationRecoveryTests(ReleasePublicationFixture, unittest
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = pathlib.Path(temporary_directory)
             cases = [
-                self._windows_case(
-                    root / "windows", "cleanup-windows", payload_size=16 * 1024 * 1024
-                ),
-                self._docker_case(
-                    root / "docker", "cleanup-docker", payload_size=16 * 1024 * 1024
-                ),
+                self._windows_case(root / "windows", "cleanup-windows"),
+                self._docker_case(root / "docker", "cleanup-docker"),
             ]
             for case in cases:
                 with self.subTest(publisher=case["name"]):
@@ -231,41 +227,48 @@ class GatewayReleasePublicationRecoveryTests(ReleasePublicationFixture, unittest
 
                     gate = root / f"{case['name']}.cleanup-gate"
                     publisher_ready = root / f"{case['name']}.cleanup-ready"
+                    stage_ready = root / f"{case['name']}.stage-ready"
+                    stage_gate = root / f"{case['name']}.stage-gate"
                     holder_ready = root / f"{case['name']}.holder-ready"
                     holder_release = root / f"{case['name']}.holder-release"
-                    holder = self._start_staging_file_holder(
-                        staging_parent,
-                        staging_pattern,
-                        holder_ready,
-                        holder_release,
+                    instrumented_script = self._cleanup_barrier_copy(
+                        case["script"], root / "windows" if case["name"] == "windows" else None
                     )
                     publisher = self._start_after_barrier(
-                        case["script"],
+                        instrumented_script,
                         case["args"],
                         gate,
                         publisher_ready,
                         case["cwd"],
-                        case["env"],
+                        dict(
+                            case["env"], GATEWAY_TEST_STAGE_READY=str(stage_ready),
+                            GATEWAY_TEST_STAGE_GATE=str(stage_gate),
+                        ),
                     )
-                    processes = [holder, publisher]
+                    processes = [publisher]
                     try:
-                        self._wait_for_path(publisher_ready)
+                        self._wait_for_path(publisher_ready, child=publisher)
                         gate.write_text("go\n", encoding="ascii")
-                        self._wait_for_path(holder_ready)
-                        staging_root = pathlib.Path(
-                            holder_ready.read_text(encoding="utf-8")
+                        self._wait_for_path(stage_ready, child=publisher)
+                        staging_root = self._wait_for_glob(staging_parent, staging_pattern)
+                        holder = self._start_exclusive_file_holder(
+                            staging_root / "contract-hold.lock", holder_ready, holder_release
                         )
+                        processes.append(holder)
+                        self._wait_for_path(holder_ready, child=holder)
+                        stage_gate.write_text("go\n", encoding="ascii")
                         first_result = self._communicate(publisher, timeout=120)
                         first_zip = zip_path.read_bytes()
                         first_checksum = checksum_path.read_bytes()
                         journal_survived = journal_path.is_file()
                         staging_survived = staging_root.is_dir()
-                    finally:
                         holder_release.write_text("release\n", encoding="ascii")
                         holder_result = self._communicate(holder, timeout=15)
+                    finally:
                         self._terminate(processes)
 
                     self.assertNotEqual(0, first_result[0], msg=repr(first_result))
+                    self.assertIn("contract-hold.lock", first_result[2])
                     self.assertEqual(0, holder_result[0], msg=repr(holder_result))
                     self.assertTrue(journal_survived, msg=repr(first_result))
                     self.assertTrue(staging_survived, msg=repr(first_result))

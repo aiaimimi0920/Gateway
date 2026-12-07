@@ -314,7 +314,7 @@
 | `test_gateway_release_publication_recovery.py:17` `test_dead_owner_lock_recovers_missing_checksum` | 双 publisher 实际 ZIP、配套 journal、死 owner、私有 residue，恢复 exact checksum、保留原 ZIP。和第三批 no-owner 用例共用真实 ZIP 夹具，同时保留两种 owner 条件。未运行。 |
 | 同文件 `:81` `test_mismatched_interrupted_states_fail_closed_without_deleting_artifacts` | 参数化异常恢复状态，保留存在性和原字节不变的关键断言。不能用笼统“返回非零”替代。未运行。 |
 | `:158` `test_completed_interrupted_publication_removes_only_validated_journal` | ZIP+checksum 完整、journal 迟清理；与缺 checksum 恢复不同，保留。未运行。 |
-| `:203` `test_cleanup_failure_keeps_journal_for_same_version_recovery` | Windows 文件共享夹具：清理受阻时最终件完整、journal/staging 留给重试，随后仅清私有状态。保留；平台条件见 `:202`。未运行。 |
+| `:203` `test_cleanup_failure_keeps_journal_for_same_version_recovery` | 已更新：两个临时 publisher 副本在实际清理前握手，先确认持有独占文件句柄，再放行清理；要求报错点名锁文件，最终 ZIP/校验、journal 和 staging 仍完整。放锁后由原脚本恢复并证明最终字节不变。Windows 定向通过。 |
 
 ### Package provenance、layout 和 junction（14）
 
