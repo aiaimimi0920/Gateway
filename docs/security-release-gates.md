@@ -89,6 +89,8 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
   an optional `serde_with` dependency, but the desktop build does not enable
   it. Verify with `cargo tree --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --all-features --target all -i chrono`.
   This informational unmaintained-package advisory has no patched version.
+  The all-feature, all-target graph was rechecked after the desktop lock's
+  Rustls 0.23.48 update in `6f751b3a`; `chrono` still has no active reverse dependency.
   The release review is valid only for the exact advisory revision and reviewed
   Cargo inputs, until 2027-01-05 00:00 UTC. Changed inputs, advisory revisions
   or expired review re-block release. Keep full lockfile coverage; remove the
