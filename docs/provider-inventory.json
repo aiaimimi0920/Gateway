@@ -4736,7 +4736,7 @@
             "protocol::lumalabs",
             "upstream::lumalabs",
             "upstream::media_platform_compile_gate_test",
-            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
             "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
           ],
           "liveSuiteId": "lumalabs_live",
@@ -4791,7 +4791,7 @@
           "protocol::lumalabs",
           "upstream::lumalabs",
           "upstream::media_platform_compile_gate_test",
-          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
           "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
         ],
         "liveSuiteId": "lumalabs_live",
@@ -7481,7 +7481,7 @@
             "protocol::suno",
             "upstream::suno",
             "upstream::media_platform_compile_gate_test",
-            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
             "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
           ],
           "liveSuiteId": "suno_live",
@@ -7536,7 +7536,7 @@
           "protocol::suno",
           "upstream::suno",
           "upstream::media_platform_compile_gate_test",
-          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
           "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
         ],
         "liveSuiteId": "suno_live",
@@ -7939,7 +7939,7 @@
             "protocol::udio",
             "upstream::udio",
             "upstream::media_platform_compile_gate_test",
-            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+            "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
             "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
           ],
           "liveSuiteId": "udio_live",
@@ -7994,7 +7994,7 @@
           "protocol::udio",
           "upstream::udio",
           "upstream::media_platform_compile_gate_test",
-          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_compile_when_feature_enabled",
+          "implementation_lines::tests::compile_checks::media_web_reverse_protocol_profiles_match_their_build_features",
           "provider_credential_folder_sync::tests::catalog_media_search::derive_provider_surface_slug_maps_media_platform_lines"
         ],
         "liveSuiteId": "udio_live",

@@ -36,7 +36,7 @@
 | Vitest 默认项目 | 477 文件通过、1 跳过；3176 项通过、2 跳过。之后修正会话轮换与设置页 HTTP 夹具，两文件 8/8，`tsc --noEmit` 通过。 |
 | Playwright Chromium | Desktop 和 mobile 的 mock 12/12，真实浏览器但 mock API；四个 live 项未绕过祖先 `.env` guard。 |
 | Python | `unittest discover` 442 项：437 通过、5 跳过、0 失败；Release 同入口 `run-python-tests-fast.py --jobs 4` 为 82/82 模块通过。使用锁定的 `jsonschema`；原 Git 失败由同进程环境夹具污染触发，改用模块局部夹具后，28 条定向和随后执行的 `git init` 通过。 |
-| Rust Workspace（`runtime-defaults`，不含 `management-ui`） | 首轮 Nextest 8230 项：8228 通过、2 失败，另有 226 跳过。SenseNova 夹具在绑定回环端口时报 `WSAENOBUFS`（Windows 10055），原二进制单例连续 3 次通过；备份往返同二进制短临时路径通过，97 字符临时路径复现 HTTP 400，已缩短测试自建目录并保留真实 SQLite/WAL 往返。 |
-| Rust 收口定向 | 新构建的备份往返在原 97 字符路径下通过，`gateway-core` 阻断短路和 `gateway-provider-kit` SSE 帧测试也各 1/1。根库重链接遇到本机旧 `.exe` 的 `permission denied`，这次未把未运行的根库新用例计作通过；由 GitHub Release 的默认 feature 回归再验证。 |
+| Rust Workspace（`runtime-defaults`，不含 `management-ui`） | 收口全量 Nextest 8229/8229 通过，另有 226 项跳过。首轮的 SenseNova 回环端口错误 `WSAENOBUFS`（Windows 10055）未在定向重试和全量复跑中出现。备份测试用 97 字符临时根复现 HTTP 400，缩短自建目录后用相同临时根验证通过，保留真实 SQLite/WAL 往返。 |
+| Rust feature-line | 合并三种媒体 profile 的开关用例后，CI 严格过滤器发现旧全名为零命中；同步修改 Suno、Udio、LumaLabs 三份 manifest 及 inventory 镜像，维持每条线独立编译、实际命中才能通过的门禁。 |
 | Luma Redis | 隔离容器，精确 ignored 目标 1/1，容器已停止；没有使用现有服务数据库。Luma PostgreSQL 镜像未具备，不计通过。 |
-| 独立入口 | 图标 3/3，另在无浏览器路径时以精确过滤验证纯 ICO 用例 1/1；Cursor metadata 9/9、Luma Chromium loopback 4/4、packaged-provider Python 夹具 32/32、桌面更新包合成输入 5/5。未运行原生桌面点按或真实服务商请求。 |
+| 独立入口 | Tauri 58 项通过，排除一个依赖桌面前台焦点的用例；6 个独立 Cargo 包的 83 条自有测试均通过。图标 3/3，另在无浏览器路径时精确运行纯 ICO 用例 1/1；Cursor metadata 9/9、Luma Chromium loopback 4/4、packaged-provider Python 夹具 32/32、桌面更新包合成输入 5/5。未运行原生桌面点按或真实服务商请求。 |
