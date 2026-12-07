@@ -2,8 +2,8 @@
   "$schema": "provider-reference-report.schema.json",
   "schemaVersion": "gateway-provider-reference-report/v1",
   "generatedAt": "2026-12-04T06:55:12Z",
-  "sourceRevision": "manifest-source:1e18b6160463f46787b004c396f7e9e6e5582d9cf963b0825a373ff96727d84c",
-  "sourceFingerprint": "1e18b6160463f46787b004c396f7e9e6e5582d9cf963b0825a373ff96727d84c",
+  "sourceRevision": "manifest-source:07e9db9e14442a0e2d3131cc03864cfb2f7b24c100d09bc08d56512c284b85c2",
+  "sourceFingerprint": "07e9db9e14442a0e2d3131cc03864cfb2f7b24c100d09bc08d56512c284b85c2",
   "guidePath": "docs/provider-reference-guide.md",
   "summary": {
     "lineCount": 59,
