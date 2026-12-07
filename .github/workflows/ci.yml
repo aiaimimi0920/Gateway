@@ -412,7 +412,7 @@ jobs:
 
       - name: Preserve Nextest inventory and timings
         if: always() && (steps.rust-slim.conclusion == 'success' || steps.rust-full.conclusion == 'success')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-windows
           path: target/nextest/ci/junit.xml
@@ -611,7 +611,7 @@ jobs:
 
       - name: Preserve Nextest inventory and timings
         if: always() && (steps.rust-slim.conclusion == 'success' || steps.rust-full.conclusion == 'success')
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nextest-linux-jobs-${{ matrix.build_jobs }}
           path: target/nextest/ci/junit.xml
@@ -647,7 +647,7 @@ jobs:
           QUALITY_CHECK: ${{ matrix.check }}
         run: node scripts/development-quality.mjs "$QUALITY_CHECK"
       - name: Upload complete report
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: development-quality-${{ matrix.check }}
           path: artifacts/quality-${{ matrix.check }}/report.json
