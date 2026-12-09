@@ -10,9 +10,7 @@ import time
 import uuid
 
 from scheduler_product import ANSWER
-from server_process import Backend, PG, REDIS, docker, fixture_url, package_identity, require, sql
-
-LINSHI = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
+from server_process import Backend, PG, REDIS, docker, fixture_url, new_evidence_path, package_identity, require, sql
 
 
 def call(product, scope):
@@ -65,8 +63,7 @@ def audit(pg, scope, product):
 
 
 def run(package, evidence, product):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a fresh evidence directory under linshi")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     result = package_identity(package)
     pg = fixture_url(f"{product.env_prefix}_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

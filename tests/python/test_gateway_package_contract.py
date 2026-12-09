@@ -96,16 +96,21 @@ class GatewayPackageContractTests(GatewayPackageFixture):
                 self._source_tree_fingerprint(source_root),
             )
 
-    def test_repository_local_release_root_does_not_change_source_fingerprint(self):
+    def test_default_sibling_release_root_does_not_change_source_fingerprint(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             source_root = pathlib.Path(temporary_directory) / "Gateway-source"
-            release_root = source_root / "release" / "Gateway"
+            release_root = source_root.parent / "Release" / "Gateway"
             source_root.mkdir(parents=True)
             self._write_fixture(source_root)
+            self._write_build_provenance(source_root)
+            scratch = source_root / ".tmp"
+            scratch.mkdir()
+            (scratch / "transient.txt").write_text("not a build input", encoding="utf-8")
 
             result = self._run_packager(
                 source_root,
-                release_root,
+                None,
+                write_provenance=False,
                 allow_custom_release_root=False,
             )
 
@@ -116,6 +121,9 @@ class GatewayPackageContractTests(GatewayPackageFixture):
             )
             destination = release_root / "contract-v1"
             self.assertTrue(destination.is_dir())
+            self.assertFalse((source_root / "release").exists())
+            self.assertFalse((destination / "tools/cursor_sdk_operator").exists())
+            self.assertFalse((destination / "tools/probe-cursor-sdk-account.py").exists())
             manifest = json.loads(
                 (destination / "manifest.json").read_text(encoding="utf-8")
             )
@@ -390,7 +398,7 @@ class GatewayPackageContractTests(GatewayPackageFixture):
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary_root = pathlib.Path(temporary_directory)
             source_root = temporary_root / "Gateway-source"
-            release_root = temporary_root / "release" / "Gateway"
+            release_root = source_root / "release" / "Gateway"
             source_root.mkdir(parents=True)
             self._write_fixture(source_root)
 

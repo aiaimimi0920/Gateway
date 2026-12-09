@@ -33,10 +33,10 @@ BoringSSL 可以完成这些组的协商。服务端选择不支持的算法仍�
 
 ## 本地验证
 
-将构建产物放在批准的临时目录：
+从 Gateway 根目录执行，复用主构建缓存：
 
 ```powershell
-cargo test --locked --manifest-path crates/cpa-tls-profile/Cargo.toml --target-dir C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-cpa-rama-prototype-20261021/target
+cargo test --locked --manifest-path crates/cpa-tls-profile/Cargo.toml
 cargo fmt --manifest-path crates/cpa-tls-profile/Cargo.toml -- --check
 ```
 

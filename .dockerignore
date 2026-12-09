@@ -11,6 +11,7 @@ apps/desktop/.rsbuild/
 *.tsbuildinfo
 
 .runtime/
+.tmp/
 .gateway-state/
 .playwright-cli/
 .superpowers/

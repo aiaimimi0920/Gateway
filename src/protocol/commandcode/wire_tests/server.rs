@@ -90,7 +90,7 @@ pub(super) async fn state_document(
 #[ignore = "Requires explicitly provisioned isolated PostgreSQL and Redis; retains all data"]
 async fn commandcode_server_db_two_states_native_send_audit_and_redis_slot() {
     let root = std::path::PathBuf::from(std::env::var("COMMANDCODE_TEST_EVIDENCE_ROOT").unwrap());
-    assert!(root.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"));
+    crate::test_paths::assert_evidence_root(&root);
     let namespace = format!("commandcode-server-{}", uuid::Uuid::new_v4().simple());
     let root = root.join(&namespace);
     let make_reply = || {

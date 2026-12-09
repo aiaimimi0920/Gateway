@@ -5,11 +5,12 @@ import http from "node:http";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { codingClient } from "./coding_client.mjs";
+import { clientScratch } from "../workspace-scratch.mjs";
 
 const thinking = { type: "reasoning", id: "rs_cursor_fixture", summary: [], status: "completed",
   content: [{ type: "reasoning_text", text: " \r\n公开🤖<&amp;>\t" }] };
 const finalText = "Local shape complete.";
-const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-coding-shape-${randomUUID()}`);
+const workspace = path.join(clientScratch(), `cursor-coding-shape-${randomUUID()}`);
 fs.mkdirSync(workspace, { recursive: true });
 let count = 0;
 const bodies = [];

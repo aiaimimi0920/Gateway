@@ -8,9 +8,8 @@ import threading
 import uuid
 
 from sensenova import CATALOG_MODELS, HOST, Fixture
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require
 
-LINSHI = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
 ROUTE = "console/sensenova-model-catalog"
 POOL = "sensenova-catalog-fixture"
 ACCOUNT = "saved-sensenova-fixture"
@@ -23,8 +22,7 @@ def seed(key):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a fresh evidence directory under linshi")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     result = package_identity(package)
     pg = fixture_url("SENSENOVA_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

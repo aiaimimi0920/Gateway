@@ -9,9 +9,13 @@
 rtk proxy powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/package-gateway-devtest.ps1 -Jobs 6
 ```
 
-默认生成桌面版，输出到仓库统一发布目录 `release/Gateway/gateway-devtest-<时间>`（可通过 `-ReleaseRoot` 显式覆盖）。
-临时打包位于 `C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-devtest-packages`。
+默认生成桌面版，输出到 `../Release/Gateway/gateway-devtest-<时间>`（可通过 `-ReleaseRoot` 显式覆盖）。
+临时打包位于 `.tmp/gateway-devtest-packages/`。两处默认路径都以 Gateway 仓库根为基准，不依赖调用时的工作目录。
+手测包和本地正式包共用发布根，仍由 `VersionId`、manifest 和构建凭据区分；CI 保留显式指定的仓内 `release/Gateway/` 暂存。
 已存在的版本目录会报错，不覆盖、不自动停止运行实例、不携带 `.ng`。
+
+会启动真实编码 CLI 的隔离夹具使用仓外 `../.tmp/Gateway/`，避免继承源码仓的 Git、代理配置或 `.env`。
+需要手工确认的 Cursor 信任工作区应在新目录重新确认；不要复制旧的授权会话或已消费的运行标记。
 
 仅构建或预览执行计划：
 

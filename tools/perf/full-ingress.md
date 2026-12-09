@@ -3,7 +3,7 @@
 在仓库根执行（Python 3.11+，不需第三方包）：
 
 ```powershell
-python tools/perf/full_ingress.py release/Gateway/gateway-devtest-r2-perf-20261203-1236 --candidate target/devtest/gateway.exe --output target/perf-evidence/batch1-ab.json
+python tools/perf/full_ingress.py ../Release/Gateway/gateway-devtest-r2-perf-20261203-1236 --candidate target/devtest/gateway.exe --output target/perf-evidence/batch1-ab.json
 ```
 
 目录输入按 manifest 核对 `gateway.exe` 大小和 SHA-256。显式 EXE 记录实测摘要。仅启动私有临时实例：环回、随机端口、独立数据根、关闭系统代理；不复用已运行服务。每次通过管理接口创建测试钥匙，校验请求数、上游计数、终态审计与余额后退出。`--prepaid` 切换到按次预付。非 2xx、无内容、缺少 SSE `[DONE]`、对账或 drain 失败均中止，不作为慢请求静默剔除。

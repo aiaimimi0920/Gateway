@@ -1,6 +1,7 @@
 param()
 $ErrorActionPreference = 'Stop'
-$root = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-handoff-' + [Guid]::NewGuid().ToString('N'))
+$scratch = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tmp'))
+$root = Join-Path $scratch ('gateway-handoff-' + [Guid]::NewGuid().ToString('N'))
 $encoding = [Text.UTF8Encoding]::new($false)
 $helper = Join-Path $PSScriptRoot '../apps/desktop/src-tauri/src/updates/restart.ps1'
 foreach ($scenario in @('success','start-failure','invalid-receipt')) {

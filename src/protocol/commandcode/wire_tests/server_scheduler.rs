@@ -53,7 +53,7 @@ pub(super) fn run<F: std::future::Future<Output = ()> + 'static>(test: fn() -> F
 
 async fn real_ticks() {
     let root = std::path::PathBuf::from(std::env::var("COMMANDCODE_TEST_EVIDENCE_ROOT").unwrap());
-    assert!(root.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"));
+    crate::test_paths::assert_evidence_root(&root);
     let namespace = format!("commandcode-scheduler-{}", uuid::Uuid::new_v4().simple());
     let root = root.join(&namespace);
     let peer = peer::Peer::raw(

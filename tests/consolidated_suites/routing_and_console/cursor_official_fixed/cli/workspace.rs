@@ -9,8 +9,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const BASE: &str = "C:/Users/Public/nas_home/AI/GameEditor/linshi";
-
 pub(super) fn check_ancestors(work: &Path) -> Result<()> {
     for ancestor in work.ancestors() {
         for name in [
@@ -85,7 +83,7 @@ fn root_from_id(id: &str) -> Result<PathBuf> {
     {
         return Err("expected a 12-digit lowercase hexadecimal trust run ID, not a path");
     }
-    Ok(Path::new(BASE).join(format!("cursor-trust-{id}")))
+    Ok(super::super::client_scratch().join(format!("cursor-trust-{id}")))
 }
 
 pub(super) struct Confirmed(PathBuf);
@@ -184,8 +182,10 @@ fn confirmed_workspace_rejects_unbound_paths_and_permission_drift() {
 
 #[test]
 fn confirmed_workspace_requires_empty_candidate_and_claims_once() {
-    let w =
-        Confirmed(Path::new(BASE).join(format!("cursor-workspace-test-{}", uuid::Uuid::new_v4())));
+    let w = Confirmed(
+        super::super::client_scratch()
+            .join(format!("cursor-workspace-test-{}", uuid::Uuid::new_v4())),
+    );
     fs::create_dir(&w.0).unwrap();
     fs::create_dir(w.work()).unwrap();
     fs::create_dir_all(w.home().join(".cursor")).unwrap();

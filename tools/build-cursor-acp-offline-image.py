@@ -15,7 +15,7 @@ DOCKER = (
     r"C:\Program Files\Docker\Docker\resources\bin\docker.exe",
     "--host", "npipe:////./pipe/dockerDesktopLinuxEngine",
 )
-TEMP_ROOT = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
+TEMP_ROOT = Path(__file__).resolve().parents[1] / ".tmp"
 BASE = "python@sha256:09f7da3bc104798d0afb40bc08d23ab2da20a76130cec1f2ef170848f5d85217"
 BASE_ID = "sha256:72a58063c7563c5c64052da2becebce3f25b60055cb351b668c4e2df9153702c"
 ARCHIVE_HASH = "bfff4bf6f4e9dd30c1d0ef0a70b6077b074015dd2948e4c50685d53afdcfce5a"
@@ -70,6 +70,7 @@ def build(archive: Path) -> str:
     if (base["Id"], base["Os"], base["Architecture"]) != (BASE_ID, "linux", "amd64"):
         raise RuntimeError("Pinned local Linux base image does not match")
     inputs = Path(__file__).with_name("cursor_acp_image")
+    TEMP_ROOT.mkdir(exist_ok=True)
     with archive.open("rb") as source, tempfile.TemporaryFile(dir=TEMP_ROOT) as context:
         if archive.stat().st_size != ARCHIVE_SIZE or hashlib.file_digest(source, "sha256").hexdigest() != ARCHIVE_HASH:
             raise ValueError("Cursor Linux archive length or hash mismatch")

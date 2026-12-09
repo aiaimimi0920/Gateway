@@ -2,7 +2,7 @@
 mod cli;
 mod sdk_metadata;
 
-use super::cursor_local_auto::{isolated_state, listen};
+use super::cursor_local_auto::{client_scratch, isolated_state, listen};
 use axum::{
     body::{to_bytes, Body},
     extract::Request,
@@ -14,7 +14,6 @@ use axum::{
 };
 use serde_json::{json, Value};
 use std::{
-    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -65,8 +64,7 @@ fn cli_failure() -> Response {
 }
 
 async fn exercise(mode: Mode) {
-    let root = Path::new("C:/Users/Public/nas_home/AI/GameEditor/linshi")
-        .join(format!("cursor-fixed-proof-{}", uuid::Uuid::new_v4()));
+    let root = client_scratch().join(format!("cursor-fixed-proof-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let sdk = matches!(mode, Mode::SdkLocalCheck | Mode::SdkMetadata);
     let profile = (!sdk && mode != Mode::OfflineCliFailure).then(|| {
@@ -288,7 +286,7 @@ fn operator_sdk_account_metadata_without_inference() {
 #[tokio::test]
 #[ignore = "pinned real Windows helper; offline, no account or inference"]
 async fn offline_pinned_windows_helper_reports_no_filesystem_isolation() {
-    let root = Path::new("C:/Users/Public/nas_home/AI/GameEditor/linshi").join(format!(
+    let root = client_scratch().join(format!(
         "cursor-fixed-sandbox-check-{}",
         uuid::Uuid::new_v4()
     ));

@@ -40,10 +40,11 @@ async fn app(enabled: bool) -> Arc<AppState> {
 }
 
 async fn app_worker(enabled: bool, runtime: Runtime) -> Arc<AppState> {
-    let root = std::path::Path::new("C:/Users/Public/nas_home/AI/GameEditor/linshi")
-        .join(format!("cursor-remote-http-{}", uuid::Uuid::new_v4()));
+    #[cfg(windows)]
+    let parent = crate::test_paths::repo_scratch();
     #[cfg(not(windows))]
-    let root = std::env::temp_dir().join(root.file_name().unwrap());
+    let parent = std::env::temp_dir();
+    let root = parent.join(format!("cursor-remote-http-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&root).unwrap();
     let mut config = support::test_config();
     config.storage_mode = crate::config::GatewayStorageMode::Local;

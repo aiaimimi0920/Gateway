@@ -8,10 +8,10 @@ import threading
 import time
 import uuid
 
-from run_sensenova_hosted import LINSHI, assert_public, check_audits, check_balance, setup
+from run_sensenova_hosted import assert_public, check_audits, check_balance, setup
 from sensenova import HOST, MODEL, PATH, certificate_files
 from sensenova_media import PRODUCT, MediaPeer, check_first_reply, image_request, invalid_requests, reasoning_request
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require, sql
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require, sql
 
 
 def check_failed_audits(pg, account, credential, key_id, alias):
@@ -42,8 +42,7 @@ def check_failed_audits(pg, account, credential, key_id, alias):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a new linshi directory")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     identity = package_identity(package)
     pg = fixture_url("SENSENOVA_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

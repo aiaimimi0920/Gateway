@@ -1,4 +1,4 @@
-param([string]$ScratchRoot = 'C:/Users/Public/nas_home/AI/GameEditor/linshi')
+param([string]$ScratchRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../.tmp')))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $root = Join-Path $ScratchRoot ('gateway-update-contract-' + [guid]::NewGuid().ToString('N'))

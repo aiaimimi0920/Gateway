@@ -57,7 +57,7 @@ npm run test:effective-lines --prefix scripts
 npm run check:effective-lines --prefix scripts
 ```
 
-测试前将 `TEMP`/`TMP` 指向 `C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-backup-tests`。
+测试前创建仓库下的 `.tmp/gateway-backup-tests`，将 `TEMP`/`TMP` 指向它的绝对路径。
 测试使用合成密码、合成凭据和 loopback 模拟服务，不读取 4200/4400 的账号数据，不上传到真实云存储。
 仅对 Gateway 测试包关闭调试符号以避免 Windows 链接超大 rlib；不改变发布优化或依赖。
 

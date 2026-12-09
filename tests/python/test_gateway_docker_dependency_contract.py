@@ -478,9 +478,9 @@ class GatewayDockerDependencyContractTests(unittest.TestCase):
     def test_readmes_use_serial_rust_tests_and_audit_portable_workers(self):
         for relative_path in ("README.md", "README.zh-CN.md"):
             readme = self._read(relative_path)
-            portable_install = 'npm ci --prefix ".\\release\\Gateway\\$id\\scripts"'
+            portable_install = 'npm ci --prefix "..\\Release\\Gateway\\$id\\scripts"'
             portable_audit = (
-                'npm run audit:prod --prefix ".\\release\\Gateway\\$id\\scripts"'
+                'npm run audit:prod --prefix "..\\Release\\Gateway\\$id\\scripts"'
             )
 
             with self.subTest(readme=relative_path):

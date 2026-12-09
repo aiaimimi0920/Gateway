@@ -6,6 +6,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { codingClient } from "./coding_client.mjs";
+import { clientScratch } from "../workspace-scratch.mjs";
 import { developmentCommands } from "./coding_evidence.mjs";
 import { originalSource, expectedSource, expectedTests, verifyTests } from "./coding_fixture.mjs";
 
@@ -13,7 +14,7 @@ const codex = process.argv[2];
 if (!codex || !path.isAbsolute(codex)) throw new Error("absolute_codex_required");
 const version = spawnSync(codex, ["--version"], { encoding: "utf8", timeout: 5000, windowsHide: true });
 if (version.status !== 0 || version.stdout.trim() !== "codex-cli 0.155.1") throw new Error("wrong_codex_version");
-const dir = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-client-workflow-${randomUUID()}`);
+const dir = path.join(clientScratch(), `cursor-client-workflow-${randomUUID()}`);
 const workspace = path.join(dir, "project");
 fs.mkdirSync(workspace, { recursive: true });
 const source = path.join(workspace, "calc.mjs"), tests = path.join(workspace, "calc.test.mjs");

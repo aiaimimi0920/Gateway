@@ -18,7 +18,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("sandbox", type=Path, help="A disposable linshi folder")
+parser.add_argument("sandbox", type=Path, help="A disposable folder in the sibling .tmp/Gateway directory")
 parser.add_argument("vibe", type=Path, help="Path to the official vibe executable")
 parser.add_argument("--gateway-test", type=Path, help="Gateway lib-test executable")
 parser.add_argument("--codex", type=Path, help="Codex executable for a public /v1/responses probe")
@@ -32,9 +32,9 @@ if args.codex:
         parser.error("--codex requires public paths and --gateway-test")
     args.codex = args.codex.resolve(strict=True)
 root = args.sandbox.resolve(strict=True)
-temporary_root = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi").resolve(strict=True)
+temporary_root = Path(__file__).resolve().parents[2] / ".tmp/Gateway"
 if temporary_root not in root.parents:
-    parser.error("sandbox must be a subdirectory of linshi")
+    parser.error("sandbox must be a subdirectory of the sibling .tmp/Gateway directory")
 home = root / "vibe-home"
 work = root / "empty-project"
 home.mkdir(exist_ok=True)

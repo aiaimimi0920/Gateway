@@ -13,13 +13,12 @@ from urllib.parse import urlencode
 
 from hosted_product import SENSENOVA_HOSTED
 from sensenova import ANSWER, certificate_files
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require, response_error_code, sql
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require, response_error_code, sql
 from systemone_fixture import ANSWERS, USAGE
 
 PROJECT = "platform-default-project"
 TENANT = "platform-default-tenant"
 TERMINAL = {"chat/completions": "data: [DONE]", "messages": "event: message_stop", "responses": "event: response.completed"}
-LINSHI = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
 
 
 def setup(first, alias, fixture_key, secret_values, product):
@@ -139,8 +138,7 @@ def check_balance(pg, key_id, completed):
 
 
 def run(package, evidence, product=SENSENOVA_HOSTED):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a fresh evidence directory under linshi")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     result = package_identity(package)
     pg = fixture_url(f"{product.env}_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

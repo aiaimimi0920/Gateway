@@ -17,7 +17,8 @@ TOOLS = Path(__file__).resolve().parent
 sys.path.insert(0, str(TOOLS))
 from cursor_sdk_public_dist import sdk_modules
 
-TEMP = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
+TEMP = TOOLS.parent / ".tmp"
+SDK_DIST = TOOLS / "cursor_sdk_operator" / "dist"
 NODE = Path("C:/Users/vmjcv/scoop/apps/nodejs22/22.22.2/node.exe")
 NODE_HASH = "ae1a50511be58e987483fdbc12125407443926d2d394669ade2352776e920dd3"
 TERMINALS = {"worker_failed", "isolated_sdk_loaded", "credential_scope_unverified",
@@ -49,8 +50,8 @@ def stage():
     with NODE.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != NODE_HASH:
             raise ValueError("unexpected Node version")
-    modules = sdk_modules(TEMP / "cursor-public-schema-20261125/sdk-1.4.2.tgz",
-                          TEMP / "cursor-sdk-local-contract-525fbc6e4dd14087ae34e18ac0e02d76")
+    modules = sdk_modules(SDK_DIST / "sdk-1.4.2.tgz", SDK_DIST)
+    TEMP.mkdir(exist_ok=True)
     root.mkdir()
     for name in ("runtime", "home", "work"):
         (root / name).mkdir()

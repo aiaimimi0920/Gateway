@@ -151,7 +151,7 @@ public static class GatewaySourceProvenanceHasher {
     }
 
     $excludedDirectoryNames = @(".git", "target", "node_modules", ".runtime", "output")
-    $excludedRootDirectoryNames = @("release")
+    $excludedRootDirectoryNames = @("release", ".tmp")
     $gitRoot = Get-GitRepositoryRoot -Root $Root
     $gitCommand = Get-Command "git" -ErrorAction SilentlyContinue
     $algorithm = "sha256-file-list-v1"

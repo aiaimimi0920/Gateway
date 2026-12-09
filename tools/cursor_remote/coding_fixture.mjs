@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { repoScratch } from "../workspace-scratch.mjs";
 
 export const originalSource = "export function add(a, b) {\n  return a - b;\n}\n";
 export const expectedSource = "export function add(a, b) {\n  return a + b;\n}\n";
@@ -14,7 +15,7 @@ export const expectedTests = 'import test from "node:test";\nimport assert from 
 // Never run the contents of a client-writable path with the operator's privileges.
 export function verifyTests(source) {
   if (source !== originalSource && source !== expectedSource) throw new Error("untrusted_fixture_source");
-  const verification = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-verify-${randomUUID()}`);
+  const verification = path.join(repoScratch(), `cursor-verify-${randomUUID()}`);
   fs.mkdirSync(verification);
   fs.writeFileSync(path.join(verification, "calc.mjs"), source, { encoding: "utf8", flag: "wx" });
   fs.writeFileSync(path.join(verification, "calc.test.mjs"), expectedTests, { encoding: "utf8", flag: "wx" });

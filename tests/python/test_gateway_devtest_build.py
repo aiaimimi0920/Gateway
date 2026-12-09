@@ -12,11 +12,11 @@ from powershell_test_utils import powershell_environment, powershell_executable
 
 
 class GatewayDevtestTests(GatewayPackageFixture):
-    def run_ps(self, *args):
+    def run_ps(self, *args, cwd=REPO_ROOT):
         exe = powershell_executable()
         return subprocess.run(
             [exe, "-NoProfile", "-ExecutionPolicy", "Bypass", *map(str, args)],
-            cwd=REPO_ROOT, env=powershell_environment(exe),
+            cwd=cwd, env=powershell_environment(exe),
             capture_output=True, text=True, check=False,
         )
 
@@ -47,6 +47,14 @@ class GatewayDevtestTests(GatewayPackageFixture):
         self.assertEqual(isolated.returncode, 0, isolated.stdout + isolated.stderr)
         self.assertIn("dataRoot=.ng-devtest-4300", isolated.stdout)
         self.assertIn("managementLoginRequired=false", isolated.stdout)
+
+    def test_default_paths_are_anchored_to_the_checkout_not_the_caller(self):
+        version = "gateway-devtest-path-contract"
+        result = self.run_ps("-File", REPO_ROOT / "tools/package-gateway-devtest.ps1",
+                             "-DryRun", "-VersionId", version, cwd=REPO_ROOT / "tests")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(f"staging={REPO_ROOT / '.tmp/gateway-devtest-packages'}", result.stdout)
+        self.assertIn(f"destination={REPO_ROOT.parent / 'Release/Gateway' / version}", result.stdout)
 
     def write_devtest_receipt(self, source, kind="devtest"):
         relative = "target/devtest-editions/web/gateway.exe"

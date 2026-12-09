@@ -61,6 +61,9 @@
 /.playwright-cli/
 /.playwright-mcp/
 /.superpowers/
+/.memsearch/.index-state.json
+/.memsearch/.watch.pid
+/tools/cursor_sdk_operator/dist/
 
 # Python validation cache
 __pycache__/

@@ -12,6 +12,8 @@ import time
 
 from ingress_http import HOST, MODEL, connection, ephemeral, request
 
+SCRATCH_ROOT = Path(__file__).resolve().parents[2] / ".tmp"
+
 
 def binary(path):
     p = Path(path).resolve(strict=True)
@@ -83,8 +85,9 @@ class Instance:
 
 @contextlib.contextmanager
 def instance(exe, up_port, timing, temp_parent, fault_port=None):
-    allowed=Path("C:/Users/Public/nas_home/AI/GameEditor/linshi").resolve(strict=True)
-    if not Path(temp_parent).resolve(strict=True).is_relative_to(allowed):
+    SCRATCH_ROOT.mkdir(exist_ok=True)
+    temp_parent = Path(temp_parent).resolve(strict=True)
+    if not temp_parent.is_relative_to(SCRATCH_ROOT):
         raise ValueError("temporary runtime must be under the local scratch directory")
     connection(up_port).close()
     if fault_port is not None:

@@ -10,11 +10,11 @@ import uuid
 from hosted_product import ENDPOINTS, SENSENOVA_HOSTED
 import sap_native as native
 import sap_tools
-from run_sensenova_hosted import LINSHI, assert_public, check_audits, check_balance, setup
+from run_sensenova_hosted import assert_public, check_audits, check_balance, setup
 from sap_hosted_audit import check_oauth_rejection, health
 from sap_peer import AUTH, AWS, AZURE, CERT_AUTH, DEPLOY, GROUP, MODEL, SAP, VERSION
 from sensenova import ANSWER, certificate_files
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require
 
 
 @dataclass(frozen=True)
@@ -136,8 +136,7 @@ def check_reasoning(text, stream):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a new linshi subdirectory")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     identity = package_identity(package)
     pg = fixture_url("SAP_AICORE_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

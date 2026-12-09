@@ -132,7 +132,7 @@ Pop-Location
 
 ## Windows 可移植发布包
 
-默认输出目录是当前独立仓内的 `release/Gateway/<versionId>`。Gateway 现在发布
+默认输出到从 Gateway 仓库根目录解析的 `../Release/Gateway/<versionId>`。Gateway 现在发布
 三种版本形态，能力矩阵和配置开关见
 [`docs/release-editions.md`](docs/release-editions.md)。每个版本目录不可覆盖。
 
@@ -168,21 +168,20 @@ Web 和 Desktop 版还会安装、审计桌面依赖，执行 typecheck 和
 源码树完全一致。省略 `-SkipBuild` 可以让打包器自行执行构建。正式包会排除
 测试目录和生成的测试产物，但不会删除仓库中的测试源码。
 
-当前 Neuro 大工程要求本对话的正式产物写到固定目录，可以显式传入该路径：
+CI 显式使用仓内暂存目录。本地若要复用这个隔离布局，也可以显式传入路径：
 
 ```powershell
-$neuroReleaseRoot = "C:\Users\Public\nas_home\AI\GameEditor\Neuro\release\Gateway"
 .\tools\package-gateway-release.ps1 `
   -VersionId $id -SkipBuild `
-  -ReleaseRoot $neuroReleaseRoot -AllowCustomReleaseRoot
+  -ReleaseRoot ".\release\Gateway" -AllowCustomReleaseRoot
 ```
 
 生成确定性 ZIP 与 SHA-256 文件：
 
 ```powershell
 .\tools\compress-gateway-release.ps1 `
-  -ReleaseDir ".\release\Gateway\$id" `
-  -OutputDir ".\release\Gateway\packages" `
+  -ReleaseDir "..\Release\Gateway\$id" `
+  -OutputDir "..\Release\Gateway\packages" `
   -VersionId $id
 ```
 
@@ -193,17 +192,16 @@ $neuroReleaseRoot = "C:\Users\Public\nas_home\AI\GameEditor\Neuro\release\Gatewa
 
 ```powershell
 .\tools\smoke-gateway-packaged-runtime.ps1 `
-  -ReleaseDir ".\release\Gateway\$id" -IntegrityOnly
+  -ReleaseDir "..\Release\Gateway\$id" -IntegrityOnly
 .\tools\smoke-gateway-ui-release.ps1 `
-  -ReleaseDir ".\release\Gateway\$id"
+  -ReleaseDir "..\Release\Gateway\$id"
 ```
 
 发布包不会携带 `scripts/node_modules`，解压后按需安装：
 
 ```powershell
-npm ci --prefix ".\release\Gateway\$id\scripts"
-npm run audit:prod --prefix ".\release\Gateway\$id\scripts"
-node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
+npm ci --prefix "..\Release\Gateway\$id\scripts"
+npm run audit:prod --prefix "..\Release\Gateway\$id\scripts"
 ```
 
 完整提供方证据矩阵仅适用于源码仓库，因为它依赖 Cargo 源码与仓库验证工具。

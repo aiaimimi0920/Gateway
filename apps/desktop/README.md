@@ -117,14 +117,8 @@ python tools/verify-gateway-windows-icons.py --release-dir <release-directory> -
 - `gateway.exe`
 - `gateway-ui.exe`
 
-目标发布目录：
+从 Gateway 仓库根目录计算的默认发布目录：
 
 ```text
-<Gateway-repository>\release\Gateway\<versionId>
-```
-
-在 Neuro monorepo 中，也可以按工作区发布规范显式传入：
-
-```text
-C:\Users\Public\nas_home\AI\GameEditor\Neuro\release\Gateway\<versionId>
+../Release/Gateway/<versionId>
 ```

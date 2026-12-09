@@ -7,14 +7,14 @@ import secrets
 import uuid
 
 from run_sap_hosted import Product
-from run_sensenova_hosted import LINSHI, setup
+from run_sensenova_hosted import setup
 from sap_peer import AZURE, SAP
 from sap_stored import DEPLOY, Stored
 from sap_stored_cases import aggregate, exercise
 from sap_stored_recovery_cases import exercise as recover
 from sap_stored_stream import StoredStream
 from sap_stored_stream_cases import exercise as stream
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require, sha256, sql
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require, sha256, sql
 
 
 class StoredProduct(Product):
@@ -25,9 +25,7 @@ class StoredProduct(Product):
 
 
 def run(package, evidence, *, stream_only=False):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(),
-            "Use a fresh evidence directory under linshi")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     identity = package_identity(package)
     pg = fixture_url("SAP_AICORE_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

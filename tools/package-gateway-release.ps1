@@ -89,7 +89,7 @@ function Assert-CanonicalReleaseRoot {
         [switch]$AllowCustom
     )
 
-    $canonical = Resolve-FullPath -Path (Join-Path $GatewayRoot "release\Gateway")
+    $canonical = Resolve-FullPath -Path (Join-Path $GatewayRoot "..\Release\Gateway")
     $requested = Resolve-FullPath -Path $ReleaseRoot
     if (-not [string]::Equals($requested, $canonical, [System.StringComparison]::OrdinalIgnoreCase) -and
         -not $AllowCustom) {
@@ -182,7 +182,7 @@ Assert-VersionId -Value $VersionId
 $gatewayRoot = Resolve-GatewayRoot -Path $SourceRoot
 $layout = Get-GatewayEditionLayout -Root $gatewayRoot -Edition $Edition -BuildKind $BuildKind
 if ([string]::IsNullOrWhiteSpace($ReleaseRoot)) {
-    $ReleaseRoot = Join-Path $gatewayRoot "release\Gateway"
+    $ReleaseRoot = Join-Path $gatewayRoot "..\Release\Gateway"
 }
 $releaseRootFull = Assert-CanonicalReleaseRoot `
     -GatewayRoot $gatewayRoot `
@@ -190,6 +190,7 @@ $releaseRootFull = Assert-CanonicalReleaseRoot `
     -AllowCustom:$AllowCustomReleaseRoot
 $destination = Resolve-FullPath -Path (Join-Path $releaseRootFull $VersionId)
 Assert-PathUnderRoot -Root $releaseRootFull -Path $destination
+Assert-UnlinkedPackagePath $destination
 $evidenceVersionRoot = Resolve-FullPath -Path (Join-Path $gatewayRoot "target\release-evidence\$VersionId")
 $evidenceProvenancePath = Resolve-FullPath -Path (Join-Path $evidenceVersionRoot "gateway-build-provenance.json")
 Assert-ArtifactPathWithoutLinks -Root $gatewayRoot -Path $evidenceProvenancePath
@@ -316,6 +317,7 @@ if (Test-Path -LiteralPath $destination) {
 if (Test-Path -LiteralPath $evidenceProvenancePath) {
     throw "Evidence build provenance already exists and is immutable: $evidenceProvenancePath. Choose a new VersionId."
 }
+Assert-UnlinkedPackagePath $destination
 New-Item -ItemType Directory -Path $releaseRootFull -Force | Out-Null
 Assert-PathUnderRoot -Root $releaseRootFull -Path $destination
 $staging = Join-Path $releaseRootFull (".{0}.staging-{1}" -f $VersionId, [guid]::NewGuid().ToString("N"))
@@ -412,8 +414,8 @@ try {
     Copy-FilteredTree `
         -Source $toolsSource `
         -Destination (Join-Path $staging "tools") `
-        -ExcludedRootDirectories @("line-evidence") `
-        -ExcludedFileNames @("run-gateway-line-evidence.ps1", "run-python-tests-fast.py")
+        -ExcludedRootDirectories @("line-evidence", "cursor_sdk_operator") `
+        -ExcludedFileNames @("run-gateway-line-evidence.ps1", "run-python-tests-fast.py", "probe-cursor-sdk-account.py")
     $toolFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "tools") -Recurse -File | Sort-Object FullName)
     foreach ($toolFile in $toolFiles) {
         $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $toolFile.FullName -Kind "tool"))

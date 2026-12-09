@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { repoScratch } from "../workspace-scratch.mjs";
 
 export const matrixCases = ["output-edges", "six-rounds", "multi-file", "fresh-text"];
 const sumOriginal = "export function sum(values) {\n  return values.reduce((total, value) => total - value, 0);\n}\n";
@@ -82,7 +83,7 @@ export function makeScenario(name) {
 }
 
 // Only these module-owned constants run outside Codex's OS sandbox.
-export function verifyMultiFileFixture(fixed, scratch = "C:/Users/Public/nas_home/AI/GameEditor/linshi") {
+export function verifyMultiFileFixture(fixed, scratch = repoScratch()) {
   const workspace = path.join(scratch, `cursor-matrix-trusted-${randomUUID()}`);
   fs.mkdirSync(workspace);
   for (const [file, text] of Object.entries({

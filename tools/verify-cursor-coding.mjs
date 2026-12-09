@@ -10,6 +10,7 @@ import { originalSource, expectedSource, expectedTests, verifyTests } from "./cu
 import { auditReceipt, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
 import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
 import { readFixtureBytes } from "./cursor_remote/scenario_evidence.mjs";
+import { clientScratch } from "./workspace-scratch.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (key) => process.argv[process.argv.indexOf(key) + 1];
@@ -28,7 +29,7 @@ if (!path.isAbsolute(arg("--codex"))) throw new Error("absolute_codex_required")
 const version = spawnSync(arg("--codex"), ["--version"], { encoding: "utf8", timeout: 5000, windowsHide: true });
 if (version.status !== 0 || version.stdout.trim() !== "codex-cli 0.155.1") throw new Error("wrong_codex_version");
 const id = randomUUID(), model = "cursor-personal";
-const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-development-${id}`);
+const workspace = path.join(clientScratch(), `cursor-development-${id}`);
 const evidence = path.join(root, "target/provider-evidence", `cursor-coding-${id}.json`);
 const result = { id, observedAt: new Date().toISOString(), base, workspace, model, provider, credential,
   mode: "real-codex-workspace-write", codexVersion: version.stdout.trim(), routeChanged: false, cursorCredentialRead: false,

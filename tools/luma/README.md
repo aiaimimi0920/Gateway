@@ -41,7 +41,7 @@ powershell.exe -NoProfile -File tools/luma/check-web-session-redis.ps1 -Output '
 ## Server MCP 持久任务验证
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('luma-mcp-server-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('luma-mcp-server-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 powershell.exe -NoProfile -File tools/luma/check-postgres.ps1 -McpCreation -Output "$scratch/postgres"
 ```
 
@@ -77,7 +77,7 @@ node tools/luma/mcp-creation-preview-check.mjs --origin http://127.0.0.1:4451 --
 配置变更恢复使用同一创作 Rust 过滤器；只修改恢复逻辑时，前端运行 Recovery／Panel／Reuse 三个相关文件即可，不重复模型与浏览器全套。恢复用例中的 OAuth 刷新只连接测试新建的 loopback peer，不读取或刷新真实账号：
 
 ```powershell
-$scratch = 'C:/Users/Public/nas_home/AI/GameEditor/linshi/luma-mcp-recovery-新批次'
+$scratch = '.tmp/luma-mcp-recovery-新批次'
 python tools/luma/run-check.py --output "$scratch/rust" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 luma_mcp::creation -- --test-threads=1
 python tools/luma/run-check.py --output "$scratch/ui" -- npm.cmd --prefix apps/desktop run test -- run src/features/console/LumaMcpCreationRecovery.test.tsx src/features/console/LumaMcpCreationPanel.test.tsx src/features/console/LumaMcpCreationReuse.test.tsx --maxWorkers=1
 ```
@@ -87,7 +87,7 @@ python tools/luma/run-check.py --output "$scratch/ui" -- npm.cmd --prefix apps/d
 读取合同需要运行中的本机 Gateway、已保存 MCP 账号和管理凭据。通过进程环境安全提供 `GATEWAY_LUMA_MANAGEMENT_TOKEN`，不要将其写入源码、命令参数或日志；脚本取得普通 secret grant 后只调用目录读取接口。材料过期时返回固定错误标识；请使用账号面板的显式刷新，脚本不会替用户刷新。
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-models-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-models-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 python tools/luma/capture-mcp-models.py --origin http://127.0.0.1:4200 --provider lumalabs-mcp-oauth --output "$scratch/contracts"
 # 同一个 provider 有多个 MCP 账号时，另传 --credential <已保存账号ID>。
 python tools/luma/run-check.py --output "$scratch/rust" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 luma_mcp::creation -- --test-threads=1
@@ -103,7 +103,7 @@ node tools/luma/mcp-creation-preview-check.mjs --origin http://127.0.0.1:4451 --
 素材复用批次使用更窄的过滤器，覆盖协议、管理路由、SQLite 重启和相邻创作合同；不重跑只读目录、其他渠道或正式发布全套：
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-mcp-workspace-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-mcp-workspace-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 python tools/luma/run-check.py --output "$scratch/rust" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 luma_mcp::creation -- --test-threads=1
 python tools/luma/run-check.py --output "$scratch/ui" -- npm.cmd --prefix apps/desktop run test -- run src/features/console/LumaMcpCreationReuse.test.tsx src/features/console/LumaMcpCreationOptions.test.tsx src/features/console/LumaMcpCreationPanel.test.tsx --maxWorkers=1
 # 启动下方预览服务后，仅运行素材复用流程；没有真实上游调用。
@@ -113,7 +113,7 @@ node tools/luma/mcp-creation-preview-check.mjs --origin http://127.0.0.1:4451 --
 Local 模式的 UNI-1／GPT Image 2／Ray 3.2 创作从正常账号面板进入，支持任务准备、逐次费用确认、原任务查询和取消／结束。图片参数与编辑、视频重绘／扩画和关键帧边界见[参数子批](../../docs/progress/2026-11-20-luma-mcp-options.md)；基础任务机制见[开发回执](../../docs/progress/2026-11-20-luma-mcp-creation.md)。运维详情可复制 MCP 任务 ID。以下全部使用合成上游，不消费真实 credits；已有 `mcp-browser-check.mjs` 仍只验只读目录，不冒充创作浏览器验收。
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-mcp-creation-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-mcp-creation-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 python tools/luma/run-check.py --output "$scratch/rust" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 protocol::luma_mcp -- --test-threads=1
 python tools/luma/run-check.py --output "$scratch/ui" -- npm.cmd --prefix apps/desktop run test -- run src/features/console/LumaMcpCreationOptions.test.tsx src/features/console/LumaMcpCreationPanel.test.tsx src/features/console/LumaMcpToolsPanel.test.tsx src/features/console/LumaOAuthPanel.test.tsx src/features/console/OperationsLumaTask.test.tsx src/features/console/lumaMcp.test.ts --maxWorkers=1
 ```
@@ -123,7 +123,7 @@ python tools/luma/run-check.py --output "$scratch/ui" -- npm.cmd --prefix apps/d
 需要仓库已安装的 Playwright、Edge 和正常 main 构建。以下在仓库根的同一个终端执行；不使用个人浏览器 profile，也不需要另开服务：
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-mcp-creation-ui-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-mcp-creation-ui-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
 $env:GATEWAY_LUMA_MCP_CREATION_UI_BUILD = "$scratch/main-web"
 $env:GATEWAY_LUMA_MCP_CREATION_UI_ROOT = "$scratch/host"
@@ -136,10 +136,10 @@ python tools/luma/run-check.py --output "$scratch/rust-host" -- cargo test --loc
 
 ## 隔离构建和预览
 
-从 Gateway 根目录执行。此工作站的一次性产物使用约定的 `linshi`；其他工作站可更换 `$scratch`，不必建立同样的机器目录结构。
+从 Gateway 根目录执行。一次性产物默认写入仓库的 `.tmp/`，可按需更换 `$scratch`。
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
 # 正常 main 入口；移除发布插件、关闭清理，不修改现有 dist 或运行实例。
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
@@ -165,7 +165,7 @@ node tools/luma/mcp-creation-preview-check.mjs --origin http://127.0.0.1:4451 --
 ## Server 进程强杀与追账（L4／L6）
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('luma-server-restart-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('luma-server-restart-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 powershell.exe -NoProfile -File tools/luma/check-postgres.ps1 -ServerRestart -Output "$scratch/server"
 ```
 
@@ -180,7 +180,7 @@ powershell.exe -NoProfile -File tools/luma/check-postgres.ps1 -ServerRestart -Ou
 使用已安装的 Playwright Core 和本机 Edge／Chromium，显式运行下列命令。生产 CLI 会启动自己的临时浏览器和 context；不使用个人 profile、保存的账号或已登录页面。可用 `LUMALABS_BROWSER_EXECUTABLE_PATH` 显式指定本机浏览器。
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('luma-web-worker-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$scratch = Join-Path '.tmp' ('luma-web-worker-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 python tools/luma/run-check.py --output "$scratch/edge" -- node --test tools/luma/web-worker-check.mjs
 ```
 
@@ -213,7 +213,7 @@ Files 管理测试复用进程内两个账号操作槽，以上 Agents／Files �
 两个终端使用同一个新的 `$scratch`。先在终端 A 构建正常网页并启动 Rust 宿主；编译结束后生成 `$scratch/host/ready.json`，宿主继续等待浏览器。必须保留完整测试名，不能对短名称加 `--exact` 后把零测试退出当成功。
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-files-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-files-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
 $env:GATEWAY_LUMA_FILES_UI_ROOT = "$scratch/host"
 python tools/luma/run-check.py --output "$scratch/rust-host" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 upstream::luma_agents::files_browser_host::luma_agents_files_normal_main_browser_host -- --ignored --exact --nocapture
@@ -234,7 +234,7 @@ python tools/luma/run-check.py --output "$scratch/browser-run" -- node tools/lum
 环境、独立浏览器和双终端方式同上。终端 A 构建正常网页并启动显式测试宿主：
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-inference-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-inference-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
 $env:GATEWAY_LUMA_INFERENCE_UI_ROOT = "$scratch/host"
 python tools/luma/run-check.py --output "$scratch/rust-host" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 protocol::luma_inference::wire_tests::browser_host::luma_inference_normal_main_browser_host -- --ignored --exact --nocapture
@@ -255,7 +255,7 @@ python tools/luma/run-check.py --output "$scratch/browser-run" -- node tools/lum
 使用相同的隔离环境与双终端方式。终端 A 构建正常网页并启动显式测试宿主：
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-mcp-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-mcp-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
 $env:GATEWAY_LUMA_MCP_UI_ROOT = "$scratch/host"
 python tools/luma/run-check.py --output "$scratch/rust-host" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 protocol::luma_mcp::browser_host::luma_mcp_normal_main_browser_host -- --ignored --exact --nocapture
@@ -276,7 +276,7 @@ python tools/luma/run-check.py --output "$scratch/browser-run" -- node tools/lum
 需要已有项目依赖及 Edge；使用独立浏览器，不使用真实账号。终端 A 构建正常 main 并启动显式宿主：
 
 ```powershell
-$scratch = Join-Path 'C:/Users/Public/nas_home/AI/GameEditor/linshi' ('gateway-luma-task-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$scratch = Join-Path '.tmp' ('gateway-luma-task-browser-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 node tools/luma/build-ui.mjs --output "$scratch/main-web"
 $env:GATEWAY_LUMA_TASK_UI_ROOT = "$scratch/host"
 python tools/luma/run-check.py --output "$scratch/rust-host" -- cargo test --locked --offline --lib --no-default-features --features runtime-defaults -j 4 upstream::luma_agents::task_browser_host::luma_agents_task_normal_main_browser_host -- --ignored --exact --nocapture

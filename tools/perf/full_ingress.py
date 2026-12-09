@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from ingress_http import load, upstream
-from ingress_instance import binary, instance
+from ingress_instance import SCRATCH_ROOT, binary, instance
 
 
 def run(exe, args, accounting=False):
@@ -75,7 +75,7 @@ def main():
     p.add_argument("baseline",type=Path)
     p.add_argument("--candidate",type=Path)
     p.add_argument("--output",type=Path,required=True)
-    p.add_argument("--temp-parent",type=Path,default=Path("C:/Users/Public/nas_home/AI/GameEditor/linshi"))
+    p.add_argument("--temp-parent",type=Path,default=SCRATCH_ROOT)
     p.add_argument("--samples",type=int,default=32)
     p.add_argument("--concurrency",type=int,nargs="+",default=[1,4,8,16])
     p.add_argument("--pairs",type=int,default=5)

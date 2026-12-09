@@ -16,7 +16,7 @@ from pathlib import Path
 BASE = "https://maas-api.unisound.com/v1"
 MODEL = "u2-flash"
 PROVIDER = "unisound-free-probe"
-TEMP_ROOT = Path("C:/Users/Public/nas_home/AI/GameEditor/linshi")
+TEMP_ROOT = Path(__file__).resolve().parents[3] / ".tmp/Gateway"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -133,6 +133,7 @@ if __name__ == "__main__":
     parser.add_argument("--codex", type=Path, required=True)
     parser.add_argument("--allow-remote", action="store_true", required=True)
     args = parser.parse_args()
+    TEMP_ROOT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="unisound-e2e-", dir=TEMP_ROOT) as tmp:
         sys.exit(0 if run(args.gateway.resolve(strict=True), args.codex.resolve(strict=True),
                           os.environ["U_PLAN_PROBE_KEY"], Path(tmp)) else 1)

@@ -6,10 +6,9 @@ from pathlib import Path
 import secrets
 import uuid
 
-from run_sensenova_hosted import LINSHI
 from sap_catalog import PATH, PROTOCOLS
 from sap_peer import AUTH, AWS, AZURE, CERT_AUTH, GROUP, SAP
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require
 
 ROUTE = "console/sap-aicore-deployments"
 
@@ -40,8 +39,7 @@ def verify_catalog(backend, peer, hidden, grant):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a new linshi subdirectory")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     result = package_identity(package)
     pg = fixture_url("SAP_AICORE_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

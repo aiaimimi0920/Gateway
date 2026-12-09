@@ -4,10 +4,11 @@ import path from "node:path";
 import http from "node:http";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { clientScratch } from "../workspace-scratch.mjs";
 
 const codex = process.argv[2];
 if (!codex || !path.isAbsolute(codex)) throw new Error("absolute_codex_required");
-const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-shape-${randomUUID()}`);
+const workspace = path.join(clientScratch(), `cursor-shape-${randomUUID()}`);
 fs.mkdirSync(path.join(workspace, "home"), { recursive: true });
 let captured = false;
 const server = http.createServer((req, res) => {

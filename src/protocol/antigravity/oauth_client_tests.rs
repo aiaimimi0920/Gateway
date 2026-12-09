@@ -80,7 +80,7 @@ async fn explicit_file_is_absolute_and_no_override_needs_no_private_file() {
 
 fn scratch() -> PathBuf {
     let root = if cfg!(windows) {
-        PathBuf::from("C:/Users/Public/nas_home/AI/GameEditor/linshi")
+        crate::test_paths::repo_scratch()
     } else {
         std::env::temp_dir()
     };

@@ -7,10 +7,9 @@ import secrets
 import uuid
 
 from run_sap_hosted import Product
-from run_sensenova_hosted import LINSHI
 from sap_hosted_audit import safe_ids
 from sap_peer import AZURE, DEPLOY, GROUP, PROMPT, SAP, VERSION
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require, sha256, sql
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require, sha256, sql
 
 PRIVATE = "sap-probe-fixture-private-error"
 
@@ -29,8 +28,7 @@ def rejection(status):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), "Use a new linshi directory")
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     identity = package_identity(package)
     pg = fixture_url("SAP_AICORE_TEST_DATABASE_URL", PG, 5432, "postgresql", "/gateway_fixture")

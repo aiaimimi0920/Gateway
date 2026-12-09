@@ -65,7 +65,7 @@ pub(super) async fn assert_no_public_audits(state: &AppState, model: &str) {
 async fn fixture(peer: &peer::Peer) -> (String, Arc<AppState>) {
     let namespace = format!("commandcode-probe-{}", uuid::Uuid::new_v4().simple());
     let root = std::path::PathBuf::from(std::env::var("COMMANDCODE_TEST_EVIDENCE_ROOT").unwrap());
-    assert!(root.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"));
+    crate::test_paths::assert_evidence_root(&root);
     let state = server::state_document(&root.join(&namespace), &namespace, peer, json!({
         "providers":[{"id":namespace,"preset":super::super::PRESET,"base_url":super::super::BASE,
             "explicit_credentials_only":true,"credentials":[

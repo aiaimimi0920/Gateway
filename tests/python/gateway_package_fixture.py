@@ -61,6 +61,8 @@ class GatewayPackageFixture(unittest.TestCase):
             "deploy/docker-dev-entrypoint.sh": b"#!/usr/bin/env bash\n",
             "tools/run-gateway-line-evidence.ps1": b"param()\n",
             "tools/line-evidence/process.ps1": b"function Get-PrivateEvidenceProcess {}\n",
+            "tools/cursor_sdk_operator/dist/sdk-1.4.2.tgz": b"local-operator-fixture",
+            "tools/probe-cursor-sdk-account.py": b"# local operator only\n",
             "tools/smoke-gateway-packaged-runtime.ps1": b"param()\n",
         }
         # Packaging must carry the same initialization schema as a source deployment.
@@ -76,7 +78,7 @@ class GatewayPackageFixture(unittest.TestCase):
     def _run_packager(
         self,
         source_root: pathlib.Path,
-        release_root: pathlib.Path,
+        release_root: pathlib.Path | None,
         *,
         write_provenance: bool = True,
         allow_custom_release_root: bool = True,
@@ -96,12 +98,12 @@ class GatewayPackageFixture(unittest.TestCase):
             str(source_root),
             "-VersionId",
             "contract-v1",
-            "-ReleaseRoot",
-            str(release_root),
             "-StageOnly",
             "-SkipBuild",
             "-Clean",
         ]
+        if release_root is not None:
+            command.extend(("-ReleaseRoot", str(release_root)))
         if allow_custom_release_root:
             command.append("-AllowCustomReleaseRoot")
         if use_example_routes:
@@ -150,7 +152,7 @@ class GatewayPackageFixture(unittest.TestCase):
             if any(
                 part in excluded
                 or part.startswith("tmp-")
-                or (index == 0 and part == "release")
+                or (index == 0 and part in {"release", ".tmp"})
                 for index, part in enumerate(parts)
             ):
                 continue

@@ -12,9 +12,9 @@ import uuid
 
 from hosted_product import SENSENOVA_HOSTED
 from run_sap_hosted import Product
-from run_sensenova_hosted import LINSHI, assert_public, setup
+from run_sensenova_hosted import assert_public, setup
 from sap_peer import AUTH, AZURE, DEPLOY, MODEL, SAP
-from server_process import Backend, PG, REDIS, fixture_url, package_identity, require, sql
+from server_process import Backend, PG, REDIS, fixture_url, new_evidence_path, package_identity, require, sql
 
 
 class ControlledOAuth(SAP):
@@ -111,8 +111,7 @@ def check_settlement(pg, account, credential, key_id, alias):
 
 
 def run(package, evidence):
-    evidence = evidence.resolve()
-    require(evidence.is_relative_to(LINSHI.resolve()) and evidence != LINSHI.resolve(), 'Use a new linshi subdirectory')
+    evidence = new_evidence_path(evidence)
     package = package.resolve(strict=True)
     identity = package_identity(package)
     pg = fixture_url('SAP_AICORE_TEST_DATABASE_URL', PG, 5432, 'postgresql', '/gateway_fixture')

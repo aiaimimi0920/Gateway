@@ -10,7 +10,7 @@ pub(super) async fn build(
     document: Value,
 ) -> Arc<AppState> {
     let root = std::path::PathBuf::from(std::env::var("SENSENOVA_TEST_EVIDENCE_ROOT").unwrap());
-    assert!(root.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"));
+    crate::test_paths::assert_evidence_root(&root);
     let root = root.join(scope).join(instance);
     std::fs::create_dir_all(&root).unwrap();
     let mut config = support::test_config();

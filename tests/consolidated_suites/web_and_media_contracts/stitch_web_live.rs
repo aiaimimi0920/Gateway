@@ -147,12 +147,12 @@ async fn run_once() {
     );
     let root =
         PathBuf::from(std::env::var("STITCH_LIVE_ROOT").expect("owned temporary root required"));
-    let owned =
-        Path::new("C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-stitch-web-20261101");
-    std::fs::create_dir_all(&root).unwrap();
-    assert!(std::fs::canonicalize(&root)
-        .unwrap()
-        .starts_with(std::fs::canonicalize(owned).unwrap()));
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .canonicalize()
+        .unwrap();
+    let owned = repo.join(".tmp/gateway-stitch-web");
+    assert_eq!(owned.canonicalize().unwrap(), owned);
+    assert!(root.canonicalize().unwrap().starts_with(&owned));
     std::env::set_var("AI_GATEWAY_OBJECT_STORAGE_DRIVER", "local");
     std::env::set_var(
         "AI_GATEWAY_OBJECT_STORAGE_LOCAL_DIR",

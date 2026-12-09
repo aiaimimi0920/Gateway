@@ -63,13 +63,12 @@ class GatewayStandaloneRepositoryContractTests(GatewayRepositoryTextFixture, uni
 
 
 
-    def test_packager_defaults_to_repository_local_release_root(self):
+    def test_packager_defaults_to_sibling_release_root(self):
         script = (GATEWAY_ROOT / "tools/package-gateway-release.ps1").read_text(
             encoding="utf-8"
         )
 
-        self.assertIn('Join-Path $gatewayRoot "release\\Gateway"', script)
-        self.assertNotIn('Join-Path $PSScriptRoot "..\\..\\release\\Gateway"', script)
+        self.assertIn('Join-Path $gatewayRoot "..\\Release\\Gateway"', script)
 
     def test_evidence_runner_owns_its_line_verifier(self):
         script = (GATEWAY_ROOT / "tools/run-gateway-line-evidence.ps1").read_text(

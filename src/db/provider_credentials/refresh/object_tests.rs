@@ -12,7 +12,7 @@ async fn accio_db_refresh_object_publication_rollback_preserves_old_pointer_byte
     );
     let root =
         std::path::PathBuf::from(std::env::var("AI_GATEWAY_OBJECT_STORAGE_LOCAL_DIR").unwrap());
-    assert!(root.starts_with("C:/Users/Public/nas_home/AI/GameEditor/linshi"));
+    crate::test_paths::assert_evidence_root(&root);
     let storage = gateway_object_storage().unwrap();
     let original = f.snapshot().await.payload;
     let old_key = format!(

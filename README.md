@@ -152,8 +152,8 @@ Pop-Location
 
 ## Portable Windows Release
 
-Each version directory is immutable and is written to the repository-local
-`release/Gateway/<versionId>` directory by default. Gateway publishes three
+Each version directory is immutable and is written to
+`../Release/Gateway/<versionId>` relative to the Gateway checkout by default. Gateway publishes three
 edition shapes; see [`docs/release-editions.md`](docs/release-editions.md) for
 the capability matrix and configuration switch.
 
@@ -197,22 +197,21 @@ package; an existing directory is never overwritten. Release copying excludes
 test directories and generated test artifacts; source tests remain available in
 the repository.
 
-The Neuro workspace policy may keep release artifacts outside this checkout.
-Pass an explicit release root when that is required:
+Managed CI uses a checkout-local staging directory. To use the same layout
+for an isolated local run, pass an explicit release root:
 
 ```powershell
-$neuroReleaseRoot = "C:\Users\Public\nas_home\AI\GameEditor\Neuro\release\Gateway"
 .\tools\package-gateway-release.ps1 `
   -VersionId $id -SkipBuild `
-  -ReleaseRoot $neuroReleaseRoot -AllowCustomReleaseRoot
+  -ReleaseRoot ".\release\Gateway" -AllowCustomReleaseRoot
 ```
 
 Create a deterministic archive and checksum for distribution:
 
 ```powershell
 .\tools\compress-gateway-release.ps1 `
-  -ReleaseDir ".\release\Gateway\$id" `
-  -OutputDir ".\release\Gateway\packages" `
+  -ReleaseDir "..\Release\Gateway\$id" `
+  -OutputDir "..\Release\Gateway\packages" `
   -VersionId $id
 ```
 
@@ -223,20 +222,19 @@ Verify the packaged artifacts without modifying the package directory:
 
 ```powershell
 .\tools\smoke-gateway-packaged-runtime.ps1 `
-  -ReleaseDir ".\release\Gateway\$id" -IntegrityOnly
+  -ReleaseDir "..\Release\Gateway\$id" -IntegrityOnly
 .\tools\smoke-gateway-ui-release.ps1 `
-  -ReleaseDir ".\release\Gateway\$id"
+  -ReleaseDir "..\Release\Gateway\$id"
 .\tools\smoke-gateway-local-storage.ps1 `
-  -ReleaseDir ".\release\Gateway\$id"
+  -ReleaseDir "..\Release\Gateway\$id"
 ```
 
 Browser workers are deliberately shipped without `node_modules`. Install them
 after extracting a package:
 
 ```powershell
-npm ci --prefix ".\release\Gateway\$id\scripts"
-npm run audit:prod --prefix ".\release\Gateway\$id\scripts"
-node --test ".\release\Gateway\$id\scripts\tests\*.test.mjs"
+npm ci --prefix "..\Release\Gateway\$id\scripts"
+npm run audit:prod --prefix "..\Release\Gateway\$id\scripts"
 ```
 
 The full evidence matrix is a **source repository only** tool because it needs

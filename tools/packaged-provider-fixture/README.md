@@ -24,12 +24,12 @@ PostgreSQL 专用 `gateway_fixture` 库需已按仓库流程应用至 `007`。�
 设为 `redis://127.0.0.1:<port>/`。Runner 会验证容器标签与发布端口，不启动或停止容器。
 
 ```powershell
-$root = 'C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-packaged-provider-fixture'
+$root = Join-Path (Get-Location).Path '.tmp/gateway-packaged-provider-fixture'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 $env:GATEWAY_FIXTURE_EVIDENCE_ROOT = $root
 python -B tools/packaged-provider-fixture/test_sensenova.py -v
 
-$package = 'C:/Users/Public/nas_home/AI/GameEditor/Neuro/release/Gateway/gateway-devtest-<本次构建>'
+$package = '../Release/Gateway/gateway-devtest-<本次构建>'
 python -B tools/packaged-provider-fixture/run_sensenova_hosted.py --package $package --evidence (Join-Path $root ([guid]::NewGuid().ToString('N')))
 ```
 

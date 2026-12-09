@@ -45,7 +45,7 @@ token 数不是整次请求计费证据。它尚未接到公共推理，详见
 
 ```powershell
 $env:CARGO_BUILD_JOBS = '2'
-$env:GATEWAY_PROBE_ROOT = 'C:/Users/Public/nas_home/AI/GameEditor/linshi/copilot-owner-test-<unique>'
+$env:GATEWAY_PROBE_ROOT = Join-Path (Get-Location).Path ('.tmp/copilot-owner-test-' + [guid]::NewGuid().ToString('N'))
 cargo test --locked --offline --manifest-path crates/gateway-copilot-runtime/Cargo.toml --features test-fixture
 ```
 

@@ -7,8 +7,8 @@ description: Productize the Neuro Gateway across portable delivery, provider evi
 
 ## Required Boundaries
 
-- Work only under `C:\Users\Public\nas_home\AI\GameEditor\Neuro\Gateway`.
-- Write releases only under `C:\Users\Public\nas_home\AI\GameEditor\Neuro\release\Gateway`.
+- Work in the current standalone Gateway checkout (resolve its root with `git rev-parse --show-toplevel`).
+- Resolve local package output as `../Release/Gateway` from that root; use `.tmp/` for repository-owned scratch. CI can still supply an explicit staging root.
 - Never alter the existing uncommitted media route edits or unrelated subprojects.
 - Do not remove, rotate, redact, variableize, or migrate development secrets requested by the owner.
 

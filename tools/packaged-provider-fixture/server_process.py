@@ -4,6 +4,7 @@ import hashlib
 import http.client
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import subprocess
@@ -13,6 +14,15 @@ import urllib.parse
 PG = "gateway-first-three-pg-20261114"
 REDIS = "gateway-first-three-redis-20261114"
 LABEL = "gateway.acceptance"
+SCRATCH_ROOT = Path(__file__).resolve().parents[2] / ".tmp"
+
+
+def new_evidence_path(path):
+    evidence = path.resolve()
+    require(evidence != SCRATCH_ROOT and evidence.is_relative_to(SCRATCH_ROOT),
+            "Use a fresh evidence directory under the repository .tmp directory")
+    SCRATCH_ROOT.mkdir(exist_ok=True)
+    return evidence
 
 
 def require(condition, message):

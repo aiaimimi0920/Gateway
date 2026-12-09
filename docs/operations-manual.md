@@ -21,7 +21,7 @@ The portable Windows release has three separate prerequisite groups:
 provenance, and the Gateway-owned canary under `scripts/`. It excludes
 `scripts/node_modules` and all build output. A package is published through a
 same-volume atomic rename into
-`release/Gateway/<versionId>`; an existing version is immutable. The package
+`../Release/Gateway/<versionId>` relative to the checkout; an existing version is immutable. The package
 manifest records the source tree SHA-256 fingerprint and dirty state, and the
 build provenance binds that fingerprint to both executable hashes. Never use
 `-SkipBuild` merely because an old executable happens to exist.

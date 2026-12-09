@@ -176,7 +176,7 @@ async fn exercise(real_client: bool) {
     });
     let (base, upstream_task) = listen(upstream).await;
     #[cfg(windows)]
-    let tmp = std::path::PathBuf::from("C:/Users/Public/nas_home/AI/GameEditor/linshi");
+    let tmp = client_scratch();
     #[cfg(not(windows))]
     let tmp = std::env::temp_dir();
     let root = tmp.join(format!("cursor-local-auto-{}", uuid::Uuid::new_v4()));
@@ -406,6 +406,24 @@ async fn exercise(real_client: bool) {
     gateway_task.abort();
     upstream_task.abort();
     let _ = tokio::join!(gateway_task, upstream_task);
+}
+
+#[cfg(windows)]
+pub(super) fn client_scratch() -> std::path::PathBuf {
+    // Keep child CLI workspaces outside the checkout's project configuration and .env.
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = checkout.parent().unwrap().join(".tmp/Gateway");
+    std::fs::create_dir_all(&root).unwrap();
+    assert_eq!(
+        root.canonicalize().unwrap(),
+        checkout
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap()
+            .join(".tmp/Gateway")
+    );
+    root
 }
 
 #[test]

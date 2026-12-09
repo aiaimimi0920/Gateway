@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import { auditReceipt, cursorErrorCodes, exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
 import { acceptanceErrorLabel, localAccessKeyId, recoverAcceptanceKey } from "./cursor_remote/acceptance_management.mjs";
 import { httpOnce } from "./cursor_remote/gateway_http_acceptance.mjs";
+import { clientScratch } from "./workspace-scratch.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (key) => process.argv[process.argv.indexOf(key) + 1];
@@ -24,7 +25,7 @@ const managementToken = process.env.CURSOR_ACCEPTANCE_MANAGEMENT_TOKEN;
 delete process.env.CURSOR_ACCEPTANCE_MANAGEMENT_TOKEN;
 if (!managementToken) throw new Error("management_token_required");
 const id = randomUUID(), model = "cursor-personal", expected = "CURSOR GATEWAY OK - 2 + 3 = 5";
-const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-codex-${id}`);
+const workspace = path.join(clientScratch(), `cursor-codex-${id}`);
 const evidence = path.join(root, "target/provider-evidence", `cursor-gateway-${httpMode ? "http" : "codex"}-${id}.json`);
 const result = { id, observedAt: new Date().toISOString(), gateway: base, model,
   mode: httpMode ? "http-one-shot" : "codex-cli",

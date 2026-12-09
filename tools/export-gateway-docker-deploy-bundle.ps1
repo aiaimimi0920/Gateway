@@ -211,7 +211,7 @@ $deployPayloadRelativePaths = @(
     "docker-entrypoint.sh"
 )
 if ([string]::IsNullOrWhiteSpace($OutputDir)) {
-    $OutputDir = Join-Path $gatewayRoot "release\Gateway\packages"
+    $OutputDir = Join-Path $gatewayRoot "..\Release\Gateway\packages"
 }
 $outputDirFull = Resolve-FullPath -Path $OutputDir
 New-Item -ItemType Directory -Path $outputDirFull -Force | Out-Null

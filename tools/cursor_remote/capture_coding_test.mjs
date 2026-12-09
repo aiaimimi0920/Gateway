@@ -4,8 +4,9 @@ import path from "node:path";
 import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { codingClient } from "./coding_client.mjs";
+import { clientScratch } from "../workspace-scratch.mjs";
 
-const workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi", `cursor-test-sandbox-${randomUUID()}`);
+const workspace = path.join(clientScratch(), `cursor-test-sandbox-${randomUUID()}`);
 fs.mkdirSync(workspace);
 fs.writeFileSync(path.join(workspace, "calc.mjs"), "export function add(a, b) { return a + b; }\n");
 fs.writeFileSync(path.join(workspace, "calc.test.mjs"),

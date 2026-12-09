@@ -8,6 +8,7 @@ import { codingClient } from "./cursor_remote/coding_client.mjs";
 import { exactCompletedResponse, exactRoute } from "./cursor_remote/gateway_acceptance.mjs";
 import { makeScenario, matrixCases, verifyMultiFileFixture } from "./cursor_remote/scenario_cases.mjs";
 import { fixtureEvidence, scenarioEvidence, sha256 } from "./cursor_remote/scenario_evidence.mjs";
+import { clientScratch } from "./workspace-scratch.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const arg = (key) => process.argv[process.argv.indexOf(key) + 1];
@@ -70,7 +71,7 @@ function safeAudit(a) {
       .filter((k) => a.routeTrace?.[k] !== undefined).map((k) => [k, a.routeTrace[k]])) };
 }
 async function runCase(name) {
-  const scenario = makeScenario(name), workspace = path.join("C:/Users/Public/nas_home/AI/GameEditor/linshi",
+  const scenario = makeScenario(name), workspace = path.join(clientScratch(),
     `cursor-scenario-${id}-${name}`);
   const item = { name, workspace, startedAt: new Date().toISOString(), expectedTools: scenario.steps.length,
     localKeyRevoked: false, passed: false };

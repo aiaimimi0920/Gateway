@@ -1,3 +1,18 @@
+function Assert-UnlinkedPackagePath([string]$Path) {
+    # A lexical volume or containment check cannot see ancestor junctions.
+    while ($Path) {
+        try {
+            if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) {
+                throw "Package path contains a reparse point: $Path"
+            }
+        } catch [IO.FileNotFoundException] {
+        } catch [IO.DirectoryNotFoundException] {
+        }
+        $parent = [IO.Directory]::GetParent($Path)
+        $Path = if ($null -ne $parent) { $parent.FullName }
+    }
+}
+
 function Assert-ArtifactPathWithoutLinks {
     param(
         [Parameter(Mandatory = $true)][string]$Root,

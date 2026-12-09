@@ -6,9 +6,7 @@ use serde_json::json;
 
 fn directory() -> PathBuf {
     #[cfg(windows)]
-    let root = PathBuf::from(
-        "C:/Users/Public/nas_home/AI/GameEditor/linshi/gateway-gemini-dual-mode-20261030-r1/r17",
-    );
+    let root = crate::test_paths::repo_scratch().join("gateway-gemini-http-checkpoint-tests");
     #[cfg(not(windows))]
     let root = std::env::temp_dir().join("gateway-gemini-http-checkpoint-tests");
     root.join(format!("unit-{}", uuid::Uuid::new_v4()))

@@ -7,6 +7,8 @@ extern crate self as neuro_gateway;
 #[cfg(test)]
 #[path = "../tests/gemini_canvas_host_ingress_contract/http_contract.rs"]
 mod canvas_http_ingress_contract;
+#[cfg(test)]
+mod test_paths;
 
 pub mod access_balance;
 mod account_concurrency;
