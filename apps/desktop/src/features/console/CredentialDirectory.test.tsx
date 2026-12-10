@@ -59,7 +59,7 @@ it("preserves provider actions, status filters, and locked dispatch", async () =
   expect(within(statusGroup).getByRole("button", { name: /^停用/ })).toBeVisible();
 
   expect(screen.getByRole("button", { name: /添加账号 · Managed OpenAI/ })).toBeDisabled();
-  expect(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: /Managed OpenAI 服务商调度/ })).toBeDisabled();
   await user.click(screen.getByRole("button", { name: /服务商设置 · Managed OpenAI/ }));
   expect(screen.getByRole("dialog", { name: "服务商设置" })).toBeVisible();
 });

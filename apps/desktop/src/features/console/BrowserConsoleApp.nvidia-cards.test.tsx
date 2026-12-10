@@ -54,7 +54,7 @@ describe("NVIDIA card dispatch and models", () => {
 
   it("persists stopping and resuming every credential in one pool click", async () => {
     const { api, user } = await setup();
-    const toggle = () => screen.getByRole("switch", { name: /NVIDIA 服务商调度/ });
+    const toggle = () => screen.getByRole("checkbox", { name: /NVIDIA 服务商调度/ });
     expect(toggle()).toBeChecked();
     await user.click(toggle());
     const stopped = await waitForCommittedRouteDraft(api);
@@ -76,6 +76,37 @@ describe("NVIDIA card dispatch and models", () => {
       ],
     });
     await waitFor(() => expect(toggle()).toBeChecked());
+    expect(vi.mocked(api.commitRouteConfig).mock.calls).toHaveLength(2);
+  }, 10000);
+
+  it("shows a mixed pool after disabling just one credential and still enables all in one click", async () => {
+    const { api, user } = await setup();
+    const poolDispatch = () => screen.getByLabelText("NVIDIA 服务商调度");
+    const first = () => screen.getByRole("switch", { name: "调度 NVIDIA A" });
+    const second = () => screen.getByRole("switch", { name: "调度 NVIDIA B" });
+    await user.click(screen.getByRole("button", { name: /^NVIDIA/ }));
+    await user.click(first());
+    const partial = await waitForCommittedRouteDraft(api);
+    expect(partial.providers[0]).toMatchObject({
+      credentials: [
+        { id: "nv-a", enabled: false },
+        { id: "nv-b", enabled: true },
+      ],
+    });
+    await waitFor(() => expect(poolDispatch()).toBePartiallyChecked());
+    expect(first()).not.toBeChecked();
+    expect(second()).toBeChecked();
+    await waitFor(() => expect(poolDispatch()).toBeEnabled());
+
+    await user.click(poolDispatch());
+    const resumed = await waitForCommittedRouteDraft(api, 1);
+    expect(resumed.providers[0]).toMatchObject({
+      credentials: [
+        { id: "nv-a", enabled: true },
+        { id: "nv-b", enabled: true },
+      ],
+    });
+    await waitFor(() => expect(poolDispatch()).toBeChecked());
     expect(vi.mocked(api.commitRouteConfig).mock.calls).toHaveLength(2);
   }, 10000);
 

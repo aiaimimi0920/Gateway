@@ -205,7 +205,7 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     const onRemoveProvider = vi.fn();
     const onRemove = vi.fn();
     renderWorkspace(workspaceProps({ onToggleDispatch, onRemoveProvider, onRemove }));
-    await user.click(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Managed OpenAI 服务商调度/ }));
     expect(onToggleDispatch).toHaveBeenCalledWith("managed-provider", "acct-1", false);
     expect(screen.queryByRole("button", { name: /^编辑$/ })).not.toBeInTheDocument();
     const remove = screen.getByRole("button", { name: "删除服务商 Managed OpenAI" });
@@ -229,7 +229,7 @@ describe("AccountsLedgerWorkspace provider cards", () => {
     const onOpenProviderSchedule = vi.fn();
     const onOpenModelMapping = vi.fn();
     renderWorkspace(workspaceProps({ pilotSections: [section], onOpenProviderSchedule, onOpenModelMapping }));
-    expect(screen.getByRole("switch", { name: /Managed OpenAI 服务商调度/ })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: /Managed OpenAI 服务商调度/ })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: /测试 · Managed OpenAI/ }));
     expect(onOpenProviderSchedule).toHaveBeenCalledWith(section);
     await user.click(screen.getByRole("button", { name: /模型映射 · Managed OpenAI/ }));

@@ -1,4 +1,4 @@
-import { Switch } from "@neuro/ui";
+import { Checkbox } from "@neuro/ui";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatQuotaReset } from "./accountCardQuota";
@@ -144,9 +144,8 @@ export function CredentialPoolParentRow(props: CredentialPoolParentRowProps) {
       <span>{label}</span>
     </button>
   );
-  const allActionableEnabled =
-    snapshot.actionableAccounts.length > 0 &&
-    snapshot.actionableAccounts.every((account) => account.enabled);
+  const actionableCount = snapshot.actionableAccounts.length;
+  const enabledActionableCount = snapshot.actionableAccounts.filter((account) => account.enabled).length;
 
   const slotCount = 8;
   const recentProviderCells = buildProviderAvailabilityCells(
@@ -347,13 +346,14 @@ export function CredentialPoolParentRow(props: CredentialPoolParentRowProps) {
             className="nt-cp-parent-actions"
             style={{ gridTemplateColumns: "32px 44px 52px 52px 44px 44px" }}
           >
-            <Switch
+            <Checkbox
               aria-label={t(
                 `${section.providerLabel} 服务商调度`,
                 `${section.providerLabel} provider dispatch`,
               )}
-              checked={allActionableEnabled}
-              disabled={editorLocked || snapshot.actionableAccounts.length === 0}
+              checked={actionableCount > 0 && enabledActionableCount === actionableCount}
+              indeterminate={enabledActionableCount > 0 && enabledActionableCount < actionableCount}
+              disabled={editorLocked || actionableCount === 0}
               onChange={(event) => onToggleProviderDispatch(event.target.checked)}
             />
             <button
