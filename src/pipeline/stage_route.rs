@@ -24,6 +24,7 @@ use super::{CredentialSource, PipelineContext};
 
 mod account_group;
 mod candidate_policy;
+mod dots;
 mod model_fallback;
 mod redis_candidates;
 pub(super) mod rejections;
@@ -70,6 +71,12 @@ async fn run_inner(
     ctx.explicit_fallback_provider_ids.clear();
     ctx.model_fallback_provider_ids.clear();
     ctx.local_key_fallback_provider_ids.clear();
+    // Reject unknown IDs before route-stage lookups/reservation. Auth may already
+    // have read mapping metadata; model/policy checks still follow normal mapping.
+    let dots_pin = state
+        .upstream_client
+        .dots
+        .continuation_pin(&ctx.canonical_req, &super::cpa_scope::caller_scope(ctx))?;
     super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
@@ -79,6 +86,9 @@ async fn run_inner(
     let route_snapshot = state.route_config.snapshot();
     ctx.cash_route_snapshot = Some(route_snapshot.clone());
     if crate::routing::config::cursor::private_request(model) {
+        if dots_pin.is_some() {
+            return Err(dots::unavailable());
+        }
         // A socket continuation can never become a new ACP Run on config drift,
         // even when its predecessor is stale or the remote owner is unavailable.
         let remote_continuation = ctx.cursor_remote_connection.is_some()
@@ -218,7 +228,7 @@ async fn run_inner(
             return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
                 .with_code("access_candidates_exhausted"));
         }
-        if reserve_auto_route {
+        if reserve_auto_route && dots_pin.is_none() {
             reservation::reserve(ctx, state, projected_candidates.first()).await?;
         }
         let finalized = finalize_candidate_pairs_for_request(
@@ -229,6 +239,13 @@ async fn run_inner(
         );
         ctx.projected_access_candidates = finalized.1.unwrap_or_default();
         ctx.candidates = finalized.0;
+        if let Some(pin) = &dots_pin {
+            dots::retain_projected(ctx, pin)?;
+            if reserve_auto_route {
+                let first = ctx.projected_access_candidates.first().cloned();
+                reservation::reserve(ctx, state, first.as_ref()).await?;
+            }
+        }
         if ctx.candidates.is_empty() {
             if ctx.forced_upstream_protocol.is_some() {
                 return Err(GatewayError::bad_request(
@@ -317,7 +334,14 @@ async fn run_inner(
         // no candidate of its own.
         if !database_resolved_candidates {
             // Use the same snapshot and intersected membership before credential round-robin.
-            let preferred = smart::preferred_account(ctx, state);
+            let preferred = dots_pin
+                .as_ref()
+                .and_then(|pin| {
+                    pin.credential_id
+                        .as_ref()
+                        .map(|id| (pin.provider_account_id.clone(), id.clone()))
+                })
+                .or_else(|| smart::preferred_account(ctx, state));
             let resolution = route_snapshot.resolve_candidates_admitted_with_preferred(
                 model,
                 &base_account_group_constraint,
@@ -436,6 +460,9 @@ async fn run_inner(
     }
 
     rejections::record_removed(ctx, &all_candidates, health_candidates);
+    if let Some(pin) = &dots_pin {
+        dots::retain(ctx, &mut all_candidates, pin)?;
+    }
     if all_candidates.is_empty() {
         if let Some(error) =
             account_group_candidates_unavailable_error(&account_group_constraint, model)

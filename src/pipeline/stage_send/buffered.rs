@@ -162,6 +162,7 @@ pub(super) async fn send(
             || sap_responses
             || sap_orchestration
             || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
+            || payload.adapter == crate::protocol::dots::ADAPTER
             || (crate::protocol::minimax::owns_payload(&payload)
                 && canonical_req.endpoint_kind == EndpointKind::Messages)
             // Preserve Agnes response status/details without entering Codex transport.
@@ -227,8 +228,15 @@ pub(super) async fn send(
                     ctx.started_at,
                 );
                 crate::pipeline::perf::record(crate::pipeline::perf::Stage::Eof, ctx.started_at);
-                let declaration =
-                    crate::protocol::model_declaration::ModelDeclaration::from_body(&json_resp);
+                // Dots JSON is a public projection, not evidence of an ASB declaration.
+                let declaration = if payload.adapter == crate::protocol::dots::ADAPTER {
+                    json_resp
+                        .as_object_mut()
+                        .and_then(|o| o.remove("__gateway_dots_model_declaration"))
+                        .and_then(|value| serde_json::from_value(value).ok())
+                } else {
+                    crate::protocol::model_declaration::ModelDeclaration::from_body(&json_resp)
+                };
                 model_observation::buffered(ctx, candidate, &model, declaration.as_ref());
                 native_json_observation::observe(
                     ctx,
@@ -267,6 +275,7 @@ pub(super) async fn send(
                     || sap_responses
                     || sap_orchestration
                     || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
+                    || payload.adapter == crate::protocol::dots::ADAPTER
                 {
                     // Observe the real model first; only the public projection uses the caller alias.
                     json_resp["model"] =

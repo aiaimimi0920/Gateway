@@ -20,6 +20,7 @@ use crate::routing::candidate::{ProviderAccountPayload, ProviderExecutionMode};
 
 mod antigravity;
 mod dim_oauth;
+mod dots;
 mod flow;
 mod google;
 mod grok_oauth;
@@ -40,6 +41,7 @@ mod vertex_express_tests;
 
 pub use antigravity::antigravity_oauth_preset;
 pub use dim_oauth::dim_oauth_preset;
+pub use dots::dots_preset;
 pub use flow::flow_web_preset;
 pub use google::{
     aistudio_official_api_preset, aistudio_web_reverse_preset, gemini_api_modular_preset,

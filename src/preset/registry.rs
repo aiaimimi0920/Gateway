@@ -32,6 +32,8 @@ pub fn builtin_presets() -> HashMap<String, ProviderPreset> {
     }
     #[cfg(feature = "line-perplexity-web-reverse-api")]
     presets.push(perplexity_web_preset());
+    #[cfg(feature = "line-dots-cloud-session-api")]
+    presets.push(dots_preset());
     #[cfg(feature = "line-lumalabs-agents-official-api")]
     presets.push(lumalabs_agents_api_preset());
     #[cfg(feature = "line-perplexity-search-official-vendor-api")]

@@ -36,6 +36,7 @@ import { SEARCH_CATALOG_TEMPLATES } from "./providerSearchCatalog";
 import { CURSOR_TEMPLATE, cursorProvider } from "./cursorCatalog";
 import { UNISOUND_TEMPLATE } from "./unisoundCatalog";
 import { CLINE_TEMPLATE, writeClineWire } from "./clineCatalog";
+import { DOTS_TEMPLATE, writeDotsProvider } from "./dotsCatalog";
 
 export type ProviderCatalogCategory =
   | "mainstream"
@@ -376,6 +377,7 @@ const STANDARD_CATALOG_TEMPLATES = [
   CURSOR_TEMPLATE,
   UNISOUND_TEMPLATE,
   CLINE_TEMPLATE,
+  DOTS_TEMPLATE,
   CUSTOM_API_TEMPLATE,
 ] as const satisfies readonly ProviderCatalogTemplate[];
 
@@ -477,5 +479,6 @@ export function providerDefinitionFromCatalogDraft(
   writeLobsterAiProvider(provider, template);
   writeQuickProvider(provider, template);
   writeSapProvider(provider, draft);
+  writeDotsProvider(provider, template);
   return provider;
 }

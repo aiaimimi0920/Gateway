@@ -35,6 +35,9 @@ pub(crate) mod cursor_auth;
 pub(crate) mod cursor_remote;
 pub mod dashscope;
 pub mod dim_oauth;
+pub mod dots;
+#[cfg(all(test, feature = "line-dots-cloud-session-api"))]
+mod dots_integration_tests;
 pub mod freebuff;
 pub mod freebuff_login;
 pub mod gemini;
@@ -50,6 +53,7 @@ pub mod grok;
 pub mod grok;
 pub mod grok_oauth;
 pub mod hooks;
+pub(crate) mod images_ingress;
 pub mod kilo_free;
 #[cfg(feature = "line-kiro-official-vendor-api")]
 pub mod kiro;

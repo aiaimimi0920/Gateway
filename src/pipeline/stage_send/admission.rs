@@ -114,12 +114,7 @@ pub(super) async fn prepare(
     request: &crate::protocol::canonical::CanonicalRelayRequest,
 ) -> Result<(String, stage_rate_limit::eligibility::EligibilityCheck), GatewayError> {
     crate::routing::call_flow::validate_prepared_candidate(candidate)?;
-    let model = candidate
-        .upstream_model
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| upstream_model_helpers::resolve_model(&candidate.payload, request))
-        .to_string();
+    let model = upstream_model_helpers::candidate_model(candidate, request).to_string();
     let eligibility =
         stage_rate_limit::eligibility::EligibilityCheck::new(state, candidate, &model);
     eligibility.check().await?;

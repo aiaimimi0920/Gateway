@@ -1,5 +1,6 @@
 //! Bounded, operator-owned PKCE sessions with ephemeral token material and explicit import.
 mod callback;
+mod dots_persistence;
 mod material;
 mod persistence;
 pub use callback::parse_callback;
@@ -28,6 +29,7 @@ pub struct Session {
     id: String,
     owner: String,
     provider: String,
+    preset: &'static str,
     group: String,
     created: Instant,
     nonce: String,
@@ -105,7 +107,7 @@ pub async fn create(
             "Unknown ChatGPT subscription group",
         ));
     }
-    persistence::validate_provider(state, &provider)?;
+    let preset = persistence::validate_provider(state, &provider)?;
     let listener = if local {
         Some(
             tokio::net::TcpListener::bind("127.0.0.1:1455")
@@ -125,6 +127,7 @@ pub async fn create(
         id: uuid::Uuid::new_v4().to_string(),
         owner,
         provider,
+        preset,
         group,
         created: Instant::now(),
         auth_url: authorization_url(&nonce, &verifier),
@@ -278,6 +281,7 @@ impl Session {
         let result = persistence::save(
             state,
             &self.provider,
+            self.preset,
             &self.group,
             &material,
             self.created + TTL,

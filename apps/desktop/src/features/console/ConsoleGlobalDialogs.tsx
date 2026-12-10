@@ -329,6 +329,8 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
           reauthenticationOnly={oauth.reauthenticationOnly}
           manualAuthentication={(id) => credentialProvider(id)?.preset === "sap-aicore-chat" ? {
             oauthLabel: "", manualLabel: "", secretLabel: "Service Key JSON", note: "",
+          } : credentialProvider(id)?.preset === "dots" ? {
+            oauthLabel: t("用 ChatGPT 登录", "Sign in with ChatGPT"), manualLabel: t("备用：导入凭据", "Fallback: import credentials"), secretLabel: "Access Token", note: "",
           } : credentialProvider(id)?.preset === "freebuff" ? {
             oauthLabel: t("浏览器批准登录", "Browser approval"), manualLabel: t("现有会话材料", "Existing session material"), secretLabel: "authToken", note: "",
           } : credentialProvider(id)?.preset === "accio" ? {

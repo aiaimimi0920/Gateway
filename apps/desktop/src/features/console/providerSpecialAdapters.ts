@@ -3,6 +3,7 @@
 export const SPECIAL_ADAPTERS = {
   none: ["无（标准 API）", "None (standard API)", ""],
   basispoints: ["Basispoints", "Basispoints", "chatgpt-codex-oauth-official-api"],
+  dots: ["Dots ASB", "Dots ASB", "dots"],
   gemini_web: ["Gemini Web", "Gemini Web", "gemini-web-chat"],
   gemini_canvas: ["Gemini Canvas", "Gemini Canvas", "gemini-canvas-browser-relay"],
   chatgpt_web: ["ChatGPT Web", "ChatGPT Web", "chatgpt-web-reverse"],

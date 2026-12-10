@@ -121,7 +121,7 @@ export function CredentialDialog(props: CredentialDialogProps) {
         <div
           className="nt-credential-scroll nt-credential-editor"
           ref={(node) => {
-            // OAuth is supplied by the application; keep its first available action as the initial target.
+            // Focus the first available action in the provider's authentication panel.
             initialFocus.current =
               node?.querySelector<HTMLElement>(
                 '[data-auth-slot] button:not(:disabled):not([tabindex="-1"]),[data-auth-slot] input:not(:disabled):not([tabindex="-1"]),[data-auth-slot] a[href]',
@@ -136,7 +136,7 @@ export function CredentialDialog(props: CredentialDialogProps) {
             <CredentialAccountFields {...props} model={model} switchAuthMode={switchAuthMode} />
 
             {!authentication &&
-              (secretMutationRequested || productSession || bedrock) &&
+              !model.dots && (secretMutationRequested || productSession || bedrock) &&
               !hasSecretAccess && (
                 <Notice tone="warning">
                   <strong>{t("需要敏感信息访问权限", "Secret access is required")}</strong>
@@ -186,8 +186,8 @@ export function CredentialDialog(props: CredentialDialogProps) {
               className="u-btn-52"
               type="submit"
               form={formId}
-              disabled={locked || busy}
-              loading={busy}
+              disabled={locked || busy || model.dotsAuthReading}
+              loading={busy || model.dotsAuthReading}
             >
               {t("保存", "Save")}
             </Button>

@@ -135,9 +135,10 @@ export function CredentialProviderTopFields({ model, ...props }: SpecificFieldsP
               compact
               autoComplete="off"
               value={value.chatgptAccountId ?? ""}
-              onChange={(event) =>
-                setValue((current) => ({ ...current, chatgptAccountId: event.target.value }))
-              }
+              onChange={(event) => {
+                const chatgptAccountId = event.currentTarget.value;
+                setValue((current) => ({ ...current, chatgptAccountId }));
+              }}
             />
           </Field>
         </div>

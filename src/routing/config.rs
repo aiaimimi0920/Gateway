@@ -48,6 +48,7 @@ pub(crate) mod cursor_remote;
 mod default_group;
 mod dim_oauth;
 mod document_compilation;
+mod dots;
 pub(crate) mod freebuff_session;
 #[cfg(all(test, feature = "line-freebuff-web-reverse-api"))]
 mod freebuff_session_tests;

@@ -12,7 +12,12 @@ pub(super) fn observe(
     sap_responses: bool,
     native_text: bool,
 ) {
-    if crate::protocol::commandcode::native_json::selected(payload, canonical_req) {
+    if payload.adapter == crate::protocol::dots::ADAPTER
+        && crate::protocol::dots::images::selected(canonical_req.endpoint_kind)
+    {
+        ctx.observed_usage = Some(crate::upstream::dots_images::usage(json_resp));
+        ctx.canonical_completion_semantics = Some("completed".into());
+    } else if crate::protocol::commandcode::native_json::selected(payload, canonical_req) {
         let (usage, completion) = crate::protocol::commandcode::native_json::observe(
             json_resp,
             canonical_req.endpoint_kind,
@@ -61,7 +66,11 @@ pub(super) fn observe(
             }
         };
         if let Ok(observed) = observed {
-            ctx.observed_usage = observed.usage.clone().map(Some);
+            ctx.observed_usage = if payload.adapter == crate::protocol::dots::ADAPTER {
+                Some(observed.usage.clone())
+            } else {
+                observed.usage.clone().map(Some)
+            };
             ctx.canonical_completion_semantics =
                 infer_canonical_completion_semantics(canonical_req, &observed).map(str::to_string);
         }

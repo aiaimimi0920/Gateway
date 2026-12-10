@@ -114,12 +114,15 @@ export function credentialDialogValueFromDocument(
   const matchedRoutingGroup = routeAccountGroupsFromDocument(document).find(
     (group) => group.id !== "default" && group.providerCredentialIds.includes(credentialId),
   );
+  const accountHeader = provider.preset === "dots" && isRecord(credential.headers)
+    ? Object.entries(credential.headers).find(([key]) => key.toLowerCase() === "chatgpt-account-id")?.[1] : undefined;
   return withModelEditors({
     ...(isBedrockProvider(provider) ? { bedrockMaterial: bedrockMaterialDraft(provider, credential) } : {}),
     providerId,
     credentialId,
     routingGroupId: matchedRoutingGroup?.id,
     chatgptGroup: optionalString(credential, "credential_identity_category_id") ?? undefined,
+    ...(typeof accountHeader === "string" ? { chatgptAccountId: accountHeader } : {}),
     codexBasispointsEnabled: typeof credential.codex_basispoints_enabled === "boolean" ? credential.codex_basispoints_enabled : undefined,
     commandcodeZdr: commandcodeZdrDraft(provider, credential),
     vercelMonthlyCredit: provider.preset === VERCEL_PRESET && credential.auth_mode === VERCEL_CREDIT_AUTH_MODE,
@@ -148,7 +151,7 @@ export function duplicateCredentialDialogValue(
   const copiedValue = credentialDialogValueFromDocument(document, providerId, account.accountId);
   const provider = document.providers.find((entry) => isRecord(entry) && entry.id === providerId);
   // A duplicate has no Key; another account's fetched directory is not manual authorization.
-  const models = isRecord(provider) && (isQwenProvider(provider) || provider.preset === "cloudflare-workers-ai")
+  const models = isRecord(provider) && (isQwenProvider(provider) || provider.preset === "cloudflare-workers-ai" || provider.preset === "dots")
     ? copiedValue?.manualModelsText ?? "" : copiedValue?.supportedModelsText ?? "";
   return {
     providerId,

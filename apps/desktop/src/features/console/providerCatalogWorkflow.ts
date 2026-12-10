@@ -53,6 +53,10 @@ export function compatibleCatalogDrivers(drivers: readonly ConsoleCredentialPool
 export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): CatalogWorkflow {
   const special = specialAdapterForPreset(template.preset);
   const testPolicy = defaultTestPolicy();
+  if (template.id === "dots") {
+    testPolicy.automaticEnabled = false;
+    testPolicy.models = [];
+  }
   applySessionCatalogTestPolicy(template.id, testPolicy);
   if (template.id === "mimo-api" || template.id === "mimo-token-plan") {
     testPolicy.automaticEnabled = false; testPolicy.models = [];

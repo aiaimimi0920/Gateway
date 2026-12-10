@@ -8,6 +8,7 @@ import {
   CredentialProviderTopFields,
 } from "./CredentialProviderSpecificFields";
 import { CredentialSecretField } from "./CredentialSecretField";
+import { DotsCredentialFields } from "./DotsCredentialFields";
 import { cloudflareEndpoint } from "./cloudflareWorkersAi";
 import { isAutoCredentialIdForProvider, nextAutoCredentialId } from "./credentialAutoId";
 import type { CredentialDialogProps } from "./credentialDialogTypes";
@@ -72,7 +73,7 @@ export function CredentialAccountFields({
   const hasRoutingGroup = Boolean(props.routingGroupOptions);
   const hasOauthModeToggle = Boolean(oauth && (supportsBasispoints?.(value.providerId) || manual));
   const showProtocols = Boolean(
-    !bedrock && !qwen && props.discoveryProvider?.(value.providerId) && props.onDiscover,
+    !model.dots && !bedrock && !qwen && props.discoveryProvider?.(value.providerId) && props.onDiscover,
   );
 
   return (
@@ -209,6 +210,9 @@ export function CredentialAccountFields({
 
         {!authentication && (
           <>
+            {open && model.dots && (
+              <DotsCredentialFields key={`dots:${mode}:${value.providerId}:${props.initialValue?.credentialId ?? ""}`} {...props} model={model} />
+            )}
             <div className="nt-catalog-sheet-row nt-dlg-ctrl--mono">
               <Field label={t("账号名", "Account")}>
                 <Input
@@ -243,6 +247,7 @@ export function CredentialAccountFields({
               !webSession &&
               !managedWeb &&
               !productSession &&
+              !model.dots &&
               !bedrock && (
                 <CredentialSecretField
                   key={`${value.providerId}:${value.credentialId}:${cloudflare ? cloudflareId : ""}`}
@@ -357,7 +362,7 @@ export function CredentialAccountFields({
         <CredentialModelEditors
           value={value}
           disabled={locked || busy}
-          canFetch={canFetch && value.apiKeyOperation !== "clear"}
+          canFetch={canFetch && !model.dotsAuthReading && value.apiKeyOperation !== "clear"}
           manualOnly={Boolean(model.express || model.vertex || model.lumaAgents)}
           busy={catalog.busy || official.busy || customCatalog.busy}
           showProtocols={showProtocols}

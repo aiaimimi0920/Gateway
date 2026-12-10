@@ -62,6 +62,7 @@ pub(super) fn compile_provider(
     nous_portal::validate_declaration(&cfg)?;
     lobsterai::validate_declaration(&cfg)?;
     perplexity_web::validate_declaration(&cfg)?;
+    dots::validate_declaration(&cfg)?;
     freebuff_session::validate_declaration(&cfg)?;
     if let Some(policy) = &cfg.request_wait {
         policy.validate()?;
@@ -116,6 +117,7 @@ pub(super) fn compile_provider(
     kiro_api_key::validate_final(&cfg, &payload)?;
     vertex_express::validate_final(&cfg, &payload)?;
     perplexity_web::validate_final(&cfg, &payload)?;
+    dots::validate_final(&cfg, &payload)?;
     // An explicit empty pool is only a template; its base is not an executable account.
     if cfg.uses_provider_default_account() {
         crate::upstream::bedrock_auth::validate_configuration(&payload)?;
@@ -254,6 +256,7 @@ pub(super) fn compile_provider(
                 luma_agents::validate_final(&cfg, &cred_payload)?;
                 grok_oauth::validate_final(&cfg, &cred_payload)?;
                 perplexity_web::validate_final(&cfg, &cred_payload)?;
+                dots::validate_final(&cfg, &cred_payload)?;
                 kiro_oauth::configure(cred, &mut cred_payload)?;
                 quick_oauth::configure(cred, &mut cred_payload)?;
                 kiro_api_key::validate_final(&cfg, &cred_payload)?;

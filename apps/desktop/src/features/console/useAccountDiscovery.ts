@@ -60,8 +60,18 @@ export function useAccountDiscovery(options: Options) {
   };
   const discoverAccount = async (input: DiscoveryInput, signal?: AbortSignal) =>
     (await requestDiscovery("/v1/internal/gateway/console/account-discovery", discoveryResponseSchema, input, signal)).discovery;
-  const discoverAccountModels = async (input: Omit<DiscoveryInput, "models">, signal?: AbortSignal) =>
-    (await requestDiscovery("/v1/internal/gateway/console/account-discovery", accountModelsResponseSchema, { ...input, catalogOnly: true }, signal)).catalog;
+  const discoverAccountModels = async (input: Omit<DiscoveryInput, "models">, signal?: AbortSignal) => {
+    if (input.credentialId) {
+      const options = current.current;
+      const provider = parseRouteDocument(options.editorText).providers.find((p) => isRecord(p)
+        && Array.isArray(p.credentials) && p.credentials.some((c) => isRecord(c) && c.id === input.credentialId));
+      if (isRecord(provider) && provider.preset === "dots"
+        && (options.draftDirty || options.editorBusy || input.apiKey !== undefined || input.baseUrl !== undefined)) {
+        throw new Error("请先保存当前配置，再使用已保存账号拉取 Dots 模型目录。");
+      }
+    }
+    return (await requestDiscovery("/v1/internal/gateway/console/account-discovery", accountModelsResponseSchema, { ...input, catalogOnly: true }, signal)).catalog;
+  };
   const discoverChatgptModels = async (input: ChatgptCatalogInput, signal?: AbortSignal) =>
     (await requestDiscovery("/v1/internal/gateway/console/chatgpt-model-catalog", chatgptCatalogResponseSchema, input, signal)).catalog;
   const discoverNvidiaModels = async (input: NvidiaCatalogInput, signal?: AbortSignal) =>

@@ -9,13 +9,14 @@ import { CHATGPT_POOL_CATEGORIES } from "./chatgptPool";
 import { ChatgptAuthorizationLink } from "./ChatgptAuthorizationLink";
 
 type Props = {
-  kind?: "chatgpt" | "antigravity";
+  kind?: "chatgpt" | "antigravity" | "dots";
+  onActivityChange?(active: boolean): void;
   client: GatewayApiClient; managementToken: string | null; secretGrant: string | null;
   providerId: string; disabled: boolean; onRequestSecretAccess(): void | Promise<void>; onSaved(): void;
 };
 
 // Share only operator-session UI; OAuth transports and credential owners remain independent.
-export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, secretGrant, providerId, disabled, onRequestSecretAccess, onSaved }: Props) {
+export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, secretGrant, providerId, disabled, onRequestSecretAccess, onSaved, onActivityChange }: Props) {
   const { t } = useUiLocale();
   const api = useMemo(() => (kind === "antigravity" ? createAntigravityAuthApi : createChatgptAuthApi)(client, managementToken ?? ""), [client, managementToken, kind]);
   const [group, setGroup] = useState("free");
@@ -27,6 +28,7 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
   const [saving, setSaving] = useState(false);
   const sessionRef = useRef<ChatgptAuthSession | null>(null);
   const generation = useRef(0);
+  const automaticImport = useRef<string | null>(null);
   const update = (next: ChatgptAuthSession | null) => { sessionRef.current = next; setSession(next); };
   const handleError = (cause: unknown, fallback: string) => {
     if (cause instanceof GatewayApiError && ["chatgpt_auth_session_unavailable", "antigravity_auth_session_unavailable"].includes(cause.code ?? "")) {
@@ -41,6 +43,7 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
   };
   useEffect(() => {
     generation.current += 1;
+    automaticImport.current = null;
     update(null); setError(null); setCallbackUrl(""); setBusy(false); setPendingAccess(null); setSaving(false);
     return () => {
       generation.current += 1;
@@ -81,6 +84,16 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
     }
   };
   const run = async (action: "create" | "cancel" | "complete" | "import", renewed = false) => {
+    const target = sessionRef.current;
+    // Effects from an old render must not act on a session reset by a new owner/provider.
+    if (action !== "create" && (!target || target.id !== session?.id)) return;
+    if (action === "cancel") {
+      // Invalidate in-flight polls and permission recovery before sending cancellation.
+      // A failed cancellation must not revive an automatic save; explicit retry remains available.
+      generation.current += 1;
+      automaticImport.current = sessionRef.current?.id ?? null;
+      setPendingAccess(null);
+    }
     if ((action === "create" || action === "import") && !secretGrant) { await requestAccess(action); return; }
     setPendingAccess(null);
     const current = generation.current;
@@ -88,9 +101,15 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
     try {
       const result = action === "create"
         ? await api.create(providerId, group, secretGrant!)
-        : await api.act(session!.id, action, secretGrant ?? undefined, action === "complete" ? callbackUrl : undefined);
+        : await api.act(target!.id, action, secretGrant ?? undefined, action === "complete" ? callbackUrl : undefined);
       if (generation.current !== current) { if (action === "create") void api.act(result.session.id, "cancel").catch(() => { }); return; }
       update(result.session); setCallbackUrl("");
+      if (kind === "dots" && action === "create" && result.session.status === "waiting_user") {
+        // The authenticated loopback endpoint opens only this session's fixed OAuth URL.
+        // Its response is not a state update: a callback may already have advanced the session.
+        await api.act(result.session.id, "open-browser");
+        if (generation.current !== current) return;
+      }
       if (result.session.status === "succeeded") onSaved();
     } catch (cause) {
       if (generation.current === current) {
@@ -108,6 +127,18 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
     }
   }, [pendingAccess, secretGrant, disabled, busy]);
   const active = session && !["succeeded", "cancelled", "failed"].includes(session.status);
+  useEffect(() => {
+    onActivityChange?.(Boolean(active || busy || pendingAccess));
+    return () => onActivityChange?.(false);
+  }, [onActivityChange, Boolean(active), busy, Boolean(pendingAccess)]);
+  useEffect(() => {
+    if (kind !== "dots" || disabled || busy || pendingAccess || session?.status !== "ready"
+      || sessionRef.current?.id !== session.id || sessionRef.current.status !== "ready"
+      || automaticImport.current === session.id) return;
+    // One automatic attempt per session; failures retain an explicit retry action.
+    automaticImport.current = session.id;
+    void run("import");
+  }, [kind, disabled, busy, pendingAccess, session?.id, session?.status]);
   return <section className="n-stack" aria-label={kind === "antigravity" ? "Antigravity OAuth" : t("ChatGPT OAuth 登录", "ChatGPT OAuth sign-in")}>
     <Stack>
       {kind === "chatgpt" && <Field label={t("订阅分组", "Subscription group")}>
@@ -119,12 +150,14 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
         {kind === "antigravity" ? t("通过 Antigravity 登录", "Sign in with Antigravity") : t("通过 ChatGPT 登录", "Sign in with ChatGPT")}
       </Button>
     </Stack>
+    {kind === "dots" && <Notice>{t("浏览器授权后自动保存到 Dots 账号池，无需查找文件或复制 Token。登录成功不代表 Dots 调用已验证；当前不自动续期。",
+      "Browser authorization automatically saves to the Dots pool. No file or token copying is required. Sign-in does not verify Dots calls; automatic refresh is not enabled.")}</Notice>}
     {disabled && <Notice role="note">{t("请等待当前配置保存完成后登录。", "Wait for the current configuration to finish saving.")}</Notice>}
     {pendingAccess && <Notice>{t("正在恢复保存权限，恢复后会继续保存，无需重新登录。", "Restoring save access; saving will resume without another login.")}</Notice>}
     {session && <Notice tone={session.status === "succeeded" ? "success" : "info"}>{saving ? t("正在保存到凭证池，请稍候…", "Saving to credential pool; please wait…") : session.message}</Notice>}
     {session?.status === "waiting_user" && <>
       <Toolbar>
-        <ChatgptAuthorizationLink key={session.id} value={session.authorizationUrl} busy={busy} kind={kind} />
+        <ChatgptAuthorizationLink key={session.id} value={session.authorizationUrl} busy={busy} kind={kind === "dots" ? "chatgpt" : kind} />
         <CopyButton label={t("复制授权链接", "Copy authorization link")} copiedLabel={t("已复制", "Copied")} errorLabel={t("复制失败", "Copy failed")}
           onCopy={async () => {
             try { await navigator.clipboard.writeText(session.authorizationUrl); }

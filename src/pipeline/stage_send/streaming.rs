@@ -119,14 +119,29 @@ pub(super) async fn send(
     } else {
         provider_attempt_gate
             .execute_with_capacity_retry(
-                || {
-                    state.upstream_client.execute_stream_with_wire(
-                        &effective_payload,
-                        &ctx.canonical_req,
-                        &model,
-                        Some(&ctx.request_headers),
-                        ctx.native_wire.as_deref(),
-                    )
+                || async {
+                    if effective_payload.adapter == crate::protocol::dots::ADAPTER {
+                        return state
+                            .upstream_client
+                            .execute_stream_with_provider_account_id(
+                                &candidate.provider_account_id,
+                                effective_payload,
+                                &ctx.canonical_req,
+                                model,
+                                Some(&ctx.request_headers),
+                            )
+                            .await;
+                    }
+                    state
+                        .upstream_client
+                        .execute_stream_with_wire(
+                            &effective_payload,
+                            &ctx.canonical_req,
+                            &model,
+                            Some(&ctx.request_headers),
+                            ctx.native_wire.as_deref(),
+                        )
+                        .await
                 },
                 |observation| {
                     if quota_guarded

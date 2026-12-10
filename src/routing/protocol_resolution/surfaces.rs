@@ -147,6 +147,11 @@ pub fn surface_supported_wire_protocol_families(
         ],
         "freebuff_compatible" | "grok_compatible" => vec![OPENAI_CHAT_FAMILY.to_string()],
         "perplexity_web_compatible" => vec![OPENAI_CHAT_FAMILY.to_string()],
+        "dots_compatible" => vec![
+            OPENAI_CHAT_FAMILY.into(),
+            OPENAI_IMAGES_GENERATIONS_FAMILY.into(),
+            OPENAI_IMAGES_EDITS_FAMILY.into(),
+        ],
         "accio_compatible" | "kiro_compatible" => vec![OPENAI_RESPONSES_FAMILY.to_string()],
         "chatgpt_web_reverse_compatible" => vec![CHATGPT_WEB_CHAT_FAMILY.to_string()],
         "anthropic_compatible" => vec![ANTHROPIC_MESSAGES_FAMILY.to_string()],

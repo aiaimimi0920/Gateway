@@ -337,6 +337,7 @@ pub struct UpstreamClient {
     pub(crate) lobsterai_http: initialization::LazyClient<rquest::Client>,
     pub(crate) sap_aicore: std::sync::Arc<crate::protocol::sap_aicore::auth::TokenCache>,
     pub(crate) freebuff: std::sync::Arc<crate::protocol::freebuff::RunRuntime>,
+    pub(crate) dots: std::sync::Arc<crate::upstream::dots::Runtime>,
     pub(crate) http: Client,
     plain_http: initialization::LazyClient<Client>,
     native_claude_http: initialization::LazyClient<Client>,

@@ -46,6 +46,19 @@ impl UpstreamClient {
         crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if flow.executor == crate::protocol::dots::ADAPTER {
+            return self
+                .dots
+                .execute(
+                    &self.http,
+                    self.timeout,
+                    provider_account_id,
+                    payload,
+                    req,
+                    model,
+                )
+                .await;
+        }
         if crate::protocol::commandcode::owns_payload(payload) {
             return crate::protocol::commandcode::runtime::execute(self, payload, req, model).await;
         }

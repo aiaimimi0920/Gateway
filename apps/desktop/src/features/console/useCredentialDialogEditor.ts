@@ -36,6 +36,7 @@ import { lobsteraiCatalogFields } from "./lobsteraiModelCatalog";
 import { commandcodeZdrFields } from "./commandcodeZdr";
 import { filterVercelAccountModels, registerVercelModels, VERCEL_CREDIT_AUTH_MODE, VERCEL_PRESET } from "./vercelFreeCatalog";
 import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
+import { dotsAccountFields, normalizeDotsCredential } from "./dotsCatalog";
 
 function applyCredentialRoutingGroup(
   document: ConsoleRouteDocument,
@@ -216,7 +217,8 @@ export function useCredentialDialogEditor({
       try { value = normalizeLumaInferenceCredential(provider, value); }
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return; }
       let selection;
-      try { value = normalizeSapCredential(provider, value); }
+      try { value = normalizeSapCredential(provider, value);
+        if (provider?.preset === "dots") value = normalizeDotsCredential(value); }
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return; }
       try { selection = dialogModelSelection(value, modelIdPolicy(provider, { discovery: value.discovery })); }
       catch { setError(t("模型列表无效。", "Invalid model list.")); return; }
@@ -227,6 +229,7 @@ export function useCredentialDialogEditor({
       let businessFields;
       try { businessFields = {
         ...freebuffBusinessFields(provider, value), ...dimCatalogFields(provider, value), ...lobsteraiCatalogFields(provider, value),
+        ...(provider?.preset === "dots" ? dotsAccountFields(value) : {}),
         max_concurrent_requests: parseAccountConcurrencyLimit(value.maxConcurrentRequestsText),
       }; }
       catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); return; }
@@ -253,6 +256,9 @@ export function useCredentialDialogEditor({
           : selection || value.modelCatalog || value.discovery || value.apiKeyOperation === "clear" ? { discovery_job: undefined } : {}),
       };
       try {
+        if (provider?.preset === "dots" && credentialDialogState?.mode !== "edit" && value.apiKeyOperation !== "replace") {
+          throw new Error("请填写 Access Token。");
+        }
         if (sessionProductForPreset(provider?.preset) && !value.sessionMaterial
           && (credentialDialogState?.mode !== "edit" || value.apiKeyOperation !== "keep")) {
           throw new Error("此产品需要完整会话材料，不能通过 API Key 表单添加或替换。");

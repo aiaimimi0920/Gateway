@@ -5,6 +5,7 @@ fn make_session() -> Arc<Session> {
         id: uuid::Uuid::new_v4().to_string(),
         owner: "owner".into(),
         provider: "chatgpt".into(),
+        preset: "chatgpt-codex-oauth-official-api",
         group: "free".into(),
         created: Instant::now(),
         nonce: "nonce".into(),

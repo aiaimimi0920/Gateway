@@ -2,6 +2,7 @@ use super::catalog::RefactoredImplementationLine;
 
 pub fn line_for_protocol_profile(profile: &str) -> Option<RefactoredImplementationLine> {
     match profile.trim() {
+        "dots" => Some(RefactoredImplementationLine::DotsCloudSessionApi),
         "nous_portal_oauth" | "nous-portal-oauth" => {
             Some(RefactoredImplementationLine::NousPortalOauth)
         }
@@ -194,6 +195,7 @@ pub fn line_for_protocol_profile(profile: &str) -> Option<RefactoredImplementati
 
 pub fn line_for_adapter(adapter: &str) -> Option<RefactoredImplementationLine> {
     match adapter.trim() {
+        "dots_compatible" => Some(RefactoredImplementationLine::DotsCloudSessionApi),
         "gemini_web_compatible"
         | "gemini_web_reverse_modular_compatible"
         | "gemini_canvas_compatible"

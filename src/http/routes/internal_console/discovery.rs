@@ -88,6 +88,26 @@ pub async fn discover_account(
                 "Stored-account discovery cannot override address or key.",
             ));
         }
+        if crate::protocol::dots::owns_payload(&target.payload) {
+            if !body.catalog_only || !body.models.is_empty() {
+                return Err(crate::protocol::dots::invalid());
+            }
+            let models = crate::upstream::dots::fetch_models(
+                state.upstream_client.client(),
+                std::time::Duration::from_secs(state.config.upstream_timeout_secs),
+                &target.payload,
+            )
+            .await?;
+            let actor = state
+                .console_auth
+                .authenticate_management_token(&request, management_token)?;
+            if !actor.secret_access_granted() {
+                return Err(crate::console::auth::console_secret_access_required_error());
+            }
+            return Ok(json_with_no_store(serde_json::json!({
+                "catalog":{"models":models},"revision":snapshot.revision().id()
+            })));
+        }
         (
             cred.base_url
                 .as_deref()

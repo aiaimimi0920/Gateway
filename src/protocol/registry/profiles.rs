@@ -66,6 +66,7 @@ pub fn default_protocol_profile_for_preset(preset_id: &str) -> &'static str {
         | "chatgpt-codex-oauth-official-api"
         | "chatgpt-codex-backend" => "chatgpt_codex_oauth_official_api",
         "openai" => "chatgpt_official_api",
+        "dots" => "dots",
         "azure-api" => "azure_openai",
         "gemini-api" | "aistudio-official-api" => "aistudio_official_api",
         "vertex-express-api" => "vertex_express_api",
@@ -168,6 +169,7 @@ pub fn default_protocol_profile_for_adapter(adapter: &str) -> &'static str {
         "kiro_compatible" => "kiro",
         "freebuff_compatible" => "freebuff",
         "perplexity_web_compatible" => "perplexity_web",
+        "dots_compatible" => "dots",
         "producer_compatible" => "producer",
         "flow_web_compatible" => "flow_web",
         "stitch_web_compatible" => "stitch_web",
@@ -200,6 +202,7 @@ pub fn default_protocol_family_for_adapter(adapter: &str) -> &'static str {
     match adapter.trim() {
         "accio_compatible" => OPENAI_RESPONSES_FAMILY,
         "perplexity_web_compatible" => OPENAI_CHAT_FAMILY,
+        "dots_compatible" => OPENAI_CHAT_FAMILY,
         "anthropic_compatible" => "anthropic",
         "gemini_api_compatible" => GEMINI_GENERATE_CONTENT_FAMILY,
         "gemini_api_modular_compatible" => GEMINI_GENERATE_CONTENT_FAMILY,
@@ -247,6 +250,7 @@ pub fn default_protocol_family_for_profile(profile: &str, adapter: &str) -> Stri
         "accio" | "grok_build_oauth" => OPENAI_RESPONSES_FAMILY.to_string(),
         "qwen_web_chat" => QWEN_WEB_CHAT_FAMILY.to_string(),
         "perplexity_web" => OPENAI_CHAT_FAMILY.to_string(),
+        "dots" => OPENAI_CHAT_FAMILY.to_string(),
         "chatgpt_web_reverse" => CHATGPT_WEB_CHAT_FAMILY.to_string(),
         "aistudio_official_api" | "google_agent_platform_official_api" => {
             GEMINI_GENERATE_CONTENT_FAMILY.to_string()

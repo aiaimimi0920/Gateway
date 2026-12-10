@@ -8,7 +8,7 @@ pub(super) async fn send(
     state: &Arc<AppState>,
 ) -> Result<PipelineOutput, GatewayError> {
     let mut identity = Context::default();
-    if let Some(session) = &ctx.session {
+    if ctx.session.is_some() {
         identity.requested_betas = ctx
             .request_headers
             .get("anthropic-beta")
@@ -16,12 +16,7 @@ pub(super) async fn send(
             .cloned()
             .unwrap_or_default();
         // Follow AuthRequest::credential precedence; no bearer/token is retained in the context.
-        if session.api_key_id.as_deref() != Some(crate::auth::session::DEV_MODE_API_KEY_ID) {
-            identity.caller_scope = credential_scope(
-                ctx.bearer_token.as_deref(),
-                ctx.request_headers.get("x-api-key").map(String::as_str),
-            );
-        }
+        identity.caller_scope = caller_scope(ctx);
         identity.native_claude = ctx
             .request_headers
             .get("user-agent")
@@ -70,6 +65,19 @@ pub(super) async fn send(
         }
     }
     context::within(identity, super::stage_send::run(ctx, state)).await
+}
+
+pub(super) fn caller_scope(ctx: &PipelineContext) -> String {
+    if ctx.session.as_ref().is_some_and(|session| {
+        session.api_key_id.as_deref() != Some(crate::auth::session::DEV_MODE_API_KEY_ID)
+    }) {
+        credential_scope(
+            ctx.bearer_token.as_deref(),
+            ctx.request_headers.get("x-api-key").map(String::as_str),
+        )
+    } else {
+        String::new()
+    }
 }
 
 fn valid(value: &str) -> bool {

@@ -12,6 +12,7 @@ pub const LINE_AWS_BEDROCK_CONVERSE_OFFICIAL_MODEL_API_FEATURE: &str =
 pub const LINE_CHATGPT_OFFICIAL_API_FEATURE: &str = "line-chatgpt-official-api";
 pub const LINE_CHATGPT_CODEX_OAUTH_OFFICIAL_FEATURE: &str = "line-chatgpt-codex-oauth-official";
 pub const LINE_CHATGPT_WEB_REVERSE_FEATURE: &str = "line-chatgpt-web-reverse";
+pub const LINE_DOTS_CLOUD_SESSION_API_FEATURE: &str = "line-dots-cloud-session-api";
 pub const LINE_COHERE_CHAT_OFFICIAL_MODEL_API_FEATURE: &str = "line-cohere-chat-official-model-api";
 pub const LINE_GROQ_OPENAI_OFFICIAL_VENDOR_API_FEATURE: &str =
     "line-groq-openai-official-vendor-api";
@@ -99,6 +100,7 @@ pub enum RefactoredImplementationLine {
     ChatGptOfficialApi,
     ChatGptCodexOAuthOfficial,
     ChatGptWebReverse,
+    DotsCloudSessionApi,
     CohereChatOfficialModelApi,
     GroqOpenAiOfficialVendorApi,
     RiverOfficialApi,
@@ -164,6 +166,7 @@ impl RefactoredImplementationLine {
             Self::ChatGptOfficialApi => "chatgpt_official_api",
             Self::ChatGptCodexOAuthOfficial => "chatgpt_codex_oauth_official_api",
             Self::ChatGptWebReverse => "chatgpt_web_reverse",
+            Self::DotsCloudSessionApi => "dots",
             Self::CohereChatOfficialModelApi => "cohere",
             Self::GroqOpenAiOfficialVendorApi => "groq",
             Self::RiverOfficialApi => "river",
@@ -233,6 +236,7 @@ impl RefactoredImplementationLine {
             Self::ChatGptOfficialApi => LINE_CHATGPT_OFFICIAL_API_FEATURE,
             Self::ChatGptCodexOAuthOfficial => LINE_CHATGPT_CODEX_OAUTH_OFFICIAL_FEATURE,
             Self::ChatGptWebReverse => LINE_CHATGPT_WEB_REVERSE_FEATURE,
+            Self::DotsCloudSessionApi => LINE_DOTS_CLOUD_SESSION_API_FEATURE,
             Self::CohereChatOfficialModelApi => LINE_COHERE_CHAT_OFFICIAL_MODEL_API_FEATURE,
             Self::GroqOpenAiOfficialVendorApi => LINE_GROQ_OPENAI_OFFICIAL_VENDOR_API_FEATURE,
             Self::RiverOfficialApi => LINE_RIVER_OFFICIAL_API_FEATURE,
@@ -316,6 +320,7 @@ impl RefactoredImplementationLine {
                 cfg!(feature = "line-chatgpt-codex-oauth-official")
             }
             Self::ChatGptWebReverse => cfg!(feature = "line-chatgpt-web-reverse"),
+            Self::DotsCloudSessionApi => cfg!(feature = "line-dots-cloud-session-api"),
             Self::CohereChatOfficialModelApi => {
                 cfg!(feature = "line-cohere-chat-official-model-api")
             }

@@ -56,6 +56,29 @@ impl UpstreamClient {
         Box::pin(async move {
             crate::protocol::vertex_express::validate_request(payload, req, model)?;
             crate::protocol::vertex_oauth::business::validate_request(payload, req, model)?;
+            if executor == crate::protocol::dots::ADAPTER {
+                if crate::protocol::dots::images::selected(req.endpoint_kind) {
+                    return crate::upstream::dots_images::execute(
+                        &self.http,
+                        self.timeout,
+                        payload,
+                        req,
+                        model,
+                    )
+                    .await;
+                }
+                return self
+                    .dots
+                    .execute_json(
+                        &self.http,
+                        self.timeout,
+                        provider_account_id,
+                        payload,
+                        req,
+                        model,
+                    )
+                    .await;
+            }
             if executor == crate::protocol::perplexity_web::material::ADAPTER {
                 return Err(crate::upstream::perplexity_web::unsupported_request_plan_error());
             }
@@ -323,6 +346,9 @@ impl UpstreamClient {
         crate::protocol::bedrock_turn::validate_request(payload, req)?;
         crate::protocol::vertex_express::validate_request(payload, req, model)?;
         crate::protocol::vertex_oauth::business::validate_request(payload, req, model)?;
+        if flow.executor == crate::protocol::dots::ADAPTER {
+            return Err(crate::protocol::dots::unsupported());
+        }
         if flow.executor == crate::protocol::perplexity_web::material::ADAPTER {
             return Err(crate::upstream::perplexity_web::unsupported_request_plan_error());
         }

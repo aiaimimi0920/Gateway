@@ -8,7 +8,7 @@ type ProviderAccessMetadata = {
   manualAddFamily?: string | null; authMode?: string | null;
 };
 const WEB_PROFILES = new Set(["gemini-business", "gemini-canvas", "gemini-canvas-chat",
-  "grok", "suno", "udio", "producer", "lumalabs", "chataibot", "freebuff"]);
+  "grok", "suno", "udio", "producer", "lumalabs", "chataibot", "freebuff", "dots"]);
 
 export function providerAccessKind(provider: ProviderAccessMetadata): ProviderAccessKind {
   if (provider.adapter === "lumalabs_mcp_readonly" && provider.protocolProfile === "lumalabs_mcp_readonly" && provider.authMode === "luma_mcp_oauth") return "oauth";

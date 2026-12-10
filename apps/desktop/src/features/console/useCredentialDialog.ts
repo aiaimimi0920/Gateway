@@ -17,6 +17,7 @@ import { normalizeSapCredential } from "./sapAiCore";
 import { normalizeCloudflareCredential } from "./cloudflareWorkersAi";
 import { parseAccountConcurrencyLimit } from "./accountConcurrencyLimit";
 import { nextAutoCredentialId } from "./credentialAutoId";
+import { normalizeDotsCredential } from "./dotsCatalog";
 
 function emptyValue(providerId = ""): CredentialDialogValue {
   return {
@@ -78,11 +79,12 @@ export function useCredentialDialog({
   const [reauthorizing, setReauthorizing] = useState(false);
   const [authenticationActive, setAuthenticationActive] = useState(false);
   const [catalogRead, setCatalogRead] = useState(false);
+  const [dotsAuthReading, setDotsAuthReading] = useState(false);
   const initialized = useRef<{ mode: CredentialDialogMode; initialValue: CredentialDialogProps["initialValue"] } | null>(null);
   const qwen = qwenProvider?.(value.providerId);
   const requestedCatalogKind = catalogProviderKind?.(value.providerId);
   const cloudflare = requestedCatalogKind === "cloudflare-workers-ai";
-  const requestFence = `${mode}:${value.providerId}:${value.credentialId}:${value.baseUrl}:${value.cloudflareAccountId}:${value.apiKeyOperation}:${value.apiKeyValue}:${qwen?.base_url}:${qwen?.auth_mode}:${qwen?.preset}`;
+  const requestFence = `${mode}:${value.providerId}:${value.credentialId}:${value.baseUrl}:${value.cloudflareAccountId}:${value.chatgptAccountId}:${value.apiKeyOperation}:${value.apiKeyValue}:${qwen?.base_url}:${qwen?.auth_mode}:${qwen?.preset}`;
   const discovery = useDiscoverySubmission(open && hasSecretAccess, onDiscover, requestFence);
   const catalog = useDiscoverySubmission(open && hasSecretAccess, onDiscoverChatgptModels, `${requestFence}:${value.chatgptAccountId}:${authenticationMode}`);
   const official = useDiscoverySubmission(open && hasSecretAccess, onDiscoverProviderModels, requestFence);
@@ -98,6 +100,7 @@ export function useCredentialDialog({
   const bedrockMaterial = value.bedrockMaterial ?? (bedrock ? bedrockMaterialDraft(bedrock, {}, mode === "add") : undefined);
   const managedWeb = Boolean(managedWebProvider?.(value.providerId));
   const manual = manualAuthentication?.(value.providerId);
+  const dots = providerOptions.some((provider) => provider.id === value.providerId && provider.preset === "dots");
   const oauth = mode === "add" && !webSession && (!productSession || manual) && !bedrock ? renderAuthentication?.(value.providerId, setAuthenticationActive) : null;
   const reauthentication = mode === "edit" ? renderReauthentication?.(value.providerId, value.credentialId, setAuthenticationActive) : null;
   const localEdits = Boolean(initialValue && JSON.stringify(value) !== JSON.stringify(withModelEditors(initialValue)));
@@ -146,15 +149,22 @@ export function useCredentialDialog({
         bedrockMaterial: current.bedrockMaterial ? withoutBedrockSecrets(current.bedrockMaterial) : undefined,
         apiKeyOperation: mode === "edit" ? "keep" as const : "replace" as const
       };
+      if (dots && current.apiKeyOperation !== "keep") {
+        // Revoking an unsaved replacement must not pair the stored token with its new identity.
+        const sameAccount = mode === "edit" && current.providerId === initialValue?.providerId
+          && current.credentialId === initialValue.credentialId;
+        return editModelSources({ ...next, chatgptAccountId: sameAccount ? initialValue.chatgptAccountId : undefined },
+          sameAccount ? withModelEditors(initialValue).fetchedModelsText ?? "" : "", current.manualModelsText ?? "");
+      }
       return qwen && current.apiKeyOperation !== "keep" ? clearQwenEvidence(next) : next;
     });
-  }, [hasSecretAccess, mode]);
+  }, [hasSecretAccess, mode, dots, initialValue]);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (authentication || (managedWeb && mode === "add")) return;
     if (reauthenticationOnly?.(value.providerId) && (mode === "add" || value.apiKeyOperation !== "keep")) return;
-    if (locked || busy) return;
+    if (locked || busy || dotsAuthReading) return;
     try { parseAccountConcurrencyLimit(value.maxConcurrentRequestsText); }
     catch (error) { setValidationError(error instanceof Error ? error.message : String(error)); return; }
     let normalized = value;
@@ -172,6 +182,11 @@ export function useCredentialDialog({
     catch (error) { setValidationError(error instanceof Error ? error.message : String(error)); return; }
     try { normalized = normalizeSapCredential(sap, normalized); }
     catch (error) { setValidationError(error instanceof Error ? error.message : String(error)); return; }
+    try { if (dots) normalized = normalizeDotsCredential(normalized); }
+    catch (error) { setValidationError(error instanceof Error ? error.message : String(error)); return; }
+    if (dots && mode === "add" && value.apiKeyOperation !== "replace") {
+      setValidationError(t("请填写 Access Token。", "Enter an access token.")); return;
+    }
     if (bedrock && value.apiKeyOperation !== "keep") {
       try { if (value.apiKeyOperation !== "replace" || !bedrockMaterial) throw new Error("请重新填写完整 Bedrock 材料，或删除此账号；不能保存半套材料。"); validateBedrockMaterial(bedrockMaterial); }
       catch (error) { setValidationError(error instanceof Error ? error.message : String(error)); return; }
@@ -239,7 +254,7 @@ export function useCredentialDialog({
       providerId,
       credentialId,
       apiKeyValue: value.apiKeyValue.trim(),
-      chatgptAccountId: manualCodex ? value.chatgptAccountId?.trim() : undefined,
+      chatgptAccountId: manualCodex || dots ? normalized.chatgptAccountId?.trim() : undefined,
       chatgptGroup: supportsBasispoints?.(providerId) ? value.chatgptGroup ?? "free" : undefined,
     };
     setValidationError(null);
@@ -268,7 +283,7 @@ export function useCredentialDialog({
 
   const secretMutationRequested = value.apiKeyOperation !== "keep";
   const refreshProtocols = () => {
-    if (sap || bedrock || qwen || vertex || lumaAgents) return;
+    if (dots || sap || bedrock || qwen || vertex || lumaAgents) return;
     if (!hasSecretAccess) { onRequestSecretAccess(); return; }
     const target = discoveryProvider?.(value.providerId);
     if (!target || locked || busy) return;
@@ -291,12 +306,24 @@ export function useCredentialDialog({
   const catalogKind = sap || bedrock || vertex || lumaAgents || qwen && requestedCatalogKind !== "qwen" ? undefined : requestedCatalogKind;
   const chatgpt = webSession || Boolean(supportsBasispoints?.(value.providerId));
   const customTarget = discoveryProvider?.(value.providerId);
-  const canFetch = !sap && !bedrock && Boolean((customTarget && onDiscoverAccountModels) || (catalogKind && onDiscoverProviderModels) || (chatgpt && onDiscoverChatgptModels
+  const dotsStored = dots && mode === "edit" && value.apiKeyOperation === "keep"
+    && value.providerId === initialValue?.providerId && value.credentialId === initialValue.credentialId
+    && value.baseUrl.trim() === initialValue.baseUrl.trim()
+    && (value.chatgptAccountId?.trim() ?? "") === (initialValue.chatgptAccountId?.trim() ?? "");
+  const canFetch = dots ? Boolean(dotsStored && onDiscoverAccountModels) : !sap && !bedrock && Boolean((customTarget && onDiscoverAccountModels) || (catalogKind && onDiscoverProviderModels) || (chatgpt && onDiscoverChatgptModels
     && ((mode === "edit" && value.apiKeyOperation === "keep") || manualCodex)));
   const fetchModels = () => {
-    if (sap || lumaAgents || locked || busy || value.apiKeyOperation === "clear") return;
+    if (sap || lumaAgents || locked || busy || dotsAuthReading || value.apiKeyOperation === "clear") return;
     if (!hasSecretAccess) { onRequestSecretAccess(); return; }
     setValidationError(null);
+    if (dots) {
+      if (!dotsStored || !onDiscoverAccountModels) {
+        setValidationError(t("请先保存 Access Token 与账号身份，再拉取 Dots 模型目录。", "Save the access token and account identity before fetching the Dots model catalog.")); return;
+      }
+      void customCatalog.run({ credentialId: value.credentialId },
+        (result) => setValue((current) => editModelSources(current, result.models.join("\n"), current.manualModelsText ?? "")));
+      return;
+    }
     const stored = mode === "edit" && value.apiKeyOperation === "keep";
     if (!stored && !value.apiKeyValue.trim()) { setValidationError(t("请填写 API Key。", "Enter an API key.")); return; }
     if (customTarget && onDiscoverAccountModels) {
@@ -336,9 +363,9 @@ export function useCredentialDialog({
   return {
     value, setValue, validationError, setValidationError, authenticationMode, setAuthenticationMode,
     reauthorizing, setReauthorizing, authenticationActive, qwen, discovery, catalog, official, customCatalog, busy, webSession,
-    productSession, bedrock, bedrockMaterial, express, vertex, lumaAgents, sap, managedWeb, oauth, reauthentication, localEdits, manualCodex,
+    productSession, bedrock, bedrockMaterial, express, vertex, lumaAgents, sap, managedWeb, oauth, reauthentication, localEdits, manualCodex, dots,
     manual, authentication, submit, secretMutationRequested, refreshProtocols, canFetch, fetchModels,
-    ensureAutoCredentialId,
+    ensureAutoCredentialId, dotsAuthReading, setDotsAuthReading,
   };
 }
 export type CredentialDialogState = ReturnType<typeof useCredentialDialog>;

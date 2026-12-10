@@ -100,6 +100,18 @@ pub(super) fn request_compatible_wire_protocol_families(
             }
             _ => Vec::new(),
         },
+        "dots_compatible" => match endpoint_kind {
+            EndpointKind::ChatCompletions | EndpointKind::Responses => {
+                vec![OPENAI_CHAT_FAMILY.into()]
+            }
+            EndpointKind::ImagesGenerations => {
+                vec![crate::protocol::registry::OPENAI_IMAGES_GENERATIONS_FAMILY.into()]
+            }
+            EndpointKind::ImagesEdits => {
+                vec![crate::protocol::registry::OPENAI_IMAGES_EDITS_FAMILY.into()]
+            }
+            _ => Vec::new(),
+        },
         "perplexity_web_compatible" => match endpoint_kind {
             EndpointKind::ChatCompletions | EndpointKind::Responses => {
                 vec![OPENAI_CHAT_FAMILY.to_string()]

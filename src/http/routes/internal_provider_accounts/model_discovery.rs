@@ -157,6 +157,10 @@ fn generic_models_url(
     payload: &ProviderAccountPayload,
     raw: &Value,
 ) -> Result<Option<String>, GatewayError> {
+    if crate::protocol::dots::owns_payload(payload) {
+        // Live ASB discovery requires the console's secret grant; tiering uses configured models.
+        return Err(crate::protocol::dots::invalid());
+    }
     crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
     crate::protocol::luma_mcp::boundary::reject_generic(payload)?;
     if crate::protocol::commandcode::owns_payload(payload) {
@@ -199,6 +203,25 @@ fn generic_models_url(
         _ => None,
     });
     Ok(path.map(|path| build_absolute_url(base_url, &path)))
+}
+
+#[cfg(test)]
+#[test]
+fn dots_generic_model_path_override_is_rejected() {
+    for material in [
+        serde_json::json!({"adapter":"dots_compatible","base_url":crate::protocol::dots::BASE_URL,"auth_mode":"dots_access_token","api_key":"synthetic"}),
+        serde_json::json!({"adapter":"openai_compatible","base_url":crate::protocol::dots::BASE_URL,"api_key":"synthetic"}),
+        serde_json::json!({"adapter":"openai_compatible","base_url":"https://other.invalid","auth_mode":"dots_access_token","api_key":"synthetic"}),
+    ] {
+        let payload = serde_json::from_value(material).unwrap();
+        for raw in [
+            serde_json::json!({}),
+            serde_json::json!({"modelsPath":"https://foreign.invalid/models"}),
+        ] {
+            let error = generic_models_url(&payload, &raw).unwrap_err();
+            assert_eq!(error.code.as_deref(), Some("dots_material_invalid"));
+        }
+    }
 }
 
 #[cfg(test)]

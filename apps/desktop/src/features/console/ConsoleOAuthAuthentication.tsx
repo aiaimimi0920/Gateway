@@ -162,15 +162,16 @@ export function useConsoleOAuthAuthentication(deps: OAuthAuthDeps) {
         />
       );
     }
-    if (["chatgpt-codex-oauth-official-api", "antigravity-oauth"].includes(String(provider?.preset))) {
+    if (["chatgpt-codex-oauth-official-api", "antigravity-oauth", "dots"].includes(String(provider?.preset))) {
       return (
         <ChatgptOAuthPanel
           client={deps.client}
           providerId={providerId}
-          kind={provider?.preset === "antigravity-oauth" ? "antigravity" : "chatgpt"}
+          kind={provider?.preset === "antigravity-oauth" ? "antigravity" : provider?.preset === "dots" ? "dots" : "chatgpt"}
+          onActivityChange={onActivityChange}
           managementToken={deps.managementToken}
           secretGrant={deps.secretGrant}
-          disabled={deps.webDisabled}
+          disabled={provider?.preset === "dots" ? deps.disabled : deps.webDisabled}
           onRequestSecretAccess={deps.confirmSecretAccess}
           onSaved={deps.onSaved}
         />

@@ -1,6 +1,17 @@
 use crate::protocol::canonical::CanonicalRelayRequest;
 use crate::routing::candidate::ProviderAccountPayload;
 
+pub(crate) fn candidate_model<'a>(
+    candidate: &'a crate::routing::candidate::RouteCandidate,
+    req: &'a CanonicalRelayRequest,
+) -> &'a str {
+    candidate
+        .upstream_model
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| resolve_model(&candidate.payload, req))
+}
+
 /// Resolve the effective model name: use the requested model when present,
 /// otherwise fall back to the provider default, then to the hardcoded default.
 pub(crate) fn resolve_model<'a>(

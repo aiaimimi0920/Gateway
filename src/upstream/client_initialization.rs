@@ -158,6 +158,7 @@ impl UpstreamClient {
             native_http: LazyClient::new(timeout, crate::http_client::native_codex_client),
             native_sessions: Default::default(),
             freebuff: std::sync::Arc::new(crate::protocol::freebuff::RunRuntime::default()),
+            dots: Default::default(),
             sap_aicore: std::sync::Arc::new(
                 crate::protocol::sap_aicore::auth::TokenCache::default(),
             ),

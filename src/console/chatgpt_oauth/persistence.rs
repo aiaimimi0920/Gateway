@@ -5,35 +5,47 @@ use crate::{error::GatewayError, protocol::chatgpt::codex_client, state::AppStat
 #[path = "model_routes.rs"]
 mod model_routes;
 
-pub(super) fn validate_provider(state: &AppState, id: &str) -> Result<(), GatewayError> {
-    if !state
-        .route_config
-        .snapshot()
+pub(super) fn validate_provider(state: &AppState, id: &str) -> Result<&'static str, GatewayError> {
+    let snapshot = state.route_config.snapshot();
+    let preset = snapshot
         .document()
         .providers
         .iter()
-        .any(|p| p.id == id && p.preset.as_deref() == Some("chatgpt-codex-oauth-official-api"))
-    {
-        return Err(GatewayError::bad_request(
-            "Save a ChatGPT OAuth pool before starting login",
-        ));
-    }
+        .find(|p| p.id == id)
+        .and_then(|p| p.preset.as_deref());
+    let preset = match preset {
+        Some("chatgpt-codex-oauth-official-api") => "chatgpt-codex-oauth-official-api",
+        Some("dots") if cfg!(feature = "line-dots-cloud-session-api") => "dots",
+        _ => {
+            return Err(GatewayError::bad_request(
+                "Save a supported ChatGPT or Dots pool before starting login",
+            ))
+        }
+    };
     if state.route_config_runtime.is_none() {
         return Err(GatewayError::bad_request(
             "Route configuration is read-only",
         ));
     }
-    Ok(())
+    Ok(preset)
 }
 
 pub(super) async fn save(
     state: &AppState,
     provider: &str,
+    preset: &str,
     group: &str,
     material: &material::Material,
     deadline: std::time::Instant,
 ) -> Result<String, GatewayError> {
-    validate_provider(state, provider)?;
+    if validate_provider(state, provider)? != preset {
+        return Err(GatewayError::bad_request(
+            "OAuth pool channel changed; restart login",
+        ));
+    }
+    if preset == "dots" {
+        return super::dots_persistence::save(state, provider, material, deadline).await;
+    }
     let models = codex_client::models(
         state.upstream_client.client(),
         &material.token,

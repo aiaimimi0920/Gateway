@@ -32,6 +32,12 @@ impl UpstreamClient {
         }
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if flow.executor == crate::protocol::dots::ADAPTER {
+            return self
+                .dots
+                .execute_stream(&self.http, self.timeout, "", payload, req, model)
+                .await;
+        }
         crate::protocol::bedrock_turn::validate_request(payload, req)?;
         if Self::uses_native_claude(payload, req, model) {
             return self
@@ -94,6 +100,19 @@ impl UpstreamClient {
         }
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if flow.executor == crate::protocol::dots::ADAPTER {
+            return self
+                .dots
+                .execute_stream(
+                    &self.http,
+                    self.timeout,
+                    provider_account_id,
+                    payload,
+                    req,
+                    model,
+                )
+                .await;
+        }
         if crate::protocol::opencode::runtime::free_selected(payload, req.endpoint_kind) {
             return crate::protocol::opencode::runtime::execute_stream(
                 self,

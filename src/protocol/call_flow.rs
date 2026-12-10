@@ -104,6 +104,7 @@ pub enum SpecialAdapter {
     Auto,
     None,
     Basispoints,
+    Dots,
     GeminiWeb,
     GeminiCanvas,
     ChatgptWeb,
@@ -129,6 +130,7 @@ impl SpecialAdapter {
         match self {
             Self::Auto | Self::None => None,
             Self::Basispoints => Some(crate::protocol::chatgpt::basispoints::ADAPTER),
+            Self::Dots => Some(crate::protocol::dots::ADAPTER),
             Self::GeminiWeb => Some("gemini_web_compatible"),
             Self::GeminiCanvas => Some("gemini_canvas_web_reverse_compatible"),
             Self::ChatgptWeb => Some("chatgpt_web_reverse_compatible"),

@@ -53,6 +53,10 @@ pub(crate) use console_browser_workspace::ConsoleBrowserWorkspace;
 mod cpa_transport;
 pub mod custom_http_request_plan;
 pub mod dashscope;
+pub(crate) mod dots;
+pub(crate) mod dots_images;
+#[cfg(feature = "line-dots-cloud-session-api")]
+pub(crate) mod dots_input_images;
 pub mod flow_web;
 mod flowmusic_session;
 pub mod gemini;
@@ -126,6 +130,7 @@ mod producer_browser_worker_io;
 mod producer_browser_worker_process;
 #[cfg(any(
     feature = "line-chataibot-web-reverse",
+    feature = "line-dots-cloud-session-api",
     feature = "line-lumalabs-web-reverse-api",
     feature = "line-lumalabs-agents-official-api",
     feature = "line-udio-web-reverse-api",

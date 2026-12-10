@@ -63,6 +63,7 @@ runtime-defaults = [
     "line-chatgpt-official-api",
     "line-chatgpt-codex-oauth-official",
     "line-chatgpt-web-reverse",
+    "line-dots-cloud-session-api",
     "line-cohere-chat-official-model-api",
     "line-groq-openai-official-vendor-api",
     "line-river-official-api",
@@ -131,6 +132,7 @@ line-chatgpt-official-core = []
 line-chatgpt-official-api = ["line-chatgpt-official-core", "family-openai-compatible-official-api"]
 line-chatgpt-codex-oauth-official = ["line-chatgpt-official-core", "family-openai-compatible-official-api"]
 line-chatgpt-web-reverse = []
+line-dots-cloud-session-api = []
 line-cohere-chat-official-model-api = ["family-cohere-chat-official-api"]
 line-groq-openai-official-vendor-api = ["family-openai-compatible-official-api"]
 line-river-official-api = ["family-openai-compatible-official-api"]

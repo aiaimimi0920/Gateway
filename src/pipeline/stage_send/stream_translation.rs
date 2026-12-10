@@ -74,6 +74,10 @@ pub(super) fn translate(
     } else {
         byte_stream
     };
+    if attempt.effective_payload.adapter == crate::protocol::dots::ADAPTER {
+        // Dots emits the caller's protocol, including stable response IDs and summaries.
+        return (byte_stream, stream_usage_handle);
+    }
     if !tools_were_injected
         && (candidate.payload.is_discovered_native(&ctx.canonical_req)
             || sensenova_messages

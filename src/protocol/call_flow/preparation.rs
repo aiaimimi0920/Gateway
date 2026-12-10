@@ -30,6 +30,7 @@ pub fn is_api_adapter(adapter: &str) -> bool {
 }
 
 pub fn prepare(payload: &ProviderAccountPayload) -> Result<PreparedCallFlow<'_>, GatewayError> {
+    crate::protocol::dots::validate(payload)?;
     crate::protocol::together::validate(None, payload)
         .map_err(|_| GatewayError::bad_request("Invalid Together AI provider payload."))?;
     crate::protocol::luma_mcp::boundary::reject_generic(payload)?;

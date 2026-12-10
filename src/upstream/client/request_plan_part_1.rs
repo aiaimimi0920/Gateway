@@ -148,6 +148,7 @@ impl UpstreamClient {
             "kiro_compatible" => kiro_upstream::build_request_plan(payload, req, model),
 
             "freebuff_compatible" => freebuff::build_request_plan(payload, req, model, stream),
+            crate::protocol::dots::ADAPTER => Err(crate::protocol::dots::unsupported()),
 
             "qwen_web_compatible" => {
                 Err(qwen_web_reverse_modular::unsupported_request_plan_error())

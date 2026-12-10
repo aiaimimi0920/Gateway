@@ -30,7 +30,7 @@ pub(super) fn serve(
                     )
                     .await;
                 let body = match result {
-                    Ok(()) => "ChatGPT authorization received. Return to Gateway to finish saving.",
+                    Ok(()) => "ChatGPT authorization received. Return to Gateway to check the account status.",
                     Err(error) if error.code.as_deref() == Some("chatgpt_oauth_transport_failed") =>
                         "Gateway could not reach ChatGPT to exchange the authorization code. Return to Gateway and retry login after checking the network.",
                     Err(_) => "Authorization could not be completed. Return to Gateway for the error details.",

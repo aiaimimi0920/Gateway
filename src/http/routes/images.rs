@@ -74,7 +74,7 @@ pub async fn handle_image_edits(
     headers: HeaderMap,
     request: Request,
 ) -> Result<Response, GatewayError> {
-    let body = if request_uses_multipart(&headers) {
+    let (body, lossy_multipart) = if request_uses_multipart(&headers) {
         let multipart = Multipart::from_request(request, &state)
             .await
             .map_err(|e| {
@@ -84,7 +84,7 @@ pub async fn handle_image_edits(
     } else {
         let crate::http::extractors::JsonBody(body) =
             crate::http::extractors::JsonBody::from_request(request, &state).await?;
-        body
+        (body, false)
     };
 
     let canonical = if body.get("source").is_some_and(|value| !value.is_null()) {
@@ -101,19 +101,22 @@ pub async fn handle_image_edits(
     )?;
     ctx.query_params = query_params;
 
-    let output = match run_pipeline(ctx, &state).await {
-        Ok(output) => output,
-        Err(error) => {
-            tracing::error!(
-                route = "/v1/images/edits",
-                code = error.code.as_deref().unwrap_or("<none>"),
-                status = error.http_status.unwrap_or(500),
-                message = %error.message,
-                "image pipeline failed"
-            );
-            return Err(error);
-        }
-    };
+    let output =
+        match crate::protocol::images_ingress::within(lossy_multipart, run_pipeline(ctx, &state))
+            .await
+        {
+            Ok(output) => output,
+            Err(error) => {
+                tracing::error!(
+                    route = "/v1/images/edits",
+                    code = error.code.as_deref().unwrap_or("<none>"),
+                    status = error.http_status.unwrap_or(500),
+                    message = %error.message,
+                    "image pipeline failed"
+                );
+                return Err(error);
+            }
+        };
 
     match output {
         PipelineOutput::Json(v) => Ok(Json(v).into_response()),
@@ -135,7 +138,9 @@ fn request_uses_multipart(headers: &HeaderMap) -> bool {
         .unwrap_or(false)
 }
 
-async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Value, GatewayError> {
+async fn parse_image_edit_multipart_body(
+    mut multipart: Multipart,
+) -> Result<(Value, bool), GatewayError> {
     let mut prompt: Option<String> = None;
     let mut model: Option<String> = None;
     let mut n: Option<u64> = None;
@@ -145,6 +150,9 @@ async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Val
     let mut style: Option<String> = None;
     let mut images: Vec<Value> = Vec::new();
     let mut mask: Option<Value> = None;
+    let mut additional = serde_json::Map::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut lossy = false;
 
     while let Some(field) = multipart
         .next_field()
@@ -152,6 +160,9 @@ async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Val
         .map_err(|e| GatewayError::bad_request(format!("Invalid multipart image edit body: {e}")))?
     {
         let name = field.name().unwrap_or_default().to_string();
+        if name != "image" && !seen.insert(name.clone()) {
+            lossy = true;
+        }
         match name.as_str() {
             "prompt" => {
                 prompt = Some(field.text().await.map_err(|e| {
@@ -172,6 +183,7 @@ async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Val
                 let parsed = raw.trim().parse::<u64>().map_err(|_| {
                     GatewayError::bad_request("Field `n` must be a positive integer.")
                 })?;
+                lossy |= parsed == 0;
                 n = Some(parsed.max(1));
             }
             "size" => {
@@ -215,13 +227,22 @@ async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Val
                     images.push(upload);
                 }
             }
+            "background" | "output_format" => {
+                let value = field
+                    .text()
+                    .await
+                    .map_err(|_| GatewayError::bad_request("Invalid image option."))?;
+                additional.insert(name, json!(value));
+            }
             _ => {
                 // Ignore unknown multipart fields for compatibility.
+                // Strict product contracts can reject this loss without changing legacy providers.
+                lossy = true;
             }
         }
     }
 
-    let mut body = serde_json::Map::new();
+    let mut body = additional;
     if let Some(prompt) = prompt {
         body.insert("prompt".to_string(), Value::String(prompt));
     }
@@ -253,7 +274,7 @@ async fn parse_image_edit_multipart_body(mut multipart: Multipart) -> Result<Val
         body.insert("mask".to_string(), mask);
     }
 
-    Ok(Value::Object(body))
+    Ok((Value::Object(body), lossy))
 }
 
 fn apply_common_headers(
@@ -418,3 +439,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "images_dots_tests.rs"]
+mod dots_tests;

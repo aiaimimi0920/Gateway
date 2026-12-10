@@ -14,6 +14,8 @@ use std::collections::HashMap;
 mod account_groups;
 #[cfg(feature = "line-commandcode-provider-api")]
 mod commandcode_zdr;
+#[cfg(feature = "line-dots-cloud-session-api")]
+mod dots;
 mod egress;
 mod identity_wait;
 mod latency;

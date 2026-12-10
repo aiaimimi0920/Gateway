@@ -93,6 +93,7 @@ pub(super) fn maybe_apply_xml_tool_response_bridge(
         || crate::protocol::amd_radeon::owns_payload(payload)
         || crate::protocol::opencode::owns_payload(payload)
         || crate::protocol::together::owns_payload(payload)
+        || crate::protocol::dots::owns_payload(payload)
     {
         return false;
     }
@@ -135,6 +136,7 @@ pub(super) fn use_text_only_tool_bridge(
 ) -> bool {
     // Typed products declare their wire; opaque model names cannot replace native function calls.
     !crate::protocol::dim_oauth::business::owns_payload(payload)
+        && !crate::protocol::dots::owns_payload(payload)
         && !crate::protocol::nous_portal::business::owns_payload(payload)
         && !crate::protocol::agnes::owns_payload(payload)
         && !crate::protocol::together::owns_payload(payload)
@@ -178,6 +180,21 @@ fn should_force_bridge_tool_injection(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn dots_opaque_models_keep_native_function_tools() {
+        let payload = serde_json::from_value(json!({
+            "adapter":"dots_compatible","base_url":crate::protocol::dots::BASE_URL,
+            "api_key":"synthetic","auth_mode":"dots_access_token"
+        }))
+        .unwrap();
+        let req = crate::protocol::openai::normalize_chat_completions(json!({
+            "model":"fixture-model","messages":[{"role":"user","content":"read"}],
+            "tools":[{"type":"function","function":{"name":"read","parameters":{"type":"object"}}}]
+        }))
+        .unwrap();
+        assert!(!use_text_only_tool_bridge(&req, &payload, "fixture-model"));
+    }
 
     #[test]
     fn together_namespaced_models_keep_native_openai_tools() {

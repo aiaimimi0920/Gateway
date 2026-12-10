@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "gateway-line-manifest/v0-draft-1",
+  "id": "dots-cloud-session-api",
+  "identity": {
+    "serviceProviderKey": "openai",
+    "serviceProviderLabel": "OpenAI",
+    "providerSurfaceKey": "dots",
+    "providerSurfaceLabel": "Dots / Codex Cloud ASB session",
+    "protocolProfile": "dots",
+    "implementationLine": "web_reverse_api",
+    "adapter": "dots_compatible",
+    "sourceKind": "web_reverse_api",
+    "executionMode": "direct_http_replay"
+  },
+  "capabilities": { "families": ["conversation", "images"], "supportsModelsEndpoint": true },
+  "credentials": {
+    "materialKinds": ["bearer_token"],
+    "fieldsDocPath": "docs/providers/dots.md"
+  },
+  "docs": {
+    "overviewDocPath": "docs/providers/dots.md",
+    "buildDocPath": "docs/devtest-build.md"
+  },
+  "verification": {
+    "recommendedCargoTargetDirSlug": "dots-cloud-session-api-verify",
+    "focusedCargoFilters": ["dots"],
+    "fixtureSuiteId": "dots",
+    "useNoDefaultFeatures": true
+  },
+  "compilation": {
+    "compileLayer": "binary_exclusion",
+    "lineFeature": "line-dots-cloud-session-api",
+    "binaryInclusionGroup": "dots-cloud-session-api"
+  },
+  "implementation": {
+    "protocolModule": "gateway/src/protocol/dots",
+    "upstreamModule": "gateway/src/upstream/dots",
+    "platformDeltaModule": "gateway/src/protocol/dots/request.rs"
+  }
+}
