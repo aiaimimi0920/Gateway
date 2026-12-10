@@ -15,6 +15,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 const LIFECYCLE_SLOTS: usize = 512;
 static ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
+#[cfg(feature = "line-dots-cloud-session-api")]
+static HOSTED_SEARCH_ADMISSION: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
@@ -41,8 +43,44 @@ struct Owner {
 }
 
 pub(super) async fn run(
+    ctx: PipelineContext,
+    state: &Arc<AppState>,
+) -> Result<PipelineOutput, GatewayError> {
+    run_with_admission(
+        ctx,
+        state,
+        ADMISSION
+            .get_or_init(|| Arc::new(Semaphore::new(LIFECYCLE_SLOTS)))
+            .clone(),
+    )
+    .await
+}
+
+#[cfg(feature = "line-dots-cloud-session-api")]
+pub(super) async fn run_hosted_search(
+    ctx: PipelineContext,
+    state: &Arc<AppState>,
+) -> Result<PipelineOutput, GatewayError> {
+    debug_assert_eq!(
+        ctx.canonical_req.endpoint_kind,
+        crate::protocol::canonical::EndpointKind::Search
+    );
+    // Buffered parents hold a public lifecycle permit while awaiting search.
+    // Do not wait on that same pool from inside a parent.
+    run_with_admission(
+        ctx,
+        state,
+        HOSTED_SEARCH_ADMISSION
+            .get_or_init(|| Arc::new(Semaphore::new(16)))
+            .clone(),
+    )
+    .await
+}
+
+async fn run_with_admission(
     mut ctx: PipelineContext,
     state: &Arc<AppState>,
+    limit: Arc<Semaphore>,
 ) -> Result<PipelineOutput, GatewayError> {
     let auth = super::perf::span(super::perf::Stage::Auth);
     let authenticated = stage_auth::run(&mut ctx, state).await;
@@ -51,9 +89,6 @@ pub(super) async fn run(
         stage_finalize::run_failure(&error, &ctx, state).await;
         return Err(error);
     }
-    let limit = ADMISSION
-        .get_or_init(|| Arc::new(Semaphore::new(LIFECYCLE_SLOTS)))
-        .clone();
     let mut owner = Owner::begin(ctx, state, limit).await?;
     const ADMISSION_STAGES: &[Stage] = &[
         Stage::Audit,

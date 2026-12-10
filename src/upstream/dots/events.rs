@@ -3,10 +3,15 @@ use super::{errors::rpc_error, failure};
 use crate::{
     error::GatewayError,
     protocol::canonical::{CanonicalRelayResponse, CanonicalToolCall, TokenUsage},
+    protocol::dots::ToolIdentity,
     protocol::model_declaration::ModelDeclaration,
 };
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
+
+mod lifecycle;
+mod tools;
+pub(super) use tools::RejectedTool;
 
 pub(super) enum Delta {
     Text(String),
@@ -16,20 +21,30 @@ pub(super) enum Delta {
         text: String,
     },
     Tool(CanonicalToolCall),
+    Search(super::search::ResultItem),
 }
 
 pub(super) struct PendingCall {
     pub request_id: String,
     pub call_id: String,
+    pub custom: bool,
 }
 
 pub(super) struct Events {
     pub thread: String,
     pub turn: String,
     pub model: String,
-    pub aliases: HashMap<String, String>,
+    pub aliases: HashMap<String, ToolIdentity>,
+    pub desktop_bridge: bool,
+    pub serial_tools: bool,
+    pub required_tool: bool,
     pub answered: HashSet<String>,
     pub calls: Vec<PendingCall>,
+    pub rejected_tool: Option<RejectedTool>,
+    pub search_call: Option<super::search::Call>,
+    pub search_attempts: usize,
+    pub search_succeeded: bool,
+    tool_rejections: usize,
     pub response: CanonicalRelayResponse,
     items: HashMap<String, String>,
     order: Vec<String>,
@@ -40,6 +55,7 @@ pub(super) struct Events {
     pub summary_enabled: bool,
     pub updates: VecDeque<Delta>,
     used_tools: bool,
+    used_client_tool: bool,
     events: usize,
     pub complete: bool,
 }
@@ -49,7 +65,7 @@ impl Events {
         thread: String,
         turn: String,
         model: &str,
-        aliases: HashMap<String, String>,
+        aliases: HashMap<String, ToolIdentity>,
         prewarm: &Value,
     ) -> Result<Self, GatewayError> {
         check_model(prewarm.get("model"), model)?;
@@ -59,8 +75,16 @@ impl Events {
             turn,
             model: model.into(),
             aliases,
+            desktop_bridge: false,
+            serial_tools: false,
+            required_tool: false,
             answered: HashSet::new(),
             calls: Vec::new(),
+            rejected_tool: None,
+            search_call: None,
+            search_attempts: 0,
+            search_succeeded: false,
+            tool_rejections: 0,
             items: HashMap::new(),
             order: Vec::new(),
             retired_items: HashSet::new(),
@@ -70,6 +94,7 @@ impl Events {
             summary_enabled: false,
             updates: VecDeque::new(),
             used_tools: false,
+            used_client_tool: false,
             events: 0,
             complete: false,
             response: CanonicalRelayResponse {
@@ -114,6 +139,10 @@ impl Events {
             .insert(std::mem::replace(&mut self.turn, turn));
         self.complete = false;
         self.used_tools = false;
+        self.used_client_tool = false;
+        self.search_attempts = 0;
+        self.search_succeeded = false;
+        self.tool_rejections = 0;
         self.answered.clear();
         self.summary_enabled = summary;
         self.resumed = true;
@@ -219,7 +248,7 @@ impl Events {
                 // Raw reasoning is not a summary and must never cross the public boundary.
                 "itemReasoningTextDelta" => {}
                 "itemStarted" | "itemCompleted" => {
-                    validate_item(params.get("item"))?;
+                    lifecycle::validate_item(params.get("item"), &self.aliases)?;
                     if kind == "itemStarted" {
                         continue;
                     }
@@ -281,6 +310,18 @@ impl Events {
                         ));
                     }
                     self.complete = true;
+                    if self.required_tool && !(self.used_client_tool || self.search_succeeded) {
+                        if self.search_attempts > 0 {
+                            return Err(failure(
+                                "dots_required_search_unavailable",
+                                "Dots 请求要求使用工具，但搜索未返回可用证据；未自动重放。",
+                            ));
+                        }
+                        return Err(failure(
+                            "dots_required_tool_not_called",
+                            "Dots 未满足请求要求的工具调用；未自动重放。",
+                        ));
+                    }
                 }
                 _ => {}
             }
@@ -320,81 +361,6 @@ impl Events {
             }
         }
         Ok(true)
-    }
-
-    fn tool(&mut self, request: &Value) -> Result<(), GatewayError> {
-        let tool = request.get("itemToolCall").ok_or_else(|| {
-            failure(
-                "dots_unsupported_server_request",
-                "Dots 请求了未开放的云端工具或审批。",
-            )
-        })?;
-        let params = tool
-            .get("params")
-            .ok_or_else(|| failure("dots_tool_invalid", "Dots 工具参数无效。"))?;
-        if !self.correlate(params)? {
-            return Ok(());
-        }
-        if params
-            .get("namespace")
-            .is_some_and(|namespace| namespace.as_str() != Some(""))
-        {
-            return Err(failure(
-                "dots_tool_namespace",
-                "Dots 返回了未声明命名空间的工具。",
-            ));
-        }
-        let request_id = request_id(tool.get("id"))?;
-        if self.answered.contains(&request_id)
-            || self.calls.iter().any(|call| call.request_id == request_id)
-        {
-            return Ok(());
-        }
-        if self.calls.len() >= 64 {
-            return Err(failure("dots_tool_limit", "Dots 单批工具数量超限。"));
-        }
-        let alias = bounded_string(params.get("tool"))?;
-        let name = self
-            .aliases
-            .get(alias)
-            .ok_or_else(|| failure("dots_tool_unknown", "Dots 返回了未声明的工具。"))?;
-        let arguments = match params.get("arguments") {
-            Some(Value::String(text)) => serde_json::from_str::<Value>(text).ok(),
-            Some(value) => Some(value.clone()),
-            None => None,
-        }
-        .filter(Value::is_object)
-        .ok_or_else(|| {
-            failure(
-                "dots_tool_invalid",
-                "Dots 工具 arguments 必须是 JSON 对象。",
-            )
-        })?;
-        let arguments = arguments.to_string();
-        if arguments.len() > 256 * 1024 {
-            return Err(failure("dots_tool_limit", "Dots 工具参数超限。"));
-        }
-        let call_id = format!("call_dots_{}", uuid::Uuid::new_v4().simple());
-        self.response.tool_calls.push(CanonicalToolCall {
-            id: Some(call_id.clone()),
-            call_type: "function".into(),
-            name: Some(name.clone()),
-            arguments: Some(arguments),
-            raw: HashMap::new(),
-        });
-        self.updates.push_back(Delta::Tool(
-            self.response
-                .tool_calls
-                .last()
-                .expect("inserted call")
-                .clone(),
-        ));
-        self.calls.push(PendingCall {
-            request_id,
-            call_id,
-        });
-        self.used_tools = true;
-        Ok(())
     }
 
     pub(super) fn answer(&mut self) -> CanonicalRelayResponse {
@@ -438,14 +404,6 @@ fn bounded_string(value: Option<&Value>) -> Result<&str, GatewayError> {
         .ok_or_else(|| failure("dots_event_invalid", "Dots 事件标识无效。"))
 }
 
-fn request_id(value: Option<&Value>) -> Result<String, GatewayError> {
-    let value = value.ok_or_else(|| failure("dots_tool_invalid", "Dots 工具请求缺少 id。"))?;
-    if let Some(integer) = value.get("integer").and_then(Value::as_i64) {
-        return Ok(integer.to_string());
-    }
-    bounded_string(value.get("string").or(Some(value))).map(str::to_string)
-}
-
 fn read_usage(value: &Value) -> Option<TokenUsage> {
     let number = |name| {
         value
@@ -474,21 +432,4 @@ fn summary_index(params: &Value) -> Result<usize, GatewayError> {
             .map(|index| index as usize)
             .ok_or_else(|| failure("dots_summary_invalid", "Dots 摘要索引无效。")),
     }
-}
-
-fn validate_item(value: Option<&Value>) -> Result<(), GatewayError> {
-    let item = value
-        .and_then(Value::as_object)
-        .ok_or_else(|| failure("dots_item_invalid", "Dots 条目无效。"))?;
-    if item.len() != 1
-        || item
-            .keys()
-            .any(|key| !matches!(key.as_str(), "agentMessage" | "reasoning" | "userMessage"))
-    {
-        return Err(failure(
-            "dots_item_unsupported",
-            "Dots 返回了本渠道未开放的云端工具或媒体条目。",
-        ));
-    }
-    Ok(())
 }

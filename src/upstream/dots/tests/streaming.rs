@@ -1,5 +1,5 @@
 //! Native body regression tests use only the loopback ASB fixture and fake credentials.
-use super::{delta, done, fixture::Server, note, payload, request};
+use super::{delta, done, fixture::Server, note, payload, request, tool_lifecycle};
 use crate::{
     protocol::{canonical::CanonicalRelayRequest, stream_error::StreamError},
     upstream::{
@@ -419,7 +419,14 @@ async fn dots_native_tool_pause_commits_only_when_the_last_terminal_frame_is_con
             crate::protocol::openai::normalize_chat_completions(body).unwrap()
         };
         for consume_terminal in [false, true] {
-            let server = Server::start(vec![vec![super::tool("c")]], false).await;
+            let server = Server::start(
+                vec![vec![
+                    tool_lifecycle("itemStarted", "gateway_tool_0"),
+                    super::tool("c"),
+                ]],
+                false,
+            )
+            .await;
             let runtime = Runtime::default();
             let slots = runtime.slots.clone();
             let mut stream = open(&runtime, &server, &request).await;

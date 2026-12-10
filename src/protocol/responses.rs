@@ -6,6 +6,7 @@
 
 mod accumulate;
 mod completeness;
+mod desktop_tools;
 mod input_arguments;
 mod input_call_ids;
 mod input_ids;
@@ -13,15 +14,33 @@ pub(crate) mod native_admission;
 pub(crate) mod native_stream;
 mod normalize;
 pub(crate) use input_arguments::normalize_input_arguments;
-pub(crate) use input_call_ids::normalize_input_call_ids;
+pub(crate) use input_call_ids::{is_codex_goal_objective, normalize_input_call_ids};
 pub(crate) use input_ids::sanitize_replayed_message_ids;
 
 pub(crate) fn normalize_outbound_input(
     body: &mut serde_json::Value,
 ) -> Result<(), crate::error::GatewayError> {
+    normalize_replayed_input_representation(body);
+    normalize_input_call_ids(body)
+}
+
+fn normalize_replayed_input_representation(body: &mut serde_json::Value) {
     normalize_input_arguments(body);
     sanitize_replayed_message_ids(body);
-    normalize_input_call_ids(body)
+}
+
+pub(crate) fn preserves_replayed_input(
+    original: &serde_json::Value,
+    planned: &serde_json::Value,
+) -> bool {
+    if original == planned {
+        return true;
+    }
+    // Match only the wire representation changes, not call-ID repair, which
+    // can re-link history or turn an unpaired tool output into a user message.
+    let mut expected = serde_json::json!({"input": original});
+    normalize_replayed_input_representation(&mut expected);
+    &expected["input"] == planned
 }
 mod pack;
 mod response;
@@ -39,6 +58,9 @@ pub use accumulate::{
     accumulate_responses_stream,
 };
 pub use completeness::require_responses_completion;
+#[cfg(test)]
+pub(crate) use desktop_tools::desktop_tools_fixture;
+pub(crate) use desktop_tools::has_desktop_tool_envelope;
 pub use normalize::normalize_responses;
 pub(crate) use normalize::reject_native_computer_repack;
 pub use pack::{pack_responses, pack_responses_bridge, pack_responses_preserving_system};

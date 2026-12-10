@@ -88,8 +88,30 @@ pub(super) fn canonical_input<'a>(
         return Ok(Cow::Borrowed(items));
     }
     let mut repaired = items.to_vec();
+    // The desktop runtime injects this context without a preceding tool call.
+    // Project it in the canonical view only, before an unrelated call can claim it.
+    for item in &mut repaired {
+        if is_codex_goal_objective(item) {
+            *item = json!({
+                "type": "message", "role": "user",
+                "content": standalone_output_to_message_content(item)
+            });
+        }
+    }
     pairing::repair(&mut repaired, remote_history(body))?;
     Ok(Cow::Owned(repaired))
+}
+
+pub(crate) fn is_codex_goal_objective(item: &Value) -> bool {
+    item.as_object().is_some_and(|fields| fields.len() == 5)
+        && item["type"] == "function_call_output"
+        && item["namespace"] == "agent"
+        && item["name"] == "goal_objective"
+        && item["output"].as_str().is_some_and(|s| !s.is_empty())
+        && item["id"]
+            .as_str()
+            .and_then(|id| id.strip_prefix("fco_"))
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
 fn is_non_assistant_turn_boundary(item: &Value) -> bool {

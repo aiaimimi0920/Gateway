@@ -30,6 +30,8 @@ mod copilot_dispatch;
 mod copilot_identity;
 mod cpa_scope;
 mod cursor_remote_identity;
+#[cfg(feature = "line-dots-cloud-session-api")]
+mod dots_hosted_search;
 mod fallback_authorization;
 mod lifecycle;
 pub(crate) mod perf;

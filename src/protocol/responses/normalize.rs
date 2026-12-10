@@ -140,8 +140,8 @@ pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, Gateway
 fn normalize_responses_input_item(item: &Value) -> Result<Vec<CanonicalMessage>, GatewayError> {
     let item_type = item.get("type").and_then(|value| value.as_str());
     match item_type {
-        // Native Responses replay uses raw_body. A reasoning record is not a user turn.
-        Some("reasoning") => Ok(vec![]),
+        // Native replay uses raw_body. Neither record is a conversational turn.
+        Some("reasoning" | "additional_tools" | "web_search_call") => Ok(vec![]),
         Some("function_call_output")
         | Some("custom_tool_call_output")
         | Some("local_shell_call_output") => Ok(vec![CanonicalMessage {

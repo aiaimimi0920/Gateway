@@ -17,7 +17,7 @@ use crate::{
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -138,10 +138,14 @@ impl Drop for Session {
 }
 
 fn missing() -> GatewayError {
-    let mut error = invalid(
+    conflict(
         "dots_continuation_missing",
         "Dots 续轮不存在、已到期、不是最新响应或不属于该调用方；未重放。",
-    );
+    )
+}
+
+fn conflict(code: &'static str, message: &'static str) -> GatewayError {
+    let mut error = invalid(code, message);
     error.http_status = Some(409);
     error
 }
@@ -233,19 +237,21 @@ impl Runtime {
         request: &CanonicalRelayRequest,
     ) -> Result<Option<Session>, GatewayError> {
         let incoming = history::fingerprint(&prepared.history)?;
-        if binding.caller.is_empty() {
+        // A child may share the exact parent prefix. Its delegation is a
+        // separate cloud thread, not an implicit continuation of that parent.
+        if binding.caller.is_empty() || prepared.starts_agent_task {
             return Ok(None);
         }
-        let ids: HashSet<&str> = prepared
+        let results: HashMap<&str, bool> = prepared
             .tool_results
             .iter()
-            .map(|r| r.call_id.as_str())
+            .map(|r| (r.call_id.as_str(), r.custom))
             .collect();
         let mut entries = self.pending.lock().expect("Dots pending mutex poisoned");
         let previous = request.previous_response_id.as_deref();
         let key = if let Some(id) = previous {
             Some(id.to_owned())
-        } else if !ids.is_empty() {
+        } else if !results.is_empty() {
             entries.iter().find_map(|(key, entry)| {
                 (entry.binding.key == binding.key
                     && entry
@@ -253,7 +259,7 @@ impl Runtime {
                         .events
                         .calls
                         .iter()
-                        .any(|c| ids.contains(c.call_id.as_str())))
+                        .any(|c| results.contains_key(c.call_id.as_str())))
                 .then(|| key.clone())
             })
         } else {
@@ -271,7 +277,7 @@ impl Runtime {
                 .map(|(key, _)| key.clone())
         };
         let Some(key) = key else {
-            return if !ids.is_empty() {
+            return if !results.is_empty() {
                 Err(missing())
             } else {
                 Ok(None)
@@ -285,24 +291,24 @@ impl Runtime {
             return Err(missing());
         }
         let tool_count = prepared.tool_results.len();
-        if !ids.is_empty() {
+        if !results.is_empty() {
             if entry.session.events.complete
-                || ids.len() != tool_count
-                || ids.len() != entry.session.events.calls.len()
+                || results.len() != tool_count
+                || results.len() != entry.session.events.calls.len()
                 || entry
                     .session
                     .events
                     .calls
                     .iter()
-                    .any(|c| !ids.contains(c.call_id.as_str()))
+                    .any(|c| results.get(c.call_id.as_str()) != Some(&c.custom))
             {
-                return Err(invalid(
+                return Err(conflict(
                     "dots_tool_results_mismatch",
                     "Dots 续轮必须提交完整且唯一工具结果组。",
                 ));
             }
         } else if !entry.session.events.complete {
-            return Err(invalid(
+            return Err(conflict(
                 "dots_tool_results_required",
                 "Dots 当前响应仍在等待工具结果。",
             ));

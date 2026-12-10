@@ -24,7 +24,7 @@ use super::{CredentialSource, PipelineContext};
 
 mod account_group;
 mod candidate_policy;
-mod dots;
+pub(super) mod dots;
 mod model_fallback;
 mod redis_candidates;
 pub(super) mod rejections;
@@ -77,6 +77,8 @@ async fn run_inner(
         .upstream_client
         .dots
         .continuation_pin(&ctx.canonical_req, &super::cpa_scope::caller_scope(ctx))?;
+    let native_tool_envelope =
+        crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req);
     super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
@@ -199,13 +201,17 @@ async fn run_inner(
         } else {
             (route_candidates, projected_candidates)
         };
-        let (route_candidates, projected_candidates) = rejections::retain_queueable_pairs(
-            ctx,
-            state,
-            route_candidates,
-            projected_candidates,
-            requested_model,
-        );
+        let (route_candidates, projected_candidates) = if native_tool_envelope {
+            (route_candidates, projected_candidates)
+        } else {
+            rejections::retain_queueable_pairs(
+                ctx,
+                state,
+                route_candidates,
+                projected_candidates,
+                requested_model,
+            )
+        };
         if route_candidates.is_empty() {
             if key_groups.is_some() {
                 return Err(if had_authorized_candidates {
@@ -228,7 +234,7 @@ async fn run_inner(
             return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
                 .with_code("access_candidates_exhausted"));
         }
-        if reserve_auto_route && dots_pin.is_none() {
+        if reserve_auto_route && dots_pin.is_none() && !native_tool_envelope {
             reservation::reserve(ctx, state, projected_candidates.first()).await?;
         }
         let finalized = finalize_candidate_pairs_for_request(
@@ -237,11 +243,28 @@ async fn run_inner(
             Some(projected_candidates),
             ctx.forced_upstream_protocol.as_deref(),
         );
-        ctx.projected_access_candidates = finalized.1.unwrap_or_default();
-        ctx.candidates = finalized.0;
+        let candidates = finalized.0;
+        let rows = finalized
+            .1
+            .expect("hosted candidates carry their projection");
+        (ctx.candidates, ctx.projected_access_candidates) = if native_tool_envelope {
+            // Protocol discovery can rewrite the payload, so only check the
+            // finalized candidate and reserve against its matching access row.
+            let (candidates, rows) =
+                dots::retain_native_tools(ctx, candidates, Some(rows), dots_pin.as_ref())?;
+            rejections::retain_queueable_pairs(
+                ctx,
+                state,
+                candidates,
+                rows.expect("hosted candidates carry their projection"),
+                requested_model,
+            )
+        } else {
+            (candidates, rows)
+        };
         if let Some(pin) = &dots_pin {
             dots::retain_projected(ctx, pin)?;
-            if reserve_auto_route {
+            if reserve_auto_route && !native_tool_envelope {
                 let first = ctx.projected_access_candidates.first().cloned();
                 reservation::reserve(ctx, state, first.as_ref()).await?;
             }
@@ -277,6 +300,10 @@ async fn run_inner(
             );
             return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
                 .with_code("access_candidates_exhausted"));
+        }
+        if reserve_auto_route && native_tool_envelope {
+            let first = ctx.projected_access_candidates.first().cloned();
+            reservation::reserve(ctx, state, first.as_ref()).await?;
         }
         ctx.route_selection_strategy = Some("access_catalog".to_string());
         return smart::apply(ctx, state).await;
@@ -370,7 +397,11 @@ async fn run_inner(
     all_candidates =
         model_fallback::filter_hop0_and_plan_boundaries(&account_group_constraint, all_candidates);
     let pre_queueable_candidates = all_candidates.clone();
-    rejections::retain_queueable(ctx, state, &mut all_candidates);
+    // Native desktop tool envelopes are filtered after key/protocol policy and
+    // before queueability, so a ready but incompatible Dots cannot hide a native peer.
+    if !native_tool_envelope {
+        rejections::retain_queueable(ctx, state, &mut all_candidates);
+    }
     if key_groups.is_some() && all_candidates.is_empty() {
         // All queueable candidates were filtered out. If there were
         // authorized candidates that are only temporarily blocked (not
@@ -439,6 +470,19 @@ async fn run_inner(
     }
     all_candidates =
         filter_candidates_by_route_policy_family(all_candidates, ctx.route_policy_config.as_ref());
+    if native_tool_envelope {
+        all_candidates =
+            dots::retain_native_tools::<()>(ctx, all_candidates, None, dots_pin.as_ref())?.0;
+        if key_groups.is_some() {
+            let before = all_candidates.clone();
+            rejections::retain_queueable(ctx, state, &mut all_candidates);
+            if all_candidates.is_empty() {
+                all_candidates = before;
+            }
+        } else {
+            rejections::retain_queueable(ctx, state, &mut all_candidates);
+        }
+    }
     let health_candidates = rejections::capture(&all_candidates);
     let model_health = if let Some(local) = &state.local_runtime {
         local.apply_model_states(&mut all_candidates).await

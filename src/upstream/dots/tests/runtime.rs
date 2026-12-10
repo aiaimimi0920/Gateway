@@ -69,9 +69,20 @@ async fn dots_real_http_order_headers_chunking_and_unknown_usage() {
 async fn dots_tool_roundtrip_reattaches_before_results_and_never_resends_user_message() {
     let server = Server::start(
         vec![
-            vec![tool("server-call-1")],
-            vec![tool("server-call-2")],
-            vec![delta("finished"), done()],
+            vec![
+                tool_lifecycle("itemStarted", "gateway_tool_0"),
+                tool("server-call-1"),
+            ],
+            vec![
+                tool_lifecycle("itemCompleted", "gateway_tool_0"),
+                tool_lifecycle("itemStarted", "gateway_tool_0"),
+                tool("server-call-2"),
+            ],
+            vec![
+                tool_lifecycle("itemCompleted", "gateway_tool_0"),
+                delta("finished"),
+                done(),
+            ],
         ],
         false,
     )

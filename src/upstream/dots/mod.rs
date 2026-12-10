@@ -14,6 +14,8 @@ mod output;
 #[cfg(feature = "line-dots-cloud-session-api")]
 mod runtime;
 #[cfg(feature = "line-dots-cloud-session-api")]
+pub(crate) mod search;
+#[cfg(feature = "line-dots-cloud-session-api")]
 mod state;
 #[cfg(feature = "line-dots-cloud-session-api")]
 mod transport;

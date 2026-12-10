@@ -1,5 +1,5 @@
 //! Native strict JSON schema subset. No prompt fallback or schema rewriting.
-use super::unsupported;
+use super::{unsupported, unsupported_detail};
 use crate::{
     error::GatewayError,
     protocol::canonical::{CanonicalRelayRequest, EndpointKind},
@@ -7,16 +7,20 @@ use crate::{
 use serde_json::Value;
 use std::collections::HashSet;
 
-pub(super) fn schema(req: &CanonicalRelayRequest) -> Result<Option<Value>, GatewayError> {
+pub(super) fn schema(
+    req: &CanonicalRelayRequest,
+    compat: bool,
+) -> Result<Option<Value>, GatewayError> {
     let format = match req.endpoint_kind {
         EndpointKind::ChatCompletions => req.raw_body.get("response_format"),
         EndpointKind::Responses => {
             if let Some(text) = req.raw_body.get("text") {
-                if !text
-                    .as_object()
-                    .is_some_and(|o| o.len() == 1 && o.contains_key("format"))
-                {
-                    return Err(unsupported());
+                if !text.as_object().is_some_and(|o| {
+                    !o.is_empty()
+                        && o.keys()
+                            .all(|key| key == "format" || (compat && key == "verbosity"))
+                }) {
+                    return Err(unsupported_detail("Invalid `text` output settings."));
                 }
             }
             req.raw_body.pointer("/text/format")

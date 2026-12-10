@@ -178,7 +178,8 @@ async fn native_transport_retains_bytes_query_identity_and_header_order() {
         }))
         .unwrap();
         // Raw-byte retention requires a valid message ID; foreign IDs are sanitized.
-        let raw = format!("{{ \"input\": [{{\"role\":\"developer\",\"type\":\"message\",\"id\":\"msg_native\",\"content\":\"unchanged\"}}], \"instructions\":\"native instructions\", \"tools\": [], \"model\":\"gpt-fixture\", \"stream\":{stream}, \"store\":false, \"include\":[\"reasoning.encrypted_content\"], \"parallel_tool_calls\":true, \"client_metadata\":{{\"opaque\":true}} }}\n");
+        let body = responses::desktop_tools_fixture("gpt-fixture", stream);
+        let raw = format!("{}\n", serde_json::to_string_pretty(&body).unwrap());
         let req = responses::normalize_responses(serde_json::from_str(&raw).unwrap()).unwrap();
         let wire = NativeRequestWire {
             native_session: None,

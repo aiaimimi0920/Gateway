@@ -51,18 +51,14 @@ async fn dots_previous_json_id_pins_latest_head_and_sends_only_tail() {
             "Prewarm",
             "Attach",
             "AddUserMessage",
-            "Resume",
             "Attach",
             "AddUserMessage"
         ]
     );
     let seen = server.seen();
+    assert_eq!(seen[3].1["request"], json!({"threadId":"thread-fixture"}));
     assert_eq!(
-        seen[3].1["request"],
-        json!({"threadId":"thread-fixture","wait":true,"sharedAccess":false})
-    );
-    assert_eq!(
-        seen[5].1["request"]["input"],
+        seen[4].1["request"]["input"],
         json!({"values":[{"text":{"text":"next"}}]})
     );
     assert!(runtime.continuation_pin(&continuation, CALLER).is_err());
@@ -73,7 +69,7 @@ async fn dots_previous_json_id_pins_latest_head_and_sends_only_tail() {
             .http_status,
         Some(409)
     );
-    assert_eq!(server.seen().len(), 6);
+    assert_eq!(server.seen().len(), 5);
     let entries = runtime.pending.lock().unwrap();
     assert_eq!(entries.len(), 1);
     let entry = entries.get(second["id"].as_str().unwrap()).unwrap();
@@ -100,13 +96,12 @@ async fn dots_ordinary_exact_history_prefix_resumes_and_ignores_known_old_turn()
             "Prewarm",
             "Attach",
             "AddUserMessage",
-            "Resume",
             "Attach",
             "AddUserMessage"
         ]
     );
     assert_eq!(
-        server.seen()[5].1["request"]["input"],
+        server.seen()[4].1["request"]["input"],
         json!({"values":[{"text":{"text":"next"}}]})
     );
 }
@@ -201,7 +196,6 @@ async fn dots_previous_head_claim_is_atomic_and_in_flight_head_is_not_reusable()
             "Prewarm",
             "Attach",
             "AddUserMessage",
-            "Resume",
             "Attach",
             "AddUserMessage"
         ]

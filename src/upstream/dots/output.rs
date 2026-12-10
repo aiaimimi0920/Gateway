@@ -13,6 +13,9 @@ use bytes::Bytes;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
 
+mod search;
+mod tool;
+
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ITEMS: usize = 4096;
 const MAX_FRAMES: usize = 65_536;
@@ -21,6 +24,7 @@ enum Item {
     Message {
         id: String,
         text: String,
+        annotations: Vec<Value>,
     },
     Summary {
         id: String,
@@ -30,29 +34,43 @@ enum Item {
         id: String,
         call: CanonicalToolCall,
     },
+    Search {
+        id: String,
+        result: super::search::ResultItem,
+        include: bool,
+    },
 }
 
 impl Item {
     fn id(&self) -> &str {
         match self {
-            Self::Message { id, .. } | Self::Summary { id, .. } | Self::Tool { id, .. } => id,
+            Self::Message { id, .. }
+            | Self::Summary { id, .. }
+            | Self::Tool { id, .. }
+            | Self::Search { id, .. } => id,
         }
     }
 
     fn value(&self, status: &str) -> Value {
         match self {
-            Self::Message { id, text } => json!({
+            Self::Message {
+                id,
+                text,
+                annotations,
+            } => json!({
                 "id":id,"type":"message","role":"assistant","status":status,
-                "content":[{"type":"output_text","text":text,"annotations":[]}]
+                "content":[{"type":"output_text","text":text,"annotations":annotations}]
             }),
             Self::Summary { id, parts } => json!({
                 "id":id,"type":"reasoning","status":status,
                 "summary":parts.iter().map(|(_, text)| json!({"type":"summary_text","text":text})).collect::<Vec<_>>()
             }),
-            Self::Tool { id, call } => json!({
-                "id":id,"type":"function_call","status":status,
-                "call_id":call.id,"name":call.name,"arguments":call.arguments
-            }),
+            Self::Tool { id, call } => tool::item(id, call, status),
+            Self::Search {
+                id,
+                result,
+                include,
+            } => search::item(id, result, status, *include),
         }
     }
 }
@@ -63,6 +81,7 @@ pub(super) struct Projection {
     created: i64,
     responses: bool,
     include_usage: bool,
+    include_search_sources: bool,
     output: Vec<Item>,
     message_index: Option<usize>,
     summaries: HashMap<String, usize>,
@@ -89,6 +108,7 @@ impl Projection {
                 .pointer("/stream_options/include_usage")
                 .and_then(Value::as_bool)
                 == Some(true),
+            include_search_sources: search::include(request),
             output: Vec::new(),
             message_index: None,
             summaries: HashMap::new(),
@@ -127,6 +147,7 @@ impl Projection {
                 text,
             } => self.summary(item_id, index, text),
             Delta::Tool(call) => self.tool(call),
+            Delta::Search(result) => self.search(result),
         }
     }
 
@@ -160,6 +181,7 @@ impl Projection {
         }
         let usage = usage_value(answer, self.responses);
         let response = if self.responses {
+            self.attach_citations()?;
             self.response_value("completed", usage)
         } else {
             let mut message = json!({"role":"assistant","content":self.message_text()});
@@ -168,7 +190,7 @@ impl Projection {
             }
             if !answer.tool_calls.is_empty() {
                 message["tool_calls"] =
-                    Value::Array(answer.tool_calls.iter().map(chat_tool).collect());
+                    Value::Array(answer.tool_calls.iter().map(tool::chat_tool).collect());
                 if self.message_text().is_empty() {
                     message["content"] = Value::Null;
                 }
@@ -229,8 +251,8 @@ impl Projection {
         let mut value = item.value("in_progress");
         match &item {
             Item::Message { .. } => value["content"] = json!([]),
-            Item::Tool { .. } => value["arguments"] = json!(""),
-            Item::Summary { .. } => {}
+            Item::Tool { call, .. } => value[tool::wire(call).1] = json!(""),
+            Item::Summary { .. } | Item::Search { .. } => {}
         }
         self.output.push(item);
         if self.responses {
@@ -253,6 +275,7 @@ impl Projection {
                 let index = self.add_item(Item::Message {
                     id: format!("msg_{}", self.id),
                     text: String::new(),
+                    annotations: Vec::new(),
                 })?;
                 self.message_index = Some(index);
                 if self.responses {
@@ -328,43 +351,6 @@ impl Projection {
         }
     }
 
-    fn tool(&mut self, call: CanonicalToolCall) -> Result<(), GatewayError> {
-        let (Some(call_id), Some(name), Some(arguments)) = (&call.id, &call.name, &call.arguments)
-        else {
-            return Err(failure("dots_output_tool", "Dots 工具调用缺少必要字段。"));
-        };
-        if self
-            .output
-            .iter()
-            .any(|item| matches!(item, Item::Tool { call: prior, .. } if prior.id == call.id))
-        {
-            return Err(failure("dots_output_tool", "Dots 工具调用标识重复。"));
-        }
-        self.reserve(
-            escaped_size(call_id)
-                .saturating_add(escaped_size(name))
-                .saturating_add(escaped_size(arguments)),
-        )?;
-        let arguments = arguments.clone();
-        let mut chat_call = chat_tool(&call);
-        chat_call["index"] = json!(self.tool_count);
-        let index = self.add_item(Item::Tool {
-            id: format!("fc_{}_{}", self.id, self.output.len()),
-            call,
-        })?;
-        self.tool_count += 1;
-        if self.responses {
-            self.emit(
-                Some("response.function_call_arguments.delta"),
-                json!({
-                    "output_index":index,"item_id":self.output[index].id(),"delta":arguments
-                }),
-            )
-        } else {
-            self.chat(json!({"tool_calls":[chat_call]}), Value::Null)
-        }
-    }
-
     fn message_text(&self) -> &str {
         match self.message_index.map(|index| &self.output[index]) {
             Some(Item::Message { text, .. }) => text,
@@ -408,11 +394,12 @@ impl Projection {
                 }
             }
             Item::Tool { call, .. } => {
-                events.push((
-                    "response.function_call_arguments.done",
-                    json!({"arguments":call.arguments}),
-                ));
+                let (_, field, _, done_event) = tool::wire(call);
+                let mut body = json!({});
+                body[field] = json!(call.arguments);
+                events.push((done_event, body));
             }
+            Item::Search { .. } => return Ok(()),
         }
         for (kind, mut payload) in events {
             payload["output_index"] = json!(index);
@@ -468,10 +455,6 @@ fn escaped_size(value: &str) -> usize {
             _ => 1,
         })
     })
-}
-
-fn chat_tool(call: &CanonicalToolCall) -> Value {
-    json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}})
 }
 
 fn usage_value(answer: &CanonicalRelayResponse, responses: bool) -> Value {

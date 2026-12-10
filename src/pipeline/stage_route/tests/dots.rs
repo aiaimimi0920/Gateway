@@ -49,6 +49,225 @@ fn candidate() -> RouteCandidate {
     candidate
 }
 
+fn desktop_context() -> PipelineContext {
+    let body = crate::protocol::responses::desktop_tools_fixture("public-model", true);
+    PipelineContext::new(
+        crate::protocol::responses::normalize_responses(body).unwrap(),
+        Some("synthetic-caller".into()),
+    )
+}
+
+#[cfg(feature = "family-openai-compatible-official-api")]
+#[tokio::test]
+async fn dots_desktop_request_skips_dots_and_does_not_select_an_unauthorized_native_route() {
+    let mut doc = serde_json::to_value(store().snapshot().document()).unwrap();
+    doc["providers"].as_array_mut().unwrap().push(json!({
+        "id":"native", "adapter":"openai_compatible", "base_url":"https://loopback.invalid",
+        "supported_models":["actual-model"],"api_key":"fixture","request_client_profile":"codex_cli"
+    }));
+    let state = make_state_with_route_store(
+        RouteConfigStore::from_document(serde_json::from_value(doc).unwrap()).unwrap(),
+    );
+
+    let mut ctx = desktop_context();
+    crate::protocol::dots::TEST_DESKTOP_TOOLS
+        .scope(false, Box::pin(run(&mut ctx, &state)))
+        .await
+        .unwrap();
+    assert_eq!(ctx.candidates.len(), 1);
+    assert_eq!(ctx.candidates[0].provider_account_id, "native");
+    assert!(ctx.rejected_candidates.iter().any(|rejected| {
+        rejected.provider_account_id == "dots-account"
+            && rejected.reason == "dots_unsupported_request"
+    }));
+    assert_eq!(ctx.route_attempt_count(), 0);
+
+    let mut ctx = desktop_context();
+    ctx.route_policy_config = Some(
+        serde_json::from_value(json!({"allowedProviderAccountIds":["dots-account"]})).unwrap(),
+    );
+    let error = crate::protocol::dots::TEST_DESKTOP_TOOLS
+        .scope(false, Box::pin(run(&mut ctx, &state)))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code.as_deref(), Some("dots_unsupported_request"));
+    assert!(error.message.contains("additional_tools"));
+    assert!(ctx.candidates.is_empty());
+    assert_eq!(ctx.route_attempt_count(), 0);
+}
+
+#[cfg(feature = "family-openai-compatible-official-api")]
+#[test]
+fn dots_desktop_tools_keep_the_native_billing_row_only() {
+    let mut ctx = desktop_context();
+    let dots = candidate();
+    let mut native = dots.clone();
+    native.provider_account_id = "native".into();
+    native.adapter = "openai_compatible".into();
+    native.payload = serde_json::from_value(json!({
+        "adapter":"openai_compatible","base_url":"https://loopback.invalid","api_key":"fixture",
+        "request_client_profile":"codex_cli"
+    }))
+    .unwrap();
+    let mut bridge = native.clone();
+    bridge.provider_account_id = "chat-only".into();
+    bridge.adapter = "anthropic_compatible".into();
+    bridge.payload.adapter = bridge.adapter.clone();
+    let (candidates, rows) = crate::protocol::dots::TEST_DESKTOP_TOOLS
+        .sync_scope(false, || {
+            super::super::dots::retain_native_tools(
+                &mut ctx,
+                vec![dots, bridge, native],
+                Some(vec!["dots-source", "bridge-source", "native-source"]),
+                None,
+            )
+        })
+        .unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0].provider_account_id, "native");
+    assert_eq!(rows.unwrap(), ["native-source"]);
+}
+
+#[cfg(feature = "family-openai-compatible-official-api")]
+#[tokio::test]
+async fn dots_disabled_keeps_codex_oauth_native_desktop_history_through_send() {
+    use axum::{http::header, routing::post, Json, Router};
+    use futures::StreamExt;
+    use serde_json::Value;
+    use std::{sync::Mutex, time::Duration};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let captured = Arc::new(Mutex::new(Vec::new()));
+    let requests = captured.clone();
+    let app = Router::new().route(
+        "/backend-api/codex/responses",
+        post(move |Json(body): Json<Value>| async move {
+            requests.lock().unwrap().push(body);
+            (
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                concat!(
+                    "event: response.completed\n",
+                    "data: {\"type\":\"response.completed\",\"response\":",
+                    "{\"id\":\"resp_fixture\",\"status\":\"completed\",",
+                    "\"model\":\"gpt-6.2-sol\",\"output\":[]}}\n\n"
+                ),
+            )
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let store = RouteConfigStore::from_document(
+        serde_json::from_value(json!({"providers":[
+            {"id":"dots-account","preset":"dots","base_url":crate::protocol::dots::BASE_URL,
+             "explicit_credentials_only":true,"supported_models":["gpt-6.2-sol"],
+             "credentials":[{"id":"dots-disabled","api_key":"fixture","enabled":false}]},
+            {"id":"chat-only","base_url":base,"adapter":"openai_compatible",
+             "chat_completions_path":"/v1/chat/completions",
+             "supported_models":["gpt-6.2-sol"],"api_key":"fixture"},
+            {"id":"chatgpt","preset":"chatgpt-codex-oauth-official-api",
+             "base_url":format!("{base}/backend-api/codex"),"request_client_profile":"codex_cli",
+             "explicit_credentials_only":true,"supported_models":["gpt-6.2-sol"],
+             "credentials":[{"id":"oauth-fixture","api_key":"fixture"}]}
+        ]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let state = make_state_with_route_store(store);
+    state.redis_pool.close();
+    let mut raw = crate::protocol::responses::desktop_tools_fixture("gpt-6.2-sol", true);
+    raw["tools"] = raw["input"][0]["tools"].clone();
+    raw["input"].as_array_mut().unwrap().extend([
+        json!({"type":"message","role":"assistant","id":"item_foreign","content":[
+            {"type":"output_text","text":"Local assistant turn"}]}),
+        json!({"type":"function_call","namespace":"fixture","name":"fixture_function",
+            "call_id":"call_fixture","arguments":{"city":"杭州"}}),
+        json!({"type":"function_call_output","call_id":"call_fixture","output":"fixture output"}),
+        json!({"role":"user","content":"Next turn"}),
+    ]);
+
+    let mut unpaired = raw.clone();
+    unpaired["input"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"function_call_output","output":"must remain a tool output"}));
+    let context = |body| {
+        PipelineContext::new(
+            crate::protocol::responses::normalize_responses(body).unwrap(),
+            None,
+        )
+    };
+    let mut denied = context(unpaired);
+    let error = Box::pin(run(&mut denied, &state)).await.unwrap_err();
+    assert_eq!(
+        error.code.as_deref(),
+        Some("responses_native_tools_required")
+    );
+    assert_eq!(denied.route_attempt_count(), 0);
+
+    let mut ctx = context(raw.clone());
+    Box::pin(run(&mut ctx, &state)).await.unwrap();
+    assert_eq!(ctx.candidates.len(), 1);
+    assert_eq!(ctx.candidates[0].provider_account_id, "chatgpt");
+    assert!(captured.lock().unwrap().is_empty());
+    tokio::time::timeout(Duration::from_secs(8), async {
+        let output = Box::pin(crate::pipeline::stage_send::run(&mut ctx, &state))
+            .await
+            .unwrap();
+        let crate::pipeline::PipelineOutput::Sse(mut stream) = output else {
+            panic!("expected native Responses SSE");
+        };
+        let mut bytes = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            bytes.extend_from_slice(&chunk.unwrap());
+        }
+        assert!(String::from_utf8(bytes)
+            .unwrap()
+            .contains("response.completed"));
+    })
+    .await
+    .unwrap();
+    assert_eq!(ctx.route_attempt_count(), 1);
+    // Before the fix either of these valid wire changes excluded this route.
+    let mut expected = raw.clone();
+    expected["input"][3].as_object_mut().unwrap().remove("id");
+    expected["input"][4]["arguments"] = json!(raw["input"][4]["arguments"].to_string());
+    assert_ne!(raw["input"], expected["input"]);
+    assert_eq!(*captured.lock().unwrap(), [expected]);
+    server.abort();
+    let _ = server.await;
+}
+
+#[test]
+fn dots_desktop_bridge_filters_on_the_pinned_billing_row_and_preserves_protocol_error() {
+    {
+        let mut ctx = desktop_context();
+        let candidates = || {
+            let good = candidate();
+            let mut other = good.clone();
+            other.payload.credential_id = Some("dots-0".into());
+            vec![other, good]
+        };
+        let filter = |ctx: &mut PipelineContext| {
+            super::super::dots::retain_native_tools(
+                ctx,
+                candidates(),
+                Some(vec!["other", "pinned"]),
+                Some(&pin()),
+            )
+        };
+        let (kept, rows) = filter(&mut ctx).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].payload.credential_id.as_deref(), Some("dots-7"));
+        assert_eq!(rows.unwrap(), ["pinned"]);
+        assert_eq!(ctx.route_attempt_count(), 0);
+        ctx.canonical_req.raw_body["include"] = json!(["file_search_call.results"]);
+        let error = filter(&mut ctx).unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("dots_unsupported_request"));
+        assert!(error.message.contains("`include`"));
+    }
+}
+
 #[test]
 fn dots_route_pin_rejects_account_credential_adapter_model_and_policy_drift() {
     let ctx = context();

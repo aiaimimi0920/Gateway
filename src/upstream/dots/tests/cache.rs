@@ -121,6 +121,49 @@ async fn dots_expired_previous_fails_before_network_even_before_timer_runs() {
     assert_eq!(server.methods(), ["Prewarm", "Attach", "AddUserMessage"]);
 }
 
+#[tokio::test]
+async fn dots_agent_handoff_does_not_claim_completed_parent_with_matching_prefix() {
+    let server = Server::start(
+        vec![
+            vec![delta("parent answer"), done()],
+            vec![delta("child answer"), done()],
+        ],
+        false,
+    )
+    .await;
+    let runtime = Runtime::default();
+    let parent = run_json(&runtime, &server, &request(false)).await.unwrap();
+    let child = crate::protocol::responses::normalize_responses(json!({
+        "model":"fixture-model","input":[
+            {"role":"user","content":"hello"},
+            {"role":"assistant","content":"parent answer"},
+            {"type":"agent_message","id":"amsg_00000000-0000-4000-8000-000000000002",
+             "author":"/root","recipient":"/root/paris","content":[
+                 {"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/paris\nSender: /root\nPayload:\n"},
+                 {"type":"encrypted_content","encrypted_content":"Only answer Paris."}
+             ]}
+        ]
+    })).unwrap();
+    let result = run_json(&runtime, &server, &child).await.unwrap();
+    assert_eq!(result["output"][0]["content"][0]["text"], "child answer");
+    assert!(runtime
+        .pending
+        .lock()
+        .unwrap()
+        .contains_key(parent["id"].as_str().unwrap()));
+    assert_eq!(
+        server.methods(),
+        [
+            "Prewarm",
+            "Attach",
+            "AddUserMessage",
+            "Prewarm",
+            "Attach",
+            "AddUserMessage"
+        ]
+    );
+}
+
 #[test]
 fn dots_history_fingerprints_normalize_only_function_wire_copies() {
     let mut chat = json!({"role":"assistant","content":[],"tool_calls":[{

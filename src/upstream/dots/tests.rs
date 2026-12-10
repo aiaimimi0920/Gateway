@@ -3,9 +3,13 @@ mod cache;
 mod continuation;
 mod events;
 pub(super) mod fixture;
+mod hosted_search;
 mod isolation;
+mod namespace_bridge;
 mod runtime;
 mod streaming;
+mod timestamps;
+mod tool_recovery;
 
 use super::*;
 use crate::protocol::canonical::CanonicalRelayRequest;
@@ -108,4 +112,23 @@ pub(super) fn tool(id: &str) -> Value {
         "params":{"threadId":"thread-fixture","turnId":"turn-fixture",
             "tool":"gateway_tool_0","callId":id,"arguments":{"path":"fixture.txt"}}
     }}}})
+}
+
+fn tool_lifecycle(kind: &str, alias: &str) -> Value {
+    let mut item = json!({
+        "startedAtMs":"1796867150000",
+        "dynamicToolCall":{
+            "id":"call-fixture","tool":alias,"arguments":{"path":"fixture.txt"},
+            "status":"fixture"
+        }
+    });
+    if kind == "itemCompleted" {
+        item["completedAtMs"] = json!("1796867151000");
+        item["dynamicToolCall"]["contentItems"] = json!({"values":[]});
+        item["dynamicToolCall"]["durationMs"] = json!("1000");
+    }
+    note(
+        kind,
+        json!({"threadId":"thread-fixture","turnId":"turn-fixture","item":item}),
+    )
 }

@@ -3,7 +3,7 @@ use crate::{
     error::GatewayError,
     protocol::canonical::{CanonicalMessage, CanonicalRelayResponse, ContentPart, MessageRole},
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub(super) type History = Vec<[u8; 32]>;
@@ -27,11 +27,17 @@ fn digest(value: &Value) -> Result<[u8; 32], GatewayError> {
         for call in calls {
             if matches!(
                 call.get("type").and_then(Value::as_str),
-                Some("function" | "function_call")
+                Some("function" | "function_call" | "custom_tool_call")
             ) {
-                call["type"] = Value::String("function".into());
+                if call["type"] != "custom_tool_call" {
+                    call["type"] = Value::String("function".into());
+                }
+                let namespace = call.pointer("/raw/namespace").cloned();
                 if let Some(object) = call.as_object_mut() {
                     object.remove("raw");
+                    if let Some(namespace) = namespace {
+                        object.insert("namespace".into(), namespace);
+                    }
                 }
             }
         }
@@ -58,8 +64,9 @@ pub(super) fn append(history: &mut History, tail: &[Value]) -> Result<(), Gatewa
 pub(super) fn assistant(
     history: &mut History,
     answer: &CanonicalRelayResponse,
+    desktop_bridge: bool,
 ) -> Result<(), GatewayError> {
-    let message = CanonicalMessage {
+    let mut message = CanonicalMessage {
         role: MessageRole::Assistant,
         content: if answer.text.is_empty() {
             Vec::new()
@@ -72,9 +79,24 @@ pub(super) fn assistant(
         tool_call_id: None,
         tool_calls: answer.tool_calls.clone(),
     };
-    append(
-        history,
-        &[serde_json::to_value(message)
-            .map_err(|_| super::invalid("dots_history_invalid", "Dots 助手历史无法序列化。"))?],
-    )
+    if !desktop_bridge {
+        return append(history, &[json!(message)]);
+    }
+    // The bridge projects text before its held calls. Codex replays each
+    // Responses output item as a separate canonical message in that order.
+    let mut items = Vec::new();
+    let calls = std::mem::take(&mut message.tool_calls);
+    if !message.content.is_empty() {
+        items.push(json!(message));
+    }
+    for call in calls {
+        items.push(json!(CanonicalMessage {
+            role: MessageRole::Assistant,
+            content: Vec::new(),
+            name: None,
+            tool_call_id: None,
+            tool_calls: vec![call],
+        }));
+    }
+    append(history, &items)
 }

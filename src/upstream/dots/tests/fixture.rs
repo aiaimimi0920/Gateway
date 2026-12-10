@@ -179,6 +179,14 @@ async fn handle(State(data): State<Arc<Data>>, request: Request) -> Response {
         )
             .into_response();
     }
+    if method == "Resume" {
+        // The ASB saved-thread lookup cannot resume a Prewarm ephemeral thread.
+        return (
+            axum::http::StatusCode::BAD_REQUEST,
+            axum::Json(json!({"error":{"message":"thread not found: thread-fixture"}})),
+        )
+            .into_response();
+    }
     if method == "Prewarm" {
         data.history.lock().unwrap().clear();
         *data.turn_number.lock().unwrap() = 0;

@@ -64,6 +64,15 @@ pub(super) async fn send(
             }
         }
     }
+    #[cfg(feature = "line-dots-cloud-session-api")]
+    if let Some(executor) = super::dots_hosted_search::executor(ctx, state) {
+        return crate::upstream::dots::search::EXECUTOR
+            .scope(
+                executor,
+                context::within(identity, super::stage_send::run(ctx, state)),
+            )
+            .await;
+    }
     context::within(identity, super::stage_send::run(ctx, state)).await
 }
 

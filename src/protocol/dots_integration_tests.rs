@@ -111,6 +111,75 @@ async fn dots_unsupported_ingress_and_controls_abort_before_credentials_or_netwo
 }
 
 #[tokio::test]
+async fn dots_streaming_responses_validation_identifies_fields_without_echoing_request_data() {
+    use axum::response::IntoResponse;
+
+    let client = UpstreamClient::new(1);
+    let material = payload();
+    for (fields, detail) in [
+        (json!({"include":["file_search_call.results"]}), "`include`"),
+        (json!({"include":null}), "`include`"),
+        (
+            json!({"prompt_cache_key":{"private-field":"private-value"}}),
+            "`prompt_cache_key`",
+        ),
+        (
+            json!({"client_metadata":{"private-field":["private-value"]}}),
+            "`client_metadata`",
+        ),
+        (
+            json!({"private-field":"private-value"}),
+            "unsupported top-level field",
+        ),
+        (
+            json!({"text":{"verbosity":"private-value"}}),
+            "`text.verbosity`",
+        ),
+        (
+            json!({"input":[
+                {"type":"reasoning","encrypted_content":"private-value"},
+                {"type":"message","role":"user","content":"hi"}
+            ]}),
+            "cannot replay reasoning entries",
+        ),
+        (
+            json!({"tools":[{"type":"namespace","name":"private-value","tools":[]}]}),
+            "namespace tool definition",
+        ),
+        (
+            json!({"tools":[{"type":"function","name":"private-value","parameters":{},"strict":true}]}),
+            "`tools[].strict`",
+        ),
+    ] {
+        let mut body = json!({"model":"gpt-6.2-sol","stream":true,"input":"hi"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(fields.as_object().unwrap().clone());
+        let request = responses::normalize_responses(body).unwrap();
+        let error = client
+            .execute_stream_with_provider_account_id(
+                "fixture-account",
+                &material,
+                &request,
+                "gpt-6.2-sol",
+                None,
+            )
+            .await
+            .err()
+            .expect("reject before constructing an upstream stream");
+        assert_eq!(error.code.as_deref(), Some("dots_unsupported_request"));
+        assert!(error.message.contains(detail), "{}", error.message);
+        assert!(!error.message.contains("private-field"));
+        assert!(!error.message.contains("private-value"));
+        assert_abort(&error);
+        assert_eq!(
+            error.into_response().status(),
+            axum::http::StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+#[tokio::test]
 async fn dots_native_json_and_image_dispatch_do_not_escape_to_generic_plans() {
     let client = UpstreamClient::new(1);
     let material = payload();

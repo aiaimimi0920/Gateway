@@ -91,7 +91,7 @@ fn dots_rejects_controls_without_lossless_mapping() {
         json!({"n":2}),
         json!({"previous_response_id":"resp_previous"}),
         json!({"store":true}),
-        json!({"parallel_tool_calls":false}),
+        json!({"parallel_tool_calls":"false"}),
         json!({"response_format":{"type":"json_object"}}),
         json!({"tool_choice":"required"}),
         json!({"service_tier":"priority"}),
@@ -115,10 +115,51 @@ fn dots_rejects_controls_without_lossless_mapping() {
 }
 
 #[test]
+fn dots_prepares_single_choice_and_required_client_tool() {
+    let prepared = request::prepare(
+        &chat(json!({"n":1,"parallel_tool_calls":false,"tools":[tool()],"tool_choice":"required"})),
+        "fixture-model",
+    )
+    .unwrap();
+    assert!(prepared.required_tool);
+    assert!(prepared.serial_tools);
+    assert!(!prepared.desktop_bridge);
+    assert!(prepared.prewarm["developerInstructions"]
+        .as_str()
+        .unwrap()
+        .contains("Call at least one connected client tool"));
+    assert!(prepared.add_message.get("developerInstructions").is_none());
+    assert!(prepared.add_message.get("n").is_none());
+}
+
+#[test]
+fn dots_empty_responses_include_is_identical_to_omitting_it() {
+    let mut body = json!({"model":"fixture-model","stream":true,"input":"hello"});
+    let baseline = request::prepare(
+        &responses::normalize_responses(body.clone()).unwrap(),
+        "fixture-model",
+    )
+    .unwrap();
+    body["include"] = json!([]);
+    let req = responses::normalize_responses(body).unwrap();
+    let prepared = request::prepare(&req, "fixture-model").unwrap();
+    assert_eq!(prepared.prewarm, baseline.prewarm);
+    assert_eq!(prepared.add_message, baseline.add_message);
+    assert_eq!(prepared.signature, baseline.signature);
+
+    // Checks must apply to the canonical extra map as well as the raw body.
+    let mut req = req;
+    req.extra
+        .insert("include".into(), json!(["file_search_call.results"]));
+    assert!(request::prepare(&req, "fixture-model").is_err());
+    assert!(request::prepare(&chat(json!({"include":[]})), "fixture-model").is_err());
+}
+
+#[test]
 fn dots_function_aliases_and_signature_bind_tool_configuration() {
     let req = chat(json!({"tools":[tool()],"reasoning_effort":"high","service_tier":"fast"}));
     let prepared = request::prepare(&req, "fixture-model").unwrap();
-    assert_eq!(prepared.tool_names["gateway_tool_0"], "exec_command");
+    assert_eq!(prepared.tool_names["gateway_tool_0"].name, "exec_command");
     assert_eq!(
         prepared.prewarm["dynamicTools"]["values"][0]["function"]["name"],
         "gateway_tool_0"

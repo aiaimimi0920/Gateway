@@ -30,6 +30,8 @@ pub(super) struct Exchange {
     signature: String,
     deadline: Instant,
     settle: Option<Instant>,
+    bridge_tools_released: bool,
+    search: Option<super::search::Executor>,
     finished: bool,
 }
 
@@ -82,6 +84,7 @@ impl Runtime {
         let binding = Binding::new(provider_account_id, payload, model);
         if binding.caller.is_empty()
             && (!request.tools.is_empty()
+                || prepared.desktop_bridge
                 || !prepared.tool_results.is_empty()
                 || request.previous_response_id.is_some())
         {
@@ -98,23 +101,29 @@ impl Runtime {
         let session = timeout_at(deadline, async {
             match self.claim(&binding, &prepared, request)? {
                 Some(mut session) => {
+                    // Prewarm creates an ephemeral thread. It can be reattached by ID,
+                    // but Resume looks up a saved thread and may return thread not found.
+                    session.wire = Some(session.rpc.attach(&session.events.thread).await?);
                     if prepared.tool_results.is_empty() {
-                        session.rpc.thread("Resume", json!({
-                            "threadId":session.events.thread,"wait":true,"sharedAccess":false
-                        })).await?;
-                        session.wire = Some(session.rpc.attach(&session.events.thread).await?);
-                        let turn = admit(&session.rpc, &session.events.thread, &prepared, true).await?;
+                        let turn =
+                            admit(&session.rpc, &session.events.thread, &prepared, true).await?;
                         session.events.begin_turn(turn, prepared.summary)?;
                     } else {
-                        session.wire = Some(session.rpc.attach(&session.events.thread).await?);
                         for result in &prepared.tool_results {
-                            let call = session.events.calls.iter().find(|c| c.call_id == result.call_id)
+                            let call = session
+                                .events
+                                .calls
+                                .iter()
+                                .find(|c| c.call_id == result.call_id)
                                 .expect("validated whole tool result set");
-                            session.rpc.thread("RespondServerRequest", json!({
-                                "threadId":session.events.thread,"requestId":call.request_id,
-                                "result":{"dynamicToolCallResponse":{
-                                    "contentItems":{"values":result.content_items},"success":result.success}}
-                            })).await?;
+                            respond_tool(
+                                &session.rpc,
+                                &session.events.thread,
+                                &call.request_id,
+                                &result.content_items,
+                                result.success,
+                            )
+                            .await?;
                             session.events.answered.insert(call.request_id.clone());
                         }
                         session.events.next_segment();
@@ -123,7 +132,9 @@ impl Runtime {
                 }
                 None => self.start(rpc, &prepared, model).await,
             }
-        }).await.map_err(|_| failure("dots_timeout", "Dots 请求超时；未自动重放。"))??;
+        })
+        .await
+        .map_err(|_| failure("dots_timeout", "Dots 请求超时；未自动重放。"))??;
         Ok(Exchange {
             runtime: self.clone(),
             session: Some(session),
@@ -131,6 +142,12 @@ impl Runtime {
             signature: prepared.signature,
             deadline,
             settle: None,
+            bridge_tools_released: false,
+            search: if prepared.live_search {
+                super::search::EXECUTOR.try_with(Clone::clone).ok()
+            } else {
+                None
+            },
             finished: false,
         })
     }
@@ -159,6 +176,9 @@ impl Runtime {
             &prewarm,
         )?;
         events.summary_enabled = prepared.summary;
+        events.desktop_bridge = prepared.desktop_bridge;
+        events.serial_tools = prepared.serial_tools;
+        events.required_tool = prepared.required_tool;
         Ok(Session {
             rpc,
             wire: Some(wire),
@@ -168,6 +188,25 @@ impl Runtime {
             response_id: format!("resp_dots_{}", uuid::Uuid::new_v4().simple()),
         })
     }
+}
+
+async fn respond_tool(
+    rpc: &Rpc,
+    thread: &str,
+    request_id: &str,
+    content_items: &[Value],
+    success: bool,
+) -> Result<(), GatewayError> {
+    rpc.thread(
+        "RespondServerRequest",
+        json!({
+            "threadId":thread,"requestId":request_id,
+            "result":{"dynamicToolCallResponse":{
+                "contentItems":{"values":content_items},"success":success}}
+        }),
+    )
+    .await?;
+    Ok(())
 }
 
 async fn admit(
@@ -207,7 +246,7 @@ impl Exchange {
             if let Some(delta) = session.events.updates.pop_front() {
                 return Ok(Update::Delta(delta));
             }
-            if session.events.complete {
+            if session.events.complete || self.bridge_tools_released {
                 return self.finish();
             }
             let deadline = self
@@ -221,6 +260,50 @@ impl Exchange {
             {
                 Ok(Ok(Some(value))) => {
                     session.events.accept(value)?;
+                    if let Some(call) = session.events.search_call.take() {
+                        let result =
+                            super::search::execute(self.search.as_ref(), call.query, self.deadline)
+                                .await;
+                        let success = result.sources.is_some();
+                        let items = [json!({"inputText":{"text":result.text()}})];
+                        timeout_at(
+                            self.deadline,
+                            respond_tool(
+                                &session.rpc,
+                                &session.events.thread,
+                                &call.request_id,
+                                &items,
+                                success,
+                            ),
+                        )
+                        .await
+                        .map_err(|_| {
+                            failure("dots_timeout", "Dots 搜索结果确认超时；未自动重放。")
+                        })??;
+                        session.events.answered.insert(call.request_id);
+                        session.events.search_succeeded |= success;
+                        session.events.updates.push_back(Delta::Search(result));
+                        self.settle = None;
+                    }
+                    if let Some(rejected) = session.events.rejected_tool.take() {
+                        let items = [json!({"inputText":{"text":rejected.message}})];
+                        timeout_at(
+                            self.deadline,
+                            respond_tool(
+                                &session.rpc,
+                                &session.events.thread,
+                                &rejected.request_id,
+                                &items,
+                                false,
+                            ),
+                        )
+                        .await
+                        .map_err(|_| {
+                            failure("dots_timeout", "Dots 工具结果确认超时；未自动重放。")
+                        })??;
+                        session.events.answered.insert(rejected.request_id);
+                        self.settle = None;
+                    }
                     if !session.events.calls.is_empty() && self.settle.is_none() {
                         self.settle = Some(Instant::now() + TOOL_SETTLE);
                     }
@@ -233,6 +316,21 @@ impl Exchange {
                 }
                 Ok(Err(error)) => return Err(error),
                 Err(_) if !session.events.calls.is_empty() && Instant::now() < self.deadline => {
+                    if session.events.desktop_bridge || session.events.serial_tools {
+                        // Do not publish an executable call until we have checked the pause
+                        // batch. A serial client must never see two calls in one response.
+                        self.bridge_tools_released = true;
+                        session.events.updates.extend(
+                            session
+                                .events
+                                .response
+                                .tool_calls
+                                .iter()
+                                .cloned()
+                                .map(Delta::Tool),
+                        );
+                        continue;
+                    }
                     return self.finish();
                 }
                 Err(_) => return Err(failure("dots_timeout", "Dots 请求超时；未自动重放。")),
@@ -243,7 +341,7 @@ impl Exchange {
     fn finish(&mut self) -> Result<Update, GatewayError> {
         let session = self.session.as_mut().expect("active exchange");
         let answer = session.events.answer();
-        history::assistant(&mut session.history, &answer)?;
+        history::assistant(&mut session.history, &answer, session.events.desktop_bridge)?;
         self.finished = true;
         Ok(Update::Complete(answer))
     }
