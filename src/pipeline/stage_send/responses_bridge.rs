@@ -163,7 +163,8 @@ pub(super) async fn send(
         Ok(
             UpstreamStreamingResponse::Bytes(_)
             | UpstreamStreamingResponse::Native(_)
-            | UpstreamStreamingResponse::NativeEvents(_),
+            | UpstreamStreamingResponse::NativeEvents(_)
+            | UpstreamStreamingResponse::NativeEventsWithUsage { .. },
         ) => {
             cancellation.disarm();
             let error = GatewayError::server_error(

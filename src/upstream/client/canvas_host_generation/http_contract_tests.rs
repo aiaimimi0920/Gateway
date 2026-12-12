@@ -3,12 +3,16 @@ use super::*;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, routing::any, Router};
 use std::sync::{Arc, Mutex};
 
+#[path = "../../../../tests/console_contract_support/mod.rs"]
+mod support;
+
 #[derive(Clone)]
 struct Fixture {
     requests: Arc<Mutex<Vec<(String, String)>>>,
     status: StatusCode,
     response: String,
     bootstrap_status: StatusCode,
+    redirect_location: &'static str,
     delay: Duration,
 }
 
@@ -38,12 +42,12 @@ async fn handler(State(state): State<Fixture>, req: axum::extract::Request) -> i
         .unwrap()
         .push((uri, String::from_utf8(body.to_vec()).unwrap()));
     if path.ends_with("/app") {
-        return (state.bootstrap_status, [("location", "/redirect-must-not-be-followed")], r#"<script>WIZ_global_data={"cfb2h":"fixture-build","FdrFJe":"fixture-session"};</script>"#.to_string());
+        return (state.bootstrap_status, [("location", state.redirect_location)], r#"<script>WIZ_global_data={"cfb2h":"fixture-build","FdrFJe":"fixture-session"};</script>"#.to_string());
     }
     tokio::time::sleep(state.delay).await;
     (
         state.status,
-        [("location", "/redirect-must-not-be-followed")],
+        [("location", state.redirect_location)],
         state.response.clone(),
     )
 }
@@ -61,12 +65,30 @@ async fn fixture_options(
     bootstrap_status: StatusCode,
     delay: Duration,
 ) -> (ProviderAccountPayload, Fixture, tokio::task::JoinHandle<()>) {
+    fixture_with_location(
+        status,
+        response,
+        bootstrap_status,
+        delay,
+        "/redirect-must-not-be-followed",
+    )
+    .await
+}
+
+async fn fixture_with_location(
+    status: StatusCode,
+    response: String,
+    bootstrap_status: StatusCode,
+    delay: Duration,
+    redirect_location: &'static str,
+) -> (ProviderAccountPayload, Fixture, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let state = Fixture {
         requests: Default::default(),
         status,
         response,
         bootstrap_status,
+        redirect_location,
         delay,
     };
     let payload = serde_json::from_value(json!({
@@ -80,6 +102,192 @@ async fn fixture_options(
         .with_state(state.clone());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (payload, state, task)
+}
+
+fn probe_fixture() -> support::ConsoleStateFixture {
+    let document = json!({"providers":[{
+        "id":"canvas-pool", "preset":"gemini-canvas-browser-relay",
+        "base_url":"https://gemini.google.com", "explicit_credentials_only":true,
+        "model_map":{"voice-alias":"gemini-2.5-flash-preview-tts"},
+        "credentials":[{"id":"exact", "supported_models":[
+            "gemini-3-flash-preview", "gemini-2.5-flash-image", "gemini-2.5-flash-preview-tts"
+        ]}]
+    }]});
+    let mut console =
+        support::ConsoleStateFixture::new(serde_json::from_value(document).unwrap(), false);
+    Arc::get_mut(&mut console.state)
+        .unwrap()
+        .upstream_client
+        .http = crate::http_client::builder().no_proxy().build().unwrap();
+    console
+}
+
+// The unoptimized console dispatcher builds futures for every supported adapter.
+// Keep its debug stack local to the fixture, as in the other console probe suites.
+fn run_console_probe<F: std::future::Future<Output = ()> + 'static>(test: fn() -> F) {
+    std::thread::Builder::new()
+        .stack_size(16 * 1024 * 1024)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap()
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(15), test())
+                        .await
+                        .unwrap();
+                });
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn canvas_http_console_probe_uses_host_only_for_explicit_text() {
+    run_console_probe(check_text_probe);
+}
+
+async fn check_text_probe() {
+    use crate::provider_runtime::{probe_console_target_with_request, ProviderPayloadProbeStatus};
+    let console = probe_fixture();
+    let mut target = console
+        .state
+        .route_config
+        .snapshot()
+        .select_credential_probe_target("exact")
+        .unwrap();
+    let (payload, peer, task) = fixture(StatusCode::OK, rpc_response()).await;
+    target.payload.base_url = payload.base_url;
+    target.payload.extra_body = payload.extra_body;
+    for model in [
+        None,
+        Some("gemini-2.5-flash-image"),
+        Some("gemini-2.5-flash-preview-tts"),
+        Some("voice-alias"),
+    ] {
+        let request =
+            model.map(|id| serde_json::from_value(json!({"prompt":"test","model":id})).unwrap());
+        let (_, report) = Box::pin(probe_console_target_with_request(
+            &console.state,
+            &target,
+            request.as_ref(),
+        ))
+        .await;
+        assert_eq!(report.status, ProviderPayloadProbeStatus::Unsupported);
+        assert!(report.health_recovery.is_none());
+    }
+    assert!(peer.requests.lock().unwrap().is_empty());
+    let request =
+        serde_json::from_value(json!({"prompt":"canvas-proof","model":"gemini-3-flash-preview"}))
+            .unwrap();
+    let (point, report) = Box::pin(probe_console_target_with_request(
+        &console.state,
+        &target,
+        Some(&request),
+    ))
+    .await;
+    task.abort();
+    assert!(point.contains("Gemini Canvas"), "{point}");
+    assert_eq!(
+        report.status,
+        ProviderPayloadProbeStatus::Passed,
+        "{report:?}"
+    );
+    assert_eq!(report.answer.as_deref(), Some("fixture-answer"));
+    let sent = peer.requests.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert!(sent[1].0.contains("rpcids=q4uTj"));
+    assert!(sent[1].1.contains("canvas-proof"));
+}
+
+#[test]
+fn canvas_http_console_challenge_does_not_penalize_or_retry() {
+    run_console_probe(check_challenge_probe);
+}
+
+async fn check_challenge_probe() {
+    use crate::db::provider_credential_model_states::recovery::ModelHealthRecovery;
+    use crate::provider_runtime::{probe_console_target_with_request, ProviderPayloadProbeStatus};
+    let console = probe_fixture();
+    let mut target = console
+        .state
+        .route_config
+        .snapshot()
+        .select_credential_probe_target("exact")
+        .unwrap();
+    let (payload, peer, task) = fixture_with_location(
+        StatusCode::OK,
+        rpc_response(),
+        StatusCode::FOUND,
+        Duration::ZERO,
+        "https://www.google.com/sorry/index?q=private-marker",
+    )
+    .await;
+    target.payload.base_url = payload.base_url;
+    target.payload.extra_body = payload.extra_body;
+    let request =
+        serde_json::from_value(json!({"prompt":"test","model":"gemini-3-flash-preview"})).unwrap();
+    let (_, report) = Box::pin(probe_console_target_with_request(
+        &console.state,
+        &target,
+        Some(&request),
+    ))
+    .await;
+    task.abort();
+    assert_eq!(report.status, ProviderPayloadProbeStatus::Failed);
+    assert_eq!(
+        report.health_recovery,
+        Some(ModelHealthRecovery::FailureNotPenalized)
+    );
+    assert!(report
+        .message
+        .contains("gemini_canvas_http_challenge_requires_user"));
+    assert!(!report.message.contains("private-marker"));
+    assert_eq!(peer.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn canvas_http_keeps_challenge_and_sign_in_distinct_without_following_either() {
+    for (location, code, status) in [
+        (
+            "https://www.google.com/sorry/index?q=private-marker",
+            "gemini_canvas_http_challenge_requires_user",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "https://accounts.google.com/ServiceLogin?continue=private-marker",
+            "gemini_canvas_http_session_invalid",
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        let (payload, state, task) = fixture_with_location(
+            StatusCode::OK,
+            rpc_response(),
+            StatusCode::FOUND,
+            Duration::ZERO,
+            location,
+        )
+        .await;
+        let mut client = UpstreamClient::new(3);
+        client.http = crate::http_client::builder().no_proxy().build().unwrap();
+        let error = client
+            .execute_gemini_canvas_host_generate(
+                &payload,
+                "gemini-3-flash-preview",
+                &json!({"contents":[]}),
+                Duration::from_secs(3),
+            )
+            .await
+            .unwrap_err();
+        task.abort();
+        assert_eq!(error.code.as_deref(), Some(code));
+        assert_eq!(error.http_status, Some(302));
+        assert!(!error.message.contains("private-marker"));
+        assert!(!error.retryable);
+        assert_eq!(error.into_response().status(), status);
+        assert_eq!(state.requests.lock().unwrap().len(), 1);
+    }
 }
 
 #[tokio::test]

@@ -319,6 +319,12 @@ impl GatewayError {
 impl axum::response::IntoResponse for GatewayError {
     fn into_response(self) -> axum::response::Response {
         let status = match self.http_status {
+            // An upstream success or redirect can carry a verification/login page,
+            // not a successful API result. Keep the raw status for internal audit.
+            Some(200..=399) if self.kind == ErrorKind::ServiceUnavailable => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
+            Some(200..=399) if self.kind == ErrorKind::Authentication => StatusCode::UNAUTHORIZED,
             Some(s) => StatusCode::from_u16(s).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             None => match self.kind {
                 ErrorKind::Authentication => StatusCode::UNAUTHORIZED,

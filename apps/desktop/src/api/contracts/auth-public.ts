@@ -37,6 +37,7 @@ export type ConsoleGeminiAuthSession = {
   createdAt: string;
   updatedAt: string;
   generatedDrafts: ConsoleGeminiGeneratedCredentialDraft[];
+  browserMode?: "system";
 };
 
 export type ConsoleGeminiAuthSessionRequest = {
@@ -45,6 +46,7 @@ export type ConsoleGeminiAuthSessionRequest = {
   accountLabel?: string;
   webSessionJson?: string;
   expectedRevision?: string;
+  browserMode?: "system";
 };
 
 export type ConsoleGeminiAuthSessionResponse = {

@@ -4,6 +4,8 @@
 //! verification, optional page-origin readiness polling, and bounded WebSocket frame sizes.
 
 use super::CdpCookie;
+#[path = "gemini_login.rs"]
+mod gemini_login;
 use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -36,6 +38,8 @@ struct RawCdpCookie {
     same_site: Option<String>,
     #[serde(default)]
     partition_key: Option<Value>,
+    #[serde(default)]
+    partition_key_opaque: bool,
 }
 
 type CdpStream =
@@ -48,13 +52,26 @@ async fn send_cdp_command(
     params: Value,
     timeout_budget: Duration,
 ) -> Result<Value, &'static str> {
-    let payload = json!({
-        "id": id,
-        "method": method,
-        "params": params,
-    })
-    .to_string();
+    send_cdp_payload(
+        ws,
+        id,
+        json!({
+            "id": id,
+            "method": method,
+            "params": params,
+        }),
+        timeout_budget,
+    )
+    .await
+}
 
+async fn send_cdp_payload(
+    ws: &mut CdpStream,
+    id: u64,
+    payload: Value,
+    timeout_budget: Duration,
+) -> Result<Value, &'static str> {
+    let payload = payload.to_string();
     tokio::time::timeout(timeout_budget, async {
         ws.send(Message::Text(payload))
             .await
@@ -94,6 +111,11 @@ fn validate_loopback_ws_url(raw: &str, expected_port: u16) -> Result<url::Url, &
     if parsed.scheme() != "ws"
         || parsed.host_str() != Some("127.0.0.1")
         || parsed.port() != Some(expected_port)
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || !parsed.path().starts_with("/devtools/browser/")
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
     {
         return Err("cdp_ws_url_not_loopback");
     }
@@ -185,59 +207,59 @@ pub(super) async fn read_owned_browser_cookies(
         return Err("cdp_browser_ownership_mismatch");
     }
 
-    if let Some(origin) = wait_origin {
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let mut found = false;
-        while Instant::now() < deadline {
-            let targets = send_cdp_command(
-                &mut ws,
-                next_id,
-                "Target.getTargets",
-                json!({}),
-                Duration::from_secs(3),
-            )
-            .await?;
-            next_id += 1;
-            if targets
-                .get("targetInfos")
-                .and_then(Value::as_array)
-                .is_some_and(|list| {
-                    list.iter().any(|item| {
-                        item.get("type").and_then(Value::as_str) == Some("page")
-                            && item
-                                .get("url")
-                                .and_then(Value::as_str)
-                                .is_some_and(|u| origin_matches(u, origin))
-                    })
-                })
-            {
-                found = true;
-                break;
+    let cookie_res = async {
+        if wait_origin == Some("https://gemini.google.com") {
+            gemini_login::verify(&mut ws, &mut next_id).await?;
+        } else if let Some(origin) = wait_origin {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            let mut found = None;
+            while Instant::now() < deadline {
+                let targets = send_cdp_command(
+                    &mut ws,
+                    next_id,
+                    "Target.getTargets",
+                    json!({}),
+                    Duration::from_secs(3),
+                )
+                .await?;
+                next_id += 1;
+                found = targets
+                    .get("targetInfos")
+                    .and_then(Value::as_array)
+                    .and_then(|list| {
+                        list.iter()
+                            .find(|item| {
+                                item.get("type").and_then(Value::as_str) == Some("page")
+                                    && item
+                                        .get("url")
+                                        .and_then(Value::as_str)
+                                        .is_some_and(|u| origin_matches(u, origin))
+                            })
+                            .and_then(|item| item.get("targetId").and_then(Value::as_str))
+                            .map(str::to_string)
+                    });
+                if found.is_some() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(120)).await;
             }
-            tokio::time::sleep(Duration::from_millis(120)).await;
+            if found.is_none() {
+                return Err("cdp_login_page_missing");
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
         }
-        if !found {
-            let _ = send_cdp_command(
-                &mut ws,
-                next_id,
-                "Browser.close",
-                json!({}),
-                Duration::from_secs(2),
-            )
-            .await;
-            return Err("cdp_login_page_missing");
-        }
-        tokio::time::sleep(Duration::from_millis(150)).await;
-    }
 
-    let cookie_res = send_cdp_command(
-        &mut ws,
-        next_id,
-        "Storage.getCookies",
-        json!({}),
-        Duration::from_secs(5),
-    )
-    .await?;
+        let cookie_res = send_cdp_command(
+            &mut ws,
+            next_id,
+            "Storage.getCookies",
+            json!({}),
+            Duration::from_secs(5),
+        )
+        .await;
+        cookie_res
+    }
+    .await;
     next_id += 1;
 
     let _ = send_cdp_command(
@@ -249,6 +271,7 @@ pub(super) async fn read_owned_browser_cookies(
     )
     .await;
     let _ = ws.close(None).await;
+    let cookie_res = cookie_res?;
 
     let raw_list = cookie_res
         .get("cookies")
@@ -271,7 +294,7 @@ pub(super) async fn read_owned_browser_cookies(
             secure: raw.secure,
             http_only: raw.http_only,
             same_site: normalize_same_site(raw.same_site),
-            partitioned: raw.partition_key.is_some(),
+            partitioned: raw.partition_key.is_some() || raw.partition_key_opaque,
         });
     }
     Ok(parsed)
@@ -287,6 +310,24 @@ mod tests {
         assert!(validate_loopback_ws_url("ws://127.0.0.1:9223/devtools/browser/1", 9222).is_err());
         assert!(validate_loopback_ws_url("ws://localhost:9222/devtools/browser/1", 9222).is_err());
         assert!(validate_loopback_ws_url("wss://127.0.0.1:9222/devtools/browser/1", 9222).is_err());
+        for url in [
+            "ws://user@127.0.0.1:9222/devtools/browser/1",
+            "ws://127.0.0.1:9222/devtools/browser/1?token=x",
+            "ws://127.0.0.1:9222/devtools/browser/1#fragment",
+            "ws://127.0.0.1:9222/devtools/page/1",
+        ] {
+            assert!(validate_loopback_ws_url(url, 9222).is_err());
+        }
+    }
+
+    #[test]
+    fn opaque_partition_is_not_an_unpartitioned_cookie() {
+        let cookie: RawCdpCookie = serde_json::from_value(json!({
+            "name":"fixture","value":"synthetic","domain":".google.com","path":"/",
+            "expires":-1,"secure":true,"partitionKeyOpaque":true
+        }))
+        .unwrap();
+        assert!(cookie.partition_key.is_some() || cookie.partition_key_opaque);
     }
 
     #[test]

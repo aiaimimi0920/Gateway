@@ -1,4 +1,6 @@
 mod endpoints;
+#[cfg(feature = "line-aistudio-official")]
+pub(crate) mod image_edits;
 mod media;
 mod normalize;
 mod request;

@@ -20,6 +20,7 @@
 /scripts/tmp-*
 /apps/desktop/node_modules/
 /apps/desktop/dist/
+/apps/desktop/output/
 /apps/desktop/.rsbuild/
 /apps/desktop/test-results/
 *.tsbuildinfo

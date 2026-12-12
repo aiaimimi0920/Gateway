@@ -1,7 +1,7 @@
-//! Synthetic contracts only; no login, Google requests or generation credits.
+//! Offline contracts with a separate, ignored read-only account acceptance.
 use axum::{
     body::Body,
-    http::{Request, StatusCode},
+    http::{Method, Request, StatusCode},
 };
 use neuro_gateway::preset::get_builtin_preset;
 use neuro_gateway::protocol::canonical::EndpointKind;
@@ -10,6 +10,138 @@ use serde_json::json;
 use tower::ServiceExt;
 #[path = "../../console_contract_support/mod.rs"]
 mod support;
+
+const PROBE: &str = "/v1/internal/gateway/console/providers/flow-pool/probe";
+
+fn flow_fixture(key: &str) -> support::ConsoleStateFixture {
+    let document = serde_json::from_value(json!({
+        "providers":[
+            {"id":"flow-pool","preset":"flow-web","base_url":"https://flow.google.com",
+                "explicit_credentials_only":true,"supported_models":[],
+                "call_flow":{"special_adapter":"flow_web","fingerprint_adapter":"session"},
+                "credentials":[
+                    {"id":"chosen","enabled":true,"runtime_state_object_key":key},
+                    {"id":"paused","enabled":false,"runtime_state_object_key":key}
+                ]},
+            {"id":"other","preset":"producer","base_url":"https://www.flowmusic.app",
+                "explicit_credentials_only":true,"credentials":[{"id":"music","api_key":"synthetic"}]}
+        ],"model_routes":[],"aliases":{}
+    })).unwrap();
+    support::ConsoleStateFixture::new(document, true)
+}
+
+#[tokio::test]
+async fn flow_web_credits_require_grant_exact_pool_and_no_conflicting_intent() {
+    let f = flow_fixture("credential-runtime/flowmusic/other/http-session.json");
+    let request = json!({"flowRead":"credits","credentialIds":["chosen"]});
+    let ungranted =
+        support::send_console_json(&f.state, Method::POST, PROBE, request, None, None).await;
+    assert_eq!(ungranted.status(), StatusCode::FORBIDDEN);
+    let grant = support::grant_console_secret_access(&f.state).await;
+    for body in [
+        json!({"flowRead":"credits"}),
+        json!({"flowRead":"credits","credentialIds":["chosen","paused"]}),
+        json!({"flowRead":"credits","credentialIds":["music"]}),
+        json!({"flowRead":"projects","credentialIds":["chosen"],"prompt":"no"}),
+        json!({"flowRead":"projects","credentialIds":["chosen"],"planId":"x"}),
+        json!({"flowRead":"models","credentialIds":["chosen"],"model":"anything"}),
+        json!({"flowRead":"anything","credentialIds":["chosen"]}),
+    ] {
+        let response =
+            support::send_console_json(&f.state, Method::POST, PROBE, body, Some(&grant), None)
+                .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+    let foreign = support::send_console_json(
+        &f.state,
+        Method::POST,
+        &PROBE.replace("flow-pool", "other"),
+        json!({"flowRead":"credits","credentialIds":["music"]}),
+        Some(&grant),
+        None,
+    )
+    .await;
+    assert_eq!(foreign.status(), StatusCode::BAD_REQUEST);
+    for (id, status) in [("chosen", "failed"), ("paused", "unsupported")] {
+        let response = support::send_console_json(
+            &f.state,
+            Method::POST,
+            PROBE,
+            json!({"flowRead":"credits","credentialIds":[id]}),
+            Some(&grant),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let data = support::parse_json(response).await;
+        let result = &data["result"]["results"][0];
+        assert_eq!(data["result"]["totalCount"], 1);
+        assert_eq!(result["probePoint"], "flow_web_credits");
+        assert_eq!(result["credentialId"], id);
+        assert_eq!(result["status"], status);
+        assert!(result.get("flowWeb").is_none() && result.get("assessment").is_none());
+        assert!(!data.to_string().contains("http-session.json"));
+    }
+}
+
+// Run alone with a dedicated object-root selection. No browser, cookie export,
+// project titles or raw upstream response in the receipt.
+#[tokio::test]
+#[ignore = "requires explicit Flow read authorization and local object store"]
+async fn flow_web_live_console_http_only() {
+    assert!(std::env::var("FLOW_WEB_LIVE_READONLY").as_deref() == Ok("1"));
+    let root = std::env::var_os("AI_GATEWAY_OBJECT_STORAGE_LOCAL_DIR").unwrap();
+    assert!(std::path::Path::new(&root).is_absolute());
+    assert!(std::env::var("AI_GATEWAY_OBJECT_STORAGE_DRIVER").as_deref() == Ok("local"));
+    let key = std::env::var("FLOW_WEB_LIVE_OBJECT_KEY").unwrap();
+    let mut f = flow_fixture(&key);
+    // The shared loopback fixture allows only one second for upstream I/O.
+    std::sync::Arc::get_mut(&mut f.state)
+        .unwrap()
+        .upstream_client = neuro_gateway::upstream::client::UpstreamClient::new(45);
+    let grant = support::grant_console_secret_access(&f.state).await;
+    for op in ["credits", "projects", "models"] {
+        let started = std::time::Instant::now();
+        let response = support::send_console_json(
+            &f.state,
+            Method::POST,
+            PROBE,
+            json!({"flowRead":op,"credentialIds":["chosen"]}),
+            Some(&grant),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let data = support::parse_json(response).await;
+        let result = &data["result"]["results"][0];
+        let read = &result["flowWeb"];
+        assert_eq!(result["credentialId"], "chosen");
+        assert_eq!(result["providerId"], "flow-pool");
+        assert!(result.get("assessment").is_none());
+        let accepted = result["status"] == "passed" && read["kind"] == op;
+        let families = read["families"].as_array();
+        let variants = families.map(|rows| {
+            rows.iter()
+                .filter_map(|row| row["variants"].as_array())
+                .map(Vec::len)
+                .sum::<usize>()
+        });
+        println!(
+            "FLOW_READ {}",
+            json!({"operation":op,"passed":accepted,
+            "elapsedMs":started.elapsed().as_millis(),"message":result["message"],
+            "available":read["available"],"resetAt":read["resetAt"],
+            "familyCount":families.map(Vec::len),"variantCount":variants,
+            "projectCount":read["projects"].as_array().map(Vec::len),"truncated":read["truncated"]})
+        );
+        assert!(accepted, "read-only Flow console operation did not succeed");
+        if op == "models" {
+            assert!(variants.is_some_and(|count| (1..=512).contains(&count)));
+        }
+    }
+}
 
 #[test]
 fn flow_web_has_an_independent_http_only_preset_without_claimed_models() {

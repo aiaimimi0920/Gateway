@@ -1,4 +1,4 @@
-//! Explicit imported-state seed for Canvas; HTTP checkpoint persistence never calls this.
+//! Explicit imported-state seed for Web and Canvas; HTTP checkpoints use a separate codec.
 use super::*;
 use cookie_store::{CookieExpiration, CookiePath};
 use serde_json::Value;

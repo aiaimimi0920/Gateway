@@ -1,4 +1,4 @@
-//! Shared Codex client identity: the upstream model catalog filters by this version.
+//! Pinned inference identity; model discovery resolves its own latest client version.
 use crate::error::GatewayError;
 use futures::StreamExt;
 use serde_json::Value;
@@ -29,42 +29,7 @@ pub async fn models(
     token: &str,
     account: &str,
 ) -> Result<Vec<String>, GatewayError> {
-    catalog_models(
-        &fetch_body(
-            client,
-            &format!("{BASE_URL}/models?client_version={VERSION}"),
-            token,
-            account,
-        )
-        .await?,
-    )
-}
-
-async fn fetch_body(
-    client: &rquest::Client,
-    url: &str,
-    token: &str,
-    account: &str,
-) -> Result<Value, GatewayError> {
-    let response = client
-        .get(url)
-        .bearer_auth(token)
-        .header("Chatgpt-Account-Id", account)
-        .header("Originator", "codex_cli_rs")
-        .header("User-Agent", USER_AGENT)
-        // Never replay the account header or bearer material to a redirected origin.
-        .redirect(rquest::redirect::Policy::none())
-        .timeout(std::time::Duration::from_secs(30))
-        .send()
-        .await
-        .map_err(|_| GatewayError::service_unavailable("Cannot read ChatGPT model catalog"))?;
-    if !response.status().is_success() {
-        return Err(GatewayError::bad_request(format!(
-            "ChatGPT model catalog HTTP {}",
-            response.status().as_u16()
-        )));
-    }
-    read_json(response).await
+    catalog_models(&catalog::body(client, token, account).await?.1)
 }
 
 pub fn catalog_models(body: &Value) -> Result<Vec<String>, GatewayError> {

@@ -8,17 +8,16 @@ async function validateLegacy(context, source, options) {
   const request = buildLegacyValidationRequest({
     url: source.url(), postData: source.postData(), headers: await source.allHeaders(),
   }, options.prompt);
-  const cookies = await context.cookies("https://gemini.google.com/");
+  const cookies = await context.cookies([options.targetUrl, request.url]);
   const runtime = options.extractRuntime({
     requestUrl: request.url, postData: new URLSearchParams(request.form).toString(),
     headers: request.headers, cookies, currentUrl: request.headers.referer || options.targetUrl,
   });
-  // Validate the exact bounded Google cookie material to be stored through secret patches.
-  const cookie = runtime.cookieHeader;
   let response;
   try {
+    // Playwright applies the current browser jar to this exact URL, including Path and expiry.
     response = await context.request.post(request.url, {
-      headers: { ...request.headers, cookie }, form: request.form,
+      headers: request.headers, form: request.form,
       timeout: 60_000, maxRedirects: 0, maxRetries: 0,
     });
     const body = await response.body();
@@ -41,6 +40,7 @@ export function waitForGeminiWebRuntime(context, options) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let validationStarted = false;
+    let validationRequested = Boolean(options.resumeValidation);
     let latestSource = null;
     const finish = (error, runtime) => {
       if (settled) return;
@@ -51,43 +51,54 @@ export function waitForGeminiWebRuntime(context, options) {
       if (error) reject(error); else resolve(runtime);
     };
     const validate = async () => {
-      if (validationStarted || settled) return;
+      if (!validationRequested || !latestSource || validationStarted || settled) return;
       validationStarted = true;
-      if (!latestSource) {
-        finish(new Error("Gemini Web uses processSession, but no authenticated legacy bootstrap was captured."));
-        return;
-      }
       try { finish(null, await validateLegacy(context, latestSource, options)); }
       catch (error) { finish(error); }
     };
     const onClose = () => finish(new Error("Gemini Web login window closed before HTTP validation completed."));
     const onResponse = async (response) => {
       const request = response.request();
-      if (response.status() === 200 && isLegacyBootstrapSource(request.url(), request.postData())) {
-        latestSource = request;
-        // Explicit diagnostic recovery may restore a saved login, but must prove replay afresh.
-        if (options.resumeValidation) void validate();
+      const url = new URL(request.url());
+      if (url.origin === "https://accounts.google.com" && request.isNavigationRequest()
+        && /\/signin\/(?:v\d+\/)?(?:rejected|deniedsigninrejected)\/?$/i.test(url.pathname)
+        && response.status() >= 200 && response.status() < 300) {
+        // A rejection document is terminal, not a failed validation prompt or an expired credential.
+        // Ignore embedded frames. Do not read the login body, query string or account details.
+        let frame;
+        try { frame = request.frame(); } catch { return; }
+        if (!frame.parentFrame()) finish(new Error("Google 已拒绝在此专用浏览器登录。本次未导入账号。"));
+        return;
       }
-      if (isProcessSessionValidationRequest(request.url(), request.postData(), options.prompt)) {
+      if (url.origin !== "https://gemini.google.com" && url.origin !== "https://geminiweb-pa.clients6.google.com") return;
+      const postData = request.postData();
+      if (response.status() === 200 && isLegacyBootstrapSource(url.href, postData)) {
+        latestSource = request;
+        // The bootstrap and validation response can arrive in either order.
+        void validate();
+      }
+      if (isProcessSessionValidationRequest(url.href, postData, options.prompt)) {
+        validationRequested = true;
         void validate();
         return;
       }
-      if (!options.isLegacyRequest(request.url()) || !options.containsPrompt(request.postData())) return;
+      if (!options.isLegacyRequest(url.href) || !options.containsPrompt(postData)) return;
       if (validationStarted || settled) return;
       validationStarted = true;
       try {
         const [headers, cookies, body] = await Promise.all([
-          request.allHeaders(), context.cookies("https://gemini.google.com/"), response.body(),
+          request.allHeaders(), context.cookies([options.targetUrl, request.url()]), response.body(),
         ]);
         if (body.length > VALIDATION_BODY_LIMIT) throw new Error("Gemini Web validation response exceeded its limit.");
-        const runtime = options.extractRuntime({ requestUrl: request.url(), postData: request.postData(),
+        const runtime = options.extractRuntime({ requestUrl: url.href, postData,
           headers, cookies, currentUrl: response.frame()?.url() || options.targetUrl });
         finish(null, { ...runtime, responseStatus: response.status(),
           responseContainsParis: legacyResponseContainsParis(response.status(), body.toString("utf8")) });
       } catch { finish(new Error("Gemini Web validation capture failed; no credentials were imported.")); }
     };
-    const timeout = setTimeout(() => finish(new Error(
-      "Timed out waiting for Gemini Web login and a validated HTTP reply; no credentials were imported.",
+    const timeout = setTimeout(() => finish(new Error(validationRequested && !latestSource
+      ? "Gemini Web validation timed out: no authenticated legacy bootstrap was captured. Retry or use Web session JSON."
+      : "Timed out waiting for Gemini Web login and a validated HTTP reply; no credentials were imported."
     )), options.timeoutMs);
     context.on("response", onResponse);
     context.on("close", onClose);

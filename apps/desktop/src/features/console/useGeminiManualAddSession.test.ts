@@ -16,7 +16,7 @@ function deferred() {
 
 const response = (id: string, status: "succeeded" | "waiting_user" = "succeeded"):
 ConsoleGeminiAuthSessionResponse => ({ session: {
-  id, providerId: "gemini-canvas", targetFamily: "gemini-canvas", status,
+  id, providerId: "gemini-canvas", targetFamily: "gemini-canvas-chat", status,
   message: "fixture", createdAt: "2026-09-09T00:00:00Z", updatedAt: "2026-09-09T00:00:00Z",
   generatedDrafts: [],
 } });
@@ -37,7 +37,7 @@ it.each(["close", "unmount", "token"] as const)("ignores a late create after %s"
   const pending = deferred();
   vi.mocked(h.api.createGeminiAuthSession).mockReturnValueOnce(pending.promise);
   let request!: Promise<void>;
-  act(() => { request = h.result.current.openGeminiManualAddDialog("gemini-canvas", "old"); });
+  act(() => { request = h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "old"); });
   if (action === "close") act(() => h.result.current.closeGeminiManualAddDialog());
   if (action === "unmount") h.unmount();
   if (action === "token") h.rerender({ token: "replacement-token" });
@@ -52,8 +52,8 @@ it("preserves the newer dialog when an earlier create resolves last", async () =
   vi.mocked(h.api.createGeminiAuthSession).mockReturnValueOnce(old.promise)
     .mockResolvedValueOnce(response("new"));
   let request!: Promise<void>;
-  act(() => { request = h.result.current.openGeminiManualAddDialog("gemini-canvas", "old"); });
-  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "new"));
+  act(() => { request = h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "old"); });
+  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "new"));
   await act(async () => { old.resolve(response("old")); await request; });
   expect(h.result.current.geminiManualAddDialogState?.session?.id).toBe("new");
   expect(h.apply.mock.calls.map(([session]) => session.id)).toEqual(["new"]);
@@ -64,7 +64,7 @@ it("does not apply an in-flight refresh after closing", async () => {
   const pending = deferred();
   vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
   vi.mocked(h.api.getGeminiAuthSession).mockReturnValueOnce(pending.promise);
-  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
   act(() => h.result.current.closeGeminiManualAddDialog());
   await act(async () => { pending.resolve(response("active")); await pending.promise; });
   expect(h.apply).not.toHaveBeenCalled();
@@ -77,7 +77,7 @@ it("does not report a completion error after closing", async () => {
   vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
   vi.mocked(h.api.getGeminiAuthSession).mockResolvedValue(response("active", "waiting_user"));
   vi.mocked(h.api.completeGeminiAuthSession).mockReturnValueOnce(pending.promise);
-  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
   let request!: Promise<void>;
   act(() => { request = h.result.current.requestGeminiManualAddCompletion(); });
   act(() => h.result.current.closeGeminiManualAddDialog());
@@ -90,7 +90,7 @@ it("reports a live refresh failure without rejecting its fire-and-forget request
   const h = setup();
   vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
   vi.mocked(h.api.getGeminiAuthSession).mockRejectedValueOnce(new Error("refresh unavailable"));
-  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
   expect(h.error).toHaveBeenLastCalledWith("refresh unavailable");
   expect(h.apply).not.toHaveBeenCalled();
   h.unmount();
@@ -102,7 +102,7 @@ it("clears the scheduled poll on unmount", async () => {
     const h = setup();
     vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
     vi.mocked(h.api.getGeminiAuthSession).mockResolvedValue(response("active", "waiting_user"));
-    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
     expect(h.api.getGeminiAuthSession).toHaveBeenCalledTimes(1);
     h.unmount();
     await act(() => vi.advanceTimersByTimeAsync(3000));
@@ -122,7 +122,7 @@ it("keeps polling unchanged waiting sessions until capture completes, then stops
       .mockResolvedValueOnce(response("active", "waiting_user"))
       .mockResolvedValueOnce(response("active", "waiting_user"))
       .mockResolvedValue(response("active"));
-    await act(() => h.result.current.openGeminiManualAddDialog("gemini-web", "active"));
+    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
     for (let calls = 2; calls <= 4; calls += 1) {
       await act(() => vi.advanceTimersByTimeAsync(1500));
       expect(h.api.getGeminiAuthSession).toHaveBeenCalledTimes(calls);
@@ -143,7 +143,7 @@ it("retries a live polling failure without requiring a new session status", asyn
     vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
     vi.mocked(h.api.getGeminiAuthSession).mockRejectedValueOnce(new Error("temporary polling failure"))
       .mockResolvedValue(response("active"));
-    await act(() => h.result.current.openGeminiManualAddDialog("gemini-web", "active"));
+    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
     expect(h.error).toHaveBeenLastCalledWith("temporary polling failure");
     await act(() => vi.advanceTimersByTimeAsync(1500));
     expect(h.api.getGeminiAuthSession).toHaveBeenCalledTimes(2);
@@ -160,7 +160,7 @@ it("does not replace a completed session with an older pending refresh", async (
   vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
   vi.mocked(h.api.getGeminiAuthSession).mockReturnValueOnce(pending.promise);
   vi.mocked(h.api.completeGeminiAuthSession).mockResolvedValueOnce(response("active"));
-  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+  await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
   await act(() => h.result.current.requestGeminiManualAddCompletion());
   expect(h.result.current.geminiManualAddDialogState?.session?.status).toBe("succeeded");
   h.apply.mockClear();
@@ -178,7 +178,7 @@ it("pauses polling and duplicate completion while a manual completion is pending
     vi.mocked(h.api.createGeminiAuthSession).mockResolvedValueOnce(response("active", "waiting_user"));
     vi.mocked(h.api.getGeminiAuthSession).mockResolvedValue(response("active", "waiting_user"));
     vi.mocked(h.api.completeGeminiAuthSession).mockReturnValueOnce(pending.promise);
-    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas", "active"));
+    await act(() => h.result.current.openGeminiManualAddDialog("gemini-canvas-chat", "active"));
     let completion!: Promise<void>;
     act(() => { completion = h.result.current.requestGeminiManualAddCompletion(); });
     await act(() => h.result.current.requestGeminiManualAddCompletion());

@@ -36,6 +36,7 @@ pub(super) fn should_try_next_candidate(e: &GatewayError) -> bool {
 
 pub(super) fn should_record_provider_failure(error: &GatewayError) -> bool {
     error.native_transport.is_none()
+        && !crate::protocol::gemini::shared::is_browser_challenge(error.code.as_deref())
         && !crate::protocol::sap_aicore::errors::neutral(error)
         && !crate::upstream::vercel_credit_guard::local_denial(error)
         && !crate::upstream::cloudflare_neuron_guard::local_denial(error)

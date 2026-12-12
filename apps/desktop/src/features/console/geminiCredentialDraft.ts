@@ -22,7 +22,7 @@ export function isGeminiAuthSessionTerminal(status: ConsoleGeminiAuthSession["st
 export function canManuallyCompleteGeminiAuthSession(
   session: ConsoleGeminiAuthSession | null,
 ): boolean {
-  if (!session || session.status !== "waiting_user") {
+  if (!session || session.status !== "waiting_user" || session.browserMode === "system") {
     return false;
   }
   return (

@@ -75,6 +75,7 @@ fn prepare(
             message: "FlowMusic 登录材料已导入草稿；保存后生效，尚未验证音乐生成。".into(),
             created_at: now.clone(),
             updated_at: now,
+            browser_mode: None,
             generated_drafts: vec![GeminiGeneratedCredentialDraft {
                 provider_id: input.provider_id,
                 credential: json!({"id":format!("flowmusic-web-{id}"),"account_name":input.account_label.as_deref().unwrap_or("FlowMusic Web"),
@@ -120,6 +121,7 @@ impl GeminiAuthSessionManager {
             created_at: now.clone(),
             updated_at: now,
             generated_drafts: vec![],
+            browser_mode: None,
         };
         let permit = IMPORT_SLOT.clone().try_acquire_owned();
         if !cfg!(windows) || permit.is_err() {

@@ -87,7 +87,17 @@ pub async fn handle_image_edits(
         (body, false)
     };
 
-    let canonical = if body.get("source").is_some_and(|value| !value.is_null()) {
+    let canonical = if body.get("image_operation").is_some() {
+        #[cfg(feature = "line-aistudio-official")]
+        {
+            crate::protocol::gemini::api::image_edits::normalize(body)?
+        }
+        #[cfg(not(feature = "line-aistudio-official"))]
+        return Err(
+            GatewayError::bad_request("Image operations are not enabled.")
+                .with_code("unsupported_image_operation"),
+        );
+    } else if body.get("source").is_some_and(|value| !value.is_null()) {
         crate::protocol::luma_agents::normalize_source_edit(body)?
     } else {
         normalize_image_edits(body)?
@@ -164,6 +174,13 @@ async fn parse_image_edit_multipart_body(
             lossy = true;
         }
         match name.as_str() {
+            "image_operation" => {
+                // Discarding this control could turn a masked edit into an ordinary upload.
+                return Err(
+                    GatewayError::bad_request("Image operations require a JSON request.")
+                        .with_code("unsupported_image_operation"),
+                );
+            }
             "prompt" => {
                 prompt = Some(field.text().await.map_err(|e| {
                     GatewayError::bad_request(format!("Invalid prompt field: {e}"))
@@ -305,6 +322,21 @@ mod tests {
     use crate::config::Config;
     use crate::http::request_headers::TestConsoleAuthFixture;
     use crate::protocol::producer;
+
+    #[tokio::test]
+    async fn gemini_image_edits_reject_multipart_instead_of_losing_the_operation() {
+        let body = "--example\r\nContent-Disposition: form-data; name=\"image_operation\"\r\n\r\nmask\r\n--example--\r\n";
+        let req = Request::builder()
+            .header(CONTENT_TYPE, "multipart/form-data; boundary=example")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let multipart = Multipart::from_request(req, &()).await.unwrap();
+        let error = parse_image_edit_multipart_body(multipart)
+            .await
+            .unwrap_err();
+        assert_eq!(error.http_status, Some(400));
+        assert_eq!(error.code.as_deref(), Some("unsupported_image_operation"));
+    }
 
     fn make_config() -> Config {
         make_config_with_management_token(None)

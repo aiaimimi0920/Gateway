@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import { waitForGeminiWebRuntime } from "./gemini-web-capture-session.mjs";
 
-export const DEFAULT_TARGET_URL = "https://gemini.google.com/u/1/";
+export const DEFAULT_TARGET_URL = "https://gemini.google.com/app";
 export const VALIDATION_PROMPT = "法国的首都在哪里";
 export const STREAM_GENERATE_PATH =
   "/_/BardChatUi/data/assistant.lamda.BardFrontendService/StreamGenerate";
@@ -67,7 +67,9 @@ function resolveExecutablePath(overridePath) {
 export function isGeminiWebStreamGenerateUrl(value) {
   try {
     const url = new URL(value);
-    return url.hostname === "gemini.google.com" && url.pathname.endsWith(STREAM_GENERATE_PATH);
+    return url.origin === "https://gemini.google.com" && !url.username && !url.password
+      && (url.pathname === STREAM_GENERATE_PATH
+        || url.pathname.replace(/^\/u\/\d{1,3}/, "") === STREAM_GENERATE_PATH);
   } catch {
     return false;
   }
@@ -109,21 +111,21 @@ export function extractGeminiWebRuntime({ requestUrl, postData, headers, cookies
   );
   const request = new URL(requestUrl);
   const form = new URLSearchParams(postData ?? "");
-  const primaryCookie = (cookies ?? []).find(
-    (cookie) => cookie?.name === PRIMARY_COOKIE_NAME && /(^|\.)google\.com$/i.test(cookie.domain ?? ""),
-  );
-  const secondaryCookie = (cookies ?? []).find(
-    (cookie) => cookie?.name === SECONDARY_COOKIE_NAME && /(^|\.)google\.com$/i.test(cookie.domain ?? ""),
-  );
+  const sessionCookies = (cookies ?? [])
+    .filter(cookie => /^(?:\.google\.com|\.?gemini\.google\.com)$/i.test(cookie.domain ?? "")
+      && !cookie.partitionKey && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(cookie.name ?? "")
+      && typeof cookie.value === "string" && !/[;\r\n]/.test(cookie.value))
+    .map(({ name, value, domain, path, expires, secure, httpOnly, sameSite }) =>
+      ({ name, value, domain, path: path ?? "/", expires, secure, httpOnly, sameSite }));
+  const primaryCookie = sessionCookies.find(cookie => cookie.name === PRIMARY_COOKIE_NAME && cookie.path === "/");
+  const secondaryCookie = sessionCookies.find(cookie => cookie.name === SECONDARY_COOKIE_NAME && cookie.path === "/");
   if (!normalizeString(primaryCookie?.value)) {
     throw new Error(`Gemini Web login did not expose ${PRIMARY_COOKIE_NAME}.`);
   }
-  const sessionCookies = (cookies ?? []).filter(cookie =>
-    /^(?:\.?google\.com|gemini\.google\.com)$/i.test(cookie.domain ?? "")
-      && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(cookie.name ?? "")
-      && !/[;\r\n]/.test(cookie.value ?? ""));
-  const cookieHeader = sessionCookies.map(cookie => `${cookie.name}=${cookie.value}`).join("; ");
-  if (sessionCookies.length > 64 || Buffer.byteLength(cookieHeader) > 16 * 1024) {
+  // Older callers consume the flat export; do not widen path-scoped cookies there.
+  const cookieHeader = sessionCookies.filter(cookie => cookie.path === "/")
+    .map(cookie => `${cookie.name}=${cookie.value}`).join("; ");
+  if (sessionCookies.length > 64 || Buffer.byteLength(JSON.stringify(sessionCookies)) > 32000) {
     throw new Error("Gemini Web session cookies exceeded the capture limit.");
   }
 
@@ -144,6 +146,7 @@ export function extractGeminiWebRuntime({ requestUrl, postData, headers, cookies
     apiKey: primaryCookie.value,
     authToken: normalizeString(secondaryCookie?.value),
     cookieHeader,
+    cookies: sessionCookies,
     accountIndex,
     accessToken: normalizeString(form.get("at")),
     buildLabel: normalizeString(request.searchParams.get("bl")),
@@ -168,6 +171,11 @@ async function main() {
     );
   }
   const targetUrl = normalizeString(process.env.GEMINI_WEB_CAPTURE_TARGET_URL) ?? DEFAULT_TARGET_URL;
+  const target = new URL(targetUrl);
+  if (target.origin !== "https://gemini.google.com" || target.username || target.password
+    || !/^\/(?:u\/\d{1,3}\/)?app\/?$/.test(target.pathname)) {
+    throw new Error("Gemini Web capture requires an official Gemini app URL.");
+  }
   const timeoutMs = Number(process.env.GEMINI_WEB_CAPTURE_TIMEOUT_MS || DEFAULT_TIMEOUT_MS);
   const storageStatePath = normalizeString(process.env.GEMINI_WEB_CAPTURE_STORAGE_STATE_PATH);
   if (storageStatePath && (!path.isAbsolute(storageStatePath) || !existsSync(storageStatePath))) {
@@ -183,7 +191,6 @@ async function main() {
     executablePath,
     headless: false,
     args: [
-      "--disable-blink-features=AutomationControlled",
       "--disable-dev-shm-usage",
       "--no-first-run",
       "--no-default-browser-check",
@@ -195,8 +202,6 @@ async function main() {
     const context = await browser.newContext({
       viewport: null,
       locale: "zh-CN",
-      ignoreHTTPSErrors: true,
-      bypassCSP: true,
       ...(storageStatePath ? { storageState: storageStatePath } : {}),
     });
     const capturePromise = waitForGeminiWebRuntime(context, {

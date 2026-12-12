@@ -69,6 +69,43 @@ fn dots_conflicting_final_text_and_missing_terminal_status_fail_closed() {
 }
 
 #[test]
+fn dots_event_error_envelopes_preserve_outer_status_after_identity_validation() {
+    for event in [
+        json!({"code":8,"error":{"message":"fixture backoff"}}),
+        json!({"httpStatus":429,"error":{"code":null}}),
+        note(
+            "error",
+            json!({
+                "threadId":"thread-fixture","turnId":"turn-fixture","willRetry":false,
+                "code":8,"error":{"message":"fixture backoff"}
+            }),
+        ),
+        note(
+            "turnCompleted",
+            json!({
+                "threadId":"thread-fixture","turn":{"id":"turn-fixture",
+                    "status":"TURN_STATUS_FAILED","code":8,"error":{"code":"UNKNOWN"}}
+            }),
+        ),
+        note(
+            "error",
+            json!({
+                "threadId":"thread-fixture","turnId":"turn-fixture","willRetry":false,
+                "error":{"message":r#"{"code":8,"error":{"code":null}}"#}
+            }),
+        ),
+    ] {
+        let error = events().accept(event).unwrap_err();
+        assert_eq!(error.http_status, Some(429));
+        assert!(!error.retryable);
+        assert!(matches!(
+            error.fallback_hint,
+            crate::error::FallbackHint::Abort { .. }
+        ));
+    }
+}
+
+#[test]
 fn dots_retry_notification_is_not_a_terminal_error() {
     let mut parser = events();
     parser
@@ -212,6 +249,58 @@ fn dots_resumed_turn_ignores_only_known_old_turn_and_rejects_reused_or_unknown_i
         .is_err());
     assert!(parser.begin_turn("turn-second".into(), false).is_err());
     assert!(parser.begin_turn("turn-fixture".into(), false).is_err());
+}
+
+#[test]
+fn dots_terminal_identity_is_checked_before_errors_or_retired_turn_filtering() {
+    for (outer, inner) in [
+        (Some("turn-second"), Some("turn-foreign")),
+        (Some("turn-fixture"), Some("turn-second")),
+        (Some("turn-second"), Some("turn-fixture")),
+        (Some("turn-second"), None),
+        (None, None),
+    ] {
+        let mut parser = events();
+        parser.accept(done()).unwrap();
+        parser.begin_turn("turn-second".into(), false).unwrap();
+        let mut params = json!({"threadId":"thread-fixture","turn":{
+            "status":"TURN_STATUS_FAILED","error":{"code":"RESOURCE_EXHAUSTED"}
+        }});
+        if let Some(outer) = outer {
+            params["turnId"] = json!(outer);
+        }
+        if let Some(inner) = inner {
+            params["turn"]["id"] = json!(inner);
+        }
+        let error = parser.accept(note("turnCompleted", params)).unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("dots_event_identity"));
+        assert_eq!(error.http_status, Some(502));
+        assert!(!parser.complete);
+        assert!(!error.retryable);
+    }
+    let mut parser = events();
+    parser.accept(done()).unwrap();
+    parser.begin_turn("turn-second".into(), false).unwrap();
+    parser
+        .accept(note(
+            "turnCompleted",
+            json!({
+                "threadId":"thread-fixture","turnId":"turn-fixture",
+                "turn":{"id":"turn-fixture","error":{"code":"RESOURCE_EXHAUSTED"}}
+            }),
+        ))
+        .unwrap();
+    assert!(!parser.complete);
+    let error = parser
+        .accept(note(
+            "turnCompleted",
+            json!({
+                "threadId":"thread-fixture","turnId":"turn-second",
+                "turn":{"id":"turn-second","error":{"code":"RESOURCE_EXHAUSTED"}}
+            }),
+        ))
+        .unwrap_err();
+    assert_eq!(error.http_status, Some(429));
 }
 
 #[test]

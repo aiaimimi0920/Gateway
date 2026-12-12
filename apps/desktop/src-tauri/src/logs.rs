@@ -106,6 +106,7 @@ pub(crate) fn scrub_runtime_log_line(line: &str) -> String {
         "GATEWAY_MANAGEMENT_TOKEN=",
         "GATEWAY_API_KEY=",
         "GATEWAY_API_KEY_SECRET=",
+        "GATEWAY_AISTUDIO_WAA_API_KEY=",
         "GATEWAY_KEEPALIVE_BEARER_TOKEN=",
         "authorization=",
         "Authorization:",
@@ -271,11 +272,13 @@ mod tests {
         for line in [
             "Authorization: Bearer auth-secret",
             "Cookie: session=cookie-secret",
+            "gateway_aistudio_waa_api_key=studio-secret",
             r#"{"token": "json-secret"}"#,
         ] {
             let scrubbed = scrub_runtime_log_line(line);
             assert!(!scrubbed.contains("auth-secret"));
             assert!(!scrubbed.contains("cookie-secret"));
+            assert!(!scrubbed.contains("studio-secret"));
             assert!(!scrubbed.contains("json-secret"));
         }
     }

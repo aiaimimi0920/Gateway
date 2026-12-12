@@ -23,6 +23,11 @@ impl Runtime {
                 .take_while(|message| message.role == crate::protocol::canonical::MessageRole::Tool)
                 .filter_map(|m| m.tool_call_id.as_deref())
                 .any(|id| id.starts_with("call_dots_"))
+            || request.raw_body["input"].as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .any(crate::protocol::dots::reasoning::claims_receipt)
+            })
         {
             return Err(disabled());
         }
@@ -108,6 +113,36 @@ mod tests {
                 "model":"fixture","input":"new","previous_response_id":previous
             }));
             assert_eq!(runtime.continuation_pin(&request, "").is_err(), disabled);
+        }
+        let receipt = normalize(json!({"model":"fixture","input":[
+            {"type":"reasoning","id":"rs_resp_dots_old_0","summary":[{"type":"summary_text","text":"summary"}]},
+            {"role":"user","content":"new"}
+        ]}));
+        assert_eq!(
+            runtime
+                .continuation_pin(&receipt, "")
+                .unwrap_err()
+                .code
+                .as_deref(),
+            Some("dots_not_compiled")
+        );
+        let mut malformed = receipt;
+        malformed.raw_body["input"][0]["status"] = json!("incomplete");
+        assert_eq!(
+            runtime
+                .continuation_pin(&malformed, "")
+                .unwrap_err()
+                .code
+                .as_deref(),
+            Some("dots_not_compiled")
+        );
+        for item in [
+            json!({"type":"reasoning","id":"rs_another","summary":[]}),
+            json!({"type":"message","id":"rs_resp_dots_not_a_receipt",
+                "role":"user","content":"new"}),
+        ] {
+            let request = normalize(json!({"model":"fixture","input":[item]}));
+            assert!(runtime.continuation_pin(&request, "").unwrap().is_none());
         }
     }
 }

@@ -10,7 +10,8 @@ use crate::protocol::gemini::web_reverse as surface;
 use crate::protocol::upstream_body::collect_bounded_upstream_text_with_provider;
 use crate::routing::candidate::ProviderAccountPayload;
 use crate::upstream::gemini::web_reverse::{
-    bootstrap::bootstrap_with_cookies, build_headers, http_session::HttpSession, uploads, PROVIDER,
+    bootstrap::bootstrap_with_cookies, build_headers, http_session::HttpSession, redirect, uploads,
+    PROVIDER,
 };
 
 pub(super) async fn exchange(
@@ -45,6 +46,10 @@ pub(super) async fn exchange(
         .send()
         .await
         .map_err(|e| classify_network_error(&e, Some(PROVIDER)))?;
+    if let Err(error) = redirect::reject(&response, "model generation") {
+        cookies.invalidate(&error).await;
+        return Err(error);
+    }
     let status = response.status().as_u16();
     let response_headers = response.headers().clone();
     let content_type = response

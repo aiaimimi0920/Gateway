@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use dashmap::DashMap;
@@ -16,6 +17,8 @@ mod flow;
 mod flowmusic;
 #[path = "stitch_auth.rs"]
 mod stitch;
+#[path = "gemini_system_browser_auth.rs"]
+mod system_browser;
 pub use flowmusic::import as import_flowmusic_session;
 #[path = "gemini_auth_session_capture.rs"]
 mod capture;
@@ -37,9 +40,8 @@ use parsing::{
 #[cfg(test)]
 use workers::resolve_gemini_auth_helper_execution_mode;
 use workers::{
-    absolute_control_path, prepare_gemini_auth_session_control_state,
-    run_gemini_business_capture_worker, run_gemini_canvas_capture_worker,
-    run_gemini_web_capture_worker,
+    prepare_gemini_auth_session_control_state, run_gemini_business_capture_worker,
+    run_gemini_canvas_capture_worker, run_gemini_web_capture_worker,
 };
 
 const GEMINI_CANVAS_CAPTURE_SCRIPT: &str = "export-gemini-canvas-storage-state.mjs";
@@ -77,6 +79,12 @@ pub enum GeminiAuthSessionStatus {
     Failed,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GeminiAuthBrowserMode {
+    System,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GeminiAuthSecretEdit {
@@ -104,6 +112,8 @@ pub struct GeminiAuthSessionView {
     pub created_at: String,
     pub updated_at: String,
     pub generated_drafts: Vec<GeminiGeneratedCredentialDraft>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub browser_mode: Option<GeminiAuthBrowserMode>,
 }
 
 #[derive(Clone, Debug)]
@@ -155,6 +165,8 @@ struct GeminiWebCaptureOutput {
     auth_token: Option<String>,
     #[serde(default)]
     cookie_header: Option<String>,
+    #[serde(default)]
+    cookies: Option<Value>,
     #[serde(default)]
     account_index: Option<String>,
     #[serde(default)]
@@ -225,13 +237,15 @@ enum GeminiAuthHelperExecutionMode {
 
 #[derive(Clone, Debug)]
 struct GeminiAuthSessionControlState {
-    complete_signal_relative_path: String,
+    complete_signal_path: PathBuf,
+    remote_signal_relative_path: Option<String>,
 }
 
 #[derive(Default)]
 pub struct GeminiAuthSessionManager {
     sessions: DashMap<String, GeminiAuthSessionView>,
     controls: DashMap<String, GeminiAuthSessionControlState>,
+    system_browser_owners: DashMap<String, String>,
 }
 
 static GEMINI_AUTH_SESSION_MANAGER: OnceLock<Arc<GeminiAuthSessionManager>> = OnceLock::new();
@@ -271,6 +285,7 @@ impl GeminiAuthSessionManager {
             created_at: now.clone(),
             updated_at: now,
             generated_drafts: Vec::new(),
+            browser_mode: None,
         };
 
         match input.target_family {
@@ -352,15 +367,19 @@ impl GeminiAuthSessionManager {
         session_id: &str,
     ) -> Result<GeminiAuthSessionView, String> {
         let normalized_session_id = session_id.trim();
-        let session = self
+        let mut session = self
             .sessions
-            .get(normalized_session_id)
-            .map(|entry| entry.value().clone())
+            .get_mut(normalized_session_id)
             .ok_or_else(|| {
                 format!("Gateway Gemini auth session '{normalized_session_id}' was not found.")
             })?;
+        if session.browser_mode == Some(GeminiAuthBrowserMode::System) {
+            return Err(
+                "请登录 Gemini 后关闭本次录入浏览器窗口，Gateway 会自动检测并导入。".into(),
+            );
+        }
         if session.status != GeminiAuthSessionStatus::WaitingUser {
-            return Ok(session);
+            return Ok(session.clone());
         }
         if session.target_family == GeminiAuthFamily::AistudioWeb {
             return Err("请登录 AI Studio 后关闭本次专用浏览器窗口，程序会自动继续导入。".into());
@@ -389,31 +408,18 @@ impl GeminiAuthSessionManager {
                     "Gateway Gemini auth session '{normalized_session_id}' does not have a manual-completion control file."
                 )
             })?;
-        let complete_signal_path =
-            absolute_control_path(control_state.complete_signal_relative_path.as_str());
-        if let Some(parent) = complete_signal_path.parent() {
-            std::fs::create_dir_all(parent).map_err(|error| {
-                format!(
-                    "Failed to prepare the Gemini manual-completion control directory at {}: {error}",
-                    parent.display()
-                )
-            })?;
-        }
+        let complete_signal_path = control_state.complete_signal_path;
         std::fs::write(&complete_signal_path, b"complete\n").map_err(|error| {
             format!(
                 "Failed to write the Gemini manual-completion signal file at {}: {error}",
                 complete_signal_path.display()
             )
         })?;
-        self.update_session(
-            normalized_session_id,
-            GeminiAuthSessionStatus::WaitingUser,
-            "Manual Gemini import requested. Finishing capture. If Google opened an account verification challenge, complete that challenge in the helper browser first.".to_string(),
-            Vec::new(),
-        );
-        self.get_session(normalized_session_id).ok_or_else(|| {
-            format!("Gateway Gemini auth session '{normalized_session_id}' disappeared.")
-        })
+        // Hold the session entry until the signal and message are published; a fast
+        // worker completion must not be overwritten with WaitingUser.
+        session.message = "Manual Gemini import requested. Finishing capture. If Google opened an account verification challenge, complete that challenge in the helper browser first.".to_string();
+        session.updated_at = now_rfc3339();
+        Ok(session.clone())
     }
 
     async fn run_canvas_capture_session(
@@ -423,15 +429,16 @@ impl GeminiAuthSessionManager {
         target_family: GeminiAuthFamily,
         account_label: Option<String>,
     ) {
-        let force_complete_signal_relative_path = self
+        let control_state = self
             .controls
             .get(session_id.as_str())
-            .map(|entry| entry.value().complete_signal_relative_path.clone());
+            .map(|entry| entry.value().clone())
+            .expect("Canvas capture owns a completion signal");
         match run_gemini_canvas_capture_worker(
             provider_id.as_str(),
             target_family,
             account_label.clone(),
-            force_complete_signal_relative_path.as_deref(),
+            &control_state,
         )
         .await
         {
@@ -488,8 +495,7 @@ impl GeminiAuthSessionManager {
 
     fn cleanup_control_state(&self, session_id: &str) {
         if let Some((_, control_state)) = self.controls.remove(session_id) {
-            let complete_signal_path =
-                absolute_control_path(control_state.complete_signal_relative_path.as_str());
+            let complete_signal_path = control_state.complete_signal_path;
             let _ = std::fs::remove_file(&complete_signal_path);
             if let Some(parent) = complete_signal_path.parent() {
                 let _ = std::fs::remove_dir(parent);

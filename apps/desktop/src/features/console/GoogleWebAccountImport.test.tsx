@@ -41,6 +41,42 @@ it("does not start imports when disabled and does not treat API presets as web",
   expect(start).not.toHaveBeenCalled();
 });
 
+it.each([
+  ["gemini-web-chat", "gemini-web", "Gemini Web"],
+  ["gemini-web-chat-modular", "gemini-web", "Gemini Web"],
+  ["gemini-canvas", "gemini-canvas", "Gemini Canvas"],
+  ["gemini-canvas-browser-relay", "gemini-canvas", "Gemini Canvas"],
+  ["gemini-canvas-program-relay", "gemini-canvas", "Gemini Canvas"],
+])("defaults %s to regular-browser sign-in without starting an automated helper", (preset, family, name) => {
+  const start = vi.fn(), imported = vi.fn(), requestAccess = vi.fn();
+  render(<NeuroProvider><UiLocaleProvider><GoogleWebAccountImport preset={preset} providerId="pool"
+    disabled={false} hasSecretAccess onStart={start} onImportJson={imported}
+    onRequestSecretAccess={requestAccess} /></UiLocaleProvider></NeuroProvider>);
+  expect(screen.getByLabelText("录入方式")).toHaveValue("browser");
+  expect(screen.getByText(/进入 Gemini 后关闭该浏览器窗口/)).toBeInTheDocument();
+  expect(screen.queryByRole("link", { name: "打开 Gemini 官网" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("网页会话 JSON")).not.toBeInTheDocument();
+  expect(start).not.toHaveBeenCalled();
+  expect(imported).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: `${name} 网页登录并导入` }));
+  expect(start).toHaveBeenCalledExactlyOnceWith(family, "pool", undefined);
+});
+
+it("resets the advanced choice and private JSON when switching Gemini pools", () => {
+  const props = { disabled: false, hasSecretAccess: true, onStart: vi.fn(), onImportJson: vi.fn() };
+  const view = render(<NeuroProvider><UiLocaleProvider><GoogleWebAccountImport {...props}
+    preset="gemini-canvas" providerId="first" /></UiLocaleProvider></NeuroProvider>);
+  fireEvent.change(screen.getByLabelText("录入方式"), { target: { value: "json" } });
+  fireEvent.change(screen.getByLabelText("网页会话 JSON"), { target: { value: "private-material" } });
+  view.rerender(<NeuroProvider><UiLocaleProvider><GoogleWebAccountImport {...props}
+    preset="gemini-web-chat" providerId="second" /></UiLocaleProvider></NeuroProvider>);
+  expect(screen.getByLabelText("录入方式")).toHaveValue("browser");
+  fireEvent.change(screen.getByLabelText("录入方式"), { target: { value: "json" } });
+  expect(screen.getByLabelText("网页会话 JSON")).toHaveValue("");
+  expect(props.onStart).not.toHaveBeenCalled();
+  expect(props.onImportJson).not.toHaveBeenCalled();
+});
+
 it("clears the account label when the selected provider changes", () => {
   const start = vi.fn();
   const view = render(<NeuroProvider><UiLocaleProvider><GoogleWebAccountImport preset="aistudio-web-reverse" providerId="first"

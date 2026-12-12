@@ -290,11 +290,12 @@ foreach ($requiredDirectory in @($manifestsSource, $scriptsSource, $deploySource
 
 $artifactRelativePaths = $layout.ArtifactRelativePaths
 $sourceTreeState = Get-SourceTreeState -Root $gatewayRoot
-Assert-BuildProvenance `
+$buildProvenance = Assert-BuildProvenance `
     -GatewayRoot $gatewayRoot `
     -SourceTreeState $sourceTreeState `
     -ArtifactRelativePaths $artifactRelativePaths `
-    -Edition $Edition -BuildKind $BuildKind -ProvenanceRelativePath $layout.ProvenanceRelativePath | Out-Null
+    -Edition $Edition -BuildKind $BuildKind -ProvenanceRelativePath $layout.ProvenanceRelativePath
+$receiptHash = Get-FastFileSha256Hex -LiteralPath $buildProvenanceSource
 
 $routesExampleSource = Join-Path $gatewayRoot "routes.example.yaml"
 $routeSources = [System.Collections.Generic.List[object]]::new()
@@ -365,10 +366,19 @@ try {
         -Source $buildProvenanceSource `
         -PackageRoot $staging `
         -DestinationRelativePath "gateway-build-provenance.json"
-    $supportRecords.Add((New-ArtifactRecord `
+    $receiptRecord = New-ArtifactRecord `
         -PackageRoot $staging `
         -Path $buildProvenanceDestination `
-        -Kind "build-provenance"))
+        -Kind "build-provenance"
+    if ($receiptRecord.sha256 -ne $receiptHash) { throw "Gateway build provenance changed during staging." }
+    $supportRecords.Add($receiptRecord)
+    foreach ($exe in $exeRecords) {
+        $relative = $artifactRelativePaths | Where-Object { [IO.Path]::GetFileName($_) -eq $exe.name }
+        $built = $buildProvenance.artifacts | Where-Object { $_.path -eq $relative }
+        if ($exe.sha256 -ne $built.sha256 -or $exe.bytes -ne $built.bytes) {
+            throw "Staged Gateway executable does not match build provenance: $($exe.name)"
+        }
+    }
 
     foreach ($routeSource in $routeSources) {
         $routeFile = Get-Item -LiteralPath $routeSource.source
@@ -463,6 +473,10 @@ try {
         checksums = "checksums.sha256"
     }
 
+    if ($BuildKind -eq "devtest") {
+        $publishSourceTreeState = Get-SourceTreeState -Root $gatewayRoot
+        $manifest.sourceDrift = Get-DevtestSourceDrift $buildProvenance $sourceTreeState $publishSourceTreeState
+    }
     $manifestPath = Join-Path $staging "manifest.json"
     Write-Utf8NoBom -Path $manifestPath -Value (($manifest | ConvertTo-Json -Depth 12) + [Environment]::NewLine)
 
@@ -486,9 +500,14 @@ try {
     }
     Write-Ascii -Path $checksumPath -Value (($checksumLines.ToArray() -join "`r`n") + "`r`n")
 
-    $publishSourceTreeState = Get-SourceTreeState -Root $gatewayRoot
-    if ([string]$publishSourceTreeState.fingerprint -ne [string]$sourceTreeState.fingerprint) {
-        throw "Gateway source tree changed during packaging. Rebuild before publishing a new VersionId."
+    if ($BuildKind -ne "devtest") {
+        $publishSourceTreeState = Get-SourceTreeState -Root $gatewayRoot
+        if ($publishSourceTreeState.fingerprint -ne $sourceTreeState.fingerprint) {
+            throw "Gateway source tree changed during packaging. Rebuild before publishing a new VersionId."
+        }
+    }
+    if ((Get-FastFileSha256Hex -LiteralPath $buildProvenanceSource) -ne $receiptHash) {
+        throw "Gateway build provenance changed during packaging."
     }
     Assert-BuildProvenance `
         -GatewayRoot $gatewayRoot `

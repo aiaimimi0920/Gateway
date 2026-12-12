@@ -53,4 +53,4 @@ providers:
 - **模式**：`bounded` 默认 300 秒（可配 1–900 秒）；`client_connected` 在无显式截止时随客户端连接保持等待（官方 OpenAI / Codex OAuth 预设自动模式默认启用，其他服务商默认 `bounded`）；`disabled` 关闭外层恢复等待。
 - **触发范围**：仅保留明确的 `ModelCapacity` 拒绝、发送前临时熔断、网关出口网络波动窗口与 OAuth 刷新等待；裸 503、未知传输中断、鉴权/余额/参数错误与手工禁用不进入等待。
 - **锁定身份与安全边界**：进入等待后锁定已授权的精确 `provider + credential + upstream model`，不再重跑 `stage_route`、不重复预扣配额、不换模型。每轮重查最新路由快照、Key 分组权限与 OAuth 刷新材料；明确容量拒绝每次只补发 1 个重新准入资格（允许携带工具声明的尚未发出请求等待，SSE 一旦移交绝不重入或拼接）。
-- **队列与内存界限**：外层轮询间隔 `2/4/8/15/30/60s`（封顶 60s），睡眠前释放发送 permit，恢复发送走每 provider FIFO 锁。进程内队列上限：**全局 64 个请求、每 Key 16 个根会话名额（同 Key 下共享显式 `session-id` 的主/子任务共用 1 个名额）、每 provider 32 个请求、估算保留请求体 64 MiB**，超限返回 `recovery_wait_queue_full`。流审计精确区分 `cancelled`（客户端断连 / 关停）与 `failed`（截止到期 / 上游中断）。
+- **队列与内存界限**：外层轮询间隔 `2/4/8/15/30/60s`（封顶 60s），睡眠前释放发送 permit，恢复发送走每 provider FIFO 锁。进程内队列上限：**全局 64 个请求、每 Key 16 个根会话名额（同 Key 下共享显式 `session-id` 的主/子任务共用 1 个名额）、每 provider 32 个请求、估算保留请求体 1 GiB（1,073,741,824 字节）**，超限返回 `recovery_wait_queue_full`。流审计精确区分 `cancelled`（客户端断连 / 关停）与 `failed`（截止到期 / 上游中断）。

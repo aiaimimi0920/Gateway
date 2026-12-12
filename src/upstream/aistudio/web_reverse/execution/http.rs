@@ -1,5 +1,4 @@
 //! Playground HTTP execution with bounded, cancellation-owned native proof processes.
-use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -11,34 +10,23 @@ use crate::object_storage::gateway_object_storage;
 use crate::protocol::aistudio_web;
 use crate::routing::candidate::ProviderAccountPayload;
 use crate::upstream::client::UpstreamClient;
-use crate::upstream::producer_browser_worker_process::{
-    execute_producer_browser_worker_process, PreparedProducerBrowserWorkerLaunch,
-};
+use crate::upstream::producer_browser_worker_io::WorkerOutputLimits;
+use crate::upstream::producer_browser_worker_process::execute_worker_command;
 
 static PROOF_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
 fn failure(code: &str) -> GatewayError {
-    let mut error = GatewayError::service_unavailable(
-        "AI Studio HTTP request failed; private details were omitted.",
-    )
-    .with_provider(aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER)
-    .with_code(code);
+    let message = aistudio_web::deployment_error_message(code)
+        .unwrap_or("AI Studio HTTP request failed; private details were omitted.");
+    let mut error = GatewayError::service_unavailable(message)
+        .with_provider(aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER)
+        .with_code(code);
     // GenerateContent has no idempotency key: a lost response may still have generated.
     error.retryable = false;
     error.fallback_hint = crate::error::FallbackHint::Abort {
         reason: "AI Studio generation cannot be safely replayed.".to_string(),
     };
     error
-}
-
-fn script_path() -> PathBuf {
-    let bundled = std::env::current_exe().ok().and_then(|exe| {
-        exe.parent()
-            .map(|dir| dir.join("scripts/aistudio-http-worker.mjs"))
-    });
-    bundled.filter(|path| path.is_file()).unwrap_or_else(|| {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("scripts/aistudio-http-worker.mjs")
-    })
 }
 
 fn admit_origin(base: &str) -> Result<(), GatewayError> {
@@ -87,6 +75,8 @@ impl UpstreamClient {
                 .as_deref()
                 .filter(|key| !key.trim().is_empty())
                 .ok_or_else(|| failure("aistudio_http_cookie_import_required"))?;
+            let (command, script) = crate::upstream::aistudio::worker_launch::prepare()
+                .ok_or_else(|| failure("aistudio_http_worker_failed"))?;
             let storage =
                 gateway_object_storage().map_err(|_| failure("aistudio_http_state_unavailable"))?;
             let bytes = storage
@@ -102,14 +92,12 @@ impl UpstreamClient {
                 return Err(failure("aistudio_http_input_limit"));
             }
             // Reuse only the generic process-tree supervisor: this script never imports a browser.
-            let output = execute_producer_browser_worker_process(
-                PreparedProducerBrowserWorkerLaunch {
-                    node_bin: std::env::var("AISTUDIO_HTTP_NODE_BIN")
-                        .unwrap_or_else(|_| "node".to_string()),
-                    script_path: script_path(),
-                    stdin_json: input,
-                },
+            let output = execute_worker_command(
+                command,
+                script,
+                input,
                 timeout,
+                WorkerOutputLimits::production(),
             )
             .await
             .map_err(|_| failure("aistudio_http_worker_failed"))?;

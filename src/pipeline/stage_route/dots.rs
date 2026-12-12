@@ -11,7 +11,7 @@ use crate::{
 
 pub(in crate::pipeline) fn native_tools_required() -> GatewayError {
     GatewayError::bad_request(
-        "`additional_tools` and namespaced tools require a route that preserves their Responses semantics.",
+        "`additional_tools`, namespaced and custom tools require a route that preserves their Responses semantics.",
     )
     .with_code("responses_native_tools_required")
 }

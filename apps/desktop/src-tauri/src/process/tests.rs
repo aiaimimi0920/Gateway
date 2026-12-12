@@ -51,7 +51,7 @@ fn empty_optional_profile_values_remove_inherited_desktop_environment() {
     let environment = render_child_environment(&profile, &std::env::temp_dir())
         .expect("render child environment");
     let mut command = Command::new(if cfg!(windows) { "cmd" } else { "sh" });
-    configure_child_environment(&mut command, environment);
+    configure_child_environment(&mut command, environment, LaunchSource::Saved);
     let configured: BTreeMap<_, _> = command
         .get_envs()
         .map(|(key, value)| {
@@ -75,6 +75,58 @@ fn empty_optional_profile_values_remove_inherited_desktop_environment() {
         configured.get("GATEWAY_REDIS_URL"),
         Some(&Some("redis://127.0.0.1:6379".to_string()))
     );
+}
+
+#[test]
+#[cfg(windows)]
+fn child_environment_limits_studio_authorization_to_explicit_local_launches() {
+    const KEY: &str = "GATEWAY_AISTUDIO_WAA_API_KEY";
+    const OPT_IN: &str = "GATEWAY_DESKTOP_USE_AISTUDIO_AUTH";
+    const CHILD: &str = "TEST_STUDIO_DESKTOP_CHILD";
+    const VALUE: &str = "test-studio-deployment";
+    // Isolate both the environment and the startup-only OnceLock from the test runner.
+    if std::env::var_os(CHILD).is_none() {
+        for flag in ["0", "true", "1"] {
+            let result = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "process::tests::child_environment_limits_studio_authorization_to_explicit_local_launches"])
+                .env(CHILD, "1")
+                .env(OPT_IN, flag)
+                .env(KEY, VALUE)
+                .env("GATEWAY_UNRELATED_PRIVATE_VALUE", "unrelated")
+                .output()
+                .unwrap();
+            assert!(result.status.success());
+            assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed"));
+        }
+        return;
+    }
+
+    let opted_in = std::env::var(OPT_IN).unwrap() == "1";
+    capture_local_deployment();
+    assert!(std::env::var_os(KEY).is_none());
+    let check = |command: Command, permitted: bool| {
+        let env: BTreeMap<_, _> = command.get_envs().collect();
+        let value = env.get(std::ffi::OsStr::new(KEY)).copied().flatten();
+        assert_eq!(value.is_some(), permitted);
+        if permitted {
+            assert!(value == Some(std::ffi::OsStr::new(VALUE)));
+        }
+    };
+    let mut headless = Command::new("unused");
+    configure_local_deployment(&mut headless);
+    check(headless, opted_in);
+    for (source, permitted) in [
+        (LaunchSource::Saved, false),
+        (LaunchSource::Local, opted_in),
+    ] {
+        let mut command = Command::new("unused");
+        let profile = BTreeMap::from([("GATEWAY_DESKTOP_MANAGED".into(), "1".into())]);
+        configure_child_environment(&mut command, profile, source);
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| { key == "GATEWAY_UNRELATED_PRIVATE_VALUE" && value.is_none() }));
+        check(command, permitted);
+    }
 }
 
 #[test]

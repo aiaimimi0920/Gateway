@@ -114,11 +114,17 @@ export function createConsoleCredentialsApi(client: GatewayApiClient): ConsoleCr
         consoleGeminiAuthSessionResponseSchema,
         { method: "POST", managementToken },
       ),
-    getGeminiAuthSession: (managementToken, sessionId) =>
+    getGeminiAuthSession: (managementToken, sessionId, secretGrant, ownerGrant) =>
       client.request(
         `${CONSOLE_ROOT}/gemini-auth-sessions/${encodeURIComponent(sessionId)}`,
         consoleGeminiAuthSessionResponseSchema,
-        { managementToken },
+        {
+          managementToken,
+          // Same-origin GET omits Origin. Use the same request context as grant issuance.
+          method: secretGrant ? "POST" : "GET",
+          secretGrant,
+          ...(ownerGrant ? { headers: { "x-gemini-auth-owner": ownerGrant } } : {}),
+        },
       ),
     probeCredential: (managementToken, secretGrant, credentialId) =>
       client.request(

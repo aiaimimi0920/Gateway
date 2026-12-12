@@ -20,7 +20,7 @@ pub(super) fn observe(stream: super::ByteStream) -> (super::ByteStream, FailureE
     let mut parser = SseFrameBuffer::default();
     let stream = stream.map(move |result| {
         if let Err(error) = &result {
-            *captured.lock() = Some(capture(error));
+            record_error(&captured, error);
         } else if let Ok(bytes) = &result {
             lines.feed(
                 bytes,
@@ -76,21 +76,33 @@ pub(super) fn observe_errors(
 ) -> super::ByteStream {
     Box::pin(stream.map(move |result| {
         if let Err(error) = &result {
-            *evidence.lock() = Some(capture(error));
+            record_error(&evidence, error);
         }
         result
     }))
 }
 
-fn capture(error: &super::StreamError<rquest::Error>) -> Failure {
+fn record_error(evidence: &FailureEvidence, error: &super::StreamError<rquest::Error>) {
+    if let super::StreamError::NativeTransport(source) = error {
+        // Both taps can see the same error. A late disconnect must not replace
+        // an explicit provider rejection already observed on this stream.
+        evidence.lock().get_or_insert_with(|| {
+            let classified = crate::error::GatewayError::native_stream_interrupted(source);
+            Failure {
+                message: classified.message.clone(),
+                classified: Some(classified),
+            }
+        });
+        return;
+    }
     let classified = match error {
         super::StreamError::Protocol(error) => error.gateway_error().cloned(),
         _ => None,
     };
-    Failure {
+    *evidence.lock() = Some(Failure {
         message: describe(error),
         classified,
-    }
+    });
 }
 
 fn describe(error: &(dyn Error + 'static)) -> String {

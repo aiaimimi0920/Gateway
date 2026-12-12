@@ -94,6 +94,14 @@ impl Events {
             );
         };
         let custom = identity.custom.is_some();
+        if params["threadId"].as_str() != Some(self.thread.as_str())
+            || params["turnId"].as_str() != Some(self.turn.as_str())
+        {
+            return Err(failure(
+                "dots_tool_invalid",
+                "Dots 工具请求缺少可核对的线程或回合。",
+            ));
+        }
         let call_id = format!("call_dots_{}", uuid::Uuid::new_v4().simple());
         let call = CanonicalToolCall {
             id: Some(call_id.clone()),
@@ -118,6 +126,7 @@ impl Events {
         self.calls.push(PendingCall {
             request_id,
             call_id,
+            alias: alias.into(),
             custom,
         });
         self.used_tools = true;

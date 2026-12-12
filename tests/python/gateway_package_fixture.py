@@ -172,6 +172,26 @@ class GatewayPackageFixture(unittest.TestCase):
     def _source_tree_fingerprint(self, source_root: pathlib.Path) -> str:
         return str(self._source_tree_state(source_root)["fingerprint"])
 
+    def write_devtest_receipt(self, source, kind="devtest", edition="web"):
+        directory = source / "target/devtest-editions" / edition
+        directory.mkdir(parents=True, exist_ok=True)
+        artifacts = []
+        for name in (["gateway.exe", "gateway-ui.exe"] if edition == "desktop" else ["gateway.exe"]):
+            artifact = directory / name
+            artifact.write_bytes(b"devtest-fixture")
+            artifacts.append({"path": artifact.relative_to(source).as_posix(), "bytes": artifact.stat().st_size,
+                              "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest()})
+        state = self._source_tree_state(source)
+        receipt = {
+            "schemaVersion": 1, "edition": edition, "buildKind": kind,
+            "capabilities": {"managementUi": edition != "api", "desktopUi": edition == "desktop"},
+            "sourceTreeFingerprint": state["fingerprint"], "sourceTree": state,
+            "artifacts": artifacts,
+        }
+        path = directory / "gateway-build-provenance.json"
+        path.write_text(json.dumps(receipt), encoding="utf-8")
+        return path
+
     def _write_build_provenance(self, source_root: pathlib.Path) -> None:
         # The real build script writes this file. Fixture packages include a
         # deliberately matching provenance record so -SkipBuild cannot bypass

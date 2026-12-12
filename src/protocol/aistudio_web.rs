@@ -16,6 +16,28 @@ pub use modular::web_reverse::{
 };
 pub use modular::{common, web_reverse};
 
+pub(crate) const AISTUDIO_TEXT_MODEL: &str = "gemini-3.5-flash-lite";
+
+/// Only fixed, operator-safe diagnostics. A missing deployment prerequisite is
+/// not evidence about the user's Google session or the model's availability.
+pub(crate) fn deployment_error_message(code: &str) -> Option<&'static str> {
+    match code {
+        "aistudio_http_waa_helper_missing" => Some(
+            "AI Studio Web runtime component is missing. No request reached Google. Ask the operator to check the deployment; signing in again will not fix this.",
+        ),
+        "aistudio_http_waa_api_key_missing" => Some(
+            "AI Studio Web deployment authorization is missing. No request reached Google. Ask the operator to check deployment credentials.",
+        ),
+        "aistudio_http_waa_api_key_invalid" => Some(
+            "AI Studio Web deployment authorization has an invalid format. No request reached Google. Ask the operator to check deployment credentials.",
+        ),
+        "aistudio_http_worker_failed" | "aistudio_http_worker_output_invalid" => Some(
+            "AI Studio Web worker failed. Ask the operator to check the Gateway runtime and Node.js.",
+        ),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

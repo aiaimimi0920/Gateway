@@ -147,9 +147,13 @@ pub(super) async fn record_credential_model_failure(
 pub(super) async fn record_credential_model_failure_from_snapshot(
     snapshot: &RequestAuditFinalizeSnapshot,
     error_summary: Option<&str>,
+    classified: Option<&crate::error::GatewayError>,
+    classification: crate::provider_failure::ProviderFailureClassification,
     state: &Arc<AppState>,
 ) {
-    if error_summary == Some(crate::protocol::sap_aicore::errors::STREAM_UNVERIFIED) {
+    if error_summary == Some(crate::protocol::sap_aicore::errors::STREAM_UNVERIFIED)
+        || classified.is_some_and(|error| !records_failure(error))
+    {
         return;
     }
     let Some(provider_account_id) = snapshot.provider_account_id.clone() else {
@@ -163,7 +167,6 @@ pub(super) async fn record_credential_model_failure_from_snapshot(
         return;
     };
 
-    let classification = classify_provider_failure(None, Some("stream_failed"), error_summary);
     let input = db::RecordCredentialModelFailureInput {
         provider_account_id,
         provider_credential_id: snapshot.provider_credential_ref.clone(),
@@ -173,8 +176,8 @@ pub(super) async fn record_credential_model_failure_from_snapshot(
             .or_else(|| snapshot.provider_credential_ref.clone()),
         protocol_profile: snapshot.selected_protocol_profile.clone(),
         model,
-        upstream_status: None,
-        upstream_retry_after_ms: None,
+        upstream_status: classified.and_then(|error| error.provider_response_status()),
+        upstream_retry_after_ms: classified.and_then(|error| error.upstream_retry_after_ms),
         error_message: error_summary.map(str::to_string),
         classification,
     };

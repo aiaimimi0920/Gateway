@@ -1,5 +1,5 @@
 //! 固定产品端点的有界 HTTP JSON RPC；测试 seam 不暴露于运行配置。
-use super::{errors::rpc_error, failure, stop};
+use super::{errors::check_envelope, failure, stop};
 use crate::{
     error::{classify_network_error, GatewayError},
     protocol::dots,
@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 use std::{pin::Pin, time::Duration};
 
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
+// ASB lifecycle echoes can contain 2 MiB of base64-expanded images plus escaped
+// tool text (up to 1 MiB before JSON escaping). Unary receipts remain small.
+const LINE_LIMIT: usize = 10 * 1024 * 1024;
 const STREAM_LIMIT: usize = 16 * 1024 * 1024;
 type BodyStream = Pin<Box<dyn Stream<Item = Result<bytes::Bytes, rquest::Error>> + Send>>;
 
@@ -120,14 +123,7 @@ impl Rpc {
         if !value.is_object() {
             return Err(failure("dots_rpc_invalid", "Dots RPC 返回非对象。"));
         }
-        if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
-            return Err(rpc_error(error));
-        }
-        if let Some(code) = value.get("code") {
-            if !code.is_null() && code != 0 && code != "OK" {
-                return Err(rpc_error(&value));
-            }
-        }
+        check_envelope(&value)?;
         Ok(value)
     }
 
@@ -183,6 +179,21 @@ pub(super) struct Ndjson {
 }
 
 impl Ndjson {
+    #[cfg(test)]
+    pub(super) fn buffered_for_test(values: &[Value]) -> Self {
+        Self {
+            stream: Box::pin(futures::stream::empty()),
+            pending: values
+                .iter()
+                .map(|value| format!("{value}\n"))
+                .collect::<String>()
+                .into_bytes(),
+            offset: 0,
+            scanned: 0,
+            consumed: 0,
+        }
+    }
+
     pub(super) async fn next(&mut self) -> Result<Option<Value>, GatewayError> {
         loop {
             if let Some(position) = self.pending[self.scanned..]
@@ -190,7 +201,7 @@ impl Ndjson {
                 .position(|byte| *byte == b'\n')
             {
                 let end = self.scanned - self.offset + position;
-                if end > BODY_LIMIT {
+                if end > LINE_LIMIT {
                     return Err(failure("dots_line_too_large", "Dots NDJSON 行超限。"));
                 }
                 let begin = self.offset;
@@ -210,7 +221,7 @@ impl Ndjson {
             }
             // Each byte is searched once even if a large line arrives byte by byte.
             self.scanned = self.pending.len();
-            if self.pending.len() > BODY_LIMIT {
+            if self.pending.len() > LINE_LIMIT {
                 return Err(failure("dots_line_too_large", "Dots NDJSON 行超限。"));
             }
             match self.stream.next().await {
@@ -224,7 +235,11 @@ impl Ndjson {
                 Some(Err(error)) => {
                     return Err(stop(classify_network_error(&error, Some(dots::ADAPTER))))
                 }
-                None if self.pending.is_empty() => return Ok(None),
+                None if self.pending.iter().all(u8::is_ascii_whitespace) => {
+                    self.pending.clear();
+                    self.scanned = 0;
+                    return Ok(None);
+                }
                 None => {
                     let line = std::mem::take(&mut self.pending);
                     self.scanned = 0;
@@ -240,6 +255,65 @@ impl Ndjson {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn dots_unary_error_envelopes_preserve_outer_status() {
+        use axum::{routing::post, Json, Router};
+        for value in [
+            json!({"code":8,"error":{"message":"fixture backoff"}}),
+            json!({"httpStatus":429,"error":{"code":null}}),
+            json!({"message":r#"{"code":8,"error":{"code":"UNKNOWN"}}"#,"error":{}}),
+            json!({"error":{"message":r#"{"error":{"code":"RESOURCE_EXHAUSTED"}}"#}}),
+            json!({"result":{"httpStatus":429,"error":{"message":"fixture backoff"}}}),
+            json!({"result":{"code":8,"error":{"code":null}}}),
+            json!({"result":{"code":"RESOURCE_EXHAUSTED"}}),
+        ] {
+            let app = Router::new().route("/grpc", post(move || async move { Json(value) }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}/grpc", listener.local_addr().unwrap());
+            let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let rpc = Rpc::new(
+                &rquest::Client::builder().no_proxy().build().unwrap(),
+                Duration::from_secs(3),
+                &super::super::tests::payload(),
+                &endpoint,
+            )
+            .unwrap();
+            let error = rpc.discovery("ListModels", json!({})).await.unwrap_err();
+            task.abort();
+            assert_eq!(error.http_status, Some(429));
+            assert!(!error.retryable);
+            assert!(matches!(
+                error.fallback_hint,
+                crate::error::FallbackHint::Abort { .. }
+            ));
+        }
+    }
+
+    #[tokio::test]
+    async fn dots_unary_null_errors_and_ok_codes_do_not_rewrite_success_receipts() {
+        use axum::{routing::post, Json, Router};
+        for value in [
+            json!({"error":null,"code":0,"turnId":"turn-fixture"}),
+            json!({"result":{"error":null,"code":"OK"},"turnId":"turn-fixture"}),
+        ] {
+            let expected = value.clone();
+            let app = Router::new().route("/grpc", post(move || async move { Json(value) }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}/grpc", listener.local_addr().unwrap());
+            let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let rpc = Rpc::new(
+                &rquest::Client::builder().no_proxy().build().unwrap(),
+                Duration::from_secs(3),
+                &super::super::tests::payload(),
+                &endpoint,
+            )
+            .unwrap();
+            let receipt = rpc.thread("SteerTurn", json!({})).await.unwrap();
+            task.abort();
+            assert_eq!(receipt, expected);
+        }
+    }
 
     fn decoder(parts: Vec<bytes::Bytes>) -> Ndjson {
         Ndjson {
@@ -265,12 +339,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dots_ndjson_whitespace_tail_matches_newline_terminated_heartbeat() {
+        for tail in [b" \t\r".as_slice(), b" \t\r\n".as_slice()] {
+            let mut wire = decoder(vec![
+                bytes::Bytes::from_static(b"{}\n"),
+                bytes::Bytes::copy_from_slice(tail),
+            ]);
+            assert_eq!(wire.next().await.unwrap(), Some(json!({})));
+            assert!(wire.next().await.unwrap().is_none());
+            assert!(wire.next().await.unwrap().is_none());
+        }
+        let mut invalid = decoder(vec![bytes::Bytes::from_static(b"{}\n {")]);
+        assert_eq!(invalid.next().await.unwrap(), Some(json!({})));
+        assert_eq!(
+            invalid.next().await.unwrap_err().code.as_deref(),
+            Some("dots_ndjson_invalid")
+        );
+    }
+
+    #[tokio::test]
     async fn dots_ndjson_invalid_utf8_line_and_total_limits_are_errors() {
         assert!(decoder(vec![bytes::Bytes::from_static(&[0xff, b'\n'])])
             .next()
             .await
             .is_err());
-        let mut oversized = decoder(vec![bytes::Bytes::from(vec![b'x'; BODY_LIMIT + 1])]);
+        let mut oversized = decoder(vec![bytes::Bytes::from(vec![b'x'; LINE_LIMIT + 1])]);
         assert_eq!(
             oversized.next().await.unwrap_err().code.as_deref(),
             Some("dots_line_too_large")
@@ -297,5 +390,39 @@ mod tests {
         );
         assert_eq!(wire.next().await.unwrap().unwrap(), json!({}));
         assert!(wire.next().await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn dots_ndjson_media_echo_line_budget_is_distinct_from_unary_and_total_limits() {
+        for newline in [false, true] {
+            for size in [BODY_LIMIT + 1, LINE_LIMIT, LINE_LIMIT + 1] {
+                let mut line = format!("{{\"image\":\"{}\"}}", "x".repeat(size - 12));
+                assert_eq!(line.len(), size);
+                if newline {
+                    line.push('\n');
+                }
+                let split = line.len() / 2;
+                let mut wire = decoder(vec![
+                    bytes::Bytes::copy_from_slice(&line.as_bytes()[..split]),
+                    bytes::Bytes::copy_from_slice(&line.as_bytes()[split..]),
+                ]);
+                if size > LINE_LIMIT {
+                    assert_eq!(
+                        wire.next().await.unwrap_err().code.as_deref(),
+                        Some("dots_line_too_large")
+                    );
+                } else {
+                    assert!(wire.next().await.unwrap().unwrap()["image"].is_string());
+                    assert!(wire.next().await.unwrap().is_none());
+                }
+            }
+        }
+        let line = bytes::Bytes::from(format!("{{\"x\":\"{}\"}}\n", "x".repeat(9 * 1024 * 1024)));
+        let mut wire = decoder(vec![line.clone(), line]);
+        assert!(wire.next().await.unwrap().is_some());
+        assert_eq!(
+            wire.next().await.unwrap_err().code.as_deref(),
+            Some("dots_stream_too_large")
+        );
     }
 }

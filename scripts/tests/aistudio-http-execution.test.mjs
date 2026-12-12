@@ -4,7 +4,6 @@ import { test } from "node:test";
 import { runHttpRequest } from "../aistudio-http/execution.mjs";
 
 const cookie = name => ({ name, value: "fixture-only", domain: ".google.com", path: "/", secure: true, expires: -1 });
-const waaKey = "fixture-waa-key";
 const input = () => ({ cookies: { schemaVersion: 1, provider: "aistudio-web", authUser: "0", cookies:
   [cookie("SAPISID"), cookie("__Secure-1PAPISID"), cookie("__Secure-3PAPISID")] }, model: "fixture",
   body: { contents: [{ role: "user", parts: [{ text: "nonce" }] }] } });
@@ -26,27 +25,16 @@ test("one generation uses fresh proof and returns only completed real response",
     assert.equal(JSON.parse(options.body)[4], "!fresh-fixture-proof");
     return JSON.stringify([[[[[[[[null, "nonce"]], "model"], 1]]]]]);
   });
-  const response = await runHttpRequest(input(), { waaKey, send: fake.send, makeProof: async value => {
+  const response = await runHttpRequest(input(), { send: fake.send, makeProof: async value => {
     assert.equal(value.prompt, "nonce"); return "!fresh-fixture-proof";
   } });
   assert.equal(response.candidates[0].content.parts[0].text, "nonce");
   assert.equal(fake.calls.filter(call => call.stage === "generate").length, 1);
-  assert.equal(fake.calls.find(call => call.stage === "challenge").options.headers["X-Goog-Api-Key"], waaKey);
-  assert.equal(fake.calls.find(call => call.stage === "generate").options.headers["X-Goog-Api-Key"], "fixture-public-key");
-});
-
-test("missing or malformed WAA configuration fails before network requests", async () => {
-  let requests = 0;
-  for (const [value, error] of [["", /waa_api_key_missing/], ["broken\nheader", /waa_api_key_invalid/]]) {
-    await assert.rejects(runHttpRequest(input(), { waaKey: value, send: async () => { requests++; },
-      makeProof: async () => "!fresh" }), error);
-  }
-  assert.equal(requests, 0);
 });
 
 test("proof failure never sends a generation or falls back to a browser", async () => {
   const fake = fixture(() => { throw new Error("unexpected-generation"); });
-  await assert.rejects(runHttpRequest(input(), { waaKey, send: fake.send, makeProof: async () => {
+  await assert.rejects(runHttpRequest(input(), { send: fake.send, makeProof: async () => {
     throw new Error("aistudio_http_waa_failed");
   } }), /waa_failed/);
   assert.equal(fake.calls.filter(call => call.stage === "generate").length, 0);
@@ -54,7 +42,7 @@ test("proof failure never sends a generation or falls back to a browser", async 
 
 test("generation failure is terminal and never retried", async () => {
   const fake = fixture(() => { throw new Error("aistudio_http_permission_denied"); });
-  await assert.rejects(runHttpRequest(input(), { waaKey, send: fake.send, makeProof: async () => "!fresh" }), /permission_denied/);
+  await assert.rejects(runHttpRequest(input(), { send: fake.send, makeProof: async () => "!fresh" }), /permission_denied/);
   assert.equal(fake.calls.filter(call => call.stage === "generate").length, 1);
 });
 
@@ -82,7 +70,7 @@ test("unverified interpreter bytes never reach the native engine", async () => {
     }
     return response;
   };
-  await assert.rejects(runHttpRequest(input(), { waaKey, send, makeProof: async () => {
+  await assert.rejects(runHttpRequest(input(), { send, makeProof: async () => {
     throw new Error("unverified-interpreter-was-executed");
   } }), /interpreter_digest_mismatch/);
   assert.equal(fake.calls.filter(call => call.stage === "generate").length, 0);
@@ -96,7 +84,7 @@ test("media proof binding includes bytes, not only the visible prompt", async ()
     if (args[0] === "attachment_token") throw new Error("aistudio_http_drive_authorization_required");
     return fake.send(...args);
   };
-  await runHttpRequest(value, { waaKey, send, makeProof: async proof => {
+  await runHttpRequest(value, { send, makeProof: async proof => {
     assert.equal(proof.prompt, "nonce YQ=="); return "!fresh";
   } });
 });

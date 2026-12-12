@@ -12,7 +12,8 @@
 3. 桌面端 WebView 无额外原生 IPC 权限，外部授权窗口白名单严格限定 `https://auth.openai.com/oauth/authorize`，通过独立 argv 启动系统浏览器（无 shell 拼接）。
 
 ### 现有 Access Token 导入与目录刷新
-- 新增账号可切换为「现有 Access Token」，填写唯一账号 ID、`ChatGPT Account ID` 与 Access Token；保存前经 `POST /v1/internal/gateway/console/chatgpt-model-catalog`（客户端版本对齐 `codex_client::VERSION` `0.155.1`）校验并拉取公开可用模型目录（隐藏或 `supported_in_api=false` 条目不自动加入）。手工导入仅含短期 Access Token，无自动续期；已有账号可在编辑弹窗仅凭 `credentialId` 安全刷新目录。
+- 新增账号可切换为「现有 Access Token」，填写唯一账号 ID、`ChatGPT Account ID` 与 Access Token；保存前经 `POST /v1/internal/gateway/console/chatgpt-model-catalog` 校验并拉取公开可用模型目录（隐藏或 `supported_in_api=false` 条目不自动加入）。手工导入仅含短期 Access Token，无自动续期；已有账号可在编辑弹窗仅凭 `credentialId` 安全刷新目录。
+- **目录拉取例外**：每次拉取先无凭据查询 `https://registry.npmjs.org/@openai/codex/latest` 中官方包的最新稳定版本，动态用于目录请求的 `client_version` 与专用 UA，并在回执中返回实际 `clientVersion`。版本发现有 10 秒及 64 KiB 上限、禁止重定向；失败则保留旧目录并明确报错，不回退固定版本。此规则也用于 OAuth 导入/账号模型发现，不升级本机 CLI、不修改推理指纹 `0.155.1`，不更换默认模型；目录可见不代表旧版客户端符合模型最低版本或已通过生成验收。
 
 ### OAuth 后台自动续期
 - Local SQLite 与 Server 模式后台任务启动即检查、此后每 60 秒扫描启用且含 `refresh_token` 的账号，在距离绝对 `expires_at` 不足 5 分钟时向 OAuth token endpoint 发起 single-flight 刷新（不调用模型），通过修订 CAS 持久化新 `access_token` 与轮换后的 `refresh_token`。瞬态错误按 1/2/4/8 分钟指数退避（上限 1 小时），`invalid_grant` 停止自动重试并提示重新授权。

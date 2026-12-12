@@ -28,7 +28,7 @@ describe("ProviderCatalogDialog", () => {
     const flow = screen.getByRole("button", { name: /^flow-web/ });
     expect(flow).toHaveAttribute("data-adaptation", "pending");
     expect(flow).toHaveAttribute("data-development", "paused");
-    expect(flow).toHaveAttribute("title", "未完成（已暂停）");
+    expect(flow).toHaveAttribute("title", "可通过 HTTP 查询积分和项目；图片和视频生成已暂停。");
     expect(flow).not.toHaveClass("nt-provider-catalog__item--adapted");
     expect(templateAdaptationComplete("flow-web")).toBe(false);
     await user.click(flow);

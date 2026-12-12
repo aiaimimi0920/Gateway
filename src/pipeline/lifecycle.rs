@@ -337,6 +337,9 @@ mod cash_tests;
 #[path = "lifecycle_handoff_tests.rs"]
 mod handoff_tests;
 #[cfg(test)]
+#[path = "lifecycle_native_stream_tests.rs"]
+mod native_stream_tests;
+#[cfg(test)]
 #[path = "lifecycle_test_support.rs"]
 mod test_support;
 #[cfg(test)]

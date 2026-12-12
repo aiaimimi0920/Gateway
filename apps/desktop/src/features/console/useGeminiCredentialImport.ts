@@ -63,6 +63,7 @@ export function useGeminiCredentialImport({
       sessionId: string,
       targetFamily: ConsoleGeminiAuthFamily,
       generatedDraftCount: number,
+      systemBrowser = false,
     ) => {
       if (
         targetFamily !== "gemini-canvas" &&
@@ -89,11 +90,12 @@ export function useGeminiCredentialImport({
       const requiresSecretGrant = commitSecretPatches.some(
         (patch) => patch.operation !== "keep",
       );
-      if (requiresSecretGrant) {
+      if (requiresSecretGrant && !systemBrowser) {
         return false;
       }
 
       const actionRequest = beginConsoleActionRequest(managementToken);
+      if (requiresSecretGrant && !actionRequest.secretGrant) return false;
       setActionBusy("save");
       try {
         const draft = buildCommitRequest(
@@ -101,10 +103,9 @@ export function useGeminiCredentialImport({
           `Import ${targetFamily} manual credentials (${sessionId})`,
           commitSecretPatches,
         );
-        const result = await actionRequest.api.commitRouteConfig(
-          actionRequest.managementToken,
-          draft,
-        );
+        const result = systemBrowser
+          ? await actionRequest.api.commitRouteConfig(actionRequest.managementToken, draft, actionRequest.secretGrant ?? undefined)
+          : await actionRequest.api.commitRouteConfig(actionRequest.managementToken, draft);
         if (!isConsoleActionRequestCurrent(actionRequest)) {
           return true;
         }
@@ -174,7 +175,7 @@ export function useGeminiCredentialImport({
       }
 
       try {
-        if (nextSession.targetFamily === "aistudio-web" || nextSession.targetFamily === "flowmusic-web" || nextSession.targetFamily === "flow-web" || nextSession.targetFamily === "stitch-web") {
+        if (nextSession.browserMode === "system" || nextSession.targetFamily === "aistudio-web" || nextSession.targetFamily === "flowmusic-web" || nextSession.targetFamily === "flow-web" || nextSession.targetFamily === "stitch-web") {
           const provider = document.providers.find((entry) => entry && typeof entry === "object"
             && (entry as Record<string, unknown>).id === nextSession.providerId) as Record<string, unknown> | undefined;
           const matches = nextSession.targetFamily === "flowmusic-web" ? provider?.preset === "producer"
@@ -201,6 +202,7 @@ export function useGeminiCredentialImport({
           nextSession.id,
           nextSession.targetFamily,
           nextSession.generatedDrafts.length,
+          nextSession.browserMode === "system",
         );
         // Auto-persist starts synchronously and may advance the shared generation.
         const importGeneration = consoleActionGenerationRef.current;

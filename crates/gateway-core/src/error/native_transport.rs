@@ -20,6 +20,30 @@ impl NativeTransportEvidence {
 }
 
 impl GatewayError {
+    /// A response body was already handed off. Never infer replay permission from
+    /// its source chain, or render the request URL / upstream error text.
+    pub fn native_stream_interrupted(error: &reqwest::Error) -> Self {
+        let mut category = if error.is_timeout() {
+            "timeout"
+        } else {
+            "response_body"
+        };
+        let mut source = error.source();
+        for _ in 0..12 {
+            let Some(current) = source else { break };
+            if let Some(io) = current.downcast_ref::<std::io::Error>() {
+                category = io_category(io.kind()).unwrap_or(category);
+            }
+            source = current.source();
+        }
+        native_error(
+            NativeTransportEvidence { category, pre_origin_connect: false },
+            error.is_timeout(),
+            None,
+            format!("Native transport error: response body interrupted (category={category}, phase=after_handoff)"),
+        )
+    }
+
     pub fn provider_response_status(&self) -> Option<u16> {
         if self.native_transport.is_some() || self.request_budget_stop_reason().is_some() {
             None
@@ -46,12 +70,7 @@ pub fn classify_native_send_error(
     // URL/query text must not influence category matching either.
     let error = error.without_url();
     let evidence = evidence(&error, no_redirect_observed);
-    let kind = if error.is_timeout() {
-        ErrorKind::Timeout
-    } else {
-        ErrorKind::Network
-    };
-    let mut result = GatewayError::service_unavailable(format!(
+    let message = format!(
         "Native transport error: error sending request (category={}, phase={})",
         evidence.category,
         if evidence.pre_origin_connect {
@@ -59,10 +78,24 @@ pub fn classify_native_send_error(
         } else {
             "delivery_unknown"
         },
-    ));
-    result.kind = kind;
-    result.http_status = Some(if error.is_timeout() { 504 } else { 502 });
-    result.provider_name = Some(provider.to_owned());
+    );
+    native_error(evidence, error.is_timeout(), Some(provider), message)
+}
+
+fn native_error(
+    evidence: NativeTransportEvidence,
+    timeout: bool,
+    provider: Option<&str>,
+    message: String,
+) -> GatewayError {
+    let mut result = GatewayError::service_unavailable(message);
+    result.kind = if timeout {
+        ErrorKind::Timeout
+    } else {
+        ErrorKind::Network
+    };
+    result.http_status = Some(if timeout { 504 } else { 502 });
+    result.provider_name = provider.map(str::to_owned);
     result.code = Some(format!("native_transport_{}", evidence.category));
     // Unknown delivery is never an implicit replay/failover permission.
     result.retryable = evidence.safe_to_retry();
@@ -71,6 +104,18 @@ pub fn classify_native_send_error(
     };
     result.native_transport = Some(evidence);
     result
+}
+
+fn io_category(kind: std::io::ErrorKind) -> Option<&'static str> {
+    use std::io::ErrorKind::*;
+    match kind {
+        ConnectionRefused => Some("connection_refused"),
+        ConnectionReset => Some("connection_reset"),
+        ConnectionAborted => Some("connection_aborted"),
+        TimedOut => Some("timeout"),
+        NotConnected => Some("not_connected"),
+        _ => None,
+    }
 }
 
 fn evidence(error: &reqwest::Error, no_redirect_observed: bool) -> NativeTransportEvidence {
@@ -83,14 +128,7 @@ fn evidence(error: &reqwest::Error, no_redirect_observed: bool) -> NativeTranspo
     for _ in 0..12 {
         let Some(current) = source else { break };
         if let Some(io) = current.downcast_ref::<std::io::Error>() {
-            category = match io.kind() {
-                std::io::ErrorKind::ConnectionRefused => "connection_refused",
-                std::io::ErrorKind::ConnectionReset => "connection_reset",
-                std::io::ErrorKind::ConnectionAborted => "connection_aborted",
-                std::io::ErrorKind::TimedOut => "timeout",
-                std::io::ErrorKind::NotConnected => "not_connected",
-                _ => category,
-            };
+            category = io_category(io.kind()).unwrap_or(category);
         }
         // Examine only a bounded prefix, emit only allowlisted labels, never source text.
         let text: String = current.to_string().chars().take(1024).collect();

@@ -12,7 +12,7 @@ mod session_tests;
 const MAX_REQUESTS: usize = 64;
 const MAX_PER_KEY: usize = 16;
 const MAX_PER_PROVIDER: usize = 32;
-const MAX_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BYTES: usize = 1024 * 1024 * 1024;
 
 #[derive(Debug, Default)]
 pub(crate) struct WaitRegistry(Mutex<Entries>);
@@ -41,6 +41,9 @@ pub(crate) struct WaitTurn {
     _lease: Arc<Lease>,
 }
 impl WaitRegistry {
+    #[cfg(test)]
+    pub(crate) const BYTE_LIMIT: usize = MAX_BYTES;
+
     pub(crate) fn retained_slots(&self) -> usize {
         self.0.lock().count
     }
@@ -188,6 +191,36 @@ impl Entries {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn long_context_burst_fits_and_one_gib_remains_a_hard_limit() {
+        let queue = Arc::new(WaitRegistry::default());
+        // Observed byte estimates only; no request payloads or large buffers.
+        let retained = 66_791_808;
+        let incoming = 7_636_656;
+        let mut leases = Vec::new();
+        for index in 0..8 {
+            leases.push(
+                queue
+                    .enter(format!("key-{index}"), "p".into(), retained / 8)
+                    .unwrap(),
+            );
+        }
+        leases.push(queue.enter("next".into(), "p".into(), incoming).unwrap());
+        let remaining = 1_073_741_824 - retained - incoming;
+        leases.push(queue.enter("rest".into(), "p".into(), remaining).unwrap());
+        assert_eq!(
+            queue
+                .enter("extra".into(), "p".into(), 1)
+                .err()
+                .unwrap()
+                .code
+                .as_deref(),
+            Some("recovery_wait_queue_full")
+        );
+        drop(leases);
+        assert_eq!(queue.0.lock().bytes, 0);
+    }
+
     #[tokio::test]
     async fn queue_is_bounded_and_drop_releases_every_identity() {
         let queue = Arc::new(WaitRegistry::default());

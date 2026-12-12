@@ -1,6 +1,8 @@
 //! Console wire types, shared request/response boundaries and Gemini session route wiring.
 
 mod chatgpt_catalog;
+mod gemini_auth;
+pub use gemini_auth::create_gemini_auth_session;
 #[cfg(feature = "copilot-sdk-runtime")]
 mod copilot_catalog;
 #[cfg(feature = "copilot-sdk-runtime")]
@@ -183,6 +185,8 @@ pub struct CreateGeminiAuthSessionRequest {
     pub web_session_json: Option<String>,
     #[serde(default)]
     pub expected_revision: Option<String>,
+    #[serde(default)]
+    pub browser_mode: Option<crate::console::gemini_auth_sessions::GeminiAuthBrowserMode>,
 }
 
 pub type CredentialProbeResponse = crate::provider_runtime::test_results::TestRunResult;
@@ -201,97 +205,6 @@ pub struct ProviderProbeResponse {
     pub results: Vec<CredentialProbeResponse>,
 }
 
-pub async fn create_gemini_auth_session(
-    State(state): State<Arc<AppState>>,
-    connect_info: Option<ConnectInfo<SocketAddr>>,
-    OptionalBearerToken(token): OptionalBearerToken,
-    headers: HeaderMap,
-    Json(body): Json<CreateGeminiAuthSessionRequest>,
-) -> Result<Response, GatewayError> {
-    let request = console_request_context(&headers, connect_info.as_ref());
-    let actor = state.console_auth.authenticate_management_token(
-        &request,
-        required_console_management_token(token.as_deref(), &headers)?,
-    )?;
-    let provider_id = body.provider_id.trim();
-    if provider_id.is_empty() {
-        return Err(
-            GatewayError::bad_request("Gemini auth session providerId is required.")
-                .with_code("console_gemini_auth_provider_required"),
-        );
-    }
-    let snapshot = state.route_config.snapshot();
-    let provider = snapshot
-        .document()
-        .providers
-        .iter()
-        .find(|provider| provider.id == provider_id)
-        .ok_or_else(|| GatewayError::not_found("网页登录导入的目标服务商不存在。"))?;
-    if !body
-        .target_family
-        .matches_provider_preset(provider.preset.as_deref().unwrap_or_default())
-    {
-        return Err(
-            GatewayError::bad_request("网页登录导入类型与目标服务商模板不匹配。")
-                .with_code("console_web_auth_provider_mismatch"),
-        );
-    }
-    if body
-        .account_label
-        .as_deref()
-        .is_some_and(|label| label.chars().count() > 128 || label.chars().any(char::is_control))
-    {
-        return Err(GatewayError::bad_request(
-            "账号名称不能超过 128 个字符或包含控制字符。",
-        ));
-    }
-    let input = CreateGeminiAuthSessionInput {
-        target_family: body.target_family,
-        provider_id: provider_id.to_string(),
-        account_label: body.account_label,
-    };
-    let session = if let Some(source) = body.web_session_json {
-        state.console_auth.verify_secret_grant(
-            &request,
-            &actor,
-            headers
-                .get("x-secret-grant")
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default(),
-        )?;
-        if body.expected_revision.as_deref() != Some(snapshot.revision().id()) {
-            return Err(GatewayError::conflict("配置已改变，请重新打开账号导入。"));
-        }
-        let origin = match input.target_family {
-            GeminiAuthFamily::AistudioWeb => "https://aistudio.google.com",
-            GeminiAuthFamily::FlowmusicWeb => "https://www.flowmusic.app",
-            GeminiAuthFamily::FlowWeb => "https://flow.google.com",
-            GeminiAuthFamily::StitchWeb => "https://stitch.withgoogle.com",
-            _ => "https://gemini.google.com",
-        };
-        if provider.base_url.trim_end_matches('/') != origin {
-            return Err(GatewayError::bad_request(
-                "网页 JSON 导入仅支持对应服务的官方地址。",
-            ));
-        }
-        if input.target_family == GeminiAuthFamily::FlowmusicWeb {
-            crate::console::gemini_auth_sessions::import_flowmusic_session(input, &source).await?
-        } else {
-            crate::console::google_web_json::import(input, &source).await?
-        }
-    } else {
-        if body.expected_revision.is_some() {
-            return Err(GatewayError::bad_request(
-                "网页 JSON 导入缺少 webSessionJson；不会回退到网页登录。",
-            ));
-        }
-        gemini_auth_session_manager().create_session(input)
-    };
-    Ok(json_with_no_store(
-        serde_json::json!({ "session": session }),
-    ))
-}
-
 pub async fn get_gemini_auth_session(
     State(state): State<Arc<AppState>>,
     Path(session_id): Path<String>,
@@ -300,7 +213,7 @@ pub async fn get_gemini_auth_session(
     headers: HeaderMap,
 ) -> Result<Response, GatewayError> {
     let request = console_request_context(&headers, connect_info.as_ref());
-    state.console_auth.authenticate_management_token(
+    let actor = state.console_auth.authenticate_management_token(
         &request,
         required_console_management_token(token.as_deref(), &headers)?,
     )?;
@@ -314,6 +227,30 @@ pub async fn get_gemini_auth_session(
             ))
             .with_code("console_gemini_auth_session_not_found")
         })?;
+    if session.browser_mode.is_some() {
+        let secret_grant = headers
+            .get("x-secret-grant")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default();
+        state
+            .console_auth
+            .verify_secret_grant(&request, &actor, secret_grant)?;
+        // The original receipt capability is independent of short-lived access renewal.
+        // It is never sufficient without a current grant; absence retains old-client behavior.
+        let owner_grant = match headers.get("x-gemini-auth-owner") {
+            Some(value) => value.to_str().unwrap_or_default(),
+            None => secret_grant,
+        };
+        if !gemini_auth_session_manager().system_browser_owned_by(
+            normalized_session_id,
+            actor.token_fingerprint(),
+            owner_grant,
+        ) {
+            return Err(GatewayError::not_found(
+                "网页登录会话不存在或不属于当前授权主体。",
+            ));
+        }
+    }
     Ok(json_with_no_store(
         serde_json::json!({ "session": session }),
     ))

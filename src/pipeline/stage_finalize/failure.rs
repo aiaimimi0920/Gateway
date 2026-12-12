@@ -77,7 +77,10 @@ pub async fn run_stream_failure(
     state: &Arc<AppState>,
     reason: &str,
     cause: StreamFailureCause,
+    classified: Option<&crate::error::GatewayError>,
 ) {
+    // Local deadline/cancellation must never inherit an earlier provider error.
+    let classified = classified.filter(|_| cause == StreamFailureCause::Upstream);
     crate::cash_billing::finalization::failure(
         snapshot.request_audit.cash_charge.as_ref(),
         snapshot.request_audit.route_attempt_count == 0,
@@ -85,7 +88,8 @@ pub async fn run_stream_failure(
     )
     .await;
     refund_pre_deducted_quota_snapshot(&snapshot, state).await;
-    finalize_request_audit_failure_snapshot(&snapshot, state, Some(reason), cause).await;
+    finalize_request_audit_failure_snapshot(&snapshot, state, Some(reason), cause, classified)
+        .await;
 
     let Some(project_id) = snapshot.project_id else {
         return;

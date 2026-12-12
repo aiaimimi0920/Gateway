@@ -131,11 +131,11 @@ async fn fetch_codex_catalog(
     account: &str,
 ) -> Result<serde_json::Value, GatewayError> {
     validate_material(token, account)?;
-    let models = codex_client::catalog::fetch(client, token, account).await?;
+    let catalog = codex_client::catalog::fetch(client, token, account).await?;
     let checked_at = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap();
     Ok(
-        serde_json::json!({"models":models,"clientVersion":codex_client::VERSION,"checkedAt":checked_at}),
+        serde_json::json!({"models":catalog.models,"clientVersion":catalog.client_version,"checkedAt":checked_at}),
     )
 }

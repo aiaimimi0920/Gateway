@@ -13,6 +13,28 @@ const completeGeminiAuthSessionUrl =
   `${window.location.origin}/v1/internal/gateway/console/gemini-auth-sessions/session-1/complete`;
 
 describe("console Gemini auth API", () => {
+  it.each(["gemini-web", "gemini-canvas"] as const)(
+    "uses a read-only POST for %s polling before and after grant renewal",
+    async targetFamily => {
+      const grants: (string | null)[] = [];
+      server.use(http.post(getGeminiAuthSessionUrl, async ({ request }) => {
+        expect(request.headers.get("x-management-token")).toBe("management-secret");
+        expect(request.headers.get("x-gemini-auth-owner")).toBe("original-grant");
+        expect(new URL(request.url).search).toBe("");
+        expect(await request.text()).toBe("");
+        grants.push(request.headers.get("x-secret-grant"));
+        return HttpResponse.json({ session: {
+          id: "session-1", targetFamily, providerId: "pool", browserMode: "system",
+          status: "waiting_user", message: "Waiting", createdAt: "now", updatedAt: "now", generatedDrafts: [],
+        } });
+      }));
+      const api = createConsoleApi(createGatewayApiClient({ host: createBrowserHost() }));
+      for (const grant of ["original-grant", "renewed-grant"]) {
+        await api.getGeminiAuthSession("management-secret", "session-1", grant, "original-grant");
+      }
+      expect(grants).toEqual(["original-grant", "renewed-grant"]);
+    },
+  );
   it("sends offline JSON with revision and a separate secret-grant header", async () => {
     const source = '{"schemaVersion":1,"provider":"aistudio-web","cookies":[]}';
     server.use(http.post(createGeminiAuthSessionUrl, async ({ request }) => {

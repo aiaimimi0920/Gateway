@@ -292,7 +292,7 @@ export function useConsoleController(
 
   const geminiManualAdd = useGeminiManualAddSession({
     api, managementToken, applyGeminiManualAddSessionResult, setError, t,
-    jsonImportContext: { revision: routeConfig?.routeConfig.revision.id, secretGrant: session.secretGrant?.grant ?? null },
+    jsonImportContext: { revision: routeConfig?.routeConfig.revision.id, secretGrant: session.secretGrant?.grant ?? null, draftDirty },
   });
 
   const pilotPolicyEditor = usePilotPolicyEditor({

@@ -1,11 +1,10 @@
 //! Current flow.google.com batchexecute control RPC, not the legacy Labs bearer API.
-use super::failure;
+use super::{failure, FlowRead};
 use crate::error::GatewayError;
 use regex::Regex;
 use serde_json::{json, Value};
 use std::sync::LazyLock;
 
-pub(super) const CREDITS_RPC: &str = "nzlxg";
 pub(super) struct Bootstrap {
     pub build: String,
     pub sid: String,
@@ -35,8 +34,13 @@ pub(super) fn bootstrap(html: &str) -> Result<Bootstrap, GatewayError> {
     })
 }
 
-pub(super) fn credits_form(at: Option<&str>) -> String {
-    let packed = json!([[[CREDITS_RPC, "[]", null, "generic"]]]).to_string();
+pub(super) fn form(operation: FlowRead, at: Option<&str>) -> String {
+    let requests: Vec<_> = operation
+        .rpc_ids()
+        .split(',')
+        .map(|rpc| json!([rpc, "[]", null, "generic"]))
+        .collect();
+    let packed = json!([requests]).to_string();
     let mut form = url::form_urlencoded::Serializer::new(String::new());
     form.append_pair("f.req", &packed);
     if let Some(at) = at {
@@ -45,11 +49,11 @@ pub(super) fn credits_form(at: Option<&str>) -> String {
     form.finish()
 }
 
-pub(super) fn credits(text: &str) -> Result<u64, GatewayError> {
+pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, GatewayError> {
     let invalid = || {
         failure(
             "flow_web_rpc_invalid",
-            "Flow HTTP 额度响应格式无效；未将缺失值当作零额度。",
+            "Flow HTTP 只读响应格式无效，未推断账号数据。",
         )
     };
     if text.len() > 1024 * 1024 {
@@ -71,7 +75,7 @@ pub(super) fn credits(text: &str) -> Result<u64, GatewayError> {
                 ));
             }
             if row.get(0).and_then(Value::as_str) != Some("wrb.fr")
-                || row.get(1).and_then(Value::as_str) != Some(CREDITS_RPC)
+                || row.get(1).and_then(Value::as_str) != Some(operation.rpc())
             {
                 continue;
             }
@@ -89,9 +93,15 @@ pub(super) fn credits(text: &str) -> Result<u64, GatewayError> {
     let payload = payload.ok_or_else(invalid)?;
     let mut pending = vec![&payload];
     let mut visited = 0;
+    // The full model catalog currently has over 10,000 nested fields.
+    let limit = if operation == FlowRead::Models {
+        32768
+    } else {
+        4096
+    };
     while let Some(value) = pending.pop() {
         visited += 1;
-        if visited > 4096 {
+        if visited + pending.len() > limit {
             return Err(invalid());
         }
         match value {
@@ -103,9 +113,5 @@ pub(super) fn credits(text: &str) -> Result<u64, GatewayError> {
             _ => {}
         }
     }
-    payload
-        .as_array()
-        .and_then(|items| items.first())
-        .and_then(Value::as_u64)
-        .ok_or_else(invalid)
+    Ok(payload)
 }

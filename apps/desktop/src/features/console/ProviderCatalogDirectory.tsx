@@ -107,7 +107,7 @@ export const ProviderCatalogDirectory = memo(function ProviderCatalogDirectory({
             const status = complete
               ? t("新调用流程已验收", "New call flow verified")
               : paused
-                ? t("未完成（已暂停）", "Incomplete (paused)")
+                ? t(template.descriptionZh, template.descriptionEn) || t("未完成（已暂停）", "Incomplete (paused)")
                 : undefined;
             const kind = catalogTemplateCategory(template);
             const kindLabel =

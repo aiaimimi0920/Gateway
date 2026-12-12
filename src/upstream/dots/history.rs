@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub(super) type History = Vec<[u8; 32]>;
-const MAX_MESSAGES: usize = 512;
+pub(super) const MAX_MESSAGES: usize = 512;
 
 pub(super) fn fingerprint(values: &[Value]) -> Result<History, GatewayError> {
     if values.len() > MAX_MESSAGES {
@@ -47,6 +47,58 @@ fn digest(value: &Value) -> Result<[u8; 32], GatewayError> {
             .map_err(|_| super::invalid("dots_history_invalid", "Dots 会话历史无法序列化。"))?,
     )
     .into())
+}
+
+pub(super) fn reasoning_pin(
+    request: &crate::protocol::canonical::CanonicalRelayRequest,
+) -> Result<Option<[u8; 32]>, GatewayError> {
+    let mut latest = None;
+    for receipt in request.raw_body["input"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .rev()
+        .filter(|item| crate::protocol::dots::reasoning::claims_receipt(item))
+    {
+        if !crate::protocol::dots::reasoning::is_receipt(receipt) {
+            return Err(super::invalid(
+                "dots_unsupported_request",
+                "Invalid or oversized Dots reasoning replay.",
+            ));
+        }
+        latest.get_or_insert(receipt);
+    }
+    latest
+        .map(|receipt| digest(&crate::protocol::dots::reasoning::marker(receipt)))
+        .transpose()
+}
+
+pub(super) fn response(history: &mut History, response: &Value) -> Result<bool, GatewayError> {
+    let output = response["output"]
+        .as_array()
+        .expect("verified Responses output");
+    let count = output
+        .iter()
+        .filter(|item| item["type"] != "web_search_call")
+        .count();
+    if history.len() + count > MAX_MESSAGES {
+        return Ok(false);
+    }
+    let mut records = Vec::with_capacity(count);
+    for item in output {
+        if item["type"] == "reasoning" {
+            // This is trusted Projection output, not external input. Large valid
+            // summaries must not fail completion due to the smaller replay budget.
+            records.push(crate::protocol::dots::reasoning::marker(item));
+        } else {
+            let request = crate::protocol::responses::normalize_responses(json!({
+                "model": response["model"], "input": [item]
+            }))?;
+            records.extend(request.messages.iter().map(|message| json!(message)));
+        }
+    }
+    append(history, &records)?;
+    Ok(true)
 }
 
 pub(super) fn append(history: &mut History, tail: &[Value]) -> Result<(), GatewayError> {

@@ -10,12 +10,7 @@ pub(super) const MAX_REQUEST_BYTES: usize = 24 * 1024 * 1024;
 
 pub(super) fn operation(model: &str) -> Result<u8, GatewayError> {
     match model {
-        "gemini-3-flash-preview"
-        | "gemini-2.0-flash"
-        | "gemini-2.5-flash"
-        | "gemini-2.5-flash-preview-04-17"
-        | "gemini-2.5-flash-preview-05-20"
-        | "gemini-2.5-flash-preview-09-2025" => Ok(1),
+        model if gemini_canvas::GEMINI_CANVAS_HTTP_TEXT_MODELS.contains(&model) => Ok(1),
         "imagen-4.0-generate-001" => Ok(2),
         "gemini-2.5-flash-image"
         | "gemini-2.5-flash-image-preview"
@@ -68,7 +63,7 @@ pub(super) fn rpc_error(code: i64) -> GatewayError {
     match code {
         16 => GatewayError::unauthorized("Canvas HTTP authentication expired; sign in again.")
             .with_provider(PROVIDER)
-            .with_code("gemini_canvas_http_session_invalid"),
+            .with_code(gemini_canvas::CANVAS_HTTP_SESSION_INVALID_CODE),
         8 => GatewayError::rate_limited("Canvas HTTP quota is exhausted.", 30_000)
             .with_provider(PROVIDER)
             .with_code("gemini_canvas_http_quota_exhausted"),

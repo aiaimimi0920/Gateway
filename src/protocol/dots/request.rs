@@ -20,6 +20,7 @@ pub(crate) struct Prepared {
     pub required_tool: bool,
     pub live_search: bool,
     pub starts_agent_task: bool,
+    pub replays_reasoning: bool,
     pub tool_results: Vec<ToolResult>,
     pub signature: String,
     pub history: Vec<Value>,
@@ -149,7 +150,11 @@ pub(crate) fn prepare(req: &CanonicalRelayRequest, model: &str) -> Result<Prepar
         }
         if output.failed {
             record["dots_tool_failed"] = json!(true);
-            if parts.is_empty() {
+            if parts
+                .iter()
+                .all(|part| part.pointer("/inputText/text").and_then(Value::as_str) == Some(""))
+            {
+                parts.clear();
                 parts.push(json!({"inputText":{"text":"The client reported tool failure without output."}}));
             }
         }
@@ -292,6 +297,9 @@ pub(crate) fn prepare(req: &CanonicalRelayRequest, model: &str) -> Result<Prepar
     {
         return Err(unsupported());
     }
+    // This receipt-bearing history is never sent as a cold-start prompt. Runtime
+    // requires an exact owned-session match before admitting any upstream RPC.
+    let replays_reasoning = super::reasoning::insert_history(req, &mut history)?;
     Ok(Prepared {
         live_search: tool_names.contains_key(web_search::ALIAS) && web_search::wants_live(req),
         prewarm,
@@ -301,6 +309,7 @@ pub(crate) fn prepare(req: &CanonicalRelayRequest, model: &str) -> Result<Prepar
         serial_tools,
         required_tool,
         starts_agent_task,
+        replays_reasoning,
         tool_results,
         signature,
         history,

@@ -37,3 +37,10 @@ mod tests {
         );
     }
 }
+pub(crate) const GEMINI_WEB_COOKIE_OBJECT_PREFIX: &str = "credential-runtime/gemini-web/";
+pub(crate) const CANVAS_HTTP_CHALLENGE_CODE: &str = "gemini_canvas_http_challenge_requires_user";
+
+pub(crate) fn is_browser_challenge(code: Option<&str>) -> bool {
+    code == Some(super::web_reverse::GEMINI_WEB_BROWSER_CHALLENGE_REQUIRED_CODE)
+        || code == Some(CANVAS_HTTP_CHALLENGE_CODE)
+}

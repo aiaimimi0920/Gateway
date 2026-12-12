@@ -407,6 +407,7 @@ Push-Location -LiteralPath $repoRoot
 try {
     Assert-MinimumNodeVersion
     Initialize-GatewayBuildThrottle | Out-Null
+    $beforeBuild = Get-SourceTreeState -Root $repoRoot
 
     Invoke-GatewayReleaseStep -Name "install browser worker dependencies" -Action {
         Invoke-NpmCiWithRetry `
@@ -535,6 +536,9 @@ try {
     }
     Write-ArtifactHashSummary -Paths $layout.ArtifactPaths
     $sourceTreeState = Get-SourceTreeState -Root $repoRoot
+    if ($beforeBuild.algorithm -ne $sourceTreeState.algorithm -or $beforeBuild.fingerprint -ne $sourceTreeState.fingerprint) {
+        throw "Gateway source tree changed during build. Rebuild before publishing release provenance."
+    }
     Write-BuildProvenance `
         -GatewayRoot $repoRoot `
         -SourceTreeState $sourceTreeState `

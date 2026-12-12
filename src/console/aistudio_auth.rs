@@ -112,7 +112,7 @@ impl GeminiAuthSessionManager {
         let mut session = GeminiAuthSessionView { id: Uuid::new_v4().to_string(), target_family: GeminiAuthFamily::AistudioWeb,
             provider_id: input.provider_id.trim().to_string(), status: GeminiAuthSessionStatus::WaitingUser,
             message: "请在新开的普通浏览器中登录 AI Studio，进入对话界面后关闭本次专用窗口；随后自动导入，无需发送提示。".into(),
-            created_at: now.clone(), updated_at: now, generated_drafts: Vec::new() };
+            created_at: now.clone(), updated_at: now, generated_drafts: Vec::new(), browser_mode: None };
         let permit = IMPORT_SLOT.clone().try_acquire_owned();
         if !cfg!(windows) || permit.is_err() {
             session.status = GeminiAuthSessionStatus::Failed;

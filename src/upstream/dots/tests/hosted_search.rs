@@ -211,7 +211,8 @@ async fn dots_hosted_search_sse_keeps_executor_after_scope_and_cites_only_real_r
         )
         .await
         .unwrap();
-    let UpstreamStreamingResponse::NativeEvents(mut stream) = response else {
+    let UpstreamStreamingResponse::NativeEvents(mut stream) = response.split_native_usage().0
+    else {
         panic!("native stream")
     };
     assert_eq!(attempts.load(Ordering::SeqCst), 0);

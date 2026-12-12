@@ -120,7 +120,7 @@ pub(crate) async fn execute_console_browser_worker(
     .await
 }
 
-async fn execute_worker_command(
+pub(super) async fn execute_worker_command(
     command: Command,
     script_path: PathBuf,
     stdin_json: Vec<u8>,

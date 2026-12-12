@@ -4,6 +4,7 @@ import { Button, Tab, TabList, TabPanel, TabsRoot } from "@neuro/ui";
 
 import { AccountLibraryPager } from "./AccountLibraryPager";
 import { CHATGPT_POOL_CATEGORIES, isChatgptPool } from "./chatgptPool";
+import { usesGeminiImportMethodPicker } from "./geminiProviderMode";
 import type { AccountsLedgerPilotAccount } from "./accountCardTypes";
 import type { AccountsLedgerPilotSection, AccountsLedgerWorkspaceProps } from "./accountsLedgerTypes";
 
@@ -73,7 +74,7 @@ export function ProviderAccountLibrary({
           <Button compact wrap
             disabled={editorLocked}
             onClick={() => {
-              if (section.manualAddFamily) {
+              if (section.manualAddFamily && !usesGeminiImportMethodPicker(section.manualAddFamily)) {
                 onOpenGeminiManualAdd(section.manualAddFamily, section.providerId);
                 return;
               }

@@ -1,10 +1,25 @@
-/** Trusted host overrides take precedence; bundled binaries never depend on the caller's cwd. */
-import { statSync } from "node:fs";
+/** Bundled binaries resolve relative to this module, never the caller's cwd. */
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 function isFile(value) {
   try { return path.isAbsolute(value) && statSync(value).isFile(); } catch { return false; }
+}
+
+// Desktop deployments select only the packaged file. A link or junction in
+// the runtime directory must not redirect a managed launch to another install.
+export function bundledExecutable(name, missingCode) {
+  const target = fileURLToPath(new URL(`./runtime/${name}`, import.meta.url));
+  try {
+    const stat = lstatSync(target);
+    if (stat.isFile() && stat.nlink === 1 && path.relative(target, realpathSync.native(target)) === "") {
+      return target;
+    }
+  } catch {
+    // Keep host paths and OS errors out of the public response.
+  }
+  throw new Error(missingCode);
 }
 
 export function runtimeExecutable(name, configured, missingCode, options = {}) {

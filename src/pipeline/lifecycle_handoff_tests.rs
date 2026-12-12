@@ -115,6 +115,7 @@ async fn sse_handoff_case(status_observation: Option<Option<u16>>) {
                 &state,
                 "Synthetic consumer closed",
                 stage_finalize::StreamFailureCause::ConsumerClosed,
+                None,
             )
             .await;
             drop(drain);

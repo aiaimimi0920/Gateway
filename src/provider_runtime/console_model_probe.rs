@@ -48,7 +48,10 @@ pub(crate) async fn probe_console_target_with_request(
             ),
         );
     }
-    let strict_product = crate::protocol::commandcode::owns_payload(&target.payload)
+    let studio =
+        target.payload.adapter == crate::protocol::aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER;
+    let strict_product = studio
+        || crate::protocol::commandcode::owns_payload(&target.payload)
         || crate::protocol::sensenova::owns_payload(&target.payload)
         || crate::protocol::agnes::owns_payload(&target.payload)
         || crate::protocol::luma_inference::owns_payload(&target.payload)
@@ -162,10 +165,13 @@ pub(crate) async fn probe_console_target_with_request(
     let cohere = target.payload.canonical_adapter() == "cohere_compatible";
     let anthropic = target.payload.canonical_adapter() == "anthropic_compatible";
     let bedrock = target.payload.canonical_adapter() == "bedrock_converse_compatible";
-    let gemini = matches!(
-        target.payload.canonical_adapter(),
-        "gemini_api_compatible" | "gemini_api_modular_compatible"
-    );
+    let gemini = studio
+        || matches!(
+            target.payload.canonical_adapter(),
+            "gemini_api_compatible"
+                | "gemini_api_modular_compatible"
+                | crate::protocol::gemini::shared::GEMINI_CANVAS_WEB_REVERSE_MODULAR_ADAPTER
+        );
     if options.is_some()
         && !codex
         && !cohere

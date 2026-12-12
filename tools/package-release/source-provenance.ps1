@@ -232,6 +232,50 @@ public static class GatewaySourceProvenanceHasher {
     }
 }
 
+function Test-DevtestSourceDrift {
+    param($Before, $After, [string]$Phase)
+
+    if ($Before.algorithm -ne $After.algorithm) { throw "Gateway source enumeration algorithm changed $Phase." }
+    if ($Before.fingerprint -eq $After.fingerprint) { return $false }
+    Write-Warning "[gateway-devtest] Source changed $Phase ($($Before.fingerprint) -> $($After.fingerprint)). Continuing for local testing only."
+    return $true
+}
+
+function Assert-ProvenanceSourceSnapshot {
+    param($Snapshot, [string]$Algorithm)
+
+    if ($Snapshot.algorithm -isnot [string] -or $Snapshot.algorithm -ne $Algorithm) {
+        throw "Gateway build provenance source tree algorithm does not match the current source enumeration. Rebuild before packaging."
+    }
+    if ($Snapshot.fingerprint -isnot [string] -or $Snapshot.fingerprint -notmatch '\A[0-9a-f]{64}\z') {
+        throw "Gateway build provenance source tree fingerprint is invalid."
+    }
+    $count = $Snapshot.fileCount
+    if (($count -isnot [int] -and $count -isnot [long]) -or $count -lt 1 -or $count -gt [int]::MaxValue) {
+        throw "Gateway build provenance source tree file count is invalid."
+    }
+}
+
+function Get-DevtestSourceDrift {
+    param($Receipt, $PackageStart, $PackageEnd)
+
+    # Legacy devtest receipts only recorded the end of compilation.
+    $before = $null
+    $changed = $null
+    if ($Receipt.PSObject.Properties.Name -contains "sourceTreeBeforeBuild") {
+        $before = $Receipt.sourceTreeBeforeBuild
+        $changed = $before.fingerprint -ne $Receipt.sourceTree.fingerprint
+    }
+    return [ordered]@{
+        changedDuringBuild = $changed
+        changedAfterBuild = Test-DevtestSourceDrift $Receipt.sourceTree $PackageStart "after build"
+        changedDuringPackaging = Test-DevtestSourceDrift $PackageStart $PackageEnd "during packaging"
+        beforeBuild = $before
+        afterBuild = $Receipt.sourceTree
+        afterStaging = $PackageEnd
+    }
+}
+
 function Assert-BuildProvenance {
     param(
         [Parameter(Mandatory = $true)][string]$GatewayRoot,
@@ -273,17 +317,26 @@ function Assert-BuildProvenance {
     if ($null -eq $provenance.sourceTree) {
         throw "Gateway build provenance is missing source tree metadata. Rebuild before packaging."
     }
-    if ([string]$provenance.sourceTree.algorithm -ne [string]$SourceTreeState.algorithm) {
-        throw "Gateway build provenance source tree algorithm does not match the current source enumeration. Rebuild before packaging."
-    }
-    if ([string]$provenance.sourceTreeFingerprint -ne [string]$SourceTreeState.fingerprint) {
-        throw "Gateway source tree changed after the release binaries were built. Rebuild before packaging."
-    }
-    if ([string]$provenance.sourceTree.fingerprint -ne [string]$SourceTreeState.fingerprint) {
+    Assert-ProvenanceSourceSnapshot $provenance.sourceTree $SourceTreeState.algorithm
+    if ($provenance.sourceTreeFingerprint -isnot [string] -or
+        $provenance.sourceTreeFingerprint -ne $provenance.sourceTree.fingerprint) {
         throw "Gateway build provenance source tree fingerprint is inconsistent. Rebuild before packaging."
     }
-    if ([int]$provenance.sourceTree.fileCount -ne [int]$SourceTreeState.fileCount) {
+    if ($provenance.sourceTreeFingerprint -ne $SourceTreeState.fingerprint) {
+        if ($BuildKind -ne "devtest") {
+            throw "Gateway source tree changed after the release binaries were built. Rebuild before packaging."
+        }
+    } elseif ($provenance.sourceTree.fileCount -ne $SourceTreeState.fileCount) {
         throw "Gateway build provenance source tree file count is inconsistent. Rebuild before packaging."
+    }
+    if ($BuildKind -eq "devtest" -and ($provenance.PSObject.Properties.Name -contains "sourceTreeBeforeBuild" -or
+        $provenance.PSObject.Properties.Name -contains "sourceChangedDuringBuild")) {
+        $before = $provenance.sourceTreeBeforeBuild
+        Assert-ProvenanceSourceSnapshot $before $SourceTreeState.algorithm
+        if ($provenance.sourceChangedDuringBuild -isnot [bool] -or
+            $provenance.sourceChangedDuringBuild -ne ($before.fingerprint -ne $provenance.sourceTreeFingerprint)) {
+            throw "Gateway build provenance source change flag is inconsistent."
+        }
     }
 
     $provenanceArtifacts = @($provenance.artifacts)

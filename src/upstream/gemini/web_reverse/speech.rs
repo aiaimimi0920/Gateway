@@ -42,7 +42,12 @@ fn transport_error() -> GatewayError {
         .with_provider(super::PROVIDER).with_code("gemini_web_speech_transport_failed"))
 }
 
-async fn checked_body(response: Response, limit: usize) -> Result<String, GatewayError> {
+async fn checked_body(
+    response: Response,
+    limit: usize,
+    phase: &str,
+) -> Result<String, GatewayError> {
+    super::redirect::reject(&response, phase).map_err(without_speech_replay)?;
     let status = response.status().as_u16();
     let content_type = response
         .headers()
@@ -115,7 +120,7 @@ pub async fn execute_speech(
         .await
         .map_err(|_| transport_error())?;
     let response_headers = response.headers().clone();
-    let html = match checked_body(response, 8 * 1024 * 1024).await {
+    let html = match checked_body(response, 8 * 1024 * 1024, "speech session bootstrap").await {
         Ok(html) => html,
         Err(error) => {
             cookies.invalidate(&error).await;
@@ -157,7 +162,7 @@ pub async fn execute_speech(
         .await
         .map_err(|_| transport_error())?;
     let response_headers = response.headers().clone();
-    let body = match checked_body(response, MAX_SPEECH_WIRE_BYTES).await {
+    let body = match checked_body(response, MAX_SPEECH_WIRE_BYTES, "speech generation").await {
         Ok(body) => body,
         Err(error) => {
             cookies.invalidate(&error).await;

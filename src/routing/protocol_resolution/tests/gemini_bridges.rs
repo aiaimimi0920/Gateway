@@ -1,5 +1,75 @@
 use super::*;
 
+#[cfg(feature = "line-aistudio-official")]
+#[test]
+fn gemini_image_edits_respect_target_model_origin_and_family_policy() {
+    let model = "gemini-nano-banana-3";
+    let mut request = make_request(ProtocolFamily::OpenAi, EndpointKind::ImagesEdits);
+    request.requested_model = Some(model.into());
+    request.raw_body = json!({"model":model, "image_operation":"edit"});
+    let mut candidate = make_candidate(GEMINI_GENERATE_CONTENT_FAMILY);
+    candidate.payload.adapter = "gemini_api_modular_compatible".into();
+    candidate.adapter = candidate.payload.adapter.clone();
+    candidate.payload.base_url = "https://generativelanguage.googleapis.com/v1beta".into();
+    candidate.model_alias = Some(model.into());
+    candidate.upstream_model = Some(model.into());
+    candidate.supported_protocol_families = vec![GEMINI_CANVAS_IMAGES_FAMILY.into()];
+    assert_eq!(
+        finalize_candidate_protocol_family(&mut candidate, &request),
+        Some(false)
+    );
+    assert_eq!(candidate.protocol_family, GEMINI_CANVAS_IMAGES_FAMILY);
+    for reason in [
+        "blocked",
+        "wrong_model",
+        "wrong_origin",
+        "other_provider",
+        "extra_body",
+        "browser",
+        "wrong_auth",
+        "missing_model",
+        "fallback",
+    ] {
+        let mut invalid = candidate.clone();
+        match reason {
+            "blocked" => {
+                invalid.supported_protocol_families = vec![GEMINI_GENERATE_CONTENT_FAMILY.into()]
+            }
+            "wrong_model" => invalid.upstream_model = Some("nano-banana-pro".into()),
+            "wrong_origin" => invalid.payload.base_url = "https://example.invalid/v1beta".into(),
+            "other_provider" => invalid.payload.adapter = "aistudio_web_reverse_compatible".into(),
+            "extra_body" => invalid.payload.extra_body = Some([("n".into(), json!(2))].into()),
+            "browser" => {
+                invalid.payload.execution_mode = Some(ProviderExecutionMode::BrowserBacked)
+            }
+            "wrong_auth" => invalid.payload.auth_header_name = Some("authorization".into()),
+            "missing_model" => invalid.upstream_model = None,
+            _ => invalid.model_fallback_hop = 1,
+        }
+        assert_eq!(
+            finalize_candidate_protocol_family(&mut invalid, &request),
+            None,
+            "{reason}"
+        );
+    }
+    let mut legacy = candidate.clone();
+    legacy.adapter = "gemini_web_reverse_modular_compatible".into();
+    legacy.payload.adapter = legacy.adapter.clone();
+    request.raw_body["model"] = json!("legacy");
+    request.requested_model = Some("legacy".into());
+    assert!(finalize_candidate_protocol_family(&mut legacy, &request).is_none());
+    request
+        .raw_body
+        .as_object_mut()
+        .unwrap()
+        .remove("image_operation");
+    assert_eq!(
+        finalize_candidate_protocol_family(&mut legacy, &request),
+        Some(false)
+    );
+    assert!(finalize_candidate_protocol_family(&mut candidate, &request).is_none());
+}
+
 #[test]
 fn gemini_canvas_web_reverse_modular_supports_text_and_tts_ingress() {
     let payload = ProviderAccountPayload {

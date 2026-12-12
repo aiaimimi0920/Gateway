@@ -23,6 +23,10 @@ export function GeminiManualAddDialog({
   const flowmusic = geminiManualAddDialogState.targetFamily === "flowmusic-web";
   const flow = geminiManualAddDialogState.targetFamily === "flow-web";
   const stitch = geminiManualAddDialogState.targetFamily === "stitch-web";
+  const systemBrowser = geminiManualAddDialogState.importMethod === "system_browser"
+    || geminiManualAddDialogState.session?.browserMode === "system";
+  const webWaiting = geminiManualAddDialogState.targetFamily === "gemini-web"
+    && geminiManualAddDialogState.session?.status === "waiting_user" && !systemBrowser;
   return (
     <Dialog open closeLabel={t("关闭", "Close")} onOpenChange={(open) => {
       if (!open) closeGeminiManualAddDialog();
@@ -34,9 +38,13 @@ export function GeminiManualAddDialog({
           {geminiManualAddDialogState.busy
             ? geminiManualAddDialogState.importMethod === "json"
               ? t("正在解析网页会话 JSON。", "Parsing web session JSON.")
+              : systemBrowser ? t("正在打开普通 Chrome/Edge 录入窗口。", "Opening a regular Chrome/Edge sign-in window.")
               : t("正在启动网页登录助手。", "Starting the web sign-in helper.")
-            : geminiManualAddDialogState.session?.message ??
-            t("等待网页登录认证结果。", "Waiting for web sign-in results.")}
+            : webWaiting
+              ? t("请在专用浏览器窗口完成登录，原样发送「法国的首都在哪里」（不含引号或标点），然后保持窗口打开，等待导入结果。",
+                "Sign in in the dedicated browser window. Send exactly 法国的首都在哪里 (no quotes or punctuation), then keep the window open until the import finishes.")
+              : geminiManualAddDialogState.session?.message ??
+              t("等待网页登录认证结果。", "Waiting for web sign-in results.")}
         </Notice>
         {geminiManualAddDialogState.session ? (
           <Toolbar>
@@ -51,12 +59,12 @@ export function GeminiManualAddDialog({
         {geminiManualAddDialogState.session?.status === "succeeded" ? (
           <Notice tone="success" role="note">
             {t(
-              "账号材料已经写入当前草稿。保存路由配置后生效。",
-              "The generated credentials were merged into the current draft. Save the route config to apply them.",
+              "账号材料检测完成。导入结果会按当前授权自动保存；请以界面的保存结果为准，若授权失效或保存失败，请处理提示。",
+              "Account material detection is complete. Import results are saved under the current authorization; check the save result and resolve any access or save error shown.",
             )}
           </Notice>
         ) : null}
-        {canManuallyCompleteGeminiAuthSession(geminiManualAddDialogState.session) ? (
+        {!systemBrowser && canManuallyCompleteGeminiAuthSession(geminiManualAddDialogState.session) ? (
           <Stack>
             <p className="n-muted">
               {t(

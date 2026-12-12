@@ -33,6 +33,7 @@ impl GeminiAuthSessionManager {
             created_at: now.clone(),
             updated_at: now,
             generated_drafts: vec![],
+            browser_mode: None,
         };
         if !cfg!(windows) || permit.is_err() {
             session.status = GeminiAuthSessionStatus::Failed;

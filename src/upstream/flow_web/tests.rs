@@ -121,7 +121,7 @@ fn flow_web_bootstrap_and_credits_match_only_the_current_rpc() {
     assert_eq!(boot.sid, "-123");
     assert_eq!(boot.at.as_deref(), Some("private="));
     let form: std::collections::HashMap<_, _> =
-        url::form_urlencoded::parse(wire::credits_form(boot.at.as_deref()).as_bytes())
+        url::form_urlencoded::parse(wire::form(FlowRead::Credits, boot.at.as_deref()).as_bytes())
             .into_owned()
             .collect();
     assert_eq!(form["at"], "private=");
@@ -141,7 +141,8 @@ fn flow_web_bootstrap_and_credits_match_only_the_current_rpc() {
             "generic"
         ]])
     );
-    assert_eq!(wire::credits(&text).unwrap(), 200);
+    let read = |s: &str| wire::response(FlowRead::Credits, s).and_then(|v| snapshot::credits(&v));
+    assert_eq!(read(&text).unwrap(), 200);
     for value in [
         json!([["wrb.fr", "wrong", "[200]"]]),
         json!([["er", "nzlxg", null, null, null, 401]]),
@@ -159,7 +160,7 @@ fn flow_web_bootstrap_and_credits_match_only_the_current_rpc() {
             "PUBLIC_ERROR_UNSAFE_GENERATION"
         ]]),
     ] {
-        assert!(wire::credits(&value.to_string()).is_err());
+        assert!(read(&value.to_string()).is_err());
     }
     assert!(wire::bootstrap("Sign in").is_err());
 }
@@ -242,4 +243,139 @@ fn flow_web_preserves_ordinary_cookie_security_flags_on_https_only_transport() {
         .unwrap();
     assert_eq!(sid["secure"], false);
     assert_eq!(sid["value"], "rotated");
+}
+
+#[test]
+fn flow_web_credits_keep_zero_reset_and_missing_distinct() {
+    let data = json!([0, 1, 2, null, null, 500, [1797479873, 341000000]]);
+    let parsed = snapshot::balance(&data).unwrap();
+    let result = serde_json::to_value(parsed).unwrap();
+    assert_eq!(result["available"], "0");
+    assert!(result["resetAt"].as_str().unwrap().ends_with(".341Z"));
+    let fallback = json!([null, 1, null, null, null, 12345, [0]]);
+    let parsed = snapshot::balance(&fallback).unwrap();
+    assert_eq!(
+        serde_json::to_value(parsed).unwrap(),
+        json!({"kind":"credits","available":"12345"})
+    );
+    for data in [
+        json!([null]),
+        json!([-1, 1, 2, 3, 4, 50]),
+        json!([0.5]),
+        json!([false]),
+    ] {
+        assert!(snapshot::balance(&data).is_err());
+    }
+}
+
+#[test]
+fn flow_web_project_reads_are_bound_to_operation_and_whitelist_fields() {
+    let id = uuid::Uuid::new_v4().to_string();
+    let data = json!([[[id, "Project A", "private-opaque"], [id, "duplicate"]]]);
+    let frame = json!([["wrb.fr", "UpteDb", data.to_string(), null, null, null]]).to_string();
+    let snapshot = snapshot::decode(FlowRead::Projects, &frame).unwrap();
+    assert_eq!(
+        serde_json::to_value(snapshot).unwrap(),
+        json!({"kind":"projects","projects":[{"id":id,"title":"Project A"}],"truncated":false})
+    );
+    assert!(wire::response(FlowRead::Credits, &frame).is_err());
+    assert!(wire::response(FlowRead::Projects, &format!("{frame}\n{frame}")).is_err());
+    for bad in [json!([]), json!([null]), json!([[["not-an-id", id]]])] {
+        assert!(snapshot::projects(&bad).is_err());
+    }
+    let empty = snapshot::projects(&json!([[]])).unwrap();
+    assert_eq!(serde_json::to_value(empty).unwrap()["projects"], json!([]));
+    let rows = (0..60)
+        .map(|_| json!([uuid::Uuid::new_v4().to_string(), "https://private.invalid"]))
+        .collect::<Vec<_>>();
+    let many = snapshot::projects(&json!([rows])).unwrap();
+    let result = serde_json::to_value(many).unwrap();
+    assert_eq!(result["truncated"], true);
+    assert_eq!(result["projects"].as_array().unwrap().len(), 50);
+    assert!(!result.to_string().contains("private"));
+}
+
+#[test]
+fn flow_web_models_use_only_matching_tier_in_same_batch() {
+    let body: std::collections::HashMap<_, _> =
+        url::form_urlencoded::parse(wire::form(FlowRead::Models, None).as_bytes())
+            .into_owned()
+            .collect();
+    assert_eq!(
+        serde_json::from_str::<Value>(&body["f.req"]).unwrap(),
+        json!([[
+            ["HTrJv", "[]", null, "generic"],
+            ["nzlxg", "[]", null, "generic"]
+        ]])
+    );
+    let prices = json!([[1, [[null, 99]]], [2, [[null, 0]]]]);
+    let model = json!(["model_a", null, null, null, prices]);
+    let img = json!(["Images", [model], true, "private"]);
+    let vid = json!([
+        "Videos",
+        [["variant", null, null, null, [[2, [[null, 12]]]]]],
+        false
+    ]);
+    let catalog = json!([[
+        null,
+        null,
+        null,
+        vec![0; 5000],
+        [vid],
+        [img],
+        null,
+        [["audio"]]
+    ]]);
+    let frame = json!(["wrb.fr", "HTrJv", catalog.to_string()]);
+    let credit = json!(["wrb.fr", "nzlxg", "[25,2]"]);
+    let decode = |rows: Value| snapshot::decode(FlowRead::Models, &rows.to_string());
+    let parsed = decode(json!([credit, frame])).unwrap();
+    assert_eq!(
+        serde_json::to_value(parsed).unwrap(),
+        json!({
+            "kind":"models","available":"25","families":[
+                {"kind":"image","title":"Images","enabled":true,"variants":[{"id":"model_a","credits":0}]},
+                {"kind":"video","title":"Videos","enabled":false,"variants":[{"id":"variant","credits":12}]}
+            ]
+        })
+    );
+    assert!(decode(json!([frame])).is_err());
+    assert!(decode(json!([frame, credit, credit])).is_err());
+    assert!(decode(json!([frame, credit, frame])).is_err());
+    assert!(decode(json!([frame, ["wrb.fr", "nzlxg", "[false,2]"]])).is_err());
+}
+
+#[test]
+fn flow_web_models_never_guess_missing_quotes_or_surface_malformed_catalogs() {
+    let parse = |usages: Value| {
+        catalog::parse(
+            &json!([[null, null, null, null, [["Family", usages]]]]),
+            &json!([42, 2]),
+        )
+    };
+    for rates in [
+        json!([[1, [[null, 4]]]]),
+        json!([[2, [null, []]]]),
+        json!([[2, [[null, -1]]]]),
+        json!([[2, [[null, 5]]], [2, [[null, 7]]]]),
+        json!([[2, [[null, 5], [null, 9]]]]),
+    ] {
+        let result = parse(json!([["one", null, null, null, rates]])).unwrap();
+        let serialized = serde_json::to_value(result).unwrap();
+        assert_eq!(
+            serialized["families"][0]["variants"][0],
+            json!({"id":"one"})
+        );
+    }
+    for bad in [
+        json!([]),
+        json!([["https://private.invalid"]]),
+        json!([["a"], ["a"]]),
+        json!([null]),
+    ] {
+        assert!(parse(bad).is_err());
+    }
+    let huge = json!([[null, null, null, vec![Value::Null; 33000], [], []]]);
+    let frame = json!([["wrb.fr", "HTrJv", huge.to_string()]]);
+    assert!(wire::response(FlowRead::Models, &frame.to_string()).is_err());
 }

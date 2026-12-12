@@ -3,6 +3,7 @@
 //! Local shell outputs link via `id`; other supported tool outputs link via `call_id`.
 //! Clean inputs stay untouched so native transports can reuse their original bytes.
 
+use super::desktop_tools::{has_desktop_items, is_codex_standalone_context};
 use crate::error::GatewayError;
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -88,33 +89,28 @@ pub(super) fn canonical_input<'a>(
         return Ok(Cow::Borrowed(items));
     }
     let mut repaired = items.to_vec();
-    // The desktop runtime injects this context without a preceding tool call.
-    // Project it in the canonical view only, before an unrelated call can claim it.
-    for item in &mut repaired {
-        if is_codex_goal_objective(item) {
+    project_context(&mut repaired);
+    pairing::repair(&mut repaired, remote_history(body))?;
+    Ok(Cow::Owned(repaired))
+}
+
+fn project_context(items: &mut [Value]) {
+    for item in items {
+        if is_codex_standalone_context(item) {
             *item = json!({
                 "type": "message", "role": "user",
                 "content": standalone_output_to_message_content(item)
             });
         }
     }
-    pairing::repair(&mut repaired, remote_history(body))?;
-    Ok(Cow::Owned(repaired))
-}
-
-pub(crate) fn is_codex_goal_objective(item: &Value) -> bool {
-    item.as_object().is_some_and(|fields| fields.len() == 5)
-        && item["type"] == "function_call_output"
-        && item["namespace"] == "agent"
-        && item["name"] == "goal_objective"
-        && item["output"].as_str().is_some_and(|s| !s.is_empty())
-        && item["id"]
-            .as_str()
-            .and_then(|id| id.strip_prefix("fco_"))
-            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
 fn is_non_assistant_turn_boundary(item: &Value) -> bool {
+    // Native desktop replay retains the original record, but pairing must see
+    // the same user boundary as the canonical view, even beside a same-name call.
+    if is_codex_standalone_context(item) {
+        return true;
+    }
     let is_message = match item.get("type").and_then(Value::as_str) {
         Some("message") => true,
         None => item.get("role").and_then(Value::as_str).is_some(),
@@ -187,13 +183,19 @@ fn standalone_output_to_message_content(item: &Value) -> Vec<Value> {
 }
 
 pub(crate) fn normalize_input_call_ids(body: &mut Value) -> Result<(), GatewayError> {
-    let remote = remote_history(body);
-    if let Some(items) = body.get_mut("input").and_then(Value::as_array_mut) {
-        if array_needs_call_id_repair(items) {
-            pairing::repair(items, remote)?;
-        }
+    if !body["input"]
+        .as_array()
+        .is_some_and(|items| array_needs_call_id_repair(items))
+    {
+        return Ok(());
     }
-    Ok(())
+    let remote = remote_history(body);
+    let preserve_desktop = has_desktop_items(body);
+    let items = body["input"].as_array_mut().expect("checked input array");
+    if !preserve_desktop {
+        project_context(items);
+    }
+    pairing::repair(items, remote)
 }
 
 #[cfg(test)]
@@ -212,6 +214,29 @@ mod tests {
         let expected = body.clone();
         normalize_input_call_ids(&mut body).unwrap();
         assert_eq!(body, expected);
+    }
+
+    #[test]
+    fn desktop_context_is_not_a_link_even_in_history_needing_other_repairs() {
+        let note = crate::protocol::responses::delegation_fixture();
+        let mut body = json!({"input":[
+            {"type":"function_call","name":"send_message_to_thread","call_id":"old","arguments":"{}"},
+            note,
+            {"type":"function_call","name":"read","arguments":"{}"},
+            {"type":"function_call_output","name":"read","output":"value"}
+        ]});
+        let mut native = body.clone();
+        native["tools"] = json!([{"type":"namespace","name":"probe","tools":[]}]);
+        normalize_input_call_ids(&mut native).unwrap();
+        assert_eq!(native["input"][1], note);
+        normalize_input_call_ids(&mut body).unwrap();
+        assert_eq!(body["input"][1]["role"], "user");
+        assert!(body["input"][1].get("call_id").is_none());
+        for wire in [native, body] {
+            assert_eq!(wire["input"][0]["call_id"], "old");
+            assert_eq!(wire["input"][2]["call_id"], "call_gw_2");
+            assert_eq!(wire["input"][3]["call_id"], "call_gw_2");
+        }
     }
 
     #[test]

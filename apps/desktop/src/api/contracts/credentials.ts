@@ -1,5 +1,6 @@
 // Account inventory, credential-pool, refill, and probe wire contracts.
 export type ConsoleProviderProbeRequest = {
+  flowRead?: "credits" | "projects" | "models";
   planId?: string;
   prompt?: string;
   model?: string;
@@ -235,7 +236,22 @@ export type ConsoleCredentialRefillRequestResponse = {
 
 export type ConsoleCredentialProbeStatus = "passed" | "failed" | "unsupported";
 
+export type FlowModelCatalog = {
+  kind: "models";
+  available: string;
+  families: {
+    kind: "image" | "video";
+    title: string;
+    enabled?: boolean;
+    variants: { id: string; credits?: number }[];
+  }[];
+};
+
 export type ConsoleCredentialProbeResult = {
+  flowWeb?:
+    | FlowModelCatalog
+    | { kind: "credits"; available: string; resetAt?: string }
+    | { kind: "projects"; projects: { id: string; title?: string }[]; truncated: boolean };
   healthRecovery?: import("./credentialTests").ModelHealthRecovery;
   credentialId: string;
   providerId: string;

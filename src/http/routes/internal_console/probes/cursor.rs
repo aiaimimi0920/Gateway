@@ -17,6 +17,7 @@ fn not_executed(
 ) -> CredentialProbeResponse {
     let state = if enabled { "已启用" } else { "已暂停" };
     CredentialProbeResponse {
+        flow_web: None,
         provider_id: provider.into(),
         credential_id: id.into(),
         checked_at: checked_at.into(),

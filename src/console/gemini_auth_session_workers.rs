@@ -7,6 +7,9 @@ use serde_json::{json, Value};
 use tokio::process::Command;
 use tracing::debug;
 
+use crate::console::{ConsoleConfig, ConsoleConfigValues};
+use crate::upstream::gemini_canvas_pool_paths::resolve_worker_script;
+
 use super::parsing::{
     parse_gemini_business_capture_output, parse_gemini_canvas_capture_output,
     parse_gemini_web_capture_output, parse_remote_gemini_business_capture_output,
@@ -28,7 +31,7 @@ pub(super) async fn run_gemini_canvas_capture_worker(
     provider_id: &str,
     target_family: GeminiAuthFamily,
     account_label: Option<String>,
-    force_complete_signal_relative_path: Option<&str>,
+    control: &GeminiAuthSessionControlState,
 ) -> Result<GeminiCanvasCaptureOutput, String> {
     match current_gemini_auth_helper_execution_mode() {
         GeminiAuthHelperExecutionMode::RemotePreferred => {
@@ -36,7 +39,7 @@ pub(super) async fn run_gemini_canvas_capture_worker(
                 provider_id,
                 target_family,
                 account_label.clone(),
-                force_complete_signal_relative_path,
+                control.remote_signal_relative_path.as_deref(),
             )
             .await
             .and_then(parse_remote_gemini_canvas_capture_output)
@@ -64,33 +67,22 @@ pub(super) async fn run_gemini_canvas_capture_worker(
         GeminiAuthHelperExecutionMode::LocalOnly => {}
     }
 
-    let script_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("scripts")
-        .join(GEMINI_CANVAS_CAPTURE_SCRIPT);
-    let node_bin = std::env::var("GEMINI_CANVAS_CAPTURE_NODE_BIN")
-        .ok()
-        .or_else(|| std::env::var("GEMINI_CANVAS_BROWSER_NODE_BIN").ok())
-        .unwrap_or_else(|| "node".to_string());
-    let mut command = Command::new(node_bin);
+    let (script_path, mut command) = local_capture_command(
+        GEMINI_CANVAS_CAPTURE_SCRIPT,
+        "GEMINI_CANVAS_CAPTURE_NODE_BIN",
+    )?;
     command
-        .arg(&script_path)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
         .env("GEMINI_CANVAS_CAPTURE_OUTPUT_MODE", "storage_state")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env(
+            "GEMINI_CANVAS_CAPTURE_FORCE_COMPLETE_FILE",
+            &control.complete_signal_path,
+        );
     if let Some(label) = account_label
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
     {
         command.env("GEMINI_CANVAS_CAPTURE_ACCOUNT_LABEL", label);
     }
-    if let Some(relative_path) = force_complete_signal_relative_path
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        command.env("GEMINI_CANVAS_CAPTURE_FORCE_COMPLETE_FILE", relative_path);
-    }
-
     let output = tokio::time::timeout(
         Duration::from_secs(GEMINI_AUTH_HELPER_TIMEOUT_SECS),
         command.output(),
@@ -213,21 +205,11 @@ pub(super) async fn run_gemini_web_capture_worker(
         GeminiAuthHelperExecutionMode::LocalOnly => {}
     }
 
-    let script_path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("scripts")
-        .join(GEMINI_WEB_CAPTURE_SCRIPT);
-    let node_bin = std::env::var("GEMINI_WEB_CAPTURE_NODE_BIN")
-        .ok()
-        .or_else(|| std::env::var("GEMINI_CANVAS_BROWSER_NODE_BIN").ok())
-        .unwrap_or_else(|| "node".to_string());
+    let (script_path, mut command) =
+        local_capture_command(GEMINI_WEB_CAPTURE_SCRIPT, "GEMINI_WEB_CAPTURE_NODE_BIN")?;
     let output = tokio::time::timeout(
         Duration::from_secs(GEMINI_AUTH_HELPER_TIMEOUT_SECS),
-        Command::new(node_bin)
-            .arg(&script_path)
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .output(),
+        command.output(),
     )
     .await
     .map_err(|_| "Gemini Web auth helper timed out before producing output.".to_string())?
@@ -242,6 +224,27 @@ pub(super) async fn run_gemini_web_capture_worker(
         &String::from_utf8_lossy(&output.stderr),
         output.status.success(),
     )
+}
+
+fn local_capture_command(script: &str, node_override: &str) -> Result<(PathBuf, Command), String> {
+    let script_path = resolve_worker_script(&format!("scripts/{script}"));
+    if !script_path.is_file() {
+        return Err(format!(
+            "Gemini auth helper is missing from this installation: {}",
+            script_path.display()
+        ));
+    }
+    let node_bin = first_non_empty_env_var(&[node_override, "GEMINI_CANVAS_BROWSER_NODE_BIN"])
+        .unwrap_or_else(|| "node".to_string());
+    let mut command = Command::new(node_bin);
+    // Keep the runtime's cwd so existing relative object-store settings still resolve
+    // as they do in Rust. Script and Canvas signal both use explicit paths.
+    command
+        .arg(&script_path)
+        .kill_on_drop(true)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    Ok((script_path, command))
 }
 
 pub(super) async fn run_remote_gemini_auth_capture_worker(
@@ -342,25 +345,47 @@ fn gemini_auth_remote_executor_bearer_token() -> Option<String> {
 pub(super) fn prepare_gemini_auth_session_control_state(
     session_id: &str,
 ) -> Result<GeminiAuthSessionControlState, String> {
-    let control_dir = absolute_control_path(&format!("{GEMINI_AUTH_CONTROL_ROOT}/{session_id}"));
-    std::fs::create_dir_all(&control_dir).map_err(|error| {
-        format!(
-            "Failed to create Gemini auth control directory at {}: {error}",
-            control_dir.display()
-        )
-    })?;
-    let complete_signal_relative_path =
-        format!("{GEMINI_AUTH_CONTROL_ROOT}/{session_id}/complete.signal");
-    let complete_signal_absolute_path =
-        absolute_control_path(complete_signal_relative_path.as_str());
-    let _ = std::fs::remove_file(complete_signal_absolute_path);
-    Ok(GeminiAuthSessionControlState {
-        complete_signal_relative_path,
-    })
+    let remote = current_gemini_auth_helper_execution_mode()
+        == GeminiAuthHelperExecutionMode::RemotePreferred;
+    let state_dir = if remote {
+        // The host executor still consumes the existing shared checkout-relative signal.
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    } else {
+        ConsoleConfig::from_values(ConsoleConfigValues {
+            state_dir: gateway_local_data::env_path("GATEWAY_STATE_DIR"),
+            routes_file: gateway_local_data::env_path("GATEWAY_ROUTES_FILE"),
+            release_payload_root: gateway_local_data::env_path("GATEWAY_RELEASE_PAYLOAD_ROOT"),
+            ..Default::default()
+        })
+        .map_err(|error| format!("Cannot resolve Gemini auth state: {error}"))?
+        .state_dir
+    };
+    prepare_control_signal(&state_dir, session_id, remote)
 }
 
-pub(super) fn absolute_control_path(relative_path: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(relative_path)
+pub(super) fn prepare_control_signal(
+    state_dir: &Path,
+    session_id: &str,
+    remote: bool,
+) -> Result<GeminiAuthSessionControlState, String> {
+    let root = if remote {
+        GEMINI_AUTH_CONTROL_ROOT
+    } else {
+        "gemini-auth-sessions"
+    };
+    let relative = format!("{root}/{session_id}/complete.signal");
+    let signal = state_dir.join(&relative);
+    let directory = signal.parent().expect("signal has a session directory");
+    std::fs::create_dir_all(directory).map_err(|error| {
+        format!(
+            "Failed to create Gemini auth control directory at {}: {error}",
+            directory.display()
+        )
+    })?;
+    Ok(GeminiAuthSessionControlState {
+        complete_signal_path: signal,
+        remote_signal_relative_path: remote.then_some(relative),
+    })
 }
 
 fn first_non_empty_env_var(keys: &[&str]) -> Option<String> {

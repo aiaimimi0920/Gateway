@@ -124,7 +124,7 @@ try {
         Invoke-Step "cargo" @("build", "--locked", "--profile", "devtest", "--manifest-path", "apps/desktop/src-tauri/Cargo.toml", "--features", "tauri/custom-protocol", "--jobs", "$Jobs", "--target-dir", "apps/desktop/src-tauri/target")
     }
     $after = Get-SourceTreeState -Root $root
-    if ($before.fingerprint -ne $after.fingerprint) { throw "Source changed during build; no devtest receipt published." }
+    $changedDuringBuild = Test-DevtestSourceDrift $before $after "during build"
     New-Item -ItemType Directory -Path (Split-Path $layout.GatewayPath -Parent) -Force | Out-Null
     Copy-Item "$root/target/devtest/gateway.exe" $layout.GatewayPath
     if ($layout.DesktopUi) { Copy-Item "$root/apps/desktop/src-tauri/target/devtest/gateway-ui.exe" $layout.UiPath }
@@ -137,6 +137,8 @@ try {
         schemaVersion = 1; app = "Gateway"; edition = $Edition; buildKind = "devtest"
         capabilities = @{ managementUi = $layout.WebUi; desktopUi = $layout.DesktopUi }
         builtAt = [DateTimeOffset]::UtcNow.ToString("o")
+        sourceTreeBeforeBuild = $before
+        sourceChangedDuringBuild = $changedDuringBuild
         sourceTreeFingerprint = $after.fingerprint; sourceTreeDirty = $after.dirty; sourceTree = $after
         buildSettings = @{ profile = "devtest"; jobs = $Jobs; incremental = $true; lto = $false; optLevel = 1; defaultApiPort = 4200; dataDirectory = $dataDirectory; isolated = [bool]$Isolated }
         managementLoginRequired = $loginRequired

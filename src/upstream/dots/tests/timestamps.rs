@@ -148,7 +148,9 @@ async fn dots_timestamped_lifecycle_passes_json_and_sse_projections() {
                 ))
                 .await
                 .unwrap();
-                let UpstreamStreamingResponse::NativeEvents(mut body) = response else {
+                let UpstreamStreamingResponse::NativeEvents(mut body) =
+                    response.split_native_usage().0
+                else {
                     panic!("native SSE")
                 };
                 let mut text = String::new();

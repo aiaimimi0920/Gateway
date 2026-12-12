@@ -84,6 +84,34 @@ describe("Gemini manual auth keyboard lifecycle", () => {
     expect(screen.queryByText("Starting the web sign-in helper.")).not.toBeInTheDocument();
   });
 
+  it("gives Web sign-in the exact validation prompt instead of a Canvas completion action", () => {
+    render(<GeminiManualAddDialog geminiManualAddDialogState={{
+      targetFamily: "gemini-web", providerId: "web-pool", busy: false, importMethod: "browser",
+      session: {
+        id: "session", targetFamily: "gemini-web", providerId: "web-pool", status: "waiting_user",
+        createdAt: "now", updatedAt: "now", generatedDrafts: [], message: "Send the validation prompt.",
+      },
+    }} closeGeminiManualAddDialog={() => { }}
+      requestGeminiManualAddCompletion={async () => { }} t={(_zh, en) => en} />);
+    expect(screen.getByRole("status")).toHaveTextContent("法国的首都在哪里");
+    expect(screen.queryByRole("button", { name: /finished login/ })).not.toBeInTheDocument();
+  });
+
+  it.each(["gemini-web", "gemini-canvas"] as const)("shows close-window automatic import for %s without old helper actions", (family) => {
+    render(<GeminiManualAddDialog geminiManualAddDialogState={{
+      targetFamily: family, providerId: "pool", busy: false, importMethod: "system_browser",
+      session: {
+        id: "normal", targetFamily: family, providerId: "pool", status: "waiting_user", browserMode: "system",
+        createdAt: "now", updatedAt: "now", generatedDrafts: [], message: "Close this browser window; automatic import follows.",
+      },
+    }} closeGeminiManualAddDialog={() => {}}
+      requestGeminiManualAddCompletion={async () => {}} t={(_zh, en) => en} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Close this browser window; automatic import follows.");
+    expect(screen.queryByText(/法国的首都在哪里/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /finished login/ })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+  });
+
   it.each(["button", "overlay"])("closes from %s and restores focus", async (target) => {
     const user = userEvent.setup();
     render(<Harness />);

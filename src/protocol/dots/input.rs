@@ -6,7 +6,7 @@ use crate::{
         canonical::{
             CanonicalMessage, CanonicalRelayRequest, ContentPart, EndpointKind, MessageRole,
         },
-        responses::is_codex_goal_objective,
+        responses::is_codex_standalone_context,
     },
 };
 use serde_json::Value;
@@ -27,7 +27,7 @@ pub(super) fn tool_outputs(
     for item in items.as_array().into_iter().flatten() {
         let (key, custom) = match item["type"].as_str() {
             Some("custom_tool_call_output") if responses => ("call_id", true),
-            Some("function_call_output") if responses && !is_codex_goal_objective(item) => {
+            Some("function_call_output") if responses && !is_codex_standalone_context(item) => {
                 ("call_id", false)
             }
             _ if !responses && item["role"] == "tool" => ("tool_call_id", false),
@@ -221,10 +221,13 @@ fn chat_message(message: &Value) -> bool {
 }
 
 fn response_item(item: &Value, bridge: bool, compat: bool) -> bool {
+    if item["type"] == "reasoning" {
+        return super::reasoning::is_receipt(item);
+    }
     if item["type"] == "agent_message" {
         return compat && codex_new_task(item);
     }
-    if is_codex_goal_objective(item) {
+    if is_codex_standalone_context(item) {
         return compat;
     }
     if item["type"] == "web_search_call" {
@@ -274,7 +277,9 @@ fn response_item(item: &Value, bridge: bool, compat: bool) -> bool {
             ) && item["call_id"].is_string()
                 && item["name"].is_string()
                 && (!custom || bridge)
-                && item[arguments].is_string()
+                // Responses normalization serializes object arguments exactly;
+                // custom inputs remain opaque strings, never JSON coercions.
+                && (item[arguments].is_string() || (!custom && item[arguments].is_object()))
                 && item
                     .get("namespace")
                     .is_none_or(|v| bridge && v.as_str().is_some_and(super::namespace::valid_name))

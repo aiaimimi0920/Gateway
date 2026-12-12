@@ -13,10 +13,13 @@ mod execution;
 mod headers;
 mod http_checkpoint;
 mod http_session;
+mod import_verification;
+pub(crate) use import_verification::{verify_import_cookies, ImportCheck, ImportRejection};
 mod legacy_execution;
 mod legacy_mixed_lane;
 mod legacy_text;
 mod legacy_tts;
+pub(in crate::upstream) mod redirect;
 mod request_plan;
 mod session_cookies;
 #[cfg(any(

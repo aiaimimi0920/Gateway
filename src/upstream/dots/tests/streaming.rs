@@ -43,7 +43,7 @@ async fn open(runtime: &Runtime, server: &Server, request: &CanonicalRelayReques
     ))
     .await
     .unwrap();
-    let UpstreamStreamingResponse::NativeEvents(stream) = response else {
+    let UpstreamStreamingResponse::NativeEvents(stream) = response.split_native_usage().0 else {
         panic!("Dots must retain classified native stream errors");
     };
     stream

@@ -7,7 +7,7 @@ use axum::{
     Router,
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     convert::Infallible,
     sync::{Arc, Mutex},
 };
@@ -24,6 +24,7 @@ struct Data {
     close_after_round: bool,
     status: u16,
     changed: tokio::sync::Notify,
+    replies: Mutex<HashMap<String, (Duration, Value)>>,
 }
 
 pub(in crate::upstream::dots) struct Server {
@@ -57,6 +58,7 @@ impl Server {
             close_after_round,
             status,
             changed: tokio::sync::Notify::new(),
+            replies: Mutex::new(HashMap::new()),
         });
         let app = Router::new()
             .route("/grpc", post(handle))
@@ -114,6 +116,14 @@ impl Server {
 
     pub fn emit(&self, events: Vec<Value>) {
         emit(&self.data, events);
+    }
+
+    pub fn reply(&self, method: &str, delay: Duration, value: Value) {
+        self.data
+            .replies
+            .lock()
+            .unwrap()
+            .insert(method.into(), (delay, value));
     }
 }
 
@@ -179,6 +189,11 @@ async fn handle(State(data): State<Arc<Data>>, request: Request) -> Response {
         )
             .into_response();
     }
+    let reply = data.replies.lock().unwrap().get(&method).cloned();
+    if let Some((delay, value)) = reply {
+        tokio::time::sleep(delay).await;
+        return axum::Json(value).into_response();
+    }
     if method == "Resume" {
         // The ASB saved-thread lookup cannot resume a Prewarm ephemeral thread.
         return (
@@ -227,6 +242,7 @@ async fn handle(State(data): State<Arc<Data>>, request: Request) -> Response {
     axum::Json(match method.as_str() {
         "Prewarm" => json!({"thread":{"id":"thread-fixture"},"model":"fixture-model"}),
         "AddUserMessage" => json!({"turn":{"id":turn_id(*data.turn_number.lock().unwrap())}}),
+        "SteerTurn" => json!({"turnId":turn_id(*data.turn_number.lock().unwrap())}),
         "ListModels" => json!({"data":{"values":[{"id":"fixture-model"}]}}),
         _ => json!({}),
     })

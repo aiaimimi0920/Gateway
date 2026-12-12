@@ -18,6 +18,10 @@ pub(crate) mod search;
 #[cfg(feature = "line-dots-cloud-session-api")]
 mod state;
 #[cfg(feature = "line-dots-cloud-session-api")]
+mod tool_image_bridge;
+#[cfg(feature = "line-dots-cloud-session-api")]
+mod tool_image_history;
+#[cfg(feature = "line-dots-cloud-session-api")]
 mod transport;
 
 use crate::{
@@ -91,6 +95,11 @@ impl Runtime {
         request: &CanonicalRelayRequest,
         model: &str,
     ) -> Result<UpstreamStreamingResponse, GatewayError> {
+        let endpoint = format!("{}/grpc", crate::protocol::dots::BASE_URL);
+        #[cfg(test)]
+        let endpoint = STREAM_TEST_ENDPOINT
+            .try_with(Clone::clone)
+            .unwrap_or(endpoint);
         self.execute_stream_at(
             http,
             timeout,
@@ -98,7 +107,7 @@ impl Runtime {
             payload,
             request,
             model,
-            &format!("{}/grpc", crate::protocol::dots::BASE_URL),
+            &endpoint,
         )
         .await
     }
@@ -178,6 +187,9 @@ fn parse_models(result: &serde_json::Value) -> Result<Vec<String>, GatewayError>
     }
     Ok(models)
 }
+
+#[cfg(all(test, feature = "line-dots-cloud-session-api"))]
+tokio::task_local! { static STREAM_TEST_ENDPOINT: String; }
 
 #[cfg(all(test, feature = "line-dots-cloud-session-api"))]
 mod tests;

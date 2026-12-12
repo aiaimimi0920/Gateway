@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { ConsoleGeminiAuthFamily } from "../../api/contracts";
 import { BrowserConsoleApp } from "./BrowserConsoleApp";
 import { createConsoleApi } from "./BrowserConsoleApp.api-fixture";
-import { renderWithProviders, waitForConsoleReady } from "./BrowserConsoleApp.render-fixture";
+import { openWorkspace, renderWithProviders, waitForConsoleReady } from "./BrowserConsoleApp.render-fixture";
 
 beforeEach(() => window.localStorage.clear());
 it.each([
@@ -17,7 +17,7 @@ it.each([
   const api = createConsoleApi(), user = userEvent.setup();
   let config = { revision: { id: "r1-json", sequence: 1 }, source: "redis" as const,
     diagnostics: { diagnostics: [] }, requiresRepair: false, mutationSupported: true, secrets: [],
-    document: { providers: [{ id: "custom-pool", preset, base_url: family === "stitch-web" ? "https://stitch.withgoogle.com" : family === "flow-web" ? "https://flow.google.com" : family === "aistudio-web" ? "https://aistudio.google.com" : "https://gemini.google.com",
+    document: { providers: [{ id: "custom-pool", label: "custom-pool", preset, base_url: family === "stitch-web" ? "https://stitch.withgoogle.com" : family === "flow-web" ? "https://flow.google.com" : family === "aistudio-web" ? "https://aistudio.google.com" : "https://gemini.google.com",
       credentials: [{ id: "existing", runtime_state_object_key: "preserve-existing-object" }] }], model_routes: [], aliases: {}, account_groups: [] } };
   vi.mocked(api.getRouteConfig).mockImplementation(async () => ({ routeConfig: config }));
   vi.mocked(api.commitRouteConfig).mockImplementation(async (_token, request) => {
@@ -33,10 +33,20 @@ it.each([
       model_selection: { fetched: [], manual: models } }, secretEdits }] } });
   renderWithProviders(<BrowserConsoleApp consoleApi={api} />, { session: { secretAccessGranted: true },
     secretGrant: { grant: "json-grant", expiresAt: "2099-01-01T00:00:00Z" } });
-  await waitForConsoleReady(); await user.click(screen.getByRole("button", { name: /^添加账号$/ }));
+  await waitForConsoleReady();
+  const fromPool = family === "gemini-web" || family === "gemini-canvas";
+  if (fromPool) {
+    await openWorkspace(user, /凭据池/i);
+    await user.click(screen.getByRole("button", { name: /^添加账号 · /i }));
+    expect(api.createGeminiAuthSession).not.toHaveBeenCalled();
+  } else {
+    await user.click(screen.getByRole("button", { name: /^添加账号$/ }));
+    await user.selectOptions(screen.getByLabelText("Provider"), "custom-pool");
+  }
   const dialog = screen.getByRole("dialog", { name: "添加账号" });
-  await user.selectOptions(within(dialog).getByLabelText("Provider"), "custom-pool");
+  expect(within(dialog).getByLabelText("Provider")).toHaveValue("custom-pool");
   await user.type(within(dialog).getByLabelText("账号名称"), "JSON account");
+  expect(within(dialog).getByLabelText("录入方式")).toHaveValue("browser");
   await user.selectOptions(within(dialog).getByLabelText("录入方式"), "json");
   const source = JSON.stringify({ schemaVersion: 1, provider: family, authUser: "0", cookies: [] });
   fireEvent.change(within(dialog).getByLabelText("网页会话 JSON"), { target: { value: source } });

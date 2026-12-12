@@ -1,149 +1,52 @@
 # Gateway Repository Instructions
 
-Scope: this independent Gateway repository and all of its subdirectories.
+适用于本独立仓库及子目录。开发前读 `README.md`、`ARCHITECTURE.md`、下列相关权威文档及所属协议/安全/测试/发布合同。挂载于 Neuro 时，公共扩展规范见 `../docs/DEVELOPMENT_STANDARD.md`；独立检出仍遵守本文件。
 
-## 场景驱动开发模式与权威路线图（2026-11-28）
+## 范围与证据
+- Gateway 负责服务商路由、协议、凭证、管理 API、运行 worker、桌面控制台及打包；不搬入 Platform、Loom、Otter、Talk、Tea 实现来规避跨项目合同。
+- 服务商开发遵循 [`docs/development-mode.md`](docs/development-mode.md) 和 [`docs/providers/roadmap.md`](docs/providers/roadmap.md)，区分「服务商 → 产品 → 接入渠道 → 能力」，按聊天/编码/专项场景验收。
+- 证据只用 `仅登记 / 已实现未实测 / 真实请求通过 / 已部署并复验 / 资格受阻`，不伪造能力或用量。每个复杂服务商最多一份现行合同，不向 `docs/progress/`、`docs/status/`、`docs/plan/` 追加日常微切片日志。
 
-- 所有服务商立项、协议维护、验收分级与文档沉淀统一遵循 [`docs/development-mode.md`](docs/development-mode.md) 与 [`docs/providers/roadmap.md`](docs/providers/roadmap.md)。
-- 严格区分「服务商 → 产品 → 接入渠道 → 能力」，按「聊天可用 / 编码可用 / 专项能力」定义最小必要验收标准，按五档证据（`仅登记 / 已实现未实测 / 真实请求通过 / 已部署并复验 / 资格受阻`）如实记账，不伪造能力或用量。
-- 单一权威文档制：每个独立复杂服务商最多维护 1 份现行合同文档，禁止向 `docs/progress/`、`docs/status/` 或 `docs/plan/` 追加日常微切片过程日志。
+## 手测与正式发布
+- 普通“编译、EXE、出包、release 包”默认 devtest；仅明确要求正式发布/最终交付/正式 Release 流程时走正式脚本。本节优先于旧技能中每次变更跑完整发布的要求。
+- 手测用 `tools/package-gateway-devtest.ps1`，仅构建用 `tools/build-gateway-devtest.ps1`；默认 desktop，支持 `-Edition api|web|desktop`。`devtest` profile 为 opt-level 1、无 LTO、增量，默认最多 6 jobs，可用 `-Jobs` 调整，不无故单任务或未经资源评估占满核心。
+- 依赖锁定，不自动升级/重装；复用由 Cargo 指纹判断，不凭时间戳复制旧 EXE。不修改运行实例、凭证或数据库，不自动创建便携 `.ng`；保留旧包、不覆盖同版本目录。
+- 手测目录以 `gateway-devtest-` 开头，manifest/构建凭据标 `buildKind=devtest`；与正式产物分开，禁止改名或伪造凭据充当正式包。
+- 日常只做相关定向检查及包完整性检查，不重复全量回归、付费上游调用或正式安全审计。首次/启动流程改动补隔离启动验证。仅 devtest 允许构建及打包阶段源码指纹变化，告警并记录差异后继续；编译失败、凭据损坏、包类型不符或产物哈希错误仍阻止交付。
+- 正式流程保留 `tools/build-gateway-release.ps1`、`tools/package-gateway-release.ps1` 的严格门禁。交付报告包类型、路径、已过/未做检查；冷热构建分别计时，不无实测承诺提速。细节见 [`docs/devtest-build.md`](docs/devtest-build.md)。
 
-## 日常手测与正式发布规则（2026-10-23）
+## 实现与构建纪律
+- 复用 `crates/gateway-core`（错误/限流/重试/凭据）、`gateway-embedded-ui`（前端嵌入）、`gateway-provider-kit`（声明式服务商/有界 SSE）与 `apps/desktop/src/features/console/declarativeProviderSpec.ts`，不散落重复样板。契约测试归 `tests/suite_*.rs`，不新增零散顶层测试二进制。
+- 样板/调用点批读、独立检索同轮并发。复杂服务商涉及 4+ 模块/协议目录/外部 SDK，或跨服务商盘点时，同轮派 3–4 个只读 `default` 子代理，`fork_turns="none"` 分片预研。
+- 先按 150–500 有效行规划职责，再用原生 `apply_patch` 整批实现获准整卡的后端、数据库、前端与测试；不对普通局部编辑使用 FastCtx `replace` 或 PowerShell 切片脚本。
+- 复用全局 `CARGO_INCREMENTAL=1`、`CARGO_BUILD_JOBS=6`、`lld-link`、`debug=0`、build-override opt-level 3。主 `target/` 单写者；另一仓库重编或内存紧张时降至 3 jobs，不在 `linshi` 新建空 `CARGO_TARGET_DIR`。
+- `exec_command` 显式 `yield_time_ms=30000, login=false`；后台期间预审下一批，`write_stdin` 等待 60000–120000ms，不短轮询空等。
+- 不在主缓存来回切换 `line-<provider>` / `runtime-defaults` 或临时 debug 配置；单线隔离编译只在里程碑做一次探针，不先 `cargo check --tests` 后零改动测试重编。
 
-- 日常修复后的“编译、生成 EXE、出包、release 包”等普通请求，默认使用快速手测包。
-  只有用户明确要求“正式发布包、最终交付、正式 Release 流程”时，才执行正式发布流程。
-- 快速手测入口：`tools/package-gateway-devtest.ps1`；仅构建使用
-  `tools/build-gateway-devtest.ps1`。默认桌面版，`-Edition api|web|desktop` 可选。
-- 快速构建使用独立 `devtest` profile：优化等级 1、无 LTO、开启增量；默认最多 6 个
-  Cargo 并发任务（与全局 `CARGO_BUILD_JOBS=6` 对齐），可通过 `-Jobs` 调整。不得无理由固定单任务，也不得未经资源评估占满核心。
-- 日常仅运行改动相关的定向检查和包完整性检查，不重复全量回归、付费上游测试或正式发布安全审计。
-  首次/改动启动流程时补隔离启动验证。编译失败、来源不匹配、哈希错误仍必须阻止交付。
-- 依赖保持锁定；不自动升级或删除重装。复用由 Cargo 指纹缓存判断，不凭时间戳拷贝旧 EXE。
-  不修改运行实例、凭证或数据库；不自动创建便携 `.ng`。保留旧包，禁止覆盖同版本目录。
-- 手测包目录必须以 `gateway-devtest-` 开头；manifest 和构建凭据必须标注 `buildKind=devtest`。
-  正式与手测产物目录独立，禁止把手测二进制改名或伪造凭据后当正式 Release 发布。
-- 正式发布仍使用 `build-gateway-release.ps1` 和 `package-gateway-release.ps1`，保留其严格检查。
-  本节是日常手测的专用流程规则，优先于旧技能中“每次变更都做完整发布验证”的笼统要求。
-- 交付必须明确：包类型、路径、实际通过的检查、未执行的验证。首次冷构建和热增量构建
-  分开统计，没有实测不得承诺提速倍数。具体命令见 `docs/devtest-build.md`。
+### 验证入口（按改动选取，不全跑）
+| 阶段 | 命令 / 约束 |
+| --- | --- |
+| 子库快检 | `cargo check -p gateway-core` / `cargo check -p gateway-provider-kit` |
+| Rust 中间类型检查 | `npm run check:rust:fast --prefix scripts`，独立 `target/nightly-check`、6 线程，不污染 stable |
+| 行数内循环 | `npm run check:effective-lines:fast --prefix scripts` |
+| 定向测试 | `npm run test:rust:fast --prefix scripts -- "<expr>"`，或 `cargo nextest run --locked --offline --lib --no-default-features --features runtime-defaults -E "test(<filter>)"` |
+| 无源码变化复验 | `npm run test:rust:retest --prefix scripts -- "<substring>"` |
+| Rust 格式化 | 迭代 `rustfmt --edition 2021 --config skip_children=true <文件>`；里程碑 `cargo fmt --all --check` |
+| 收口 | 相关测试/直接依赖类型检查、`git diff --check` 与 scoped diff；权威行数门禁见下节 |
 
-## 编译、测试与服务商接入提速纪律
+普通对话及 `/goal` 都按整张获准服务商卡收口：认证、协议、媒体/推理、持久化生命周期、计费归属及单测等非账号代码切片完成并过源码级 nextest 后，才执行一次 devtest 打包、一次权威行数检查、一次汇总回执。纯后端用 `-Edition api`，涉及前端用 desktop；不每改 100–200 行就提前结束回合、重写台账、反复跑门禁/打包或点击 WebView2。运行时/发布工作执行相关文档的包/运行时门禁；纯文档治理不构建假发布包。
 
-- **子库分层与防巨型单体膨胀**：基础错误、限流、重试、凭据原语已抽离至 `crates/gateway-core`，管理前端嵌入资源已抽离至 `crates/gateway-embedded-ui`（改前端不再触发 `neuro_gateway` 重编），新服务商声明式描述符与有界 SSE 解码器位于 `crates/gateway-provider-kit`（前端配套 `apps/desktop/src/features/console/declarativeProviderSpec.ts`）。接入新服务商优先复用上述子库与声明式配置，避免跨 10+ 目录散落重复样板代码；独立 `tests/*.rs` 契约测试统一归入 `tests/suite_*.rs` 聚合入口，禁止新增零散顶层集成测试二进制。
-- **先批量读样板、显式派只读子代理并行预研，再一次性成批 `apply_patch` 落盘**：同一轮并发发出全部独立读文件（`inspect_local_file(files=[...])`）与检索调用（禁止单工具串行往返）；**只要单个复杂服务商涉及 4 个以上模块/协议目录/外部 SDK 文档核对，或跨多个服务商盘点，明确要求同轮并发派发 3–4 个只读 `default` 子代理（`fork_turns = "none"`）分片梳理合同与调用点**；常规单文件/多文件增改一律合并为原生 `apply_patch`（严禁在大脏工作树上对常规局部编辑调用每次耗时 8–17s 的 FastCtx `replace` 或手写 PowerShell `[IO.File]::ReadAllText` 切片脚本），动手前按 150–500 有效行拆好子文件，一次性把整张服务商卡剩余后端、数据库、前端与测试整批写齐。
-- **增量编译、快速并行 `check:rust:fast`、`cargo nextest` 与快速行数门禁**：本机已全局启用 `CARGO_INCREMENTAL=1`、`CARGO_BUILD_JOBS=6`、`lld-link`、`debug=0` 及 `[profile.*.build-override] opt-level=3`。多文件分步写码期间仅需静态语法/类型快检时，优先跑 `cargo check -p gateway-core` / `cargo check -p gateway-provider-kit` 或独立目录 6 线程并行前端检查 `npm run check:rust:fast --prefix scripts`（使用 `target/nightly-check` 隔离缓存，绝不污染或击穿主 `target/` 指纹）及缓存门禁 `npm run check:effective-lines:fast --prefix scripts`（约 0.2s）；测试期统一使用 `npm run test:rust:fast --prefix scripts -- "<expr>"` 或 `cargo nextest run --locked --offline --lib --no-default-features --features runtime-defaults -E "test(<filter>)"`（未改 Rust 源码仅重跑过滤词时直接调 `npm run test:rust:retest --prefix scripts -- "<substring>"` 秒级复验；严禁零改动间隔下先跑 `cargo check --tests` 又紧接着跑测试，严禁混用临时 `--config debug=...` 或在主 `target/` 来回翻转 `--features line-<provider>` 与 `runtime-defaults`；单线独立编译隔离验证仅在里程碑收口做 1 次 `cargo check` 探针）。
-- **`/goal` 持续模式与整卡单次出包门禁，严禁微切片提前收口/反复打包**：在普通对话及 `/goal` 自动续跑模式下，开发单个服务商的剩余能力（或批量推进 3–4 个新服务商）时，**禁止每完成一个 100–200 行子功能就结束回合（`task_complete`）、重写台账或触发收口门禁**；必须在同一推进周期内将该服务商获准范围内的全部非账号代码切片（如认证、协议流、媒体/推理、持久化生命周期、计费归属与单测）一次性补齐并通过源码级 `nextest` 后，**仅在整张服务商卡片彻底写完的收口里程碑执行 1 次** `tools/package-gateway-devtest.ps1`（纯后端改动用 `-Edition api`，仅前端 UI 变动才用 `-Edition desktop`）、1 次权威 `npm run check:effective-lines --prefix scripts` 及 1 次汇总回执更新；严禁在服务商协议切片未全部写完前中途提前出包或反复点击 WebView2。
-- **单写者 `target/` 锁、双开礼让与禁建一次性冷编译目录**：同一检出目录同一时刻只允许一个会话执行主 `target/` Cargo 构建；当本机同时运行其他仓库 `rustc` 或可用内存紧张时自动降并发（如 `--jobs 3`）；严禁在 `linshi/` 下新建一次性空 `CARGO_TARGET_DIR`。后台构建单次设足等待窗口（`exec_command` 传 `yield_time_ms = 30000, login = false`，后续单次 `write_stdin` 传 `60000–120000`）并利用等待窗口并发预读下一批代码，严禁 `1000ms` 短轮询空等。
+## 有效代码行与历史债务
+- 目标约 150 行，优选 100–250；251–500 仅限单一职责。新增/修改的 501–700 行文件须有 `scripts/effective-code-lines-exceptions.json` 精确、未过期、独立批准且有保护测试的例外；新增/拆出文件 >700 必拆，>1500 无豁免。
+- 有效行不计空行、纯注释及纯注释多行区域；代码夹行内注释仍计入。手写生产代码、测试、脚本、样式均受控；生成/不可变第三方仅按显式政策排除。禁止靠压行、扩展名、字符串、注释、生成标记或 `common/utils/helpers` 堆放规避。
+- 机器权威为 `scripts/effective-code-lines{,-lexer,-runtime-artifacts}.mjs` 与对应 `-policy.json`、`-baseline.json`、`-exceptions.json`；更严本地/CI 门禁优先。细节见 [`docs/effective-code-lines.md`](docs/effective-code-lines.md)。
+- 正常门禁是 adoption-baseline `ratchet`；拒绝新增超标文件及基线 >700 文件增长。`strict` 是迁移收口审计，债务存在时仍失败；精确哈希绑定的不可变运行资源单列。不得重生成 baseline 让普通任务变绿。
+- 历史债务仅保护原内容，不保护新增职责/类型/函数。无关任务无需重构全部旧债；新增职责落合规模块、旧大文件仅接线。>700 文件可原位做窄 correctness/security/compatibility/wiring 修复但不得增长，须报前后有效行及理由；原先 ≤700 不得越界，明确重构的新/迁移结果全部 ≤700。
+- 设计前量测并核更严政策；按职责、依赖方向、状态及资源生命周期拆分。用定向测试护行为，注释说明非显然的不变量、信任边界、并发、取消、清理及性能权衡。
+- 新增/实质改动审查输入/认证/秘密、注入/路径穿越、内存/队列边界、任务/句柄/进程清理、阻塞、分配/复制、并发及复杂度。
+- 整卡/里程碑仅一次 `npm run check:effective-lines --prefix scripts`；只有 checker/lexer/runtime matcher/policy/baseline/exceptions 改动时才跑 `npm run test:effective-lines --prefix scripts`。
 
-## Repository boundary & refactor governance
-
-The 2026-09-08 effective-code-line parallel refactor is complete (governed source >500 effective lines = 0; closure archive in `docs/plan/parallel-refactor-board.md`). Shared build/release operations remain serialized under single-writer `target/` discipline.
-
-Gateway owns provider routing, protocols, credentials, management APIs, runtime
-workers, desktop console, and Gateway packaging. Do not move Platform, Loom,
-Otter, Talk, or Tea implementation into this repository merely to avoid a proper
-cross-project contract.
-
-Before development, read the repository README, [`docs/development-mode.md`](docs/development-mode.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), and the owning
-protocol, security, test, and release documents. When this checkout is mounted
-inside Neuro, `../docs/DEVELOPMENT_STANDARD.md` is the canonical expanded common
-standard. This file remains self-contained for standalone Gateway checkouts.
-
-## Mandatory incremental code-size standard
-
-Effective code lines exclude blank lines, comment-only lines, and comment-only
-multiline regions. A line containing code plus an inline comment still counts.
-A repository language-aware checker, when present, is authoritative.
-
-- Target about 150 effective lines; 100-250 is the preferred design range.
-- 251-500 is acceptable only for one clear responsibility.
-- 501-700 is a soft-limit exception. A new or changed file in this range needs
-  an exact, unexpired record with independent approval and protecting tests in
-  `scripts/effective-code-lines-exceptions.json`.
-- A new file or new extraction result at 701-1500 is not complete; split it.
-- More than 1500 is a hard violation with no waiver; split again.
-
-The rule covers handwritten production code, tests, scripts, and styles.
-Generated or immutable third-party files are excluded only by explicit policy.
-Do not game the metric with comments, strings, minification, generated code,
-renames, extensions, or dumping grounds named `common`, `utils`, or `helpers`.
-
-The machine-authoritative policy is:
-
-- `scripts/effective-code-lines-policy.json`
-- `scripts/effective-code-lines.mjs`
-- `scripts/effective-code-lines-lexer.mjs`
-- `scripts/effective-code-lines-runtime-artifacts.mjs`
-- `scripts/effective-code-lines-baseline.json`
-- `scripts/effective-code-lines-exceptions.json`
-
-The normal repository and CI gate is the adoption-baseline `ratchet`. It rejects
-new oversized files and any effective-line growth in a baseline file above 700.
-`strict` is the migration-closure audit and remains red while governed source debt
-is above 700. Exact, hash-bound immutable runtime assets remain measured and are
-reported separately under the reviewed policy. Baseline regeneration is a
-governance migration, never a way to make an ordinary task green. See
-`docs/effective-code-lines.md` for the exact schema,
-commands, and exception process.
-
-## Legacy-debt ratchet
-
-- Existing oversized files recorded by the adoption baseline are grandfathered
-  debt. Unrelated work does not have to split every historical file before it
-  can finish.
-- The grandfathering protects existing content, not future growth. New files,
-  modules, responsibilities, types/functions, and material extensions are new
-  code and must follow the limits.
-- Put a new responsibility in a cohesive compliant module and leave only
-  minimal wiring in an existing large file.
-- A narrow correctness, security, compatibility, or wiring fix may be made in
-  place without an unrelated rewrite, but a file above 700 must not increase its
-  effective-line count. Report the before/after count and why the fix stayed in
-  place.
-- A file that was at most 700 effective lines before the task must not cross
-  700 because of the task.
-- If the task explicitly refactors a large file, every new or fully migrated
-  result must be at most 700 lines. Report unrelated debt honestly.
-
-## Required development workflow
-
-1. Measure affected files before design and check for stricter local policy.
-2. Preserve behavior with focused tests; split by responsibility, dependency
-   direction, state ownership, and resource lifetime rather than arbitrary size.
-3. Add concise comments for module purpose and non-obvious invariants, trust
-   boundaries, concurrency, cancellation, cleanup, and performance tradeoffs.
-4. Review each new or materially changed file for input/auth/secret safety,
-   injection and traversal, bounded memory/queues, task/handle/process cleanup,
-   blocking work, allocation/copying, concurrency, and algorithmic complexity.
-5. Run focused tests, directly dependent compile/typecheck/static checks, the
-   official formatter (`rustfmt --edition 2021 --config skip_children=true <changed-files>`
-   during iteration; `cargo fmt --all --check` at milestone closure), and the
-   effective-line gate: use `npm run check:effective-lines:fast --prefix scripts`
-   during inner-loop iterations, run the authoritative ratchet
-   `npm run check:effective-lines --prefix scripts` once at provider-card or
-   milestone closure, and run `npm run test:effective-lines --prefix scripts`
-   only when `scripts/effective-code-lines*` (checker, lexer, runtime-artifact
-   matcher, policy, baseline, or exceptions) was modified.
-6. Run `git diff --check` and inspect this independent repository's scoped diff.
-7. For runtime or release work, run Gateway's documented package/runtime gates;
-   documentation-only governance changes do not require a fake release build.
-
-Any stricter repository-local checker or CI gate overrides this common floor.
-
-## Persistent local data and credential compatibility
-
-- Both EXEs use the shared gateway-local-data owner: an existing executable-adjacent
-  .ng directory takes precedence over the current user's home/.ng. Never create a
-  portable .ng directory implicitly or derive the choice from the working directory.
-- Keep local credentials, state, runtime objects and desktop settings outside versioned
-  release payloads. Preserve explicit server/Docker storage settings.
-- Prefer backward-compatible readers, optional fields and defaults. Do not bump the
-  storage version or rewrite an existing database for an additive application change.
-- If a breaking credential/database change is unavoidable, ship its migration code
-  inside the same binaries and register it with the startup migration owner. It must
-  run before readers/writers start, preserve a recovery copy, be retryable after a
-  crash, and reject incompatible concurrent instances or newer storage versions.
-- Test old-format reads, secret/ID preservation, repeat startup and interrupted
-  migration recovery. Never make end users edit database contents or run manual SQL
-  for a normal upgrade. Server database migrations require their own reviewed design.
-- See docs/local-data-storage.md. Never publish live .ng contents or credentials.
+## 本地数据与凭证兼容
+- 两个 EXE 共用 gateway-local-data：已有 EXE 邻接 `.ng` 优先于用户 home/.ng，不按 cwd 推导、不隐式创建便携目录。凭证、状态、运行对象和桌面设置在版本化交付包外，保留显式 server/Docker 存储配置。
+- 加性修改采用兼容 reader、可选字段及默认值，不升存储版本或重写已有库。不可避免的破坏变更须同包迁移、注册 startup owner，在读写者启动前执行，留恢复副本、可崩溃重试，拒绝不兼容并发实例/更新存储格式。
+- 验证旧格式、secret/ID 保全、重复启动及中断恢复；正常升级不让用户改库或跑 SQL，服务器迁移另审设计。遵循 [`docs/local-data-storage.md`](docs/local-data-storage.md)，禁止发布真实 `.ng` 或凭证。

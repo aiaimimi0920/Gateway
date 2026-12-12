@@ -111,7 +111,8 @@ async fn generate(
             response.status().as_u16(),
             Box::pin(response.bytes_stream().map(|chunk| chunk.map_err(|_| ()))),
         ),
-        UpstreamStreamingResponse::NativeEvents(stream) => {
+        UpstreamStreamingResponse::NativeEvents(stream)
+        | UpstreamStreamingResponse::NativeEventsWithUsage { stream, .. } => {
             (200, Box::pin(stream.map(|chunk| chunk.map_err(|_| ()))))
         }
         UpstreamStreamingResponse::Bytes(stream) => {

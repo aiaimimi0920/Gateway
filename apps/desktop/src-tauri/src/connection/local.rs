@@ -1,5 +1,5 @@
 use crate::paths::gateway_app_dir;
-use crate::process::{get_gateway_process_snapshot, start_profile, stop_gateway_sidecar};
+use crate::process::{get_gateway_process_snapshot, start_local_profile, stop_gateway_sidecar};
 use crate::profile::{
     current_executable_directory, GatewayEnvEntry, GatewayProfile, GatewayRuntimeRole,
 };
@@ -121,7 +121,7 @@ pub fn start(app: &AppHandle, requested_port: u16) -> Result<Url, String> {
     }
     drop(reservation);
     let result = (|| {
-        let snapshot = start_profile(&state, profile)?;
+        let snapshot = start_local_profile(&state, profile)?;
         if !snapshot.running {
             return Err(snapshot
                 .last_error
@@ -151,7 +151,7 @@ pub fn restore(
             &gateway_local_data::startup::StartupConfig::config_path()
                 .map_err(|error| error.to_string())?,
         )?;
-        let snapshot = start_profile(&app.state::<GatewayDesktopState>(), profile)?;
+        let snapshot = start_local_profile(&app.state::<GatewayDesktopState>(), profile)?;
         if !snapshot.running {
             return Err("Could not restore the previous local Gateway".into());
         }

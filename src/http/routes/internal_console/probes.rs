@@ -1,5 +1,6 @@
 //! Credential and provider probes retain the exact secret grant, ordering and result attribution.
 mod cursor;
+mod flow;
 
 use super::{
     console_request_context, json_with_no_store, required_console_management_token,
@@ -48,6 +49,15 @@ pub async fn probe_console_credential(
             ))
             .with_code("console_credential_not_found")
         })?;
+    if flow::owns(&target) {
+        let result = flow::read(
+            &state,
+            &target,
+            crate::upstream::flow_web::FlowRead::Credits,
+        )
+        .await;
+        return Ok(json_with_no_store(serde_json::json!({ "result": result })));
+    }
     if let Some((plan, source)) = snapshot.credential_test_policy(&target) {
         let result = crate::provider_runtime::test_execution::run(
             &state,
@@ -76,6 +86,7 @@ pub async fn probe_console_credential(
     .await;
 
     let result = serde_json::to_value(CredentialProbeResponse {
+        flow_web: None,
         health_recovery: report.health_recovery,
         credential_id: target.credential_id,
         provider_id: target.provider_id,
@@ -120,6 +131,7 @@ pub async fn probe_console_provider(
     let options = ConsoleProbeRequest::parse(&body)?;
     let provider_id = provider_id.trim().to_string();
     let snapshot = state.route_config.snapshot();
+    let flow_read = options.as_ref().and_then(|request| request.flow_read);
     let mut targets = snapshot
         .credential_probe_targets_for_provider(&provider_id)
         .ok_or_else(|| {
@@ -141,8 +153,10 @@ pub async fn probe_console_provider(
                 })
         })
         .transpose()?;
-    if let Some(result) = cursor::pool(&snapshot, &provider_id, options.as_ref())? {
-        return Ok(json_with_no_store(serde_json::json!({"result": result})));
+    if flow_read.is_none() {
+        if let Some(result) = cursor::pool(&snapshot, &provider_id, options.as_ref())? {
+            return Ok(json_with_no_store(serde_json::json!({"result": result})));
+        }
     }
     if let Some(plan) = &named_plan {
         targets.retain(|target| snapshot.test_plan_matches(target, plan));
@@ -159,6 +173,12 @@ pub async fn probe_console_provider(
         |t| &t.credential_id,
         |t, id| snapshot.credential_subpool_id(t) == Some(id),
     )?;
+    if flow_read.is_some() && (targets.len() != 1 || !flow::owns(&targets[0])) {
+        return Err(
+            GatewayError::bad_request("Select exactly one Google Flow account.")
+                .with_code("flow_web_probe_target_invalid"),
+        );
+    }
     if targets.len() > 128 {
         return Err(
             GatewayError::bad_request("Select at most 128 accounts for a manual test.")
@@ -178,6 +198,7 @@ pub async fn probe_console_provider(
         if named_plan.is_none() && (!budget.available() || !budget.matches(&state)) {
             unsupported_count += 1;
             results.push(CredentialProbeResponse {
+                flow_web: None,
                 health_recovery: None,
                 credential_id: target.credential_id,
                 provider_id: target.provider_id,
@@ -188,6 +209,20 @@ pub async fn probe_console_provider(
                 checked_at: checked_at.clone(),
                 assessment: None,
             });
+            continue;
+        }
+        if flow::owns(&target) && (flow_read.is_some() || options.is_none()) {
+            let operation = flow_read.unwrap_or(crate::upstream::flow_web::FlowRead::Credits);
+            if !budget.admit() {
+                break;
+            }
+            let result = flow::read(&state, &target, operation).await;
+            match result.status {
+                ProviderPayloadProbeStatus::Passed => passed_count += 1,
+                ProviderPayloadProbeStatus::Failed => failed_count += 1,
+                ProviderPayloadProbeStatus::Unsupported => unsupported_count += 1,
+            }
+            results.push(result);
             continue;
         }
         let plan = named_plan
@@ -245,6 +280,7 @@ pub async fn probe_console_provider(
             ProviderPayloadProbeStatus::Unsupported => unsupported_count += 1,
         }
         results.push(CredentialProbeResponse {
+            flow_web: None,
             health_recovery: report.health_recovery,
             credential_id: target.credential_id,
             provider_id: target.provider_id,
