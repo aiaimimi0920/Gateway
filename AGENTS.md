@@ -39,7 +39,7 @@
 ## 有效代码行与历史债务
 - 目标约 150 行，优选 100–250；251–500 仅限单一职责。新增/修改的 501–700 行文件须有 `scripts/effective-code-lines-exceptions.json` 精确、未过期、独立批准且有保护测试的例外；新增/拆出文件 >700 必拆，>1500 无豁免。
 - 有效行不计空行、纯注释及纯注释多行区域；代码夹行内注释仍计入。手写生产代码、测试、脚本、样式均受控；生成/不可变第三方仅按显式政策排除。禁止靠压行、扩展名、字符串、注释、生成标记或 `common/utils/helpers` 堆放规避。
-- 机器权威为 `scripts/effective-code-lines{,-lexer,-runtime-artifacts}.mjs` 与对应 `-policy.json`、`-baseline.json`、`-exceptions.json`；更严本地/CI 门禁优先。细节见 [`docs/effective-code-lines.md`](docs/effective-code-lines.md)。
+- 机器权威为 `scripts/effective-code-lines{,-lexer,-runtime-artifacts}.mjs` 与 `scripts/effective-code-lines-policy.json`、`scripts/effective-code-lines-baseline.json`、`scripts/effective-code-lines-exceptions.json`；更严本地/CI 门禁优先。细节见 [`docs/effective-code-lines.md`](docs/effective-code-lines.md)。
 - 正常门禁是 adoption-baseline `ratchet`；拒绝新增超标文件及基线 >700 文件增长。`strict` 是迁移收口审计，债务存在时仍失败；精确哈希绑定的不可变运行资源单列。不得重生成 baseline 让普通任务变绿。
 - 历史债务仅保护原内容，不保护新增职责/类型/函数。无关任务无需重构全部旧债；新增职责落合规模块、旧大文件仅接线。>700 文件可原位做窄 correctness/security/compatibility/wiring 修复但不得增长，须报前后有效行及理由；原先 ≤700 不得越界，明确重构的新/迁移结果全部 ≤700。
 - 设计前量测并核更严政策；按职责、依赖方向、状态及资源生命周期拆分。用定向测试护行为，注释说明非显然的不变量、信任边界、并发、取消、清理及性能权衡。
