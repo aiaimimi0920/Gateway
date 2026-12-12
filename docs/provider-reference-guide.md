@@ -13,7 +13,7 @@ reviews a Gateway-owned, sanitized file.
 | `local_present` | The referenced file exists under Gateway. | Review its contents and keep material outside checked-in docs. |
 | `external_legacy_reference` | The historical path is absent or not owned by Gateway. | Use the safe placeholder below; do not copy a sibling project tree. |
 
-Current deterministic baseline: **236 declared references**, **196 unique paths**, **175 external legacy references**, and **0 unclassified references**.
+Current deterministic baseline: **240 declared references**, **198 unique paths**, **175 external legacy references**, and **0 unclassified references**.
 
 `sourceRevision` is the content-addressed identity
 `manifest-source:<sha256>` and does not depend on Git commit history.
@@ -287,6 +287,20 @@ python tools/validate-gateway-provider-reference-report.py --as-json
   - `credentials.samplePath` -> `docs/providers/examples/dim-user-oauth.routes.sample.json` (`local_present`; `file_present_in_gateway`)
   - `credentials.fieldsDocPath` -> `docs/progress/2026-11-08-dim-local.md` (`local_present`; `file_present_in_gateway`)
   - `docs.overviewDocPath` -> `docs/progress/2026-11-08-dim-local.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
+
+<a id="line-dots-cloud-session-api"></a>
+### dots-cloud-session-api
+
+- Identity: `openai` / `dots`
+- Capabilities: `conversation`, `images`
+- Material kinds: `bearer_token`
+- Manifest: `manifests/lines/dots/cloud-session-api.json`
+- Resolution: `4` local present, `0` external legacy, `0` unclassified
+- Legacy references:
+  - `credentials.samplePath` -> `docs/providers/examples/dots.routes.sample.json` (`local_present`; `file_present_in_gateway`)
+  - `credentials.fieldsDocPath` -> `docs/providers/dots.md` (`local_present`; `file_present_in_gateway`)
+  - `docs.overviewDocPath` -> `docs/providers/dots.md` (`local_present`; `file_present_in_gateway`)
   - `docs.buildDocPath` -> `docs/devtest-build.md` (`local_present`; `file_present_in_gateway`)
 
 <a id="line-exa-search-official-vendor-api"></a>

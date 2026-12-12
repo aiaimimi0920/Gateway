@@ -7,7 +7,7 @@ import { sapBase } from "./sapAiCoreTestFixtures";
 
 it.each(PROVIDER_CATALOG_TEMPLATES)("$id preserves its provider identity and accepts localized labels", (template) => {
   // Existing channel identities must stay stable even without a standard access suffix.
-  if (["gemini-canvas", "cloudflare-workers-ai", "kilo-free", "opencode-free", "mimo-token-plan"].includes(template.id)) expect(template.providerId).toBe(template.id);
+  if (["dots", "gemini-canvas", "cloudflare-workers-ai", "kilo-free", "opencode-free", "mimo-token-plan"].includes(template.id)) expect(template.providerId).toBe(template.id);
   else if (template.id === "lobsterai-session") expect(template.providerId).toBe("lobsterai");
   else if (template.id === "cursor-remote-oauth") expect(template.providerId).toBe("cursor-remote");
   else expect(template.providerId).toMatch(/-(oauth|api|web)$/);

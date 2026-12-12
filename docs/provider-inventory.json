@@ -1,8 +1,8 @@
 {
   "$schema": "provider-inventory.schema.json",
   "schemaVersion": "gateway-product-inventory/v1",
-  "generatedAt": "2026-12-04T06:55:12Z",
-  "sourceRevision": "2b3a1d103da5c8d9b0697954fa21e05ecb5f3922",
+  "generatedAt": "2026-12-10T21:02:48Z",
+  "sourceRevision": "d96b3a25d59e35b6156937e168d19dba3da45464",
   "sources": {
     "manifestRoot": "manifests/lines",
     "cargoManifest": "Cargo.toml",
@@ -14,7 +14,7 @@
     "mode": "offline",
     "counts": {
       "compiled": 0,
-      "metadata_only": 59,
+      "metadata_only": 60,
       "fixture_passed": 0,
       "live_passed": 0,
       "external_gate": 0,
@@ -157,8 +157,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -312,8 +312,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -461,8 +461,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -609,8 +609,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -764,8 +764,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -916,8 +916,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1068,8 +1068,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1225,8 +1225,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1366,8 +1366,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1524,8 +1524,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1688,8 +1688,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1831,8 +1831,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -1988,8 +1988,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2140,8 +2140,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2295,8 +2295,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2454,8 +2454,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2614,8 +2614,146 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
+            "mode": "offline",
+            "classification": {
+              "failureClass": "none",
+              "failureCode": "offline_metadata_only",
+              "message": "Manifest, Cargo feature, implementation metadata, and source paths are present; Cargo execution was not observed by the inventory generator."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "dots-cloud-session-api",
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "manifest": {
+        "schemaVersion": "gateway-line-manifest/v0-draft-1",
+        "id": "dots-cloud-session-api",
+        "identity": {
+          "serviceProviderKey": "openai",
+          "serviceProviderLabel": "OpenAI",
+          "providerSurfaceKey": "dots",
+          "providerSurfaceLabel": "Dots / Codex Cloud ASB session",
+          "protocolProfile": "dots",
+          "implementationLine": "web_reverse_api",
+          "adapter": "dots_compatible",
+          "sourceKind": "web_reverse_api",
+          "executionMode": "direct_http_replay"
+        },
+        "capabilities": {
+          "families": [
+            "conversation",
+            "images"
+          ],
+          "supportsModelsEndpoint": true
+        },
+        "credentials": "<redacted>",
+        "docs": {
+          "overviewDocPath": "docs/providers/dots.md",
+          "buildDocPath": "docs/devtest-build.md"
+        },
+        "verification": {
+          "recommendedCargoTargetDirSlug": "dots-cloud-session-api-verify",
+          "focusedCargoFilters": [
+            "dots"
+          ],
+          "fixtureSuiteId": "dots",
+          "useNoDefaultFeatures": true
+        },
+        "compilation": {
+          "compileLayer": "binary_exclusion",
+          "lineFeature": "line-dots-cloud-session-api",
+          "binaryInclusionGroup": "dots-cloud-session-api"
+        },
+        "implementation": {
+          "protocolModule": "gateway/src/protocol/dots",
+          "upstreamModule": "gateway/src/upstream/dots",
+          "platformDeltaModule": "gateway/src/protocol/dots/request.rs"
+        }
+      },
+      "identity": {
+        "serviceProviderKey": "openai",
+        "serviceProviderLabel": "OpenAI",
+        "providerSurfaceKey": "dots",
+        "providerSurfaceLabel": "Dots / Codex Cloud ASB session",
+        "protocolProfile": "dots",
+        "implementationLine": "web_reverse_api",
+        "adapter": "dots_compatible",
+        "sourceKind": "web_reverse_api",
+        "executionMode": "direct_http_replay"
+      },
+      "capabilities": {
+        "families": [
+          "conversation",
+          "images"
+        ],
+        "supportsModelsEndpoint": true
+      },
+      "credentials": {
+        "materialKinds": [
+          "bearer_token"
+        ],
+        "samplePath": "docs/providers/examples/dots.routes.sample.json",
+        "fieldsDocPath": "docs/providers/dots.md"
+      },
+      "docs": {
+        "overviewDocPath": "docs/providers/dots.md",
+        "buildDocPath": "docs/devtest-build.md"
+      },
+      "verification": {
+        "recommendedCargoTargetDirSlug": "dots-cloud-session-api-verify",
+        "focusedCargoFilters": [
+          "dots"
+        ],
+        "fixtureSuiteId": "dots",
+        "useNoDefaultFeatures": true
+      },
+      "compilation": {
+        "compileLayer": "binary_exclusion",
+        "lineFeature": "line-dots-cloud-session-api",
+        "binaryInclusionGroup": "dots-cloud-session-api",
+        "cargo": {
+          "lineFeatureDeclared": true,
+          "declaredDependencies": [],
+          "familyFeaturesDeclared": {},
+          "defaultEnabled": false
+        }
+      },
+      "implementation": {
+        "protocolModule": "gateway/src/protocol/dots",
+        "upstreamModule": "gateway/src/upstream/dots",
+        "platformDeltaModule": "gateway/src/protocol/dots/request.rs"
+      },
+      "implementationLineMetadata": {
+        "enumVariant": "DotsCloudSessionApi",
+        "canonicalProtocolProfile": "dots",
+        "featureName": "line-dots-cloud-session-api",
+        "protocolProfileMapped": true,
+        "adapterMapped": true,
+        "featureMapped": true,
+        "sourcePath": "src/implementation_lines.rs"
+      },
+      "routeMetadata": {
+        "wireProtocolFamilies": [
+          "openai_chat",
+          "openai_images_edits",
+          "openai_images_generations"
+        ],
+        "sourcePaths": [
+          "src/routing/protocol_resolution.rs",
+          "src/protocol/registry.rs"
+        ]
+      },
+      "evidence": {
+        "state": "metadata_only",
+        "records": [
+          {
+            "state": "metadata_only",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2764,8 +2902,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -2905,8 +3043,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3057,8 +3195,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3206,8 +3344,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3347,8 +3485,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3487,8 +3625,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3644,8 +3782,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3792,8 +3930,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -3940,8 +4078,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4091,8 +4229,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4225,8 +4363,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4379,8 +4517,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4534,8 +4672,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4687,8 +4825,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4838,8 +4976,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -4986,8 +5124,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5145,8 +5283,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5300,8 +5438,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5457,8 +5595,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5614,8 +5752,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5771,8 +5909,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -5928,8 +6066,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6076,8 +6214,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6212,8 +6350,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6367,8 +6505,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6516,8 +6654,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6667,8 +6805,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6829,8 +6967,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -6969,8 +7107,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7124,8 +7262,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7277,8 +7415,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7432,8 +7570,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7585,8 +7723,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7733,8 +7871,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -7890,8 +8028,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8041,8 +8179,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8189,8 +8327,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8346,8 +8484,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8486,8 +8624,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8643,8 +8781,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8791,8 +8929,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",
@@ -8946,8 +9084,8 @@
         "records": [
           {
             "state": "metadata_only",
-            "timestamp": "2026-12-04T06:55:12Z",
-            "observedAt": "2026-12-04T06:55:12Z",
+            "timestamp": "2026-12-10T21:02:48Z",
+            "observedAt": "2026-12-10T21:02:48Z",
             "mode": "offline",
             "classification": {
               "failureClass": "none",

@@ -27,8 +27,9 @@ class GatewayStandaloneSourceStateTests(GatewayRepositoryTextFixture, unittest.T
             function_end = script.index("\nfunction ", function_start + 1)
             function_text = script[function_start:function_end]
             with self.subTest(script=name):
-                self.assertIn('$excludedRootDirectoryNames = @("release")', function_text)
-                self.assertIn("$index -eq 0", function_text)
+                self.assertIn('$excludedRootDirectoryNames = @("release", ".tmp")', function_text)
+                self.assertIn("i == 0 && rootDirSet.Contains(p)", function_text)
+                self.assertIn("($index -eq 0) -and ($excludedRootDirectoryNames -contains $lowerPart)", function_text)
 
     def test_source_fingerprints_follow_git_ignore_rules(self):
         scripts = {

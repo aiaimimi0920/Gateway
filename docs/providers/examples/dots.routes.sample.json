@@ -1,0 +1,12 @@
+{
+  "providers": [
+    {
+      "id": "dots",
+      "preset": "dots",
+      "base_url": "https://codex-cloud-backend.chatgpt.com",
+      "auth_mode": "dots_access_token",
+      "explicit_credentials_only": true,
+      "credentials": []
+    }
+  ]
+}

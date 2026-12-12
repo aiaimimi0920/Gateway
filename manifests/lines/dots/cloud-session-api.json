@@ -15,6 +15,7 @@
   "capabilities": { "families": ["conversation", "images"], "supportsModelsEndpoint": true },
   "credentials": {
     "materialKinds": ["bearer_token"],
+    "samplePath": "docs/providers/examples/dots.routes.sample.json",
     "fieldsDocPath": "docs/providers/dots.md"
   },
   "docs": {
