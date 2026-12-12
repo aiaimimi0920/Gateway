@@ -28,7 +28,7 @@ $settings = @{
     CXX = Join-Path $LlvmBin 'x86_64-w64-mingw32-clang++.exe'
     CGO_CXXFLAGS = "-I$SpiderMonkeyRoot\include"
     CGO_LDFLAGS = "-L$SpiderMonkeyRoot\lib"
-    CGO_ENABLED = '1'; GOTOOLCHAIN = 'go1.27.0'; GOMAXPROCS = "$Jobs"
+    CGO_ENABLED = '1'; GOTOOLCHAIN = 'go1.27.5'; GOMAXPROCS = "$Jobs"
     GOCACHE = Join-Path $WorkRoot 'go-cache'
     GOMODCACHE = Join-Path $WorkRoot 'go-mod-cache'
     GOTMPDIR = Join-Path $WorkRoot 'go-tmp'
@@ -48,7 +48,7 @@ try {
     $exe = Join-Path $work 'aistudio-proof.exe'
     $receipt = @{ buildKind='devtest'; dependencyKind='aistudio-native-proof'; browserRequired=$false;
         sourceRevision=$revision; executable=$exe; sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;
-        toolchain='go1.27.0'; sourceFiles=@(Get-ChildItem -LiteralPath $sources -File | ForEach-Object {
+        toolchain=$settings.GOTOOLCHAIN; sourceFiles=@(Get-ChildItem -LiteralPath $sources -File | ForEach-Object {
             @{name=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
         }) }
     [IO.File]::WriteAllText((Join-Path $work 'build-receipt.json'),($receipt | ConvertTo-Json -Depth 6),[Text.UTF8Encoding]::new($false))
