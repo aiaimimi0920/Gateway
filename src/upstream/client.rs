@@ -137,7 +137,7 @@ use crate::upstream::gemini_canvas_direct_http_helpers::{
     gemini_canvas_direct_http_api_key_transports, gemini_canvas_direct_http_bootstrap_candidates,
     gemini_canvas_direct_http_text_fast_version_preflight_spec,
     gemini_canvas_direct_http_text_state_variant_preflight_specs,
-    gemini_canvas_image_fetch_invalid_inline_bytes_error,
+    gemini_canvas_image_api_key_candidates, gemini_canvas_image_fetch_invalid_inline_bytes_error,
     gemini_canvas_image_fetch_missing_inline_bytes_error,
     gemini_canvas_image_json_attempts_exhausted_error,
     gemini_canvas_media_fetch_bad_asset_url_error, gemini_canvas_media_fetch_bad_redirect_error,
@@ -149,7 +149,7 @@ use crate::upstream::gemini_canvas_direct_http_helpers::{
     resolve_gemini_canvas_direct_http_preflight_source_path,
     resolve_gemini_canvas_direct_http_referer,
     resolve_gemini_canvas_direct_http_stream_generate_model_header,
-    send_gemini_canvas_direct_http_json_with_options, GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS,
+    send_gemini_canvas_direct_http_json_with_options,
 };
 use crate::upstream::gemini_canvas_error_helpers::{
     classify_gemini_canvas_pure_http_error, gemini_canvas_body_indicates_context_busy,

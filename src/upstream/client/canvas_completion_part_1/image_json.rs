@@ -34,26 +34,12 @@ impl UpstreamClient {
             payload.base_url.trim_end_matches('/'),
             &auth_user,
         )?;
-        let mut api_key_candidates =
-            gemini_canvas::direct_http_google_api_keys(payload, &storage_state);
+        let configured_keys = gemini_canvas::direct_http_google_api_keys(payload, &storage_state);
         let (harvested_api_keys, page_harvest_probes) = self
             .harvest_gemini_canvas_direct_http_api_keys(payload, runtime, &session, timeout)
             .await;
-        for harvested in harvested_api_keys {
-            if api_key_candidates
-                .iter()
-                .any(|existing| existing == &harvested)
-            {
-                continue;
-            }
-            api_key_candidates.push(harvested);
-        }
-        if api_key_candidates.is_empty() {
-            api_key_candidates = GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS
-                .iter()
-                .map(|candidate| (*candidate).to_string())
-                .collect();
-        }
+        let api_key_candidates =
+            gemini_canvas_image_api_key_candidates(configured_keys, harvested_api_keys);
         enum GeminiCanvasDirectHttpImageAttemptKind {
             GenerateContent,
             ImagenPredict,
