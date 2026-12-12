@@ -1,5 +1,5 @@
 //! Read-only Flow catalog. An upstream listing is neither a route nor generation authorization.
-use super::{failure, snapshot, FlowSnapshot};
+use super::{failure, snapshot, video_spec::VideoSpec, FlowSnapshot};
 use crate::error::GatewayError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,6 +26,8 @@ struct Variant {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     credits: Option<u32>,
+    #[serde(rename = "videoSpec", skip_serializing_if = "Option::is_none")]
+    video_spec: Option<VideoSpec>,
 }
 
 fn invalid() -> GatewayError {
@@ -107,6 +109,10 @@ pub(super) fn parse(data: &Value, account: &Value) -> Result<FlowSnapshot, Gatew
                 variants.push(Variant {
                     id: id.into(),
                     credits: price(entry, tier),
+                    video_spec: match kind {
+                        Kind::Video => VideoSpec::parse(entry, id),
+                        Kind::Image => None,
+                    },
                 });
             }
             families.push(Family {

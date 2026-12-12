@@ -1,8 +1,8 @@
-//! Playground HTTP execution with bounded, cancellation-owned native proof processes.
+//! Playground HTTP execution in Rust with a bounded, cancellation-owned native proof process.
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use tokio::sync::Semaphore;
 
 use crate::error::GatewayError;
@@ -10,8 +10,23 @@ use crate::object_storage::gateway_object_storage;
 use crate::protocol::aistudio_web;
 use crate::routing::candidate::ProviderAccountPayload;
 use crate::upstream::client::UpstreamClient;
-use crate::upstream::producer_browser_worker_io::WorkerOutputLimits;
-use crate::upstream::producer_browser_worker_process::execute_worker_command;
+
+mod audio;
+mod auth;
+mod bootstrap;
+mod generation;
+mod native;
+mod parts;
+mod response;
+mod studio;
+#[cfg(test)]
+mod studio_tests;
+mod transport;
+mod wire;
+
+/// A fixed, private failure code. Upstream text and inputs never travel with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Fail(&'static str);
 
 static PROOF_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
 
@@ -75,8 +90,6 @@ impl UpstreamClient {
                 .as_deref()
                 .filter(|key| !key.trim().is_empty())
                 .ok_or_else(|| failure("aistudio_http_cookie_import_required"))?;
-            let (command, script) = crate::upstream::aistudio::worker_launch::prepare()
-                .ok_or_else(|| failure("aistudio_http_worker_failed"))?;
             let storage =
                 gateway_object_storage().map_err(|_| failure("aistudio_http_state_unavailable"))?;
             let bytes = storage
@@ -85,41 +98,16 @@ impl UpstreamClient {
                 .map_err(|_| failure("aistudio_http_state_unavailable"))?;
             let cookies: Value = serde_json::from_slice(&bytes)
                 .map_err(|_| failure("aistudio_http_cookie_material_invalid"))?;
-            let input = serde_json::to_vec(&json!({"cookies":cookies, "body":body,
-                "model":model, "timeoutMs":timeout.as_millis(), "outputFormat":output_format}))
-            .map_err(|_| failure("aistudio_http_input_invalid"))?;
-            if input.len() > 9 * 1024 * 1024 {
-                return Err(failure("aistudio_http_input_limit"));
-            }
-            // Reuse only the generic process-tree supervisor: this script never imports a browser.
-            let output = execute_worker_command(
-                command,
-                script,
-                input,
+            let request = studio::StudioRequest {
+                cookies: &cookies,
+                body,
+                model,
                 timeout,
-                WorkerOutputLimits::production(),
-            )
-            .await
-            .map_err(|_| failure("aistudio_http_worker_failed"))?;
-            let value: Value = serde_json::from_slice(&output.stdout)
-                .map_err(|_| failure("aistudio_http_worker_output_invalid"))?;
-            if value.get("ok").and_then(Value::as_bool) != Some(true) {
-                let code = value
-                    .get("code")
-                    .and_then(Value::as_str)
-                    .filter(|s| {
-                        s.starts_with("aistudio_http_")
-                            && s.len() <= 96
-                            && s.bytes().all(|c| c.is_ascii_lowercase() || c == b'_')
-                    })
-                    .unwrap_or("aistudio_http_request_failed");
-                return Err(failure(code));
-            }
-            value
-                .get("response")
-                .filter(|v| v.is_object())
-                .cloned()
-                .ok_or_else(|| failure("aistudio_http_response_missing"))
+                output_format,
+            };
+            studio::run(request)
+                .await
+                .map_err(|Fail(code)| failure(code))
         })
         .await
         .map_err(|_| failure("aistudio_http_deadline_exceeded"))?

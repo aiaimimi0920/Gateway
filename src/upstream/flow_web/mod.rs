@@ -7,6 +7,12 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 mod transport;
+#[cfg(test)]
+mod video_once;
+#[cfg(test)]
+mod video_probe;
+mod video_spec;
+mod videos;
 mod wire;
 
 use crate::error::{FallbackHint, GatewayError};
@@ -27,7 +33,7 @@ pub(crate) fn failure(code: &str, message: &str) -> GatewayError {
 
 pub fn generation_unavailable() -> GatewayError {
     failure("flow_web_fresh_proof_unavailable",
-        "Google Flow 图片/视频生成需要 fresh reCAPTCHA proof；当前未实现经真实验收的 HTTP-only 获取路线。未发送生成请求，不会启动浏览器或自动重试。")
+        "Google Flow 账号检查和模型报价不代表生成授权。当前没有通过验证的纯 HTTP 图片或视频生成通道；本次请求已在 Gateway 本地停止，未提交给 Google。")
 }
 
 pub async fn read_credits(

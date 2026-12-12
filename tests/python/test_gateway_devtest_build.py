@@ -128,32 +128,31 @@ class GatewayDevtestTests(GatewayPackageFixture):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Invalid devtest VersionId", result.stdout + result.stderr)
 
-    def test_required_aistudio_runtime_blocks_an_incomplete_build_before_compilation(self):
+    def test_removed_aistudio_runtime_inputs_do_not_affect_the_plan(self):
         script = REPO_ROOT / "tools/package-gateway-devtest.ps1"
+        removed = self.run_ps("-File", script, "-WithAistudioWeb", "-DryRun")
+        self.assertNotEqual(removed.returncode, 0)
+        self.assertNotIn("--profile devtest", removed.stdout)
+        # Former Go/DLL build inputs are ignored: the provider is always compiled into gateway.exe.
         with tempfile.TemporaryDirectory() as directory:
-            for runtime in ("", directory):
-                result = self.run_ps("-File", script, "-WithAistudioWeb", "-DryRun",
-                                     env=dict(os.environ, GATEWAY_AISTUDIO_RUNTIME_DIR=runtime,
-                                              GATEWAY_AISTUDIO_BUILD_ROOT=""))
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("AI Studio", result.stdout + result.stderr)
-                if not runtime:
-                    self.assertIn("aistudio-proof.exe", result.stdout + result.stderr)
-                self.assertNotIn("--profile devtest", result.stdout)
+            result = self.run_ps("-File", script, "-DryRun",
+                                 env=dict(os.environ, GATEWAY_AISTUDIO_RUNTIME_DIR=directory,
+                                          GATEWAY_AISTUDIO_BUILD_ROOT=directory))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("--profile devtest", result.stdout)
+        self.assertNotIn("AI Studio", result.stdout + result.stderr)
 
-    def test_aistudio_build_output_is_consumed_by_the_real_devtest_packager(self):
+    def test_devtest_package_ships_no_aistudio_native_runtime(self):
         if os.name != "nt":
-            self.skipTest("The native helper builder targets Windows drive paths.")
+            self.skipTest("The devtest packager targets Windows drive paths.")
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
             source, releases = root / "source", root / "releases"
             self._write_fixture(source)
-            for name in ("aistudio-proof", "package-release"):
-                shutil.copytree(REPO_ROOT / "tools" / name, source / "tools" / name)
-            for name in ("build-aistudio-proof.ps1", "release-editions.ps1", "package-gateway-devtest.ps1",
+            shutil.copytree(REPO_ROOT / "tools/package-release", source / "tools/package-release")
+            for name in ("release-editions.ps1", "package-gateway-devtest.ps1",
                          "package-gateway-release.ps1", "smoke-gateway-ui-release.ps1"):
                 shutil.copyfile(REPO_ROOT / "tools" / name, source / "tools" / name)
-            shutil.copyfile(REPO_ROOT / "scripts/aistudio-http-worker.mjs", source / "scripts/aistudio-http-worker.mjs")
             for path in (REPO_ROOT / "scripts/aistudio-http").glob("*.mjs"):
                 destination = source / "scripts/aistudio-http" / path.name
                 destination.parent.mkdir(exist_ok=True)
@@ -162,76 +161,24 @@ class GatewayDevtestTests(GatewayPackageFixture):
                 'param($Edition, $Jobs, [switch]$Isolated)\nif ($Edition -ne "desktop") { throw "expected desktop" }',
                 encoding="utf-8")
             self.write_devtest_receipt(source, edition="desktop")
-            inputs = root / "build inputs"
-            for name in ("reference/internal/waa", "spidermonkey", "llvm/bin", "licenses"):
-                (inputs / name).mkdir(parents=True)
-            for name in ("reference/LICENSE", "licenses/MPL-2.0.txt", "licenses/NOTICE.txt", "licenses/unrelated.txt"):
-                (inputs / name).write_text(f"fixture: {name}", encoding="utf-8")
-            image = root / "native-image.fixture"
-            image.write_bytes(subprocess.check_output([
-                "node", "--input-type=module", "-e",
-                "const m = await import(process.argv[1]); process.stdout.write(m.nativeImageFixture());",
-                (REPO_ROOT / "scripts/tests/aistudio-native-fixture.mjs").as_uri(),
-            ]))
-            # Use fixture build outputs; run the real one-step wrapper, packager and checksum smoke.
             command = """
-function git {
-    if ($args -contains 'rev-parse') { '9b694a6b7c6439db1767a577994dfcc87a3cf588' }
-    $global:LASTEXITCODE=0
-}
-function go {
-    $out = $args[[array]::IndexOf($args, '-o') + 1]
-    if ($env:TEST_NATIVE_IMAGE) { [IO.File]::Copy($env:TEST_NATIVE_IMAGE, $out) }
-    else { [IO.File]::WriteAllText($out, 'not-an-executable') }
-    $global:LASTEXITCODE=0
-}
 $ErrorActionPreference='Stop'
-& ./tools/package-gateway-devtest.ps1 -Edition desktop -WithAistudioWeb -VersionId gateway-devtest-studio -ReleaseRoot $env:TEST_RELEASE_ROOT
-if ($env:GATEWAY_AISTUDIO_RUNTIME_DIR) { throw 'runtime selection leaked' }
+& ./tools/package-gateway-devtest.ps1 -Edition desktop -VersionId gateway-devtest-studio -ReleaseRoot $env:TEST_RELEASE_ROOT
 """
-            build_env = dict(
-                os.environ, GATEWAY_AISTUDIO_BUILD_ROOT=str(inputs), GATEWAY_AISTUDIO_RUNTIME_DIR="",
-                TEST_RELEASE_ROOT=str(releases), TEST_NATIVE_IMAGE="", AISTUDIO_WAA_HELPER_PATH="must-not-use.exe")
-            invalid = self.run_ps("-Command", command, cwd=source, env=build_env)
-            self.assertNotEqual(invalid.returncode, 0)
-            self.assertIn("Windows x64", invalid.stdout + invalid.stderr)
-            self.assertFalse(releases.exists())
-            self.assertFalse(list((source / "target/aistudio-native").glob("*/build-receipt.json")))
-            result = self.run_ps("-Command", command, cwd=source, env=dict(build_env, TEST_NATIVE_IMAGE=str(image)))
+            env = dict(os.environ, TEST_RELEASE_ROOT=str(releases), GATEWAY_AISTUDIO_BUILD_ROOT="",
+                       GATEWAY_AISTUDIO_RUNTIME_DIR="")
+            result = self.run_ps("-Command", command, cwd=source, env=env)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("AI Studio Web resolved inside Gateway", result.stdout)
-            self.assertEqual([p.name for p in releases.iterdir()], ["gateway-devtest-studio"])
-            receipt_path, = (source / "target/aistudio-native").glob("*/build-receipt.json")
-            receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
-            runtime = pathlib.Path(receipt["runtimeDir"])
-            self.assertEqual(runtime.parent, pathlib.Path(receipt["executable"]).parent)
-            env = dict(os.environ, GATEWAY_AISTUDIO_RUNTIME_DIR=str(runtime), GATEWAY_AISTUDIO_BUILD_ROOT="")
-            check = ("-File", REPO_ROOT / "tools/package-gateway-devtest.ps1", "-WithAistudioWeb", "-DryRun")
-            result = self.run_ps(*check, env=env)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("AI Studio native runtime verified", result.stdout)
             package = releases / "gateway-devtest-studio"
-            self.assertTrue((package / "gateway-ui.exe").is_file())
             self.assertTrue((package / "gateway.exe").is_file())
+            self.assertTrue((package / "scripts/aistudio-http/auth.mjs").is_file())
             manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
-            prefix = "scripts/aistudio-http/runtime/"
-            included = {f["path"][len(prefix):]: f["sha256"] for f in manifest["files"]
-                        if f["path"].startswith(prefix)}
-            self.assertEqual(set(included), {"runtime-manifest.json", "aistudio-proof.exe", "licenses/NOTICE.txt",
-                                             "licenses/MPL-2.0.txt", "licenses/AIStudio2API-LICENSE.txt"})
-            for name, digest in included.items():
-                self.assertEqual(digest.lower(), hashlib.sha256((runtime / name).read_bytes()).hexdigest())
-            # Managed desktop ignores even a valid external file from another cwd.
-            js = 'const m = await import(process.argv[1]); console.log(m.helperPath())'
-            located = subprocess.check_output(["node", "--input-type=module", "-e", js,
-                                               (package / "scripts/aistudio-http/native.mjs").as_uri()],
-                                              env=dict(os.environ, GATEWAY_DESKTOP_MANAGED="1",
-                                                       AISTUDIO_WAA_HELPER_PATH=str(image)), text=True, cwd=root)
-            self.assertEqual(pathlib.Path(located.strip()), package / prefix / "aistudio-proof.exe")
-            (runtime / "aistudio-proof.exe").write_bytes(b"tampered")
-            result = self.run_ps(*check, env=env)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertNotIn("--profile devtest", result.stdout)
+            shipped = [f["path"] for f in manifest["files"]]
+            shipped += [p.relative_to(package).as_posix() for p in package.rglob("*") if p.is_file()]
+            for path in shipped:
+                name = path.rsplit("/", 1)[-1].lower()
+                self.assertNotIn(name, {"aistudio-proof.exe", "aistudio-runtime.dll", "aistudio-http-worker.mjs"})
+                self.assertFalse(path.startswith("scripts/aistudio-http/runtime/"), path)
 
     def test_release_packager_rejects_devtest_receipt(self):
         with tempfile.TemporaryDirectory() as directory:

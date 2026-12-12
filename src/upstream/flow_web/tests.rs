@@ -165,6 +165,100 @@ fn flow_web_bootstrap_and_credits_match_only_the_current_rpc() {
     assert!(wire::bootstrap("Sign in").is_err());
 }
 
+#[test]
+fn flow_web_in_band_denials_are_not_parse_errors_or_automatic_login_failures() {
+    let kind = "type.googleapis.com/google.internal.labs.aisandbox.proto.common.v1.PublicAitkError";
+    for (status, expected) in [
+        (
+            json!([7, "PUBLIC_ERROR_UNUSUAL_ACTIVITY: private"]),
+            "flow_web_unusual_activity",
+        ),
+        (
+            json!([
+                7,
+                "private",
+                [[
+                    "type.googleapis.com/google.rpc.ErrorInfo",
+                    ["PUBLIC_ERROR_UNUSUAL_ACTIVITY", "private"]
+                ]]
+            ]),
+            "flow_web_unusual_activity",
+        ),
+        (
+            json!([7, "private", [["type.googleapis.com/google.rpc.ErrorInfo",
+            ["OTHER", "private", {"data":"PUBLIC_ERROR_UNUSUAL_ACTIVITY"}]]]]),
+            "flow_web_access_denied",
+        ),
+        (json!([7, "NOT_UNUSUAL_ACTIVITY"]), "flow_web_access_denied"),
+        (
+            json!([3, null, [["PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]),
+            "flow_web_unusual_activity",
+        ),
+        (
+            json!([3, null, [["PUBLIC_ERROR_UNUSUAL_ACTIVITY", "private"]]]),
+            "flow_web_rpc_rejected",
+        ),
+        (
+            json!([3, null, [["private PUBLIC_ERROR_UNUSUAL_ACTIVITY"]]]),
+            "flow_web_rpc_rejected",
+        ),
+        (
+            json!([
+                3,
+                null,
+                [[
+                    "type.googleapis.com/google.rpc.ErrorInfo",
+                    ["private PUBLIC_ERROR_UNUSUAL_ACTIVITY"]
+                ]]
+            ]),
+            "flow_web_rpc_rejected",
+        ),
+        (
+            json!([7, null, [["PUBLIC_ERROR_UNUSUAL_ACTIVITY"], [kind, [11]]]]),
+            "flow_web_model_access_denied",
+        ),
+        (
+            json!([7, "private", [[kind, "CDE="]]]),
+            "flow_web_unusual_activity",
+        ),
+        (
+            json!([7, "private", [[kind, [49]]]]),
+            "flow_web_unusual_activity",
+        ),
+        (
+            json!([7, "private", [[kind, [11]]]]),
+            "flow_web_model_access_denied",
+        ),
+        (
+            json!([8, "private", [[kind, [32]]]]),
+            "flow_web_quota_exhausted",
+        ),
+        (json!([7, "private"]), "flow_web_access_denied"),
+        (json!([16, "private"]), "flow_web_login_required"),
+        (json!([3, "private"]), "flow_web_rpc_rejected"),
+        (
+            json!([7, "private", [[kind, "malformed"]]]),
+            "flow_web_access_denied",
+        ),
+    ] {
+        let text = json!([["wrb.fr", "nzlxg", null, null, null, status]]).to_string();
+        let error = wire::response(FlowRead::Credits, &text).unwrap_err();
+        assert_eq!(error.code.as_deref(), Some(expected));
+        assert!(!error.message.contains("private"));
+        assert!(!error.retryable);
+        assert!(matches!(error.fallback_hint, FallbackHint::Abort { .. }));
+    }
+    for (rpc, other) in [("nzlxg", "HTrJv"), ("HTrJv", "nzlxg")] {
+        let text = json!([
+            ["wrb.fr", rpc, null, null, null, [7, "unusual_activity"]],
+            ["wrb.fr", other, "[42,2]"]
+        ])
+        .to_string();
+        let error = snapshot::decode(FlowRead::Models, &text).unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("flow_web_unusual_activity"));
+    }
+}
+
 #[tokio::test]
 async fn flow_web_generation_fails_closed_before_network_or_browser_without_retry() {
     let client = crate::upstream::client::UpstreamClient::new(1);

@@ -47,10 +47,10 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 | 模板 (`preset`) | 必填 Cookie 与域名作用域 | 当前运行方式与能力边界 |
 | --- | --- | --- |
 | `gemini-web` | `.google.com` / `gemini.google.com` 的 `__Secure-1PSID`（可选补 `__Secure-1PSIDTS`），`path="/"`，`authUser: "0"` | Direct HTTP 会话引导与文本对话，已登记模板实测回执 |
-| `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`） |
-| `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + 子进程 `aistudio-proof.exe` WAA proof（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
+| `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`）。生图优先使用运行时抓取的页面 API key，未抓到时回退到代码内置的官网公开页面 key（`GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS`），不使用用户的 Google Cloud 凭证 |
+| `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + `gateway.exe` 隔离宿主加载原生库（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
 | `stitch-web` | `.withgoogle.com` / `stitch.withgoogle.com` 有效会话 Cookie（如 `OSID`），`authUser: "0"` | 纯 Rust HTTPS 调用 Nemo `batchexecute`，操作别名 `stitch-design` 返回项目与 HTML screen 清单（单次最长 180s，不支持工具/附件/逐 token 流） |
-| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
+| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表、模型目录及报价：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
 
 ### Google Flow 账号检查
 
@@ -60,9 +60,34 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 
 「模型报价」将目录和账号积分合并在一次 `batchexecute` 请求中。只展示图片和视频系列（含放大等处理规格）；按当前账号档位匹配唯一、明确的积分数。缺失、歧义或复杂报价显示「未提供」，与明确报价 0 区分。目录的启用标记和报价不是调用授权，也不是实际扣费凭据；不写入 `supported_models`、路由或公共模型列表。
 
-只参考 [gflow-py 的目录字段](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/src/gflow/_proto/parsers.py#L87-L148)，未引入外部运行时。[gflow-cli 的 direct_http](https://github.com/ffroliva/gflow-cli/blob/72a27d7677dc2db9340d3548a80f13407a0230b3/docs/DIRECT_TRANSPORT.md#L1-L11)、[flowfast](https://github.com/JvanLeeuwen4/flowfast/blob/6d2ebc0185bfaea30a079180806474142cc921ae/README.md#L22-L24) 和 [gflow-py](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/README.md#L11-L15) 在提交生成时仍依赖浏览器验证，不符合本渠道的请求约束。
+选择视频系列后，可在当次目录内按模式、时长、分辨率、方向筛选。只保留同时满足所有选定条件的规格；多个选项逐个显示 ID 和报价，不按相近时长、分辨率或其他账号档位替换。无法确认参数的规格仍可在清空筛选后按 ID 查价。编辑、放大不把输入限制当成生成时长，放大报价不是从文生视频到最终分辨率的合计价。
 
-2026-12-12 用隔离 Gateway 管理路由与现有账号实测 `flow.google.com` 的 `nzlxg`、`UpteDb`，未替换日常实例。只参考 [agy-google-flow 的账号查询思路](https://github.com/LanceHE6/agy-google-flow/blob/a536cc64bb4dc5d486ed583b228b48ba371ae3c4/server/browser.mjs)，不使用其浏览器生成流程。请求阶段不打开浏览器、不跟随登录跳转、不重试。没有可验证的纯 HTTP 生成授权流程时，即使手工配置图片或视频路由，也在提交前返回 `503 flow_web_fresh_proof_unavailable`，不切换到其他渠道。
+「读取项目」→「查询视频任务」使用 `{"credentialIds":["账号 ID"],"flowRead":{"videos":"项目 UUID"}}`。每次在同一会话重新核对项目列表，只有当前账号列表中的前 50 个项目可选。结果 `flowWeb.kind="videos"`，包含 `projectId`、`truncated` 和最多 50 个可识别的视频条目（`mediaId`、`status`、可选 `createdAt`）。状态为 `running`、`completed`、`failed` 或 `unknown`。这是一次项目快照，不是全量作业历史；无可识别条目不等于项目从未生成过视频。仅点击「刷新状态」才重新读取，不自动轮询、下载媒体、返回提示词或签名链接。
+
+项目查询参考 [magpie-flow-video 的项目请求](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/flow.mjs#L407)、[任务状态样例](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/test.mjs#L138-L155) 和 [gflow-py 的状态字段](https://github.com/franksong2702/gflow-py/blob/cc3d45726982a295a462a6d68cd4c7ed9a14f9e5/src/gflow/_proto/parsers.py#L253-L266)。视频规格按 [两版公开目录样本](https://github.com/isisosiris107-hub/magpie-flow-video/tree/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/fixtures) 识别输入类型、方向、时长与目标分辨率；未接入参考项目的运行时或生成流程。
+
+协议参考 [gflow-py 的目录字段](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/src/gflow/_proto/parsers.py#L87-L148)，未引入外部运行时。[gflow-cli 的 direct_http](https://github.com/ffroliva/gflow-cli/blob/07c619457d5df5395e2f9a89e5460a976cf05b8f/docs/DIRECT_TRANSPORT.md#L1-L11)、[flowfast](https://github.com/JvanLeeuwen4/flowfast/blob/6d2ebc0185bfaea30a079180806474142cc921ae/README.md#L22-L24) 和 [gflow-py](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/README.md#L11-L15) 在提交生成时仍依赖浏览器验证，不符合本渠道的请求约束。
+
+2026-12-12 用隔离 Gateway 管理路由与现有账号实测 `flow.google.com` 的 `nzlxg`、`UpteDb` 和 `HTrJv`，当次共返回 13 个系列、144 个规格，未替换日常实例。参考 [agy-google-flow 的账号查询思路](https://github.com/LanceHE6/agy-google-flow/blob/a536cc64bb4dc5d486ed583b228b48ba371ae3c4/server/browser.mjs)，不使用其浏览器生成流程。请求阶段不打开浏览器、不跟随登录跳转、不重试。没有可验证的纯 HTTP 生成授权流程时，即使手工配置图片或视频路由，也在提交前返回 `503 flow_web_fresh_proof_unavailable`，不切换到其他渠道。
+
+2026-12-13 隔离管理路由复验：积分、项目、目录及项目视频查询（`Zzl0ze`）均为**真实请求通过**。13 个系列共 144 个规格，视频规格识别 137/137，其中 70 个有明确报价。唯一项目的场景和媒体列表均为空，已按带模型清单的空项目响应处理；非空视频任务状态仅通过离线测试，**已实现未实测**。未提交生成、未写回凭据。脱敏回执：`target/provider-evidence/flow-web-video-read-20261213-041506.json`。
+
+**纯 HTTP 生成资格受阻**。此前两次分别授权的隔离单图验证均使用原账号、唯一现有项目、实时报价为 0 的 `BELUGA_THINKING_MED`。两次均为 HTTP 200，但 `ogiZ0b` 的 RPC 状态为 7，未返回载荷，积分读数均为 1050 → 1050。可用积分不等于[每日图片模型额度](https://support.google.com/flow/answer/16729550?hl=en)。
+
+| 单图请求体 | 拒绝证据 | 脱敏回执（`target/provider-evidence/`） |
+|---|---|---|
+| 1:1，14 槽，参考 [gflow-py](https://github.com/franksong2702/gflow-py/blob/cc3d45726982a295a462a6d68cd4c7ed9a14f9e5/src/gflow/_proto/builders.py#L112-L133) | 旧探针在状态文本中匹配到 `unusual_activity`，未保留原始帧 | `flow-web-image-20261213-0057.json` |
+| 9:16，12 槽，按 [gflow-cli 同模型实测组合](https://github.com/ffroliva/gflow-cli/blob/07c619457d5df5395e2f9a89e5460a976cf05b8f/docs/DIRECT_TRANSPORT.md#L32-L41)；无参考图 `item[2]=null`、`payload[2]=1` 也见 [Flow Kit](https://github.com/crisng95/flowkit/blob/0ff5b5e514ab4881c71b97f467f27853961225f4/agent/services/flow_batch.py#L385-L399) | Gateway 库测试按 RPC 状态字段识别为 `flow_web_unusual_activity`；无数字公开码。停止提交，凭据对象修改时间未变 | `flow-web-image-portrait-20261213-020241.json` |
+
+仅改这些业务字段不足以恢复生成，不能推断 Google 已通过请求体校验或确定具体触发条件。HTTP 403、RPC 7 与明确的异常活动均不按登录失效处理。成功响应目前仅按[媒体与工作流关联样例](https://github.com/ffroliva/gflow-cli/blob/07c619457d5df5395e2f9a89e5460a976cf05b8f/tests/api/transports/test_migrated_images.py#L40-L81)离线验证，不下载或记录图片链接。记录匹配不代表图片可下载、模型已确认或扣费已结算。
+
+单图提交只在默认忽略的 `flow_web_live_image_http_once` 测试中，非生产路由。需要单独授权、指定本地对象根和账号；`FLOW_WEB_IMAGE_ACTION=quote` 只查价。提交必须另选 `submit-one`、显式给出积分上限和本次授权的 UUID。上限只校验当次报价，不保证结算金额。同一 UUID 不重复提交；遇到拒绝、超时或结果不明不得自动重发。
+
+**文生视频隔离验证（2026-12-13）**。[magpie-flow-video 作者报告](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/README.md#L281-L284)多种规格生成成功。Gateway 测试按其[文生视频业务字段](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/flow.mjs#L353-L400)和[回执样例](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/test.mjs#L121-L155)实现，不运行第三方代码、不移植其人机验证处理，不能视为完整复现。原账号实时查到 Veo 3.1 Lite 8 秒和 Omni 1.2 Flash 3/5 秒分别为 10、9、15 积分。只读演练回执：`target/provider-evidence/flow-web-magpie-dry-run-20261213-050416.json`。
+
+单独授权后，隔离驱动调用 Gateway 的 Flow Rust 模块，用原账号、唯一现有项目提交 1 条 `macaron_cookie_t2v_3s`（9:16、720p、报价 9）。HTTP 200，`YhhmEf` 的 RPC 状态为 7，按状态字段识别为 `flow_web_unusual_activity`，无数字公开码、载荷或任务回执。余额读数 1050 → 1050，不代表最终结算。未重发、未写回凭据、未切换日常实例。脱敏回执：`target/provider-evidence/flow-web-video-once-20261213-051419.json`。
+
+默认忽略的 `flow_web_live_video_dry_run` 只查项目、目录并在本地组装草稿。`flow_web_live_video_http_once` 要求单独授权、本地账号、`FLOW_WEB_VIDEO_ACTION=submit-one`、一次性 `FLOW_WEB_VIDEO_RUN_ID` 且未设置只读标记；仅测试上述 3 秒规格，报价上限 9。提交前原子占用运行号；只有唯一回执对应的项目和媒体 ID 才可用于有界只读轮询，受理不等于完成。遇到拒绝、超时或未知结果不重发。两个入口均不在生产路由中。
 
 Gemini Web 和 Canvas 保留 Cookie 的域、路径、安全标志和过期时间，`/app` 与 RPC 分别选择适用项。如果登录快照里有 Gemini 域的 `OSID` 或 `__Secure-OSID`，可一并导入，不要把其他 Google 产品的同名 Cookie 混入。支持 Chrome 导出的 `expirationDate` 或 Playwright 的 `expires`（二选一），未提供时视为会话 Cookie；可提供与域写法一致的 `hostOnly`。仍须使用下方 Gateway JSON 外层结构，不读取第三方服务账号、API Key 或完整浏览器状态。参考 [Gemini2API](https://github.com/xwteam/gemini2api) 和 [Gemini2API Plugin](https://github.com/xwteam/gemini2api-plugin) 的 Cookie 作用域设计，未引入第三方插件或自动保活。
 

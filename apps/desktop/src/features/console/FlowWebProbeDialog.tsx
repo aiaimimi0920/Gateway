@@ -1,7 +1,8 @@
 import { Button, Dialog, Field, Notice, Select } from "@neuro/ui";
 import { useState } from "react";
 import type { ConsoleRouteDocument, ConsoleCredentialProbeResult } from "../../api/contracts";
-import type { FlowModelCatalog } from "../../api/contracts/credentials";
+import type { ConsoleProviderProbeRequest } from "../../api/contracts/credentials";
+import { FlowWebModelQuotes } from "./FlowWebModelQuotes";
 import { testProviderContext } from "./credentialTestPolicyDocument";
 import { isRecord } from "./routeDocument";
 import { useCredentialTestRuns, type TestProbeAction } from "./useCredentialTestRuns";
@@ -25,49 +26,58 @@ export function isFlowWebPool(document: ConsoleRouteDocument | null | undefined,
     || (isRecord(provider.call_flow) && provider.call_flow.special_adapter === "flow_web"));
 }
 
-function ModelQuotes({ data, t }: { data: FlowModelCatalog; t: Props["t"] }) {
-  const [familyIndex, setFamilyIndex] = useState(0);
-  const [variantIndex, setVariantIndex] = useState(0);
-  const family = data.families[familyIndex];
-  const variant = family.variants[variantIndex];
-  return <>
-    <h3>{t("模型目录", "Model catalog")} · {data.families.length}</h3>
-    <Field label={t("模型系列", "Model family")}>
-      <Select compact value={String(familyIndex)} onChange={event => {
-        setFamilyIndex(Number(event.target.value));
-        setVariantIndex(0);
-      }}>
-        {data.families.map((row, i) => <option key={i} value={String(i)}>
-          {row.kind === "image" ? t("图片", "Image") : t("视频", "Video")} · {row.title}
-        </option>)}
-      </Select>
-    </Field>
-    <Field label={t("规格", "Variant")}>
-      <Select compact value={String(variantIndex)} disabled={family.variants.length === 1}
-        onChange={event => setVariantIndex(Number(event.target.value))}>
-        {family.variants.map((item, i) => <option key={item.id} value={String(i)}>{item.id}</option>)}
-      </Select>
-    </Field>
-    <p>{t("目录报价", "Quoted credits")} · {variant.credits ?? t("未提供", "Not listed")}
-      {" · "}{t("可用积分", "Available credits")} · {data.available}</p>
-    {family.enabled !== true ? <Notice>{family.enabled === false
-      ? t("官网目录标记为未启用。", "Disabled in the catalog.")
-      : t("官网未标明是否启用。", "Availability not specified.")}</Notice> : null}
-    <p>{t("仅供估算，不代表可调用，也不会添加路由。", "Estimates only. This does not enable generation or add routes.")}</p>
-  </>;
-}
+type Read = NonNullable<ConsoleProviderProbeRequest["flowRead"]>;
 
-function Readout({ result, t }: { result: ConsoleCredentialProbeResult; t: Props["t"] }) {
+function Readout({ result, t, canRead, read, intent }: {
+  result: ConsoleCredentialProbeResult;
+  t: Props["t"];
+  canRead: boolean;
+  read(operation: Read): void;
+  intent: Read;
+}) {
   const data = result.flowWeb;
   if (result.status !== "passed" || !data) return <Notice tone="danger">{result.message}</Notice>;
+  if (typeof intent === "object" ? data.kind !== "videos" || data.projectId !== intent.videos : data.kind !== intent) {
+    return <Notice tone="danger">{t("查询结果与请求不符，请重新读取。", "Mismatched result. Please read again.")}</Notice>;
+  }
+  const labels = {
+    running: t("处理中", "In progress"), completed: t("已完成", "Completed"),
+    failed: t("失败", "Failed"), unknown: t("状态未知", "Unknown status"),
+  };
   return <section className="nt-test-results" aria-live="polite">
     {data.kind === "credits" ? <>
       <h3>{t("可用积分", "Available credits")} · {data.available}</h3>
       {data.resetAt ? <p>{t("重置时间", "Resets")} · {new Date(data.resetAt).toLocaleString()}</p> : null}
-    </> : data.kind === "models" ? <ModelQuotes key={result.checkedAt} data={data} t={t} /> : <>
+    </> : data.kind === "models" ? <FlowWebModelQuotes key={result.checkedAt} data={data} t={t} /> :
+    data.kind === "videos" ? <>
+      <div className="nt-test-case-heading">
+        <h3>{t("视频任务", "Video tasks")} · {data.videos.length}{data.truncated ? "+" : ""}</h3>
+        <Button compact disabled={!canRead} onClick={() => read({ videos: data.projectId })}>
+          {t("刷新状态", "Refresh status")}
+        </Button>
+      </div>
+      <small>{t("项目 ID", "Project ID")} · {data.projectId}</small>
+      {!data.videos.length ? <p>{t("本次未查到可识别的视频任务。", "No identifiable video tasks returned.")}</p> : null}
+      <div className="nt-test-cases">{data.videos.map(video => <article key={video.mediaId}>
+        <div className="nt-test-case-heading">
+          <strong>{labels[video.status]}</strong>
+          {video.createdAt ? <small>{new Date(video.createdAt).toLocaleString()}</small> : null}
+        </div>
+        <p>{t("媒体 ID", "Media ID")} · {video.mediaId}</p>
+      </article>)}</div>
+      {data.truncated ? <p>{t("只显示前 50 个视频任务。", "Showing the first 50 video tasks.")}</p> : null}
+    </> : <>
       <h3>{t("项目", "Projects")} · {data.projects.length}{data.truncated ? "+" : ""}</h3>
       {data.projects.length === 0 ? <p>{t("暂无项目", "No projects")}</p> : null}
-      <ul>{data.projects.map(project => <li key={project.id}>{project.title ?? project.id}</li>)}</ul>
+      <div className="nt-test-cases">{data.projects.map(project => <article key={project.id}>
+        <div className="nt-test-case-heading">
+          <p>{project.title ?? project.id}</p>
+          <Button compact disabled={!canRead} onClick={() => read({ videos: project.id })}>
+            {t("查询视频任务", "Check video tasks")}
+          </Button>
+        </div>
+        {project.title ? <small>{project.id}</small> : null}
+      </article>)}</div>
       {data.truncated ? <p>{t("只显示前 50 个项目。", "Showing the first 50 projects.")}</p> : null}
     </>}
     <small>{t("读取时间", "Checked")} · {new Date(result.checkedAt).toLocaleString()}</small>
@@ -82,6 +92,7 @@ export function FlowWebProbeDialog({ document, providerIds, accountId, authoriza
       .map(a => ({ ...a, providerId, key: JSON.stringify([providerId, a.id]) }));
   });
   const [selected, setSelected] = useState(accounts.length === 1 ? accounts[0].key : "");
+  const [intent, setIntent] = useState<Read>();
   const account = accounts.find(a => a.key === selected);
   const runs = useCredentialTestRuns(JSON.stringify([selected, draftReady, authorizationContext]), [], onProbe);
   const busy = locked || runs.busy;
@@ -90,13 +101,14 @@ export function FlowWebProbeDialog({ document, providerIds, accountId, authoriza
   const result = account && response?.providerId === account.providerId && response.results.length === 1
     ? response.results.find(r => r.providerId === account.providerId && r.credentialId === account.id)
     : undefined;
-  const read = (flowRead: "credits" | "projects" | "models") => {
+  const read = (flowRead: Read) => {
     if (!canRead || !account) return;
+    setIntent(flowRead);
     void runs.run([{ providerId: account.providerId, request: { flowRead, credentialIds: [account.id] } }]);
   };
   const close = () => { runs.cancel(); onClose(); };
   return <Dialog open title={t("Google Flow · 账号检查", "Google Flow · Account check")}
-    closeLabel={t("关闭测试弹窗", "Close test dialog")} className="nt-media-probe-dialog u-modal--540"
+    closeLabel={t("关闭测试弹窗", "Close test dialog")} className="nt-pool-test-dialog nt-flow-probe u-modal--540"
     onOpenChange={open => { if (!open) close(); }}>
     <div className="nt-test-dialog-body">
       <div className="nt-test-dialog-form">
@@ -112,14 +124,17 @@ export function FlowWebProbeDialog({ document, providerIds, accountId, authoriza
         {!draftReady ? <Notice>{t("请先保存路由草稿。", "Save the route draft first.")}</Notice> : null}
         {runs.busy ? <Notice>{t("正在读取…", "Reading…")}</Notice> : null}
         {error || runs.error ? <Notice tone="danger">{error || runs.error}</Notice> : null}
-        {result && draftReady ? <Readout result={result} t={t} /> : null}
+        {result && intent && draftReady
+          ? <Readout result={result} t={t} read={read} intent={intent} canRead={canRead} /> : null}
       </div>
     </div>
     <div className="u-modal-footer">
       <div className="n-dialog-actions">
         <Button compact onClick={close}>{t("关闭", "Close")}</Button>
         <Button compact disabled={!canRead} onClick={() => read("models")}>{t("模型报价", "Model prices")}</Button>
-        <Button compact disabled={!canRead} onClick={() => read("projects")}>{t("读取项目", "Read projects")}</Button>
+        <Button compact disabled={!canRead} onClick={() => read("projects")}>
+          {result?.flowWeb?.kind === "videos" ? t("返回项目", "Back to projects") : t("读取项目", "Read projects")}
+        </Button>
         <Button compact disabled={!canRead} variant="primary" onClick={() => read("credits")}>
           {t("验证登录并查积分", "Verify session and credits")}
         </Button>

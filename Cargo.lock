@@ -1558,6 +1558,7 @@ dependencies = [
  "dotenvy",
  "embed-resource",
  "futures",
+ "gateway-aistudio-waa",
  "gateway-copilot-runtime",
  "gateway-core",
  "gateway-cpa-claude-profile",
@@ -1616,6 +1617,22 @@ dependencies = [
  "wreq-util",
  "xmlparser",
  "yaml_serde",
+]
+
+[[package]]
+name = "gateway-aistudio-waa"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "encoding_rs",
+ "flate2",
+ "getrandom 0.2.17",
+ "hex",
+ "serde_json",
+ "sha1 0.10.6",
+ "sha2 0.10.9",
+ "time",
+ "url",
 ]
 
 [[package]]

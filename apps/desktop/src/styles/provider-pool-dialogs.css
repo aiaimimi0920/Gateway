@@ -90,6 +90,15 @@
   gap: 10px;
 }
 
+.nt-flow-probe .nt-test-results {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.nt-flow-probe .n-dialog-actions {
+  flex-wrap: wrap;
+}
+
 .nt-test-selection,
 .nt-test-temporary {
   display: grid;

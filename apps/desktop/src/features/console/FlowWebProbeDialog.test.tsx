@@ -8,6 +8,9 @@ import { FlowWebProbeDialog, isFlowWebPool } from "./FlowWebProbeDialog";
 
 const render = (ui: Parameters<typeof renderBase>[0]) => renderBase(ui, { wrapper: NeuroProvider });
 const providerId = "video-pool";
+const projectId = "6202be5b-1ee3-40df-a8e3-d380933de838";
+const mediaId = "99999999-bbbb-4ccc-bddd-eeeeeeeeeeee";
+const spec = { mode: "text", durationSeconds: 6, resolution: "720p", orientations: ["landscape", "portrait"] };
 const route = {
   providers: [
     { id: providerId, preset: "flow-web", supported_models: [], credentials: [
@@ -69,6 +72,63 @@ describe("Google Flow read-only control plane", () => {
     expect(onProbe).toHaveBeenCalledExactlyOnceWith({ flowRead: "models", credentialIds: ["one"] }, providerId);
   });
 
+  it("rejects foreign video metadata and ambiguous or out-of-bounds results", () => {
+    const catalog = (videoSpec: unknown, kind = "video") => response({
+      kind: "models", available: "20", families: [{ kind, title: "Test", variants: [{ id: "a", videoSpec }] }],
+    });
+    expect(() => catalog(spec, "image")).toThrow();
+    for (const change of [
+      { durationSeconds: 60 }, { durationSeconds: undefined }, { resolution: "auto" }, { mode: "upscale" },
+      { mode: "fake" }, { orientations: ["portrait", "portrait"] }, { orientations: [] },
+    ]) expect(() => catalog({ ...spec, ...change })).toThrow();
+    const row = { status: "completed", mediaId };
+    for (const videos of [
+      [row, row], [{ ...row, status: "success" }], [{ ...row, mediaId: "not-an-id" }],
+      [{ ...row, url: "private" }], [{ ...row, createdAt: "now" }], Array(51).fill(row),
+    ]) expect(() => response({ kind: "videos", projectId, videos, truncated: false })).toThrow();
+  });
+
+  it("uses exact video filters locally, never substitutes a nearby quote and resets on family change", async () => {
+    const user = userEvent.setup();
+    const onProbe = vi.fn().mockResolvedValue(response({
+      kind: "models", available: "80", families: [
+        { kind: "video", title: "A", enabled: false, variants: [
+          { id: "a", credits: 18, videoSpec: spec },
+          { id: "b", credits: 0, videoSpec: { ...spec, mode: "first_frame", durationSeconds: 4, resolution: "360p", orientations: ["portrait"] } },
+          { id: "mystery", credits: 10 },
+        ] },
+        { kind: "image", title: "B", enabled: true, variants: [{ id: "c", credits: 7 }] },
+      ],
+    }));
+    render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
+    await user.click(screen.getByRole("button", { name: "模型报价" }));
+    expect(await screen.findByText("匹配规格 · 3 / 3")).toBeVisible();
+    expect(screen.getByText("官网目录标记为未启用。")).toBeVisible();
+    const set = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
+    set("模式", "first_frame");
+    set("时长", "4");
+    set("分辨率", "360p");
+    set("方向", "portrait");
+    expect(screen.getByText("匹配规格 · 1 / 3")).toBeVisible();
+    expect(screen.getByText("目录报价 · 0 · 可用积分 · 80")).toBeVisible();
+    for (const [name, wrong, right] of [
+      ["方向", "landscape", "portrait"], ["分辨率", "720p", "360p"],
+      ["时长", "6", "4"], ["模式", "text", "first_frame"],
+    ]) {
+      set(name, wrong);
+      expect(screen.getByText(/没有完全匹配/)).toBeVisible();
+      expect(screen.queryByText(/目录报价/)).toBeNull();
+      set(name, right);
+    }
+    fireEvent.change(screen.getAllByRole("combobox")[1], { target: { value: "1" } });
+    expect(screen.getByText("目录报价 · 7 · 可用积分 · 80")).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "模式" })).toBeNull();
+    fireEvent.change(screen.getAllByRole("combobox")[1], { target: { value: "0" } });
+    expect(screen.getByText("匹配规格 · 3 / 3")).toBeVisible();
+    expect(onProbe).toHaveBeenCalledTimes(1);
+  });
+
   it("checks a zero-model account without an IQ plan, preserving a real zero and clearing stale results", async () => {
     const user = userEvent.setup();
     const onProbe = vi.fn().mockResolvedValue(response({ kind: "credits", available: "0" }));
@@ -107,5 +167,31 @@ describe("Google Flow read-only control plane", () => {
     expect(onProbe).toHaveBeenCalledExactlyOnceWith({ flowRead: "projects", credentialIds: ["two"] }, providerId);
     expect(await screen.findByText("Test Project")).toBeVisible();
     expect(screen.getByText(/图片和视频生成需要官网验证/)).toBeVisible();
+  });
+
+  it("reads only the chosen project's video statuses, refreshes manually and discards mismatches", async () => {
+    const user = userEvent.setup();
+    const projects = response({ kind: "projects", projects: [{ id: projectId, title: "First" }], truncated: false });
+    const listing = { kind: "videos", projectId, videos: [{ mediaId, status: "running" }], truncated: false };
+    const onProbe = vi.fn().mockResolvedValueOnce(projects).mockResolvedValueOnce(response(listing))
+      .mockResolvedValueOnce(response({ ...listing, videos: [] })).mockResolvedValueOnce(projects)
+      .mockResolvedValueOnce(response({ ...listing, projectId: mediaId }));
+    render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
+    const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+    await click("读取项目");
+    await click("查询视频任务");
+    expect(await screen.findByText("处理中")).toBeVisible();
+    expect(screen.getByText("媒体 ID · " + mediaId)).toBeVisible();
+    expect(onProbe).toHaveBeenCalledTimes(2);
+    await click("刷新状态");
+    for (const n of [2, 3]) {
+      expect(onProbe).toHaveBeenNthCalledWith(n, { flowRead: { videos: projectId }, credentialIds: ["one"] }, providerId);
+    }
+    expect(await screen.findByText(/本次未查到/)).toBeVisible();
+    expect(screen.queryByText("处理中")).toBeNull();
+    await click("返回项目");
+    await click("查询视频任务");
+    expect(await screen.findByText(/查询结果与请求不符/)).toBeVisible();
+    expect(screen.queryByText("处理中")).toBeNull();
   });
 });

@@ -1,10 +1,21 @@
 //! A closed set of read-only operations. RPC names and bodies are never client inputs.
-use super::{catalog, failure, wire};
+use super::{catalog, failure, videos, wire};
 use crate::error::GatewayError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashSet;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use uuid::Uuid;
+
+pub(super) fn uuid(id: &str) -> Option<Uuid> {
+    Uuid::try_parse(id)
+        .ok()
+        .filter(|v| id.len() == 36 && !v.is_nil())
+}
+
+fn project_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
+    uuid(&String::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("invalid project UUID"))
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -12,6 +23,7 @@ pub enum FlowRead {
     Credits,
     Projects,
     Models,
+    Videos(#[serde(deserialize_with = "project_id")] Uuid),
 }
 
 impl FlowRead {
@@ -20,6 +32,7 @@ impl FlowRead {
             Self::Credits => "nzlxg",
             Self::Projects => "UpteDb",
             Self::Models => "HTrJv",
+            Self::Videos(_) => videos::RPC,
         }
     }
 
@@ -42,6 +55,12 @@ pub enum FlowSnapshot {
     },
     Projects {
         projects: Vec<FlowProject>,
+        truncated: bool,
+    },
+    Videos {
+        #[serde(rename = "projectId")]
+        project_id: String,
+        videos: Vec<videos::Video>,
         truncated: bool,
     },
     Models {
@@ -73,8 +92,8 @@ pub(super) fn credits(data: &Value) -> Result<u64, GatewayError> {
     .ok_or_else(invalid)
 }
 
-fn reset_time(data: &Value) -> Option<String> {
-    let stamp = data.get(6)?.as_array()?;
+pub(super) fn timestamp(value: &Value) -> Option<String> {
+    let stamp = value.as_array()?;
     let seconds = stamp.first()?.as_i64()?;
     if seconds <= 0 || stamp.len() > 2 {
         return None;
@@ -93,6 +112,7 @@ pub(super) fn decode(op: FlowRead, text: &str) -> Result<FlowSnapshot, GatewayEr
     match op {
         FlowRead::Credits => balance(&data),
         FlowRead::Projects => projects(&data),
+        FlowRead::Videos(id) => videos::parse(&data, id),
         // Never mix the account tier with a catalog from a different session.
         FlowRead::Models => catalog::parse(&data, &wire::response(FlowRead::Credits, text)?),
     }
@@ -101,7 +121,7 @@ pub(super) fn decode(op: FlowRead, text: &str) -> Result<FlowSnapshot, GatewayEr
 pub(super) fn balance(data: &Value) -> Result<FlowSnapshot, GatewayError> {
     Ok(FlowSnapshot::Credits {
         available: credits(data)?.to_string(),
-        reset_at: reset_time(data),
+        reset_at: data.get(6).and_then(timestamp),
     })
 }
 
@@ -113,10 +133,7 @@ pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
     let mut projects = Vec::new();
     for row in rows {
         let id = row.get(0).and_then(Value::as_str).ok_or_else(invalid)?;
-        let uuid = uuid::Uuid::try_parse(id).map_err(|_| invalid())?;
-        if id.len() != 36 || uuid.is_nil() {
-            return Err(invalid());
-        }
+        let uuid = uuid(id).ok_or_else(invalid)?;
         if !seen.insert(uuid) {
             continue;
         }
@@ -143,4 +160,17 @@ pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
         truncated: seen.len() > projects.len(),
         projects,
     })
+}
+
+pub(super) fn require_project(text: &str, id: Uuid) -> Result<(), GatewayError> {
+    let expected = id.to_string();
+    if let FlowSnapshot::Projects { projects, .. } = decode(FlowRead::Projects, text)? {
+        if projects.iter().any(|project| project.id == expected) {
+            return Ok(());
+        }
+    }
+    Err(failure(
+        "flow_web_project_not_listed",
+        "所选项目不在当前账号的可查列表内，请重新读取项目。",
+    ))
 }

@@ -184,6 +184,14 @@ export const consoleCredentialRefillRequestResponseSchema: z.ZodType<ConsoleCred
   });
 
 const flowBalance = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+const flowId = z.guid().refine(id => id !== "00000000-0000-0000-0000-000000000000");
+const flowVideoSpec = z.strictObject({
+  mode: z.enum(["text", "first_frame", "first_last_frame", "reference", "extend", "edit", "upscale"]),
+  durationSeconds: z.number().int().min(3).max(15).optional(),
+  resolution: z.enum(["360p", "720p", "1080p", "4K"]),
+  orientations: z.array(z.enum(["landscape", "portrait"])).min(1).max(2)
+    .refine(rows => new Set(rows).size === rows.length),
+}).refine(spec => (spec.mode === "edit" || spec.mode === "upscale") === (spec.durationSeconds === undefined));
 const flowCatalog = z.object({
   kind: z.literal("models"),
   available: flowBalance,
@@ -194,8 +202,10 @@ const flowCatalog = z.object({
     variants: z.array(z.object({
       id: z.string().regex(/^[A-Za-z0-9_.:=-]{1,128}$/),
       credits: z.number().int().nonnegative().max(4294967295).optional(),
+      videoSpec: flowVideoSpec.optional(),
     })).min(1).max(512),
-  })).min(1).max(64).refine(rows => rows.reduce((n, row) => n + row.variants.length, 0) <= 512),
+  }).refine(row => row.kind === "video" || row.variants.every(item => !item.videoSpec)))
+    .min(1).max(64).refine(rows => rows.reduce((n, row) => n + row.variants.length, 0) <= 512),
 });
 
 const consoleCredentialProbeResultSchema = z.object({
@@ -208,7 +218,17 @@ const consoleCredentialProbeResultSchema = z.object({
     }),
     z.object({
       kind: z.literal("projects"),
-      projects: z.array(z.object({ id: z.guid(), title: z.string().min(1).max(256).optional() })).max(50),
+      projects: z.array(z.object({ id: flowId, title: z.string().min(1).max(256).optional() })).max(50),
+      truncated: z.boolean(),
+    }),
+    z.strictObject({
+      kind: z.literal("videos"),
+      projectId: flowId,
+      videos: z.array(z.strictObject({
+        mediaId: flowId,
+        status: z.enum(["running", "completed", "failed", "unknown"]),
+        createdAt: z.iso.datetime().optional(),
+      })).max(50).refine(rows => new Set(rows.map(row => row.mediaId.toLowerCase())).size === rows.length),
       truncated: z.boolean(),
     }),
   ]).optional(),

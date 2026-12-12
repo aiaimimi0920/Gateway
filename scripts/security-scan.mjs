@@ -9,8 +9,7 @@ import { reviewedDependencyCount, reviewedSecretCount } from "./security-release
 export const lockfiles = ["Cargo.lock", "apps/desktop/src-tauri/Cargo.lock",
   "crates/gateway-local-data/Cargo.lock", "crates/gateway-copilot-runtime/Cargo.lock", "crates/cpa-claude-profile/Cargo.lock",
   "crates/cpa-http-transport/Cargo.lock", "crates/cpa-tls-profile/Cargo.lock",
-  "crates/http2-go-compat/Cargo.lock", "apps/desktop/package-lock.json", "scripts/package-lock.json",
-  "tools/aistudio-proof/go.mod"];
+  "crates/http2-go-compat/Cargo.lock", "apps/desktop/package-lock.json", "scripts/package-lock.json"];
 
 export function runCommand(command, args, cwd, invoke = spawnSync) {
   const result = invoke(command, args, { cwd, encoding: "utf8", windowsHide: true,

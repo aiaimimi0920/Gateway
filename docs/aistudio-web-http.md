@@ -6,30 +6,35 @@
 
 ## 调用过程与运行依赖
 
-生产路径为 Gateway canonical 请求 → Node HTTP worker → 网页 bootstrap、
-模型目录、偏好与日志上下文 → WAA challenge 与经摘要校验的解释器 → 原生 proof
-helper → HTTP `GenerateContent` → 终止帧校验 → Gateway 公共 API 响应。
+生产路径为 Gateway canonical 请求 → Rust HTTP 执行层（网页 bootstrap、
+模型目录、偏好与日志上下文、WAA challenge 与经摘要校验的解释器）→ 隔离的一次性子进程
+`gateway.exe --aistudio-runtime`（静态链接的 Rust WAA 运行时与 SpiderMonkey）→
+HTTP `GenerateContent` → 终止帧校验 → Gateway 公共 API 响应。
 
 图片、音频、视频和 PDF 输入通过受限的 inline part 发送。WAA binding 按内容顺序包含
 文本和媒体 base64，而不是仅绑定可见提示词；专用 ASR 可只含音频。无需 Drive OAuth、
 上传、持久云端附件或清理文件，不读取用户 Drive，也不回退浏览器上传。
 
-调用时不启动 Chrome、Edge、Firefox、Playwright 或 CDP。SpiderMonkey 位于原生
-helper 子进程内，不是直接嵌入 Gateway Rust 进程；网络通信仍为 HTTP。每次生成
-使用 fresh proof，没有官方 API 或浏览器回退。缺少 helper 在发送认证网络请求前失败。
+调用时不启动 Chrome、Edge、Firefox、Playwright、CDP 或 Node HTTP worker。
+`gateway.exe --aistudio-runtime` 作为一次性隔离子进程，在读取配置、打开数据库和监听端口前分流；
+只有该子进程初始化嵌入在 `crates/gateway-aistudio-waa` 中的 SpiderMonkey 上下文，
+常驻服务进程绝不初始化 JS 引擎。每次生成使用 fresh proof，没有官方 API 或浏览器回退。
+缺少已链接的 SpiderMonkey 运行时在发送认证网络请求前失败（`aistudio_http_waa_helper_missing`）。
 该路径不是“完全不执行 JavaScript”的 HTTP 客户端。
 
-桌面托管模式只使用 worker 相邻的 `aistudio-http/runtime/aistudio-proof.exe`，忽略
-`AISTUDIO_WAA_HELPER_PATH`，拒绝文件链接、额外硬链接和指向包外的目录联接。
-非托管模式保留可信宿主设置的绝对路径优先，未设置时使用包内文件。两种模式都不从工作目录
-或 PATH 搜索 proof helper。Node 使用宿主已安装的版本，可由 `AISTUDIO_HTTP_NODE_BIN` 指定。
-桌面托管后端只从包内加载 Studio HTTP 入口，找不到时不回退源码工作树。该模式只接受
-绝对 Node 文件路径或 PATH 中的绝对目录，启动该 worker 时移除 `NODE_OPTIONS` 和 `NODE_PATH`。
-桌面版将 `aistudio-proof.exe` 作为内部隔离进程装入 Gateway 主包，不需要用户另装或单独运行。
-构建机通过[手测打包入口](devtest-build.md#ai-studio-手测依赖)一并构建、校验和装入；
-内部构建器为 `tools/build-aistudio-proof.ps1`，引用依赖固定到 AIStudio2API 的
-`9b694a6b7c6439db1767a577994dfcc87a3cf588`。独立构建 helper 不等于完成发行打包；
-正式分发还须包含依赖、来源及 MIT/MPL 等适用许可说明，不能只复制 Gateway EXE。
+该能力由默认开启的 Cargo feature `aistudio-waa`（随 `line-aistudio-web-reverse` 在 `api`、`web`、
+`desktop` 三种版本中默认启用）提供，不再分发或加载 `aistudio-proof.exe`、`aistudio-runtime.dll`，
+也不再依赖 Go 或 LLVM-MinGW 工具链。子进程环境被清空（仅保留 Windows `SystemRoot`），不从工作目录、
+PATH 或环境变量搜索外部 helper。`crates/gateway-aistudio-waa/build.rs` 按
+`spidermonkey.lock.json` 锁定的发布包（`aiaimimi0920/spidermonkey-msvc-static`）与 SHA-256，
+或显式绝对目录 `GATEWAY_SPIDERMONKEY_DIR` 静态链接 MSVC ABI 的 `aistudio_mozjs_shim.lib`、
+`js_static.lib` 与 `jsrust.lib`；WAA 宿主逻辑由上游 AIStudio2API `internal/waa`
+（固定版本 `9b694a6b7c6439db1767a577994dfcc87a3cf588`）完整迁移为 Rust。
+正式分发须随包保留 SpiderMonkey（MPL-2.0）与 AIStudio2API（MIT）的来源及许可说明。
+
+Rust 负责私有子进程管道的输入限额、字段校验、结果封装和公共图片检查。图片只允许四个固定
+HTTPS 域，固定公网 DNS 解析结果，不带认证信息、不走代理、不跟随跳转，最长 10 秒、
+流式计数最多 4 MiB，非空且为 HTTP 200、`image/` 才通过。该检查不负责解码图片。
 
 TTS WAV、PCM 格式化无需 ffmpeg；MP3 编码优先使用可信宿主设置的绝对路径
 `AISTUDIO_FFMPEG_BIN`，未设置时可从宿主 PATH 的绝对目录解析已安装的 ffmpeg；
@@ -44,18 +49,27 @@ TTS WAV、PCM 格式化无需 ffmpeg；MP3 编码优先使用可信宿主设置�
 对象由 Gateway 正常存储 owner 读取，不接受调用者在请求中指定可执行文件或任意目标。
 不导出完整浏览器状态，不把 Cookie、认证头、proof 或网页正文放入日志／验收报告。
 
-Cookie 材料上限 32 KiB、64 条；请求媒体合计上限 6 MiB、16 个媒体 part，输入管道
+Cookie 材料上限 32 KiB、64 条；请求媒体合计上限 6 MiB、16 个媒体 part，WAA binding
 上限 9 MiB，可见内容文本上限 8 KiB。HTTP 目标固定、禁止重定向；解码后生成响应上限
-32 MiB，输出媒体及文本合计上限 20 MiB。总调用 deadline 最长 180 秒，原生 proof
-有独立 65 秒外层超时，MP3 编码最长 15 秒且输出最多 8 MiB。
-proof 准入上限为同一 Gateway 进程内 2 个；通用进程树监管 owner 负责取消及回收。
+32 MiB，输出媒体及文本合计上限 20 MiB。总调用 deadline 最长 180 秒，隔离 proof 子进程
+有独立 65 秒外层超时（内部 60 秒截止时间），MP3 编码最长 15 秒且输出最多 8 MiB。
+proof 准入上限为同一 Gateway 进程内 2 个；子进程由 `kill_on_drop` 与超时边界回收。
 这不是多实例全局并发限制，也不构成未经测量的内存峰值保证。
+
+隔离 proof 子进程不输出异常文本、阶段名或分段计时。失败时只返回 `ok: false`，本地截止时间
+已到时另带 `timedOut: true`；若二进制未链接 SpiderMonkey 则退出码为 2。常驻进程将启动或未链接
+失败归为 `aistudio_http_worker_failed`（不处罚模型），将超时归为 `aistudio_http_deadline_exceeded`，
+其余运行失败归为 `aistudio_http_waa_failed`。错误不回显输入片段，不触发重试。
+
+离线单测在 Rust 内直接校验 Cookie 签名、Playground wire 编解码、媒体 base64 规范性、日志上下文
+protobuf 重编码、WAV/PCM 封装及 `gateway-aistudio-waa` 的 challenge／URL／编码／事件循环合同，
+无需启动浏览器、网络或真实账号。
 
 管理 UI 的“添加账号”及账号库“手动添加”现已接入 AI Studio 专用网页登录导入。
 可填写账号名称；普通登录阶段无自动化／调试连接，用户进入对话界面后只关闭本次专用
 窗口，程序随后短暂重开导入必要 Cookie。该导入会话单进程最多并行 1 个，外层超时
 25 分钟，浏览器／Node 沿现有进程树 owner 回收。导入仅执行只读 bootstrap／ListModels，
-不执行生成、Drive 授权或 WAA proof，不要求先配置 proof helper。
+不执行生成、Drive 授权或 WAA proof，不要求先配置原生库。
 
 私有子进程管道中的 Cookie 由 Rust 正常对象存储 owner 写入；普通管理响应和路由配置
 只保留对象引用，随后沿现有 revision/CAS 合并保存。仅将目录中存在、当前实现支持的
@@ -85,10 +99,8 @@ bootstrap 重定向到 Google 登录时返回固定 `aistudio_http_login_require
 设置标准答案后另看 `correct`。
 
 测试结果会直接提示可识别的失败原因，详情保留错误码。缺少原生组件
-（`aistudio_http_waa_helper_missing`）、部署授权缺失或格式无效
-（`aistudio_http_waa_api_key_missing` / `aistudio_http_waa_api_key_invalid`）
-都发生在向 Google 发送请求之前，保留失败审计但不因此处罚被测试模型。重新登录不能
-修复部署问题。仅在明确收到 `aistudio_http_login_required` 时提示 Google 要求重新登录；
+（`aistudio_http_waa_helper_missing`）发生在向 Google 发送请求之前，保留失败审计但
+不因此处罚被测试模型。重新登录不能修复部署问题。仅在明确收到 `aistudio_http_login_required` 时提示 Google 要求重新登录；
 登录资料不完整、权限不足和模型不可用分别提示。
 
 ## 支持的公共入口
@@ -111,7 +123,17 @@ data URI part。兼容 `inline_data` 等 snake_case 别名。不解析远程 URL
 
 ## 已验收结果
 
-2026-11-01，Gateway 公共 `/v1/chat/completions` 使用 `gemini-3.5-flash-lite`，
+2026-12-13，Rust HTTP 执行层与静态链接的 `crates/gateway-aistudio-waa`（MSVC SpiderMonkey
+`v152.0.4-aistudio2api.1-msvc.1`）在桌面 `devtest` 包隔离实例上达到 **真实请求通过**：
+仅挂载 `aistudio-web`（`aistudio-web-reverse`）路由时，公共 `/v1/chat/completions` 使用
+`gemini-3.5-flash-lite` 完成真实文本生成（HTTP 200、21 字节随机校验令牌精确匹配、`finish_reason=stop`），
+随后公共 `/v1/images/generations` 使用 `gemini-3.1-flash-lite-image` 完成真实图片生成
+（HTTP 200、1024×1024 JPEG、467,589 bytes）。全程 245 次进程树采样仅观察到隔离子进程
+`gateway.exe`（`--aistudio-runtime`），未观察到浏览器、`node.exe` 或 `aistudio-proof.exe`，
+实例经 `/v1/internal/gateway/runtime/drain` 正常退出（exit 0）。
+
+以下保留 2026-11-01 旧运行组件的历史证据供对照：
+Gateway 公共 `/v1/chat/completions` 使用 `gemini-3.5-flash-lite`，
 非流式文本与 buffered SSE 各一次真实调用成功：HTTP 200、随机文本精确匹配、
 `finish_reason=stop`，SSE 含 `[DONE]`。调用进程树采样未发现浏览器，独立实例正常 drain。
 这不是官方 API 回退或 fixture 成功；详情见
@@ -135,12 +157,9 @@ data URI part。兼容 `inline_data` 等 snake_case 别名。不解析远程 URL
 - Live 实时双向会话尚未接入；当前 Playground 模型目录未发现 embeddings 模型，
   不借用 Build 或官方 API 来冒充 Playground 支持。未实现的原生 schema／函数等控制仍明确拒绝。
 - 显式 fixture 合同保留；fixture 通过不作为真实上游证据。
-- 桌面托管模式默认隔离父进程的 `GATEWAY_*` 环境。仅当部署方在启动桌面壳时显式设置
-  `GATEWAY_DESKTOP_USE_AISTUDIO_AUTH=1`，才将已获准使用的上述授权交给本机自动创建的后端
-  （含禁用 UI 的本地启动）。用户保存的 profile 即使带有托管标记也不获得该授权，已有远端不受影响。
-  桌面壳在创建 WebView 前移除继承的授权，未显式启用时直接丢弃。启用后在创建后端线程和
-  worker 子进程前分别从继承环境移除，仅给目标进程传递，
-  不写安装包、账号、路由、profile 或命令行。已运行实例不热加载；重新启动需由部署方重新注入。
-  该开关不提供密钥，不替代授权，未配置也不影响其他服务商。
+- WAA challenge 使用 `src/upstream/aistudio/web_reverse/execution/http/bootstrap.rs` 内置的官网网页公开 WAA key，
+  不使用用户的 Google Cloud 凭证，也不复用 AI Studio RPC key；不需要部署方另行注入授权。
+- 桌面托管模式默认隔离父进程的 `GATEWAY_*` 环境；网页登录导入（`scripts/aistudio-auth-worker.mjs`）仍运行包内
+  Node 导入脚本，生成链路已全部收敛进 `gateway.exe`。
 - 正常管理 UI 的专用导入已接线并有合成回归；真实交互尚未完成整体验收。
   单包回归仅验证内部组件随包交付及定位，不代表真实原生构建、上游授权或正式分发审计完成。

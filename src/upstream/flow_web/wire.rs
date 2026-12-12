@@ -1,6 +1,10 @@
 //! Current flow.google.com batchexecute control RPC, not the legacy Labs bearer API.
-use super::{failure, FlowRead};
+use super::{failure, videos, FlowRead};
 use crate::error::GatewayError;
+use base64::{
+    engine::general_purpose::{STANDARD, STANDARD_NO_PAD},
+    Engine,
+};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -35,11 +39,21 @@ pub(super) fn bootstrap(html: &str) -> Result<Bootstrap, GatewayError> {
 }
 
 pub(super) fn form(operation: FlowRead, at: Option<&str>) -> String {
+    let args = match operation {
+        FlowRead::Videos(id) => {
+            json!([format!("projects/{id}"), null, null, null, [1]]).to_string()
+        }
+        _ => "[]".to_owned(),
+    };
     let requests: Vec<_> = operation
         .rpc_ids()
         .split(',')
-        .map(|rpc| json!([rpc, "[]", null, "generic"]))
+        .map(|rpc| json!([rpc, args, null, "generic"]))
         .collect();
+    encode_form(&requests, at)
+}
+
+pub(super) fn encode_form(requests: &[Value], at: Option<&str>) -> String {
     let packed = json!([requests]).to_string();
     let mut form = url::form_urlencoded::Serializer::new(String::new());
     form.append_pair("f.req", &packed);
@@ -49,14 +63,123 @@ pub(super) fn form(operation: FlowRead, at: Option<&str>) -> String {
     form.finish()
 }
 
+pub(super) fn byte_limit(rpc: &str) -> usize {
+    if rpc == videos::RPC {
+        4 * 1024 * 1024
+    } else {
+        1024 * 1024
+    }
+}
+
 pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, GatewayError> {
+    let limit = match operation {
+        // The full model catalog currently has over 10,000 nested fields.
+        FlowRead::Models => 32768,
+        FlowRead::Videos(_) => 65536,
+        _ => 4096,
+    };
+    decode_rpc(operation.rpc(), text, limit)
+}
+
+// A Boq status may carry a typed public reason as JSPB or as a protobuf Any.
+// Never expose Status.message, opaque detail bytes, account data or arbitrary reason text.
+pub(super) fn public_error(status: &Value) -> Option<u8> {
+    let mut details = status.get(2)?.as_array()?.iter().filter(|entry| {
+        entry
+            .get(0)
+            .and_then(Value::as_str)
+            == Some("type.googleapis.com/google.internal.labs.aisandbox.proto.common.v1.PublicAitkError")
+    });
+    let value = details.next()?.get(1)?;
+    if details.next().is_some() {
+        return None;
+    }
+    if let Some([code]) = value.as_array().map(Vec::as_slice) {
+        return u8::try_from(code.as_u64()?).ok();
+    }
+    let encoded = value.as_str().filter(|s| s.len() <= 4)?;
+    let raw = STANDARD
+        .decode(encoded)
+        .or_else(|_| STANDARD_NO_PAD.decode(encoded))
+        .ok()?;
+    match raw.as_slice() {
+        [8, code @ 0..=127] => Some(*code),
+        _ => None,
+    }
+}
+
+// Some denials only carry a public name in Status.message, ErrorInfo.reason
+// or a single-element public detail. Never scan arbitrary payloads or metadata.
+fn unusual_activity(status: &Value) -> bool {
+    let recognized = |word: &str| {
+        [
+            "UNUSUAL_ACTIVITY",
+            "PUBLIC_ERROR_UNUSUAL_ACTIVITY",
+            "PUBLIC_ERROR_UNUSUAL_ACTIVITY_TOO_MUCH_TRAFFIC",
+        ]
+        .iter()
+        .any(|known| word.eq_ignore_ascii_case(known))
+    };
+    if status[1].as_str().is_some_and(|message| {
+        message
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(recognized)
+    }) {
+        return true;
+    }
+    status[2].as_array().is_some_and(|entries| {
+        entries.iter().any(|detail| {
+            if let Some([reason]) = detail.as_array().map(Vec::as_slice) {
+                return reason == "PUBLIC_ERROR_UNUSUAL_ACTIVITY";
+            }
+            detail[0] == "type.googleapis.com/google.rpc.ErrorInfo"
+                && detail[1][0].as_str().is_some_and(recognized)
+        })
+    })
+}
+
+fn rejected(status: &Value) -> GatewayError {
+    let code = status.get(0).unwrap_or(status).as_u64();
+    let reason = public_error(status);
+    if matches!(reason, Some(49 | 50)) || (reason.is_none() && unusual_activity(status)) {
+        return failure(
+            "flow_web_unusual_activity",
+            "Google Flow 因异常活动拒绝请求，已停止；不代表登录已失效。",
+        );
+    }
+    let (kind, message) = match (reason, code) {
+        (Some(2 | 32 | 34 | 48), _) => (
+            "flow_web_quota_exhausted",
+            "Google Flow 返回账号或模型额度已用尽。",
+        ),
+        (Some(11), _) => (
+            "flow_web_model_access_denied",
+            "Google Flow 未授权当前账号使用该模型。",
+        ),
+        (None, Some(16 | 401)) => (
+            "flow_web_login_required",
+            "Google Flow 会话未通过认证，请重新登录。",
+        ),
+        (None, Some(7 | 403)) => (
+            "flow_web_access_denied",
+            "Google Flow 拒绝访问，未认定为登录失效。",
+        ),
+        _ => (
+            "flow_web_rpc_rejected",
+            "Google Flow 拒绝了该请求，未自动重试。",
+        ),
+    };
+    failure(kind, message)
+}
+
+pub(super) fn decode_rpc(rpc: &str, text: &str, limit: usize) -> Result<Value, GatewayError> {
     let invalid = || {
         failure(
             "flow_web_rpc_invalid",
-            "Flow HTTP 只读响应格式无效，未推断账号数据。",
+            "Flow HTTP 响应格式无效，未推断请求结果。",
         )
     };
-    if text.len() > 1024 * 1024 {
+    if text.len() > byte_limit(rpc) {
         return Err(invalid());
     }
     let mut payload = None;
@@ -69,18 +192,22 @@ pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, Gateway
         let rows = frame.as_array().ok_or_else(invalid)?;
         for row in rows {
             if row.get(0).and_then(Value::as_str) == Some("er") {
-                return Err(failure(
-                    "flow_web_rpc_rejected",
-                    "Flow HTTP 只读 RPC 被拒绝，请检查登录状态。",
-                ));
+                return Err(if row[1] == rpc {
+                    rejected(&row[5])
+                } else {
+                    rejected(&Value::Null)
+                });
             }
             if row.get(0).and_then(Value::as_str) != Some("wrb.fr")
-                || row.get(1).and_then(Value::as_str) != Some(operation.rpc())
+                || row.get(1).and_then(Value::as_str) != Some(rpc)
             {
                 continue;
             }
-            if payload.is_some() || row.get(5).is_some_and(|v| !v.is_null()) {
+            if payload.is_some() {
                 return Err(invalid());
+            }
+            if let Some(status) = row.get(5).filter(|v| !v.is_null()) {
+                return Err(rejected(status));
             }
             payload = Some(
                 serde_json::from_str::<Value>(
@@ -93,19 +220,18 @@ pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, Gateway
     let payload = payload.ok_or_else(invalid)?;
     let mut pending = vec![&payload];
     let mut visited = 0;
-    // The full model catalog currently has over 10,000 nested fields.
-    let limit = if operation == FlowRead::Models {
-        32768
-    } else {
-        4096
-    };
     while let Some(value) = pending.pop() {
         visited += 1;
         if visited + pending.len() > limit {
             return Err(invalid());
         }
         match value {
-            Value::String(s) if s.starts_with("PUBLIC_ERROR_") || s.starts_with("ERROR_") => {
+            // Project media include per-task errors and free text. Reject RPC
+            // errors above; interpret task state only at its schema position.
+            Value::String(s)
+                if rpc != videos::RPC
+                    && (s.starts_with("PUBLIC_ERROR_") || s.starts_with("ERROR_")) =>
+            {
                 return Err(invalid())
             }
             Value::Array(items) => pending.extend(items),
