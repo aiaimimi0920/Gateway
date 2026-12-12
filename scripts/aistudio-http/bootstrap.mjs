@@ -60,7 +60,7 @@ export async function prepareProof(send, bundle, page, key, visit, prompt, model
   if (extension) headers["X-Goog-Ext-519733851-Bin"] = extension;
   // These are the public webpage WAA project/request keys, not a user's cloud API credentials.
   const challenge = await send("challenge", WAA_URL, { method: "POST",
-    headers: requestHeaders(bundle, "REMOVED_HISTORICAL_GCP_KEY", visit, WAA_URL),
+    headers: requestHeaders(bundle, "AIzaSyBGb5fGAyC-pRcRU6MUHb__b_vKha71HRE", visit, WAA_URL),
     body: JSON.stringify(["lmnUSbltwc5ULv48iKLX"]) });
   const outer = parseWire(challenge.text), fields = challengeFields(outer);
   let interpreter = fields?.[1]?.find(value => typeof value === "string" && value);

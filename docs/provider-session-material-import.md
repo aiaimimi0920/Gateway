@@ -47,10 +47,10 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 | 模板 (`preset`) | 必填 Cookie 与域名作用域 | 当前运行方式与能力边界 |
 | --- | --- | --- |
 | `gemini-web` | `.google.com` / `gemini.google.com` 的 `__Secure-1PSID`（可选补 `__Secure-1PSIDTS`），`path="/"`，`authUser: "0"` | Direct HTTP 会话引导与文本对话，已登记模板实测回执 |
-| `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`） |
+| `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`）。生图优先使用运行时抓取的页面 API key，未抓到时回退到代码内置的官网公开页面 key（`GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS`），不使用用户的 Google Cloud 凭证 |
 | `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + 子进程 `aistudio-proof.exe` WAA proof（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
 | `stitch-web` | `.withgoogle.com` / `stitch.withgoogle.com` 有效会话 Cookie（如 `OSID`），`authUser: "0"` | 纯 Rust HTTPS 调用 Nemo `batchexecute`，操作别名 `stitch-design` 返回项目与 HTML screen 清单（单次最长 180s，不支持工具/附件/逐 token 流） |
-| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
+| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表、模型目录及报价：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
 
 ### Google Flow 账号检查
 
@@ -62,7 +62,7 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 
 只参考 [gflow-py 的目录字段](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/src/gflow/_proto/parsers.py#L87-L148)，未引入外部运行时。[gflow-cli 的 direct_http](https://github.com/ffroliva/gflow-cli/blob/72a27d7677dc2db9340d3548a80f13407a0230b3/docs/DIRECT_TRANSPORT.md#L1-L11)、[flowfast](https://github.com/JvanLeeuwen4/flowfast/blob/6d2ebc0185bfaea30a079180806474142cc921ae/README.md#L22-L24) 和 [gflow-py](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/README.md#L11-L15) 在提交生成时仍依赖浏览器验证，不符合本渠道的请求约束。
 
-2026-12-12 用隔离 Gateway 管理路由与现有账号实测 `flow.google.com` 的 `nzlxg`、`UpteDb`，未替换日常实例。只参考 [agy-google-flow 的账号查询思路](https://github.com/LanceHE6/agy-google-flow/blob/a536cc64bb4dc5d486ed583b228b48ba371ae3c4/server/browser.mjs)，不使用其浏览器生成流程。请求阶段不打开浏览器、不跟随登录跳转、不重试。没有可验证的纯 HTTP 生成授权流程时，即使手工配置图片或视频路由，也在提交前返回 `503 flow_web_fresh_proof_unavailable`，不切换到其他渠道。
+2026-12-12 用隔离 Gateway 管理路由与现有账号实测 `flow.google.com` 的 `nzlxg`、`UpteDb` 和 `HTrJv`，当次共返回 13 个系列、144 个规格，未替换日常实例。参考 [agy-google-flow 的账号查询思路](https://github.com/LanceHE6/agy-google-flow/blob/a536cc64bb4dc5d486ed583b228b48ba371ae3c4/server/browser.mjs)，不使用其浏览器生成流程。请求阶段不打开浏览器、不跟随登录跳转、不重试。没有可验证的纯 HTTP 生成授权流程时，即使手工配置图片或视频路由，也在提交前返回 `503 flow_web_fresh_proof_unavailable`，不切换到其他渠道。
 
 Gemini Web 和 Canvas 保留 Cookie 的域、路径、安全标志和过期时间，`/app` 与 RPC 分别选择适用项。如果登录快照里有 Gemini 域的 `OSID` 或 `__Secure-OSID`，可一并导入，不要把其他 Google 产品的同名 Cookie 混入。支持 Chrome 导出的 `expirationDate` 或 Playwright 的 `expires`（二选一），未提供时视为会话 Cookie；可提供与域写法一致的 `hostOnly`。仍须使用下方 Gateway JSON 外层结构，不读取第三方服务账号、API Key 或完整浏览器状态。参考 [Gemini2API](https://github.com/xwteam/gemini2api) 和 [Gemini2API Plugin](https://github.com/xwteam/gemini2api-plugin) 的 Cookie 作用域设计，未引入第三方插件或自动保活。
 

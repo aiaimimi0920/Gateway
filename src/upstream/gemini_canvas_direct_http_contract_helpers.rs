@@ -16,12 +16,12 @@ use crate::upstream::response_preview_helpers::compact_response_preview;
 use rquest::header::HeaderMap;
 use serde_json::{json, Value};
 pub(crate) const GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS: &[&str] = &[
-    "REMOVED_HISTORICAL_GCP_KEY",
-    "REMOVED_HISTORICAL_GCP_KEY",
-    "REMOVED_HISTORICAL_GCP_KEY",
-    "REMOVED_HISTORICAL_GCP_KEY",
-    "REMOVED_HISTORICAL_GCP_KEY",
-    "REMOVED_HISTORICAL_GCP_KEY",
+    "AIzaSyCqyCcs2R2e7AegGjvFAwG98wlamtbHvZY",
+    "AIzaSyD6n9asBjvx1yBHfhFhfw_kpS9Faq0BZHM",
+    "AIzaSyAPW83vB9zFQqfpMup_cMJdELqDQkWvTho",
+    "AIzaSyBWW50ghQ5qHpMg1gxHV7U9t0wHE0qIUk4",
+    "AIzaSyDmUQ6sj3nbs_ZiSsxsbP7L6qlPDT3cr4Q",
+    "AIzaSyAHCfkEDYwQD6HuUx2DyX3VylTrKZG7doM",
 ];
 
 pub(crate) fn gemini_canvas_direct_http_bootstrap_candidates(

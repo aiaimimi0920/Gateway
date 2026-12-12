@@ -387,7 +387,7 @@ fn gemini_canvas_public_page_api_key_fallbacks_keep_candidate_contract() {
 #[test]
 fn redact_gemini_canvas_api_key_for_logs_omits_secret_body() {
     assert_eq!(
-        redact_gemini_canvas_api_key_for_logs("REMOVED_HISTORICAL_GCP_KEY"),
+        redact_gemini_canvas_api_key_for_logs("AIzaSyCqyCcs2R2e7AegGjvFAwG98wlamtbHvZY"),
         "<redacted>"
     );
 }
