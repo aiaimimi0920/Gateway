@@ -37,6 +37,39 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn api_key_header_uses_the_import_index_even_for_generated_looking_tokens() {
+        let (root, db) = setup().await;
+        let issued = db.save_access_key(None, input()).await.unwrap();
+        let supplied = format!("sk-gw-local-{}", "0".repeat(64));
+        let imported = db
+            .import_unlimited_access_key(input(), &supplied)
+            .await
+            .unwrap();
+        let index: String =
+            sqlx::query_scalar("SELECT token_hash FROM local_access_keys WHERE id=?")
+                .bind(&imported.id)
+                .fetch_one(&db.read_pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            Some(index),
+            db.key_secrets.0.imported_access_key_index(&supplied)
+        );
+        let mut headers = request(&issued);
+        headers.api_key = Some(supplied);
+        let session = db.authenticate_access_key(&headers).await.unwrap().unwrap();
+        assert_eq!(session.access_key_id, Some(imported.id));
+        headers.api_key = Some("invalid".into());
+        assert!(db
+            .authenticate_access_key(&headers)
+            .await
+            .unwrap()
+            .is_none());
+        db.close().await;
+        crate::local_runtime::test_support::remove_test_root(&root).await;
+    }
+
+    #[tokio::test]
     async fn import_preserves_secret_restrictions_and_rejects_duplicate_or_invalid_tokens() {
         let (root, db) = setup().await;
         let token = "sk-gw-fixture-existing-token";

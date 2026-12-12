@@ -4,7 +4,10 @@ use crate::{
     upstream::dots::ContinuationPin,
 };
 use crate::{
-    protocol::{canonical::CanonicalRelayRequest, dots, responses},
+    protocol::{
+        canonical::{CanonicalRelayRequest, EndpointKind},
+        commandcode, dots, responses,
+    },
     routing::candidate::ProviderAccountPayload,
     upstream::client::UpstreamClient,
 };
@@ -24,7 +27,11 @@ pub(in crate::pipeline) fn validate_native_tools(
     if payload.adapter == dots::ADAPTER {
         return dots::request::prepare(req, model).map(|_| ());
     }
-    if !UpstreamClient::uses_native_codex(payload, req, model) {
+    // Command Code owns its transport. Only the catalog-selected Responses
+    // lane may join this check; its Chat bridge cannot carry custom tools.
+    let commandcode_responses = req.endpoint_kind == EndpointKind::Responses
+        && commandcode::native_json::selected(payload, req);
+    if !commandcode_responses && !UpstreamClient::uses_native_codex(payload, req, model) {
         return Err(native_tools_required());
     }
     // The transport can be native yet its planner may still repack or remove

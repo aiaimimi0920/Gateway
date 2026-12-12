@@ -49,7 +49,7 @@ $settings = @{
     CXX = Join-Path $LlvmBin 'x86_64-w64-mingw32-clang++.exe'
     CGO_CXXFLAGS = "-I$SpiderMonkeyRoot\include"
     CGO_LDFLAGS = "-L$SpiderMonkeyRoot\lib"
-    CGO_ENABLED = '1'; GOTOOLCHAIN = 'go1.27.0'; GOMAXPROCS = "$Jobs"
+    CGO_ENABLED = '1'; GOTOOLCHAIN = 'go1.27.5'; GOMAXPROCS = "$Jobs"
     GOCACHE = Join-Path $WorkRoot 'go-cache'
     GOMODCACHE = Join-Path $WorkRoot 'go-mod-cache'
     GOTMPDIR = Join-Path $WorkRoot 'go-tmp'
@@ -69,7 +69,7 @@ try {
     $exe = Join-Path $work 'aistudio-proof.exe'
     $receipt = @{ buildKind='devtest'; dependencyKind='aistudio-native-proof'; browserRequired=$false;
         sourceRevision=$revision; executable=$exe; sha256=(Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash;
-        toolchain='go1.27.0'; sourceFiles=$sourceInventory }
+        toolchain=$settings.GOTOOLCHAIN; sourceFiles=$sourceInventory }
     if ($PSBoundParameters.ContainsKey('RuntimeLicenses')) {
         $receipt.runtimeDir = New-AistudioDevtestRuntime $work $RuntimeLicenses $receipt
     }

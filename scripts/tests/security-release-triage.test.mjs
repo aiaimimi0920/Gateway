@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { reviewedDependencyCount, reviewedSecretCount } from "../security-release-triage.mjs";
+import { matchesGraphInput, reviewedDependencyCount, reviewedSecretCount } from "../security-release-triage.mjs";
+import { createScratch } from "./test-scratch.mjs";
 
 const commit = "a".repeat(40);
 const digestFile = "fixtures/digests.json";
@@ -34,6 +37,36 @@ test("retired routes review does not permit a new commit or a new line", () => {
 });
 
 const root = path.resolve(".");
+const sha256 = (value) => createHash("sha256").update(value).digest("hex");
+
+test("reviewed graph inputs require an exact, bounded regular file", (t) => {
+  const directory = createScratch(t, "gateway-graph-");
+  const input = path.join(directory, "Cargo.lock");
+  const hash = sha256("reviewed\n");
+  assert.equal(matchesGraphInput(input, hash), false);
+  writeFileSync(input, "reviewed\r\n");
+  assert.equal(matchesGraphInput(input, hash), true);
+  writeFileSync(input, "changed\n");
+  assert.equal(matchesGraphInput(input, hash), false);
+  const oversized = Buffer.alloc(2 * 1024 * 1024 + 1, 65);
+  writeFileSync(input, oversized);
+  assert.equal(matchesGraphInput(input, sha256(oversized)), false);
+});
+
+test("a link to identical reviewed bytes does not prove a graph input", (t) => {
+  const directory = createScratch(t, "gateway-graph-link-");
+  const file = path.join(directory, "actual");
+  const link = path.join(directory, "Cargo.lock");
+  writeFileSync(file, "reviewed");
+  try {
+    symlinkSync(file, link, "file");
+  } catch (error) {
+    if (process.platform === "win32" && error.code === "EPERM") return t.skip("Symlink privilege required");
+    throw error;
+  }
+  assert.equal(matchesGraphInput(link, sha256("reviewed")), false);
+});
+
 const id = "RUSTSEC-2026-0543";
 const when = Date.parse("2026-12-05T00:00:00Z");
 function dependencyReport() {

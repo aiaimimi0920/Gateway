@@ -42,6 +42,7 @@ CANONICAL_PROVIDER_LINE_IDS = (
     "chatgpt-web-reverse",
     "cohere-chat-official-model-api",
     "deepseek-openai-official-model-api",
+    "dots-cloud-session-api",
     "exa-search-official-vendor-api",
     "freebuff-web-reverse-api",
     "gemini-canvas-program",

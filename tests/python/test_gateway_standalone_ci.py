@@ -176,7 +176,9 @@ Write-Output 'preflight failure skipped Compose cleanup and preserved deploy/.en
             for line in requirements_path.read_text(encoding="utf-8").splitlines()
             if line.strip() and not line.lstrip().startswith("#")
         ]
-        self.assertEqual(requirements, ["jsonschema==4.25.1"])
+        self.assertEqual(
+            requirements, ["jsonschema==4.25.1", "Pillow==13.0.0", "PyYAML==6.0.4"]
+        )
 
         install_command = (
             "python -m pip install --disable-pip-version-check "

@@ -1,26 +1,26 @@
 {
   "$schema": "provider-reference-report.schema.json",
   "schemaVersion": "gateway-provider-reference-report/v1",
-  "generatedAt": "2026-12-04T06:55:12Z",
-  "sourceRevision": "manifest-source:07e9db9e14442a0e2d3131cc03864cfb2f7b24c100d09bc08d56512c284b85c2",
-  "sourceFingerprint": "07e9db9e14442a0e2d3131cc03864cfb2f7b24c100d09bc08d56512c284b85c2",
+  "generatedAt": "2026-12-10T21:02:48Z",
+  "sourceRevision": "manifest-source:a1d99bc9e1f65137d7926adc12ab022901122dab9a9523dbe699f244804658d0",
+  "sourceFingerprint": "a1d99bc9e1f65137d7926adc12ab022901122dab9a9523dbe699f244804658d0",
   "guidePath": "docs/provider-reference-guide.md",
   "summary": {
-    "lineCount": 59,
-    "declaredReferenceCount": 236,
-    "uniqueReferenceCount": 196,
-    "localPresentReferenceCount": 61,
+    "lineCount": 60,
+    "declaredReferenceCount": 240,
+    "uniqueReferenceCount": 198,
+    "localPresentReferenceCount": 65,
     "externalLegacyReferenceCount": 175,
     "unclassifiedReferenceCount": 0,
     "statusCounts": {
-      "local_present": 61,
+      "local_present": 65,
       "external_legacy_reference": 175
     },
     "fieldCounts": {
-      "credentials.samplePath": 59,
-      "credentials.fieldsDocPath": 59,
-      "docs.overviewDocPath": 59,
-      "docs.buildDocPath": 59
+      "credentials.samplePath": 60,
+      "credentials.fieldsDocPath": 60,
+      "docs.overviewDocPath": 60,
+      "docs.buildDocPath": 60
     }
   },
   "lines": [
@@ -1509,6 +1509,92 @@
         "unclassifiedReferenceCount": 0,
         "guidePath": "docs/provider-reference-guide.md",
         "guideAnchor": "#line-dim-user-oauth"
+      }
+    },
+    {
+      "id": "dots-cloud-session-api",
+      "identity": {
+        "serviceProviderKey": "openai",
+        "serviceProviderLabel": "OpenAI",
+        "providerSurfaceKey": "dots",
+        "providerSurfaceLabel": "Dots / Codex Cloud ASB session",
+        "protocolProfile": "dots",
+        "implementationLine": "web_reverse_api",
+        "adapter": "dots_compatible",
+        "sourceKind": "web_reverse_api",
+        "executionMode": "direct_http_replay"
+      },
+      "capabilities": {
+        "families": [
+          "conversation",
+          "images"
+        ],
+        "supportsModelsEndpoint": true
+      },
+      "materialKinds": [
+        "bearer_token"
+      ],
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "legacyReferences": [
+        {
+          "lineId": "dots-cloud-session-api",
+          "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+          "field": "credentials.samplePath",
+          "path": "docs/providers/examples/dots.routes.sample.json",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-dots-cloud-session-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "dots-cloud-session-api",
+          "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+          "field": "credentials.fieldsDocPath",
+          "path": "docs/providers/dots.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-dots-cloud-session-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "dots-cloud-session-api",
+          "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+          "field": "docs.overviewDocPath",
+          "path": "docs/providers/dots.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-dots-cloud-session-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        },
+        {
+          "lineId": "dots-cloud-session-api",
+          "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+          "field": "docs.buildDocPath",
+          "path": "docs/devtest-build.md",
+          "status": "local_present",
+          "resolution": {
+            "reason": "file_present_in_gateway",
+            "guidePath": "docs/provider-reference-guide.md",
+            "guideAnchor": "#line-dots-cloud-session-api",
+            "action": "use_gateway_owned_file_after_review"
+          }
+        }
+      ],
+      "resolution": {
+        "localPresentReferenceCount": 4,
+        "externalLegacyReferenceCount": 0,
+        "unclassifiedReferenceCount": 0,
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-dots-cloud-session-api"
       }
     },
     {
@@ -6037,6 +6123,58 @@
       }
     },
     {
+      "lineId": "dots-cloud-session-api",
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "field": "credentials.fieldsDocPath",
+      "path": "docs/providers/dots.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-dots-cloud-session-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "dots-cloud-session-api",
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "field": "credentials.samplePath",
+      "path": "docs/providers/examples/dots.routes.sample.json",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-dots-cloud-session-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "dots-cloud-session-api",
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "field": "docs.buildDocPath",
+      "path": "docs/devtest-build.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-dots-cloud-session-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
+      "lineId": "dots-cloud-session-api",
+      "manifestPath": "manifests/lines/dots/cloud-session-api.json",
+      "field": "docs.overviewDocPath",
+      "path": "docs/providers/dots.md",
+      "status": "local_present",
+      "resolution": {
+        "reason": "file_present_in_gateway",
+        "guidePath": "docs/provider-reference-guide.md",
+        "guideAnchor": "#line-dots-cloud-session-api",
+        "action": "use_gateway_owned_file_after_review"
+      }
+    },
+    {
       "lineId": "exa-search-official-vendor-api",
       "manifestPath": "manifests/lines/exa/official-vendor-api.json",
       "field": "credentials.fieldsDocPath",
@@ -10091,7 +10229,7 @@
     {
       "path": "docs/devtest-build.md",
       "status": "local_present",
-      "declarationCount": 14,
+      "declarationCount": 15,
       "declarations": [
         {
           "lineId": "agnes-official-api",
@@ -10111,6 +10249,10 @@
         },
         {
           "lineId": "dim-user-oauth",
+          "field": "docs.buildDocPath"
+        },
+        {
+          "lineId": "dots-cloud-session-api",
           "field": "docs.buildDocPath"
         },
         {
@@ -10242,6 +10384,21 @@
       ]
     },
     {
+      "path": "docs/providers/dots.md",
+      "status": "local_present",
+      "declarationCount": 2,
+      "declarations": [
+        {
+          "lineId": "dots-cloud-session-api",
+          "field": "credentials.fieldsDocPath"
+        },
+        {
+          "lineId": "dots-cloud-session-api",
+          "field": "docs.overviewDocPath"
+        }
+      ]
+    },
+    {
       "path": "docs/providers/examples/agnes.routes.sample.json",
       "status": "local_present",
       "declarationCount": 1,
@@ -10292,6 +10449,17 @@
       "declarations": [
         {
           "lineId": "dim-user-oauth",
+          "field": "credentials.samplePath"
+        }
+      ]
+    },
+    {
+      "path": "docs/providers/examples/dots.routes.sample.json",
+      "status": "local_present",
+      "declarationCount": 1,
+      "declarations": [
+        {
+          "lineId": "dots-cloud-session-api",
           "field": "credentials.samplePath"
         }
       ]

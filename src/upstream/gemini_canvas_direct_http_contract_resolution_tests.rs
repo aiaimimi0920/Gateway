@@ -378,10 +378,27 @@ fn gemini_canvas_direct_http_api_key_transports_prefer_header_for_googleapis() {
 
 #[test]
 fn gemini_canvas_public_page_api_key_fallbacks_keep_candidate_contract() {
-    assert_eq!(GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS.len(), 6);
-    assert!(GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS
+    let expected: Vec<_> = (0..6)
+        .map(|i| format!("AIzaSyntheticPageFixture_{i}"))
+        .collect();
+    let page = gemini_canvas::extract_google_api_keys_from_page_blob(&expected.join(" "));
+    let candidates = gemini_canvas_image_api_key_candidates(Vec::new(), page.clone());
+    assert_eq!(candidates.len(), 6);
+    assert!(candidates
         .iter()
         .all(|candidate| candidate.starts_with("AIza")));
+    assert_eq!(candidates, expected);
+
+    let configured = vec!["configured".to_string(), expected[0].clone()];
+    let merged = gemini_canvas_image_api_key_candidates(configured, page);
+    assert_eq!(merged[0], "configured");
+    assert_eq!(merged[1..], expected);
+}
+
+#[test]
+fn gemini_canvas_no_keys_does_not_inject_static_fallbacks() {
+    let page = gemini_canvas::extract_google_api_keys_from_page_blob("REMOVED_HISTORICAL_GCP_KEY");
+    assert!(gemini_canvas_image_api_key_candidates(Vec::new(), page).is_empty());
 }
 
 #[test]
