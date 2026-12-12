@@ -2,6 +2,25 @@
 use super::*;
 
 #[tokio::test]
+async fn commandcode_chat_bridge_rejects_custom_responses_before_send_or_charge() {
+    let peer = peer::Peer::new("chat", false, false, 200).await;
+    let fixture = Box::pin(Fixture::new(&peer)).await;
+    super::super::test_support::origin(peer.origin.clone(), async {
+        let mut raw = super::super::native_request_tests::raw("responses");
+        raw["model"] = MODEL.into();
+        let response = fixture.open("responses", raw).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        let text = drain(response.into_body()).await;
+        assert!(text.contains("responses_native_tools_required"), "{text}");
+        assert!(peer.calls.lock().unwrap().is_empty());
+        assert_eq!(fixture.remaining().await, 2);
+    })
+    .await;
+    fixture.finish().await;
+    peer.stop().await;
+}
+
+#[tokio::test]
 async fn commandcode_native_request_public_json_and_sse_preserve_rich_wire() {
     for endpoint in ["responses", "messages"] {
         for stream in [false, true] {
