@@ -79,11 +79,10 @@ async fn explicit_file_is_absolute_and_no_override_needs_no_private_file() {
 }
 
 fn scratch() -> PathBuf {
-    let root = if cfg!(windows) {
-        crate::test_paths::repo_scratch()
-    } else {
-        std::env::temp_dir()
-    };
+    #[cfg(windows)]
+    let root = crate::test_paths::repo_scratch();
+    #[cfg(not(windows))]
+    let root = std::env::temp_dir();
     root.join(format!(
         "gateway-oauth-client-test-{}",
         uuid::Uuid::new_v4()
