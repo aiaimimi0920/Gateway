@@ -54,6 +54,19 @@ test("Cargo locks do not restore withdrawn spin 0.9 patch releases", () => {
   }
 });
 
+test("every locked serde_json clears the RawValue and map key advisories", () => {
+  for (const lock of covered.filter((file) => file.endsWith("Cargo.lock"))) {
+    for (const entry of read(lock).split(/^\[\[package\]\]$/m)) {
+      if (!/^name = "serde_json"$/m.test(entry)) continue;
+      const version = entry.match(/^version = "(\d+)\.(\d+)\.(\d+)"$/m);
+      assert.ok(version, `Expected stable serde_json in ${lock}`);
+      const [major, minor, patch] = version.slice(1).map(Number);
+      assert.ok(major > 1 || (major === 1 && (minor > 0 || patch >= 157)),
+        `${lock}: serde_json must be at least 1.0.157 (RUSTSEC-2026-0649, -0650, -0659)`);
+    }
+  }
+});
+
 test("browser TLS uses the async selfsigned API without node-forge in its lock graph", () => {
   const manifest = JSON.parse(read("scripts/package.json"));
   const lock = JSON.parse(read("scripts/package-lock.json"));

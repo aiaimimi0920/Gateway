@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import path from "node:path";
 
 const reviewedHistory = JSON.parse(readFileSync(new URL("./security-reviewed-history.json", import.meta.url), "utf8"));
@@ -44,10 +44,39 @@ const reviewExpires = Date.parse("2027-01-05T00:00:00Z");
 const graphInputs = {
   ".cargo/config.toml": "e0d77d59abd51e0a09c6e6cca1a07ce10af4eed1049b4f03d1ab1adf6d693bfe",
   "apps/desktop/src-tauri/Cargo.toml": "703a4f5f3d55438ff460c7a545f422f3c2567622384c063ca3856ef2feb8c70c",
-  [desktopLock]: "2eb544c693eff3c0ce7220f34023a5e9e05cf31ff4554eaa5053c7ef5392c272",
+  [desktopLock]: "47c7bb2a637521ac0df559e911c234a2dd73de4f6a92e591c2cf83c459b8f3f7",
   "crates/gateway-local-data/Cargo.toml": "072be686e347ccbb224e386a4f0b9114f8e36251278400d94733b1b2ddf23d0c",
 };
 const configRoots = [".", "apps", "apps/desktop", "apps/desktop/src-tauri", "crates", "crates/gateway-local-data"];
+
+export function matchesGraphInput(input, hash) {
+  let fd;
+  try {
+    fd = openSync(input, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const stat = fstatSync(fd, { bigint: true });
+    if (!stat.isFile() || stat.size > 2n * 1024n * 1024n) return false;
+    // Windows has no O_NOFOLLOW. Reject links and mismatched file identities
+    // after opening; never reopen the checked path to read its contents.
+    const entry = lstatSync(input, { bigint: true });
+    if (!entry.isFile() || entry.dev !== stat.dev || entry.ino !== stat.ino) return false;
+
+    // Read one extra byte to reject growth without allocating past the bound.
+    const bytes = Buffer.alloc(Number(stat.size) + 1);
+    let used = 0;
+    while (used < bytes.length) {
+      const count = readSync(fd, bytes, used, bytes.length - used, null);
+      if (!count) break;
+      used += count;
+    }
+    return used === bytes.length - 1 &&
+      createHash("sha256").update(bytes.toString("utf8", 0, used).replace(/\r\n/g, "\n")).digest("hex") === hash;
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR", "ELOOP", "EISDIR"].includes(error.code)) return false;
+    throw error;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
 
 function graphMatches(root) {
   for (const base of configRoots) {
@@ -62,12 +91,7 @@ function graphMatches(root) {
           !(base === "." && entry === "config.toml")) return false;
     }
   }
-  return Object.entries(graphInputs).every(([file, hash]) => {
-    const input = path.join(root, file);
-    const stat = lstatSync(input, { throwIfNoEntry: false });
-    return stat?.isFile() && stat.size <= 2 * 1024 * 1024 &&
-      createHash("sha256").update(readFileSync(input, "utf8").replace(/\r\n/g, "\n")).digest("hex") === hash;
-  });
+  return Object.entries(graphInputs).every(([file, hash]) => matchesGraphInput(path.join(root, file), hash));
 }
 
 function informationalChrono({ package: pkg, vulnerabilities, groups }) {
