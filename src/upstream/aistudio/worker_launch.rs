@@ -1,21 +1,13 @@
-//! Keep managed deployment authorization out of unrelated workers and request data.
+//! Resolve the AI Studio HTTP worker without trusting relative or preloaded launch state.
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 use tokio::process::Command;
 
-const KEY: &str = "GATEWAY_AISTUDIO_WAA_API_KEY";
 const WORKER: &str = "scripts/aistudio-http-worker.mjs";
-static MANAGED: OnceLock<Option<OsString>> = OnceLock::new();
 
-/// Only called by the managed EXE during synchronous startup, before Tokio.
-pub fn capture_managed_deployment() {
-    MANAGED.get_or_init(|| {
-        let value = env::var_os(KEY);
-        env::remove_var(KEY);
-        value
-    });
+fn desktop_managed() -> bool {
+    env::var("GATEWAY_DESKTOP_MANAGED").as_deref() == Ok("1")
 }
 
 fn managed_node(configured: Option<OsString>, search: Option<&OsStr>) -> Option<PathBuf> {
@@ -36,16 +28,12 @@ fn bundled_worker(root: &Path) -> Option<PathBuf> {
     (entry.is_file() && entry.canonicalize().ok()? == expected).then_some(entry)
 }
 
-fn managed_command(node: &Path, script: &Path, key: Option<&OsStr>) -> Command {
+fn managed_command(node: &Path, script: &Path) -> Command {
     let mut command = Command::new(node);
     command
         .arg(script)
         .env_remove("NODE_OPTIONS")
-        .env_remove("NODE_PATH")
-        .env_remove(KEY);
-    if let Some(key) = key {
-        command.env(KEY, key);
-    }
+        .env_remove("NODE_PATH");
     command
 }
 
@@ -53,11 +41,11 @@ pub(super) fn prepare() -> Option<(Command, PathBuf)> {
     let exe = env::current_exe().ok();
     let root = exe.as_deref().and_then(Path::parent);
     let configured = env::var_os("AISTUDIO_HTTP_NODE_BIN");
-    if let Some(auth) = MANAGED.get() {
-        // A missing managed worker must never send credentials to a build-tree fallback.
+    if desktop_managed() {
+        // A packaged desktop instance never falls back to a build-tree worker or relative node.
         let script = bundled_worker(root?)?;
         let node = managed_node(configured, env::var_os("PATH").as_deref())?;
-        return Some((managed_command(&node, &script, auth.as_deref()), script));
+        return Some((managed_command(&node, &script), script));
     }
     // Preserve the server and source-development launch contract.
     let script = root
@@ -85,19 +73,14 @@ mod tests {
     }
 
     #[test]
-    fn managed_worker_authorization_is_never_an_argument_or_inherited_preload() {
-        for value in [Some(OsStr::new("deployment-fixture")), None] {
-            let command = managed_command(Path::new("unused"), Path::new(WORKER), value);
-            let cmd = command.as_std();
-            assert_eq!(cmd.get_args().collect::<Vec<_>>(), [OsStr::new(WORKER)]);
+    fn managed_worker_never_takes_arguments_or_inherited_preloads() {
+        let command = managed_command(Path::new("unused"), Path::new(WORKER));
+        let cmd = command.as_std();
+        assert_eq!(cmd.get_args().collect::<Vec<_>>(), [OsStr::new(WORKER)]);
+        for name in ["NODE_OPTIONS", "NODE_PATH"] {
             assert!(cmd
                 .get_envs()
-                .any(|(name, val)| name == KEY && val == value));
-            for name in ["NODE_OPTIONS", "NODE_PATH"] {
-                assert!(cmd
-                    .get_envs()
-                    .any(|(key, val)| key == name && val.is_none()));
-            }
+                .any(|(key, val)| key == name && val.is_none()));
         }
     }
 }

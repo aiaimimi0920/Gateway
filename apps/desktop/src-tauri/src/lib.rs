@@ -50,7 +50,6 @@ pub fn run() {
             eprintln!("Gateway update startup failed: {error}");
         }
     }
-    process::capture_local_deployment();
     match connection::headless::run_if_disabled() {
         Ok(true) => return,
         Ok(false) => {}

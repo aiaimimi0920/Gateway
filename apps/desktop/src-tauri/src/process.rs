@@ -9,7 +9,6 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 mod environment;
-pub(crate) use environment::{capture_local_deployment, configure_local_deployment};
 mod job_object;
 mod shutdown;
 mod startup;
@@ -63,25 +62,19 @@ pub fn start_gateway_sidecar(
     profile_name: String,
 ) -> Result<GatewayProcessSnapshot, String> {
     let profile = load_profile(profile_name)?;
-    start_profile(&state, profile, LaunchSource::Saved)
-}
-
-enum LaunchSource {
-    Local,
-    Saved,
+    start_profile(&state, profile)
 }
 
 pub(crate) fn start_local_profile(
     state: &GatewayDesktopState,
     profile: GatewayProfile,
 ) -> Result<GatewayProcessSnapshot, String> {
-    start_profile(state, profile, LaunchSource::Local)
+    start_profile(state, profile)
 }
 
 fn start_profile(
     state: &GatewayDesktopState,
     profile: GatewayProfile,
-    source: LaunchSource,
 ) -> Result<GatewayProcessSnapshot, String> {
     let preflight = preflight_gateway_profile(&profile)?;
     if let Some(message) = startup_preflight_failure_message(&profile, &preflight) {
@@ -154,7 +147,7 @@ fn start_profile(
         .current_dir(&working_directory)
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr));
-    configure_child_environment(&mut command, child_environment, source);
+    configure_child_environment(&mut command, child_environment);
 
     #[cfg(windows)]
     {

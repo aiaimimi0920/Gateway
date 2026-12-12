@@ -15,11 +15,7 @@ fn aistudio_probe_distinguishes_deployment_from_login_without_exposing_worker_de
         assert!(result.usage.is_null());
         (message, neutral, result.status)
     };
-    for code in [
-        "aistudio_http_waa_helper_missing",
-        "aistudio_http_waa_api_key_missing",
-        "aistudio_http_waa_api_key_invalid",
-    ] {
+    for code in ["aistudio_http_waa_helper_missing"] {
         let (message, neutral, status) = project(code);
         assert!(neutral && status.is_none());
         assert!(message.contains("No request reached Google"));

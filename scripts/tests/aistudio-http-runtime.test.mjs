@@ -54,33 +54,3 @@ test("ffmpeg discovery uses absolute trusted PATH entries, never cwd or director
   assert.throws(() => runtimeExecutable("ffmpeg.exe", "", "missing", options), /missing/);
   assert.throws(() => runtimeExecutable("ffmpeg.exe", host, "missing", options), /missing/);
 });
-
-test("the Studio pipe uses only deployment authorization and removes it before execution", async (t) => {
-  const root = createScratch(t, "aistudio-deployment-");
-  const modules = path.join(root, "aistudio-http");
-  await mkdir(modules);
-  const entry = path.join(root, "worker.mjs");
-  await copyFile(new URL("../aistudio-http-worker.mjs", import.meta.url), entry);
-  await writeFile(path.join(modules, "parts.mjs"), "export const PIPE_INPUT_LIMIT = 1024;");
-  // Substitute only the transport module. No network, native component or real account.
-  await writeFile(path.join(modules, "execution.mjs"), `
-    export function runHttpRequest(input, dependencies) {
-      return {
-        scoped: dependencies.waaKey === "deployment-fixture",
-        absent: dependencies.waaKey === undefined,
-        inherited: "GATEWAY_AISTUDIO_WAA_API_KEY" in process.env
-      };
-    }
-  `);
-  for (const enabled of [false, true]) {
-    const env = enabled ? { GATEWAY_AISTUDIO_WAA_API_KEY: "deployment-fixture" } : {};
-    const result = spawnSync(process.execPath, [entry], {
-      env, encoding: "utf8", input: JSON.stringify({ waaKey: "from-request" }), timeout: 10000,
-    });
-    assert.equal(result.status, 0);
-    assert.deepEqual(JSON.parse(result.stdout), {
-      ok: true, response: { scoped: enabled, absent: !enabled, inherited: false },
-    });
-    assert.doesNotMatch(result.stdout + result.stderr, /deployment-fixture|from-request/);
-  }
-});

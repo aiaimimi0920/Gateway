@@ -138,7 +138,6 @@ async function checkBundledWorker(runtime) {
   // an existing standalone deployment. Never execute the candidate at build time.
   process.env.GATEWAY_DESKTOP_MANAGED = "1";
   process.env.AISTUDIO_WAA_HELPER_PATH = "forbidden-external-override";
-  delete process.env.GATEWAY_AISTUDIO_WAA_API_KEY;
   const execution = await import(pathToFileURL(path.join(root, "execution.mjs")).href);
   const native = await import(pathToFileURL(path.join(root, "native.mjs")).href);
   assert.equal(typeof execution.runHttpRequest, "function");

@@ -85,10 +85,8 @@ bootstrap 重定向到 Google 登录时返回固定 `aistudio_http_login_require
 设置标准答案后另看 `correct`。
 
 测试结果会直接提示可识别的失败原因，详情保留错误码。缺少原生组件
-（`aistudio_http_waa_helper_missing`）、部署授权缺失或格式无效
-（`aistudio_http_waa_api_key_missing` / `aistudio_http_waa_api_key_invalid`）
-都发生在向 Google 发送请求之前，保留失败审计但不因此处罚被测试模型。重新登录不能
-修复部署问题。仅在明确收到 `aistudio_http_login_required` 时提示 Google 要求重新登录；
+（`aistudio_http_waa_helper_missing`）发生在向 Google 发送请求之前，保留失败审计但
+不因此处罚被测试模型。重新登录不能修复部署问题。仅在明确收到 `aistudio_http_login_required` 时提示 Google 要求重新登录；
 登录资料不完整、权限不足和模型不可用分别提示。
 
 ## 支持的公共入口
@@ -135,12 +133,9 @@ data URI part。兼容 `inline_data` 等 snake_case 别名。不解析远程 URL
 - Live 实时双向会话尚未接入；当前 Playground 模型目录未发现 embeddings 模型，
   不借用 Build 或官方 API 来冒充 Playground 支持。未实现的原生 schema／函数等控制仍明确拒绝。
 - 显式 fixture 合同保留；fixture 通过不作为真实上游证据。
-- 桌面托管模式默认隔离父进程的 `GATEWAY_*` 环境。仅当部署方在启动桌面壳时显式设置
-  `GATEWAY_DESKTOP_USE_AISTUDIO_AUTH=1`，才将已获准使用的上述授权交给本机自动创建的后端
-  （含禁用 UI 的本地启动）。用户保存的 profile 即使带有托管标记也不获得该授权，已有远端不受影响。
-  桌面壳在创建 WebView 前移除继承的授权，未显式启用时直接丢弃。启用后在创建后端线程和
-  worker 子进程前分别从继承环境移除，仅给目标进程传递，
-  不写安装包、账号、路由、profile 或命令行。已运行实例不热加载；重新启动需由部署方重新注入。
-  该开关不提供密钥，不替代授权，未配置也不影响其他服务商。
+- WAA challenge 使用 `scripts/aistudio-http/bootstrap.mjs` 内置的官网网页公开 WAA key，
+  不使用用户的 Google Cloud 凭证，也不复用 AI Studio RPC key；不需要部署方另行注入授权。
+- 桌面托管模式默认隔离父进程的 `GATEWAY_*` 环境；托管后端只运行包内的 worker 与绝对路径
+  Node，并清除 `NODE_OPTIONS` / `NODE_PATH`，不回退到源码树。
 - 正常管理 UI 的专用导入已接线并有合成回归；真实交互尚未完成整体验收。
   单包回归仅验证内部组件随包交付及定位，不代表真实原生构建、上游授权或正式分发审计完成。
