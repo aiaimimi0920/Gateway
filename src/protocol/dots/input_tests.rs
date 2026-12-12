@@ -92,6 +92,62 @@ fn dots_propagates_explicit_tool_failure_and_never_guesses_from_text() {
 }
 
 #[test]
+fn dots_empty_failed_tool_output_gets_explanation_without_rewriting_history() {
+    const EXPLANATION: &str = "The client reported tool failure without output.";
+    for responses in [false, true] {
+        let text_kind = if responses { "input_text" } else { "text" };
+        for output in [
+            Value::Null,
+            json!([]),
+            json!(""),
+            json!([{"type":text_kind,"text":""}]),
+            json!([{"type":text_kind,"text":""},{"type":text_kind,"text":""}]),
+            json!("precise error"),
+        ] {
+            for failed in [false, true] {
+                if output.is_null() && !failed {
+                    continue;
+                }
+                let req = if responses {
+                    response(
+                        json!([{"type":"function_call_output","call_id":"call_fixture",
+                        "output":output,"is_error":failed}]),
+                    )
+                } else {
+                    openai::normalize_chat_completions(json!({"model":"fixture","messages":[{
+                        "role":"tool","tool_call_id":"call_fixture","content":output,"is_error":failed
+                    }]})).unwrap()
+                };
+                let prepared = prepare(&req, "fixture").unwrap();
+                let mut original = serde_json::to_value(&req.messages[0]).unwrap();
+                if failed {
+                    original["dots_tool_failed"] = json!(true);
+                }
+                assert_eq!(prepared.history, [original]);
+                let result = &prepared.tool_results[0];
+                assert_eq!(result.success, !failed);
+                if failed && output != "precise error" {
+                    assert_eq!(
+                        result.content_items,
+                        [json!({"inputText":{"text":EXPLANATION}})]
+                    );
+                } else {
+                    assert!(!serde_json::to_string(&result.content_items)
+                        .unwrap()
+                        .contains(EXPLANATION));
+                    if output == "precise error" {
+                        assert_eq!(
+                            result.content_items,
+                            [json!({"inputText":{"text":"precise error"}})]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn dots_rejects_raw_content_or_history_that_normalization_would_discard() {
     for input in [
         json!([{"type":"reasoning","summary":[]},{"role":"user","content":"hi"}]),
@@ -198,6 +254,63 @@ fn dots_codex_goal_objective_exception_does_not_admit_other_output_shapes() {
             .is_err(),
             "{key}"
         );
+    }
+}
+
+#[test]
+fn dots_codex_delegation_is_user_context_not_a_tool_reply_or_instruction() {
+    let mut raw = responses::desktop_tools_fixture("fixture", true);
+    let note = responses::delegation_fixture();
+    raw["input"].as_array_mut().unwrap().extend([
+        json!({"type":"function_call","namespace":"codex_app","name":"send_message_to_thread",
+            "call_id":"call_same","arguments":"{}"}),
+        note.clone(),
+    ]);
+    let req = responses::normalize_responses(raw.clone()).unwrap();
+    assert_eq!(req.raw_body, raw);
+    let prepared = prepare(&req, "fixture").unwrap();
+    assert!(prepared.tool_results.is_empty());
+    assert!(!prepared.prewarm.to_string().contains("codex_delegation"));
+    let last = prepared.history.last().unwrap();
+    assert_eq!(last["role"], "user");
+    assert!(last["tool_call_id"].is_null());
+    let text = format!(
+        "[send_message_to_thread]\n{}",
+        note["output"].as_str().unwrap()
+    );
+    assert_eq!(last["content"][0]["text"], text);
+    assert_eq!(prepared.tail_input["values"][0]["text"]["text"], text);
+    let mut wire = raw;
+    responses::normalize_outbound_input(&mut wire).unwrap();
+    assert_eq!(wire["input"].as_array().unwrap().last().unwrap(), &note);
+    super::TEST_DESKTOP_TOOLS.sync_scope(false, || {
+        assert!(prepare(&response(json!([note])), "fixture").is_err());
+    });
+}
+
+#[test]
+fn dots_codex_delegation_rejects_unverified_output_shapes() {
+    let note = responses::delegation_fixture();
+    let output = note["output"].as_str().unwrap();
+    for (key, value) in [
+        ("namespace", json!("agent")),
+        ("name", json!("other")),
+        ("id", json!("fco_bad")),
+        ("call_id", json!("unrelated")),
+        ("extra", json!(true)),
+        ("output", json!("plain text")),
+        ("output", json!(output.replace("00000000-", "invalid-"))),
+        (
+            "output",
+            json!(output.replace("第一行\n第二行，保留原文。", "  ")),
+        ),
+        ("output", json!(format!("{output} trailing"))),
+        ("output", json!([{"type":"input_text","text":output}])),
+    ] {
+        let mut bad = note.clone();
+        bad[key] = value;
+        let req = response(json!([bad, {"role":"user","content":"next"}]));
+        assert!(prepare(&req, "fixture").is_err(), "{key}");
     }
 }
 

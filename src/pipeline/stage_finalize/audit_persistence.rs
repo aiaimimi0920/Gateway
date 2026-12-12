@@ -101,10 +101,38 @@ pub(super) async fn finalize_request_audit_failure_snapshot(
     state: &Arc<AppState>,
     error_summary: Option<&str>,
     cause: StreamFailureCause,
+    classified: Option<&crate::error::GatewayError>,
 ) {
     let mut trace = build_route_trace_from_snapshot(&snapshot.request_audit, error_summary);
+    let classification = classify_provider_failure(
+        classified.and_then(|error| error.provider_response_status()),
+        classified
+            .and_then(|error| error.code.as_deref())
+            .or(Some("stream_failed")),
+        error_summary,
+    );
+    if let Some(error) = classified {
+        // Supplier codes are untrusted strings, even when they look like identifiers.
+        // Persist only typed status/kind and our fixed classification vocabulary.
+        trace["errorKind"] = json!(format!("{:?}", error.kind));
+        if let Some(native) = &error.native_transport {
+            trace["networkCategory"] = json!(native.category());
+            trace["errorCode"] = json!(format!("native_transport_{}", native.category()));
+        }
+        trace["upstreamErrorStatus"] = json!(error.provider_response_status());
+        trace["fallbackEligible"] = json!(matches!(
+            error.fallback_hint,
+            crate::error::FallbackHint::FallbackProvider { .. }
+                | crate::error::FallbackHint::Retry { .. }
+        ));
+        trace["failureClass"] = json!(classification.class_name());
+        trace["failureScope"] = json!(classification.scope_name());
+        trace["failurePermanent"] = json!(classification.permanent);
+    }
     trace["terminationReason"] = json!(cause.label());
-    if cause != StreamFailureCause::Upstream {
+    let provider_failure = cause == StreamFailureCause::Upstream
+        && classified.is_none_or(|error| error.native_transport.is_none());
+    if !provider_failure {
         for field in ["failureClass", "failureScope", "failurePermanent"] {
             trace[field] = Value::Null;
         }
@@ -120,11 +148,10 @@ pub(super) async fn finalize_request_audit_failure_snapshot(
         state,
     )
     .await;
-    let classification = classify_provider_failure(None, Some("stream_failed"), error_summary);
     persist_stream_conversation_archive_failure(
         &snapshot.request_audit,
-        (cause == StreamFailureCause::Upstream).then(|| classification.class_name().to_string()),
-        (cause == StreamFailureCause::Upstream).then(|| classification.scope_name().to_string()),
+        provider_failure.then(|| classification.class_name().to_string()),
+        provider_failure.then(|| classification.scope_name().to_string()),
         error_summary,
         state,
     )
@@ -133,6 +160,8 @@ pub(super) async fn finalize_request_audit_failure_snapshot(
         record_credential_model_failure_from_snapshot(
             &snapshot.request_audit,
             error_summary,
+            classified,
+            classification,
             state,
         )
         .await;

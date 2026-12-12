@@ -239,10 +239,12 @@ export function deleteExplicitCredential(
     );
   }
   provider.credentials.splice(credentialIndex, 1);
+  // Match ProviderConfigYaml::uses_provider_default_account: explicit-only pools stay empty.
+  const usesDefault = provider.credentials.length === 0 && provider.explicit_credentials_only !== true;
   rewriteAccountGroupMember(
     nextDocument,
     credentialId,
-    provider.credentials.length === 0 ? `${providerId}::default` : undefined,
+    usesDefault ? `${providerId}::default` : undefined,
   );
 
   return nextDocument;

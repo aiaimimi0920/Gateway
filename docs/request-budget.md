@@ -92,6 +92,11 @@ attempt 指标分类为 `native_network`，不生成供应商故障分类或账�
 本项只为普通 Native Codex HTTP 路径授予新连接恢复资格；opt-in native cookie
 session、WebSocket、handoff 后的 body 中断不据此宣称已具备无副作用透明重试。
 
+原生 HTTP SSE 移交后，若传输层报告响应体中断，按 `failed` / `upstream_interrupted`
+结算并记录 `networkCategory`，不重放、不换账号，不降低 AIMD、路由可用性或触发
+账号／模型熔断。已识别的服务商错误帧优先于后续断连；普通协议错误、缺终帧
+及服务商自报网络错误码不能获得这项豁免。
+
 ## 精确授权，而不是猜付费身份
 
 保留 credential ownership、account group、access catalog 和 route policy 限制。

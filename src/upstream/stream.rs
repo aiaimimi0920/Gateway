@@ -102,6 +102,7 @@ pub struct TrackedStream<E = rquest::Error> {
     completed: bool,
     termination: Option<StreamTermination>,
     response_terminal: Option<Arc<AtomicBool>>,
+    validated_terminal_frame: Option<fn(&Bytes) -> bool>,
     pub(crate) native_response_metadata: super::native_response_metadata::NativeResponseMetadata,
 }
 
@@ -154,6 +155,7 @@ impl<E> TrackedStream<E> {
             completed: false,
             termination: None,
             response_terminal: None,
+            validated_terminal_frame: None,
             native_response_metadata: Default::default(),
         }
     }
@@ -176,6 +178,13 @@ impl<E> TrackedStream<E> {
     /// real EOF and asynchronous closeout. It is not a parser of provisional finish/DONE markers.
     pub(crate) fn with_validated_owner_terminal(mut self, terminal: Arc<AtomicBool>) -> Self {
         self.response_terminal = Some(terminal);
+        self
+    }
+
+    /// Only a protocol owner that has already validated completion may opt in.
+    /// Observe the final PUBLIC frame after encoders/budgets, never a read-ahead flag.
+    pub(crate) fn with_validated_terminal_frame(mut self, terminal: fn(&Bytes) -> bool) -> Self {
+        self.validated_terminal_frame = Some(terminal);
         self
     }
 
@@ -240,6 +249,14 @@ impl<E> Stream for TrackedStream<E> {
                 self.chunk_count += 1;
                 self.total_bytes += len;
 
+                if self
+                    .validated_terminal_frame
+                    .is_some_and(|terminal| terminal(&bytes))
+                {
+                    // Settle in the same poll that delivers the terminal frame. A later
+                    // EOF poll cannot turn this completed exchange into a budget timeout.
+                    self.fire_callback(StreamTermination::Completed);
+                }
                 Poll::Ready(Some(Ok(bytes)))
             }
 
@@ -285,3 +302,5 @@ mod typed_error_tests;
 
 #[cfg(test)]
 mod responses_terminal_tests;
+#[cfg(test)]
+mod validated_terminal_tests;

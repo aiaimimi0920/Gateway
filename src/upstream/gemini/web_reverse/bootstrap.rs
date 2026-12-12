@@ -12,7 +12,7 @@ use crate::routing::candidate::ProviderAccountPayload;
 use super::http_session::HttpSession;
 use super::PROVIDER;
 
-async fn app_body(response: rquest::Response) -> Result<String, GatewayError> {
+pub(super) async fn app_body(response: rquest::Response) -> Result<String, GatewayError> {
     let invalid = || {
         GatewayError::server_error("Gemini Web bootstrap response is invalid or exceeds limits.")
             .with_provider(PROVIDER)
@@ -67,6 +67,10 @@ pub(super) async fn bootstrap_with_cookies(
         .send()
         .await
         .map_err(|error| classify_network_error(&error, Some(PROVIDER)))?;
+    if let Err(error) = super::redirect::reject(&response, "session bootstrap") {
+        cookies.invalidate(&error).await;
+        return Err(error);
+    }
     let final_url = response.uri().to_string();
     let status = response.status().as_u16();
     let content_type = response

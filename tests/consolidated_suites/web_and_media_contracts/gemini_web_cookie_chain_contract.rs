@@ -5,6 +5,7 @@ mod fixture;
 mod speech_fixture;
 
 use axum::http::StatusCode;
+use axum::response::IntoResponse;
 use fixture::{fixture, Options};
 use neuro_gateway::{
     protocol::openai::{normalize_audio_speech, normalize_chat_completions},
@@ -108,10 +109,62 @@ async fn cookie_chain_bootstrap_redirect_never_follows_or_generates() {
         ..Options::default()
     })
     .await;
-    assert!(text(&f.base).await.is_err());
+    let error = text(&f.base).await.unwrap_err();
+    assert_eq!(
+        error.code.as_deref(),
+        Some("gemini_web_unexpected_redirect")
+    );
     let state = f.capture.lock().unwrap();
     assert_eq!(state.targets, 0);
     assert!(state.cookies.is_empty());
+}
+
+#[tokio::test]
+async fn cookie_chain_bootstrap_google_challenge_is_not_an_account_failure() {
+    for (location, expected, output_status) in [
+        (
+            "https://www.google.com/sorry/index?continue=private-marker&q=private-marker",
+            "gemini_web_browser_challenge_required",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "https://www.google.com.example.org/sorry/index?q=private-marker",
+            "gemini_web_unexpected_redirect",
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            "https://accounts.google.com/v3/signin/identifier?continue=private-marker",
+            "gemini_web_session_invalid",
+            StatusCode::UNAUTHORIZED,
+        ),
+    ] {
+        let f = fixture(Options {
+            status: StatusCode::FOUND,
+            location,
+            app: "<html>private-marker</html>".into(),
+            ..Options::default()
+        })
+        .await;
+        let error = text(&f.base).await.unwrap_err();
+        assert_eq!(error.code.as_deref(), Some(expected));
+        assert_eq!(error.http_status, Some(302));
+        assert_eq!(
+            error.kind == neuro_gateway::error::ErrorKind::Authentication,
+            output_status == StatusCode::UNAUTHORIZED,
+        );
+        assert!(!error.retryable);
+        assert!(matches!(
+            error.fallback_hint,
+            neuro_gateway::error::FallbackHint::Abort { .. }
+        ));
+        assert!(!error.message.contains("private-marker"));
+        let response = error.into_response();
+        assert_eq!(response.status(), output_status);
+        assert!(!response.headers().contains_key("location"));
+        let state = f.capture.lock().unwrap();
+        assert_eq!(state.gets, 1);
+        assert!(state.cookies.is_empty(), "generation must not be sent");
+    }
 }
 
 #[tokio::test]

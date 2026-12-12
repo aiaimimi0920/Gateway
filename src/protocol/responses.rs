@@ -14,7 +14,7 @@ pub(crate) mod native_admission;
 pub(crate) mod native_stream;
 mod normalize;
 pub(crate) use input_arguments::normalize_input_arguments;
-pub(crate) use input_call_ids::{is_codex_goal_objective, normalize_input_call_ids};
+pub(crate) use input_call_ids::normalize_input_call_ids;
 pub(crate) use input_ids::sanitize_replayed_message_ids;
 
 pub(crate) fn normalize_outbound_input(
@@ -59,8 +59,8 @@ pub use accumulate::{
 };
 pub use completeness::require_responses_completion;
 #[cfg(test)]
-pub(crate) use desktop_tools::desktop_tools_fixture;
-pub(crate) use desktop_tools::has_desktop_tool_envelope;
+pub(crate) use desktop_tools::{delegation_fixture, desktop_tools_fixture};
+pub(crate) use desktop_tools::{has_desktop_tool_envelope, is_codex_standalone_context};
 pub use normalize::normalize_responses;
 pub(crate) use normalize::reject_native_computer_repack;
 pub use pack::{pack_responses, pack_responses_bridge, pack_responses_preserving_system};

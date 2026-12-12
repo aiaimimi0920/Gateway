@@ -193,7 +193,6 @@ async fn dispatch(
     enabled: bool,
 ) -> Result<PipelineOutput, GatewayError> {
     refresh_before_first_send(ctx, state).await?;
-    let original_request = ctx.canonical_req.clone();
     let mut queue = None;
     let mut turn = None;
     let mut round = 0u32;
@@ -202,6 +201,7 @@ async fn dispatch(
             return Err(GatewayError::service_unavailable("Gateway is draining")
                 .with_code("gateway_draining"));
         }
+        let original_request = ctx.canonical_req.clone();
         let mut waiting = None;
         let result = Box::pin(super::run_candidates(ctx, state, &mut waiting)).await;
         let error = match result {
@@ -228,6 +228,10 @@ async fn dispatch(
         }
         // The permit/transport from run_candidates is gone before sleeping. No new detached task.
         drop(turn.take());
+        // Drop the per-attempt working copy before queue admission and sleeping.
+        // A cancelled wait and the next iteration both see the caller's original input.
+        ctx.canonical_req = original_request;
+        ctx.tools_were_injected = false;
         if queue.is_none() {
             let session = ctx.session.as_ref();
             let key = format!(
@@ -259,8 +263,6 @@ async fn dispatch(
             )
             .await?,
         );
-        ctx.canonical_req = original_request.clone();
-        ctx.tools_were_injected = false;
         let refreshed = refresh_candidate(ctx, state, &candidate).await?;
         let mut next_candidates =
             Vec::with_capacity(ctx.candidates.len().saturating_sub(waiting.index));

@@ -183,7 +183,35 @@ export const consoleCredentialRefillRequestResponseSchema: z.ZodType<ConsoleCred
     created: z.boolean(),
   });
 
+const flowBalance = z.string().regex(/^(0|[1-9][0-9]{0,19})$/);
+const flowCatalog = z.object({
+  kind: z.literal("models"),
+  available: flowBalance,
+  families: z.array(z.object({
+    kind: z.enum(["image", "video"]),
+    title: z.string().min(1).max(128),
+    enabled: z.boolean().optional(),
+    variants: z.array(z.object({
+      id: z.string().regex(/^[A-Za-z0-9_.:=-]{1,128}$/),
+      credits: z.number().int().nonnegative().max(4294967295).optional(),
+    })).min(1).max(512),
+  })).min(1).max(64).refine(rows => rows.reduce((n, row) => n + row.variants.length, 0) <= 512),
+});
+
 const consoleCredentialProbeResultSchema = z.object({
+  flowWeb: z.discriminatedUnion("kind", [
+    flowCatalog,
+    z.object({
+      kind: z.literal("credits"),
+      available: flowBalance,
+      resetAt: z.iso.datetime().optional(),
+    }),
+    z.object({
+      kind: z.literal("projects"),
+      projects: z.array(z.object({ id: z.guid(), title: z.string().min(1).max(256).optional() })).max(50),
+      truncated: z.boolean(),
+    }),
+  ]).optional(),
   healthRecovery: modelHealthRecoverySchema.optional(),
   assessment: credentialTestAssessmentSchema.optional(),
   credentialId: z.string().min(1),
@@ -245,5 +273,6 @@ export const consoleGeminiAuthSessionResponseSchema: z.ZodType<ConsoleGeminiAuth
       createdAt: z.string().min(1),
       updatedAt: z.string().min(1),
       generatedDrafts: z.array(consoleGeminiGeneratedCredentialDraftSchema),
+      browserMode: z.literal("system").optional(),
     }),
   });

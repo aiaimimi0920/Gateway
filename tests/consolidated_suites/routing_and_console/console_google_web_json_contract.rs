@@ -169,22 +169,23 @@ async fn imports_all_five_families_offline_through_no_store_target_bound_drafts(
                 json!(["stitch-design"])
             );
         }
-        if family != "gemini-web" {
-            assert!(!body.to_string().contains("synthetic-private-cookie"));
-            let key = draft["credential"]["runtime_state_object_key"]
-                .as_str()
-                .unwrap();
-            let bytes = neuro_gateway::object_storage::gateway_object_storage()
-                .unwrap()
-                .read_bytes(key)
-                .await
-                .unwrap();
-            let stored: Value = serde_json::from_slice(&bytes).unwrap();
-            assert!(stored.get("origins").is_none());
-            assert_eq!(stored["cookies"][0]["value"], "synthetic-private-cookie");
+        if family == "gemini-web" {
+            assert_eq!(draft["secretEdits"].as_array().unwrap().len(), 1);
+            assert_eq!(draft["secretEdits"][0]["field"], "api_key");
         } else {
-            assert_eq!(draft["secretEdits"].as_array().unwrap().len(), 2);
+            assert!(!body.to_string().contains("synthetic-private-cookie"));
         }
+        let key = draft["credential"]["runtime_state_object_key"]
+            .as_str()
+            .unwrap();
+        let bytes = neuro_gateway::object_storage::gateway_object_storage()
+            .unwrap()
+            .read_bytes(key)
+            .await
+            .unwrap();
+        let stored: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(stored.get("origins").is_none());
+        assert_eq!(stored["cookies"][0]["value"], "synthetic-private-cookie");
         let session_id = body["session"]["id"].as_str().unwrap();
         let read_back = send_console_json(
             &f.state,
@@ -223,4 +224,216 @@ async fn rejects_non_official_base_and_oversized_envelopes() {
     let response =
         send_console_json(&f.state, Method::POST, ENDPOINT, body, Some(&grant), None).await;
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn system_browser_receipt_requires_its_original_grant_and_owner_and_disallows_completion() {
+    use neuro_gateway::console::{
+        gemini_auth_session_manager, ConsoleRequestContext, CreateGeminiAuthSessionInput,
+        GeminiAuthFamily,
+    };
+    let f = fixture();
+    let grant = grant_console_secret_access(&f.state).await;
+    let other_grant = grant_console_secret_access(&f.state).await;
+    let actor = f
+        .state
+        .console_auth
+        .authenticate_management_token(&ConsoleRequestContext::loopback(), MANAGEMENT_TOKEN)
+        .unwrap();
+    for (owner, expected) in [
+        (actor.token_fingerprint(), StatusCode::OK),
+        ("other-owner", StatusCode::NOT_FOUND),
+    ] {
+        // Unsupported family creates a terminal system receipt without opening a browser.
+        let session = gemini_auth_session_manager().create_system_browser_session(
+            CreateGeminiAuthSessionInput {
+                target_family: GeminiAuthFamily::AistudioWeb,
+                provider_id: "studio-pool".into(),
+                account_label: None,
+            },
+            owner,
+            &grant,
+        );
+        let endpoint = format!("{ENDPOINT}/{}", session.id);
+        for invalid in [None, Some("expired-or-invalid")] {
+            let response =
+                send_console_json(&f.state, Method::GET, &endpoint, Value::Null, invalid, None)
+                    .await;
+            assert_eq!(response.status(), StatusCode::FORBIDDEN);
+            assert!(parse_json(response).await.get("session").is_none());
+        }
+        let response = send_console_json(
+            &f.state,
+            Method::GET,
+            &endpoint,
+            Value::Null,
+            Some(&other_grant),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        for (access, capability, status) in [
+            (other_grant.as_str(), grant.as_str(), expected),
+            ("expired-or-invalid", grant.as_str(), StatusCode::FORBIDDEN),
+            (other_grant.as_str(), "wrong-owner", StatusCode::NOT_FOUND),
+            (other_grant.as_str(), "", StatusCode::NOT_FOUND),
+        ] {
+            let response = build_router(Arc::clone(&f.state))
+                .oneshot(
+                    Request::get(&endpoint)
+                        .header("x-management-token", MANAGEMENT_TOKEN)
+                        .header("x-secret-grant", access)
+                        .header("x-gemini-auth-owner", capability)
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            if status == StatusCode::OK {
+                assert_eq!(response.headers()["cache-control"], "no-store");
+            } else {
+                assert!(parse_json(response).await.get("session").is_none());
+            }
+        }
+        let response = send_console_json(
+            &f.state,
+            Method::GET,
+            &endpoint,
+            Value::Null,
+            Some(&grant),
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(response.headers()["cache-control"], "no-store");
+        }
+        let response = send_console_json(
+            &f.state,
+            Method::POST,
+            &format!("{endpoint}/complete"),
+            json!({}),
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert!(parse_json(response).await.get("session").is_none());
+    }
+}
+
+#[tokio::test]
+async fn system_browser_poll_preserves_grant_origin_without_treating_host_as_origin() {
+    use neuro_gateway::console::{
+        gemini_auth_session_manager, ConsoleRequestContext, CreateGeminiAuthSessionInput,
+        GeminiAuthFamily,
+    };
+    let f = fixture();
+    let router = build_router(Arc::clone(&f.state));
+    let origin = "http://127.0.0.1:4200";
+    let host = "127.0.0.1:4200";
+    let response = router
+        .clone()
+        .oneshot(
+            Request::post("/v1/internal/gateway/console/session/confirm-secret-access")
+                .header("host", host)
+                .header("origin", origin)
+                .header("x-management-token", MANAGEMENT_TOKEN)
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"token": MANAGEMENT_TOKEN}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = parse_json(response).await;
+    let grant = body["grant"].as_str().unwrap();
+    let actor = f
+        .state
+        .console_auth
+        .authenticate_management_token(&ConsoleRequestContext::loopback(), MANAGEMENT_TOKEN)
+        .unwrap();
+    // Produce an owned terminal receipt without launching a real sign-in browser.
+    let session = gemini_auth_session_manager().create_system_browser_session(
+        CreateGeminiAuthSessionInput {
+            target_family: GeminiAuthFamily::AistudioWeb,
+            provider_id: "studio-pool".into(),
+            account_label: None,
+        },
+        actor.token_fingerprint(),
+        grant,
+    );
+    let endpoint = format!("{ENDPOINT}/{}", session.id);
+    for (method, sent_origin, owner, expected) in [
+        (Method::GET, None, grant, StatusCode::FORBIDDEN),
+        (Method::GET, Some(origin), grant, StatusCode::OK),
+        (Method::POST, Some(origin), grant, StatusCode::OK),
+        (
+            Method::POST,
+            Some("http://127.0.0.1:4201"),
+            grant,
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            Method::POST,
+            Some(origin),
+            "wrong-owner",
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        let mut request = Request::builder()
+            .uri(&endpoint)
+            .method(method)
+            .header("host", host)
+            .header("x-management-token", MANAGEMENT_TOKEN)
+            .header("x-secret-grant", grant)
+            .header("x-gemini-auth-owner", owner);
+        if let Some(value) = sent_origin {
+            request = request.header("origin", value);
+        }
+        let response = router
+            .clone()
+            .oneshot(request.body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::OK {
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(parse_json(response).await["session"]["id"], session.id);
+        } else {
+            let error = parse_json(response).await;
+            assert!(error.get("session").is_none());
+            if expected == StatusCode::FORBIDDEN {
+                assert_eq!(error["error"]["code"], "console_secret_access_required");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn system_browser_creation_rejects_missing_grant_stale_revision_and_mixed_modes() {
+    let f = fixture();
+    let grant = grant_console_secret_access(&f.state).await;
+    let base = json!({"targetFamily":"gemini-web","providerId":"web-pool","browserMode":"system",
+        "expectedRevision":f.state.route_config.snapshot().revision().id()});
+    let response =
+        send_console_json(&f.state, Method::POST, ENDPOINT, base.clone(), None, None).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    for (field, value, status) in [
+        ("expectedRevision", json!("stale"), StatusCode::CONFLICT),
+        (
+            "webSessionJson",
+            json!(source("gemini-web")),
+            StatusCode::BAD_REQUEST,
+        ),
+        ("providerId", json!("canvas-pool"), StatusCode::BAD_REQUEST),
+    ] {
+        let mut body = base.clone();
+        body[field] = value;
+        let response =
+            send_console_json(&f.state, Method::POST, ENDPOINT, body, Some(&grant), None).await;
+        assert_eq!(response.status(), status);
+        assert!(parse_json(response).await.get("session").is_none());
+    }
 }

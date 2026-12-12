@@ -34,6 +34,7 @@ impl GeminiAuthSessionManager {
             created_at: now.clone(),
             updated_at: now,
             generated_drafts: vec![],
+            browser_mode: None,
         };
         let permit = IMPORT_SLOT.clone().try_acquire_owned();
         if !cfg!(windows) || permit.is_err() {

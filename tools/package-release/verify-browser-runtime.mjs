@@ -22,4 +22,14 @@ if (await packageLockedWorkerDependencies(source, destination)) {
     await import(pathToFileURL(worker).href);
     process.stdout.write("[gateway-package] locked Gemini worker import passed (main suppressed)\n");
   }
+  for (const [script, expectedExport] of [
+    ["export-gemini-web-runtime.mjs", "extractGeminiWebRuntime"],
+    ["export-gemini-canvas-storage-state.mjs", "canForceCompleteGeminiCapture"],
+  ]) {
+    const entry = path.join(destination, script);
+    try { await access(entry); } catch (error) { if (error.code === "ENOENT") continue; throw error; }
+    // Both exporters guard their entry points; these imports never start a browser.
+    assert.equal(typeof (await import(pathToFileURL(entry).href))[expectedExport], "function");
+    process.stdout.write(`[gateway-package] ${script} import passed\n`);
+  }
 }

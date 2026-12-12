@@ -13,12 +13,19 @@ pub(super) struct Cookie {
     pub value: String,
     domain: String,
     path: String,
+    #[serde(default = "session_expiry", alias = "expirationDate")]
     expires: f64,
     secure: bool,
+    #[serde(default, skip_serializing)]
+    host_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     http_only: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     same_site: Option<String>,
+}
+
+fn session_expiry() -> f64 {
+    -1.0
 }
 
 impl Cookie {
@@ -71,6 +78,9 @@ pub(super) fn validate(
                 ".withgoogle.com" | "stitch.withgoogle.com" | ".stitch.withgoogle.com"
             ) && stitch;
         if !allowed
+            || cookie
+                .host_only
+                .is_some_and(|host_only| host_only == cookie.domain.starts_with('.'))
             || cookie.name.is_empty()
             || cookie.name.len() > 256
             || !cookie
@@ -78,8 +88,10 @@ pub(super) fn validate(
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
             || cookie.value.len() > 8192
-            || family == GeminiAuthFamily::GeminiWeb && pair_len > 8192
-            || family == GeminiAuthFamily::GeminiCanvas && canvas_wire_len > 8192
+            || matches!(
+                family,
+                GeminiAuthFamily::GeminiWeb | GeminiAuthFamily::GeminiCanvas
+            ) && canvas_wire_len > 8192
             || !cookie
                 .value
                 .bytes()
@@ -109,10 +121,6 @@ pub(super) fn validate(
                 "Cookie 格式、作用域或大小无效；只接受对应 Google 产品的必要材料。",
             ));
         }
-        // Web's legacy Cookie-header owner cannot retain path scopes; never broaden them silently.
-        if family == GeminiAuthFamily::GeminiWeb && cookie.path != "/" {
-            return Err(invalid("Gemini Web JSON 只接受根路径 Cookie。"));
-        }
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp() as f64;
     cookies.retain(|cookie| cookie.expires == -1.0 || cookie.expires > now);
@@ -131,7 +139,12 @@ pub(super) fn validate(
         })
     };
     let valid = match family {
-        GeminiAuthFamily::GeminiWeb => has("__Secure-1PSID"),
+        GeminiAuthFamily::GeminiWeb => {
+            has("__Secure-1PSID")
+                && ["__Secure-1PSID", "__Secure-1PSIDTS"]
+                    .into_iter()
+                    .all(|name| cookies.iter().filter(|cookie| cookie.name == name).count() <= 1)
+        }
         GeminiAuthFamily::FlowWeb => has("__Secure-1PSID"),
         GeminiAuthFamily::StitchWeb => cookies
             .iter()
@@ -157,19 +170,4 @@ pub(super) fn validate(
         return Err(invalid("Cookie 材料不能超过 32 KiB。"));
     }
     Ok(())
-}
-
-pub(super) fn web_header(cookies: &[Cookie]) -> Result<String, GatewayError> {
-    let mut names = HashSet::new();
-    let mut values = Vec::new();
-    for cookie in cookies
-        .iter()
-        .filter(|cookie| cookie.matches_root("gemini.google.com"))
-    {
-        if !names.insert(&cookie.name) {
-            return Err(invalid("Gemini Web Cookie 名称重复，无法确定正确作用域。"));
-        }
-        values.push(format!("{}={}", cookie.name, cookie.value));
-    }
-    Ok(values.join("; "))
 }

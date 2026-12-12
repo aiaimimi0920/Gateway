@@ -1,9 +1,12 @@
 /** Native helper contains SpiderMonkey, not a browser. Parent supervisor owns the whole process tree. */
 import { spawn } from "node:child_process";
-import { runtimeExecutable } from "./runtime-path.mjs";
+import { bundledExecutable, runtimeExecutable } from "./runtime-path.mjs";
 
 export function helperPath() {
-  return runtimeExecutable("aistudio-proof.exe", process.env.AISTUDIO_WAA_HELPER_PATH, "aistudio_http_waa_helper_missing");
+  const name = "aistudio-proof.exe", missing = "aistudio_http_waa_helper_missing";
+  return process.env.GATEWAY_DESKTOP_MANAGED === "1"
+    ? bundledExecutable(name, missing)
+    : runtimeExecutable(name, process.env.AISTUDIO_WAA_HELPER_PATH, missing);
 }
 
 export async function nativeProof(input, executable = helperPath()) {

@@ -184,6 +184,9 @@ async fn dots_disabled_keeps_codex_oauth_native_desktop_history_through_send() {
             "call_id":"call_fixture","arguments":{"city":"杭州"}}),
         json!({"type":"function_call_output","call_id":"call_fixture","output":"fixture output"}),
         json!({"role":"user","content":"Next turn"}),
+        json!({"type":"function_call_output","id":"fco_00000000-0000-4000-8000-000000000001",
+            "namespace":"agent","name":"goal_objective","output":"Fixture goal"}),
+        crate::protocol::responses::delegation_fixture(),
     ]);
 
     let mut unpaired = raw.clone();
@@ -198,6 +201,20 @@ async fn dots_disabled_keeps_codex_oauth_native_desktop_history_through_send() {
         )
     };
     let mut denied = context(unpaired);
+    let error = Box::pin(run(&mut denied, &state)).await.unwrap_err();
+    assert_eq!(
+        error.code.as_deref(),
+        Some("responses_native_tools_required")
+    );
+    assert_eq!(denied.route_attempt_count(), 0);
+
+    let mut malformed = raw.clone();
+    malformed["input"]
+        .as_array_mut()
+        .unwrap()
+        .last_mut()
+        .unwrap()["output"] = json!("not a delegation");
+    let mut denied = context(malformed);
     let error = Box::pin(run(&mut denied, &state)).await.unwrap_err();
     assert_eq!(
         error.code.as_deref(),
@@ -266,6 +283,61 @@ fn dots_desktop_bridge_filters_on_the_pinned_billing_row_and_preserves_protocol_
         assert_eq!(error.code.as_deref(), Some("dots_unsupported_request"));
         assert!(error.message.contains("`include`"));
     }
+}
+
+#[test]
+fn dots_reasoning_preflight_preserves_namespaces_without_reenabling_disabled_accounts() {
+    crate::protocol::dots::TEST_DESKTOP_TOOLS.sync_scope(true, || {
+        let mut ctx = desktop_context();
+        ctx.canonical_req.raw_body["input"]
+            .as_array_mut()
+            .unwrap()
+            .extend([
+                json!({"type":"reasoning","id":"rs_resp_dots_fixture_0","status":"completed",
+                "summary":[{"type":"summary_text","text":"public summary"}]}),
+                json!({"role":"user","content":"next"}),
+            ]);
+        ctx.canonical_req =
+            crate::protocol::responses::normalize_responses(ctx.canonical_req.raw_body.clone())
+                .unwrap();
+        super::super::dots::validate_native_tools(
+            &candidate().payload,
+            &ctx.canonical_req,
+            "actual-model",
+        )
+        .unwrap();
+
+        let mut doc = serde_json::to_value(store().snapshot().document()).unwrap();
+        doc["providers"][0]["credentials"][7]["enabled"] = json!(false);
+        let routes = RouteConfigStore::from_document(serde_json::from_value(doc).unwrap()).unwrap();
+        let snapshot = routes.snapshot();
+        let constraint = snapshot.account_group_constraint(None).unwrap();
+        let result = snapshot.resolve_candidates_admitted_with_preferred(
+            Some("public-model"),
+            &constraint,
+            &|_, _, _| true,
+            false,
+            Some(&("dots-account".into(), "dots-7".into())),
+        );
+        assert!(!result.candidates.is_empty());
+        assert!(result.candidates.iter().all(|candidate| candidate
+            .payload
+            .credential_id
+            .as_deref()
+            != Some("dots-7")));
+        let error = super::super::dots::retain_native_tools::<()>(
+            &mut ctx,
+            result.candidates,
+            None,
+            Some(&pin()),
+        )
+        .unwrap_err();
+        assert_eq!(
+            error.code.as_deref(),
+            Some("dots_continuation_route_unavailable")
+        );
+        assert_eq!(ctx.route_attempt_count(), 0);
+    });
 }
 
 #[test]
@@ -390,4 +462,46 @@ async fn dots_missing_continuation_fails_route_before_candidate_database_or_bala
     assert!(ctx.candidates.is_empty());
     assert!(ctx.quota_credential_id.is_none());
     assert_eq!(ctx.quota_pre_deducted_tokens, 0);
+}
+
+#[cfg(feature = "family-openai-compatible-official-api")]
+#[tokio::test]
+async fn dots_malformed_reasoning_cannot_cold_start_on_another_provider() {
+    let routes = RouteConfigStore::from_document(
+        serde_json::from_value(json!({
+            "providers":[{"id":"other","adapter":"openai_compatible","api_key":"fixture",
+            "base_url":"https://loopback.invalid","supported_models":["public-model"]}]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let state = make_state_with_route_store(routes);
+    for receipt in [
+        json!({"type":"reasoning","id":"rs_resp_dots_fixture_0","status":"incomplete","summary":[]}),
+        json!({"type":"reasoning","id":"rs_resp_dots_fixture_0","summary":[{"type":"output_text","text":"bad"}]}),
+        json!({"type":"reasoning","id":format!("rs_resp_dots_{}", "x".repeat(129)),"summary":[]}),
+        json!({"type":"reasoning","id":"rs_resp_dots_fixture_0","summary":[{"type":"summary_text","text":"x".repeat(1024*1024+1)}]}),
+    ] {
+        for suffix in [
+            vec![],
+            vec![json!({
+                "type":"reasoning","id":"rs_resp_dots_valid_0","summary":[]
+            })],
+        ] {
+            let mut input = vec![receipt.clone()];
+            input.extend(suffix);
+            input.push(json!({"role":"user","content":"next"}));
+            let request = crate::protocol::responses::normalize_responses(json!({
+                "model":"public-model","input":input
+            }))
+            .unwrap();
+            let mut ctx = PipelineContext::new(request, Some("synthetic-caller".into()));
+            let error = Box::pin(run(&mut ctx, &state)).await.unwrap_err();
+            assert_eq!(error.code.as_deref(), Some("dots_unsupported_request"));
+            assert!(!error.retryable);
+            assert!(ctx.candidates.is_empty());
+            assert_eq!(ctx.route_attempt_count(), 0);
+            assert_eq!(ctx.quota_pre_deducted_tokens, 0);
+        }
+    }
 }

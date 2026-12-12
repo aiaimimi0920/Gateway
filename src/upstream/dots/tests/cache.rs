@@ -23,6 +23,7 @@ async fn parked(runtime: &Runtime, server: &Server, id: &str, complete: bool) {
         .unwrap();
         events.complete = complete;
         let session = Session {
+            image_replay: Default::default(),
             rpc: Rpc::new(
                 &rquest::Client::builder().no_proxy().build().unwrap(),
                 Duration::from_secs(3),
@@ -34,6 +35,7 @@ async fn parked(runtime: &Runtime, server: &Server, id: &str, complete: bool) {
             events,
             permit: Some(runtime.acquire().unwrap()),
             history: vec![],
+            full_history: true,
             response_id: id.into(),
         };
         runtime.park(
@@ -49,7 +51,104 @@ fn small_runtime() -> Runtime {
     Runtime {
         slots: Arc::new(tokio::sync::Semaphore::new(2)),
         pending: Arc::new(Mutex::new(HashMap::new())),
+        tool_image_steer_bridge: false,
     }
+}
+
+#[tokio::test]
+async fn dots_turn_limit_is_checked_before_network_but_final_turn_tools_can_finish() {
+    use crate::upstream::dots::events::MAX_TURNS;
+    let server = Server::start(
+        vec![vec![done()], vec![tool("last")], vec![done()], vec![done()]],
+        false,
+    )
+    .await;
+    let runtime = Runtime::default();
+    let first = run_json(&runtime, &server, &request(true)).await.unwrap();
+    {
+        let mut entries = runtime.pending.lock().unwrap();
+        let events = &mut entries
+            .get_mut(first["id"].as_str().unwrap())
+            .unwrap()
+            .session
+            .events;
+        for number in 1..MAX_TURNS - 1 {
+            assert!(events.has_turn_capacity());
+            events.begin_turn(format!("seed-{number}"), false).unwrap();
+        }
+        events.complete = true;
+        assert!(events.has_turn_capacity(), "one new turn remains");
+    }
+    let mut body = request(true).raw_body;
+    body["input"] = json!("last user turn");
+    body["previous_response_id"] = first["id"].clone();
+    let head = run_json(
+        &runtime,
+        &server,
+        &crate::protocol::responses::normalize_responses(body.clone()).unwrap(),
+    )
+    .await
+    .unwrap();
+    body["input"] = json!([{
+        "type":"function_call_output", "call_id":head["output"][0]["call_id"], "output":"last result"
+    }]);
+    body["previous_response_id"] = head["id"].clone();
+    let done = run_json(
+        &runtime,
+        &server,
+        &crate::protocol::responses::normalize_responses(body.clone()).unwrap(),
+    )
+    .await
+    .unwrap();
+    body["input"] = json!("over the limit");
+    body["previous_response_id"] = done["id"].clone();
+    let request = crate::protocol::responses::normalize_responses(body).unwrap();
+    let before = server.methods();
+    for _ in 0..2 {
+        let error = run_json(&runtime, &server, &request).await.unwrap_err();
+        assert_eq!(error.code.as_deref(), Some("dots_turn_limit"));
+        assert_eq!(error.http_status, Some(409));
+        assert!(!error.retryable);
+        assert_eq!(server.methods(), before);
+        assert!(runtime
+            .pending
+            .lock()
+            .unwrap()
+            .contains_key(done["id"].as_str().unwrap()));
+    }
+    // A separate user-requested conversation remains available, without automatic replay.
+    run_json(&runtime, &server, &super::request(false))
+        .await
+        .unwrap();
+    assert_eq!(
+        server
+            .methods()
+            .iter()
+            .filter(|method| *method == "Prewarm")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn dots_capacity_released_before_slow_path_preserves_the_ready_head() {
+    let server = Server::start(vec![], false).await;
+    let runtime = small_runtime();
+    parked(&runtime, &server, "resp_dots_ready", true).await;
+    let active = runtime.slots.clone().try_acquire_owned().unwrap();
+    assert!(runtime.slots.clone().try_acquire_owned().is_err());
+    // Deterministic interleaving: the fast attempt failed, then another turn ended.
+    drop(active);
+    let permit = runtime.acquire_after_contention().unwrap();
+    assert!(runtime
+        .pending
+        .lock()
+        .unwrap()
+        .contains_key("resp_dots_ready"));
+    assert_eq!(runtime.slots.available_permits(), 0);
+    assert!(server.methods().is_empty());
+    drop(permit);
+    assert_eq!(runtime.slots.available_permits(), 1);
 }
 
 #[tokio::test]

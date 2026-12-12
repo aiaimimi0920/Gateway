@@ -23,7 +23,7 @@ pub(super) async fn normalize(
         &attempt.effective_payload,
         model,
     );
-    let native_events = matches!(&stream_response, UpstreamStreamingResponse::NativeEvents(_));
+    let native_events = stream_response.is_native_events();
     let mapped_http_chat = matches!(&stream_response, UpstreamStreamingResponse::Http(_))
         && ctx.canonical_req.endpoint_kind == EndpointKind::ChatCompletions
         && attempt.effective_payload.adapter == "openai_compatible"
@@ -71,7 +71,8 @@ pub(super) async fn normalize(
                 false,
             ))
         }
-        UpstreamStreamingResponse::NativeEvents(stream) => {
+        UpstreamStreamingResponse::NativeEvents(stream)
+        | UpstreamStreamingResponse::NativeEventsWithUsage { stream, .. } => {
             // WS transport validates terminal events itself, after exposing the
             // original failure event to the caller and before final settlement.
             stream

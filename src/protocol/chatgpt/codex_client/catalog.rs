@@ -2,6 +2,13 @@
 use super::*;
 use serde::Serialize;
 
+mod latest_version;
+
+pub struct Catalog {
+    pub client_version: String,
+    pub models: Vec<Model>,
+}
+
 #[derive(Serialize)]
 pub struct Model {
     slug: String,
@@ -13,16 +20,57 @@ pub async fn fetch(
     client: &rquest::Client,
     token: &str,
     account: &str,
-) -> Result<Vec<Model>, GatewayError> {
-    parse(
-        &fetch_body(
-            client,
-            &format!("{BASE_URL}/models?client_version={VERSION}"),
-            token,
-            account,
+) -> Result<Catalog, GatewayError> {
+    let (client_version, body) = body(client, token, account).await?;
+    Ok(Catalog {
+        client_version,
+        models: parse(&body)?,
+    })
+}
+
+pub(super) async fn body(
+    client: &rquest::Client,
+    token: &str,
+    account: &str,
+) -> Result<(String, Value), GatewayError> {
+    body_from_endpoints(client, latest_version::URL, BASE_URL, token, account).await
+}
+
+// Only fixed official origins reach this seam in production; tests use loopback servers.
+async fn body_from_endpoints(
+    client: &rquest::Client,
+    version_url: &str,
+    base_url: &str,
+    token: &str,
+    account: &str,
+) -> Result<(String, Value), GatewayError> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let version = latest_version::fetch(client, version_url).await?;
+    let response = client
+        .get(format!(
+            "{}/models?client_version={version}",
+            base_url.trim_end_matches('/')
+        ))
+        .bearer_auth(token)
+        .header("Chatgpt-Account-Id", account)
+        .header("Originator", "codex_cli_rs")
+        .header(
+            "User-Agent",
+            format!("codex_cli_rs/{version} (Windows; x86_64) (model-catalog-refresh)"),
         )
-        .await?,
-    )
+        // Account credentials never follow a redirect, including to another official origin.
+        .redirect(rquest::redirect::Policy::none())
+        .timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        .send()
+        .await
+        .map_err(|_| GatewayError::service_unavailable("Cannot read ChatGPT model catalog"))?;
+    if !response.status().is_success() {
+        return Err(GatewayError::bad_request(format!(
+            "ChatGPT model catalog HTTP {}",
+            response.status().as_u16()
+        )));
+    }
+    Ok((version, read_json(response).await?))
 }
 
 fn parse(body: &Value) -> Result<Vec<Model>, GatewayError> {
@@ -52,47 +100,4 @@ fn parse(body: &Value) -> Result<Vec<Model>, GatewayError> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use axum::{
-        http::{HeaderMap, StatusCode},
-        routing::get,
-        Json, Router,
-    };
-
-    #[tokio::test]
-    async fn catalog_preserves_visibility_and_uses_current_version_without_following_redirects() {
-        let app = Router::new().route("/models", get(|headers: HeaderMap| async move {
-            assert_eq!(headers["chatgpt-account-id"], "fixture-account");
-            assert_eq!(headers["authorization"], "Bearer fixture-token");
-            assert!(headers["user-agent"].to_str().unwrap().contains(VERSION));
-            Json(serde_json::json!({"models":[{"slug":"normal","visibility":"list","supported_in_api":true},
-                {"slug":"hidden","visibility":"hide","supported_in_api":true},{"slug":"normal"}]}))
-        })).route("/redirect", get(|| async { (StatusCode::FOUND, [("location", "/models")]) }));
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = rquest::Client::builder().no_proxy().build().unwrap();
-        let body = fetch_body(
-            &client,
-            &format!("http://{address}/models?client_version={VERSION}"),
-            "fixture-token",
-            "fixture-account",
-        )
-        .await
-        .unwrap();
-        let models = serde_json::to_value(parse(&body).unwrap()).unwrap();
-        assert_eq!(models.as_array().unwrap().len(), 2);
-        assert_eq!(models[1]["visibility"], "hide");
-        assert!(fetch_body(
-            &client,
-            &format!("http://{address}/redirect"),
-            "fixture-token",
-            "fixture-account"
-        )
-        .await
-        .is_err());
-        task.abort();
-        let _ = task.await;
-    }
-}
+mod tests;

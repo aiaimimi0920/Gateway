@@ -1,5 +1,5 @@
 //! Bounded read-only HTTP exchange; no redirects, generation RPCs, workers or retries.
-use super::{failure, session::FlowCookies, wire};
+use super::{failure, session::FlowCookies, wire, FlowRead};
 use crate::error::GatewayError;
 use futures::StreamExt;
 use rquest::header::{HeaderMap, HeaderValue};
@@ -68,10 +68,11 @@ async fn body(response: rquest::Response, max: usize) -> Result<(String, HeaderM
     ))
 }
 
-pub(super) async fn read_credits(
+pub(super) async fn read(
     client: &rquest::Client,
     cookies: &mut FlowCookies,
-) -> Result<u64, GatewayError> {
+    operation: FlowRead,
+) -> Result<String, GatewayError> {
     let mut request_headers = headers();
     cookies.apply(PAGE, &mut request_headers)?;
     let response = client
@@ -110,7 +111,7 @@ pub(super) async fn read_credits(
         .headers(request_headers)
         .redirect(rquest::redirect::Policy::none())
         .query(&[
-            ("rpcids", wire::CREDITS_RPC),
+            ("rpcids", operation.rpc_ids()),
             ("source-path", "/projects"),
             ("bl", &boot.build),
             ("f.sid", &boot.sid),
@@ -118,7 +119,7 @@ pub(super) async fn read_credits(
             ("_reqid", "100001"),
             ("rt", "c"),
         ])
-        .body(wire::credits_form(boot.at.as_deref()))
+        .body(wire::form(operation, boot.at.as_deref()))
         .send()
         .await
         .map_err(|_| {
@@ -128,7 +129,6 @@ pub(super) async fn read_credits(
             )
         })?;
     let (text, response_headers) = body(response, 1024 * 1024).await?;
-    let credits = wire::credits(&text)?;
     cookies.receive(RPC, &response_headers)?;
-    Ok(credits)
+    Ok(text)
 }

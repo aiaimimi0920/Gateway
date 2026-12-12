@@ -1,5 +1,8 @@
 //! 仅根据关联线程的真实事件终结；EOF、模型改道及未知工具绝不伪造成功。
-use super::{errors::rpc_error, failure};
+use super::{
+    errors::{check_envelope, rpc_error},
+    failure,
+};
 use crate::{
     error::GatewayError,
     protocol::canonical::{CanonicalRelayResponse, CanonicalToolCall, TokenUsage},
@@ -12,6 +15,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 mod lifecycle;
 mod tools;
 pub(super) use tools::RejectedTool;
+
+pub(super) const MAX_TURNS: usize = 4096;
 
 pub(super) enum Delta {
     Text(String),
@@ -27,6 +32,7 @@ pub(super) enum Delta {
 pub(super) struct PendingCall {
     pub request_id: String,
     pub call_id: String,
+    pub alias: String,
     pub custom: bool,
 }
 
@@ -130,7 +136,15 @@ impl Events {
         self.updates = VecDeque::new();
     }
 
+    pub(super) fn has_turn_capacity(&self) -> bool {
+        self.retired_turns.len() < MAX_TURNS - 1
+    }
+
     pub(super) fn begin_turn(&mut self, turn: String, summary: bool) -> Result<(), GatewayError> {
+        assert!(
+            self.has_turn_capacity(),
+            "claim checks turn capacity before admission"
+        );
         if turn == self.turn || self.retired_turns.contains(&turn) {
             return Err(failure("dots_event_identity", "Dots 未返回新的回合标识。"));
         }
@@ -155,9 +169,7 @@ impl Events {
         if self.events > 65_536 {
             return Err(failure("dots_event_limit", "Dots 事件数量超限。"));
         }
-        if let Some(error) = value.get("error").filter(|v| !v.is_null()) {
-            return Err(rpc_error(error));
-        }
+        check_envelope(&value)?;
         if let Some(request) = value.pointer("/result/serverRequest") {
             return self.tool(request);
         }
@@ -176,7 +188,7 @@ impl Events {
             }
             match kind.as_str() {
                 "error" if params.get("willRetry").and_then(Value::as_bool) == Some(true) => {}
-                "error" => return Err(rpc_error(params.get("error").unwrap_or(params))),
+                "error" => return Err(rpc_error(params)),
                 "modelRerouted" => check_model(params.get("toModel"), &self.model)?,
                 "configurationUpdate" => check_model(params.get("model"), &self.model)?,
                 "rawResponseItemCompleted" => check_model(
@@ -294,15 +306,19 @@ impl Events {
                     let turn = params
                         .get("turn")
                         .ok_or_else(|| failure("dots_terminal_invalid", "Dots 终态无效。"))?;
-                    if let Some(error) = turn.get("error").filter(|v| !v.is_null()) {
-                        return Err(rpc_error(error));
+                    if turn.get("id").and_then(Value::as_str) != Some(self.turn.as_str()) {
+                        return Err(failure(
+                            "dots_event_identity",
+                            "Dots 终态缺少匹配的回合标识。",
+                        ));
                     }
-                    if turn.get("id").and_then(Value::as_str) != Some(self.turn.as_str())
-                        || !matches!(
-                            turn.get("status").and_then(Value::as_str),
-                            Some("TURN_STATUS_COMPLETED" | "completed")
-                        )
-                        || !self.calls.is_empty()
+                    if turn.get("error").is_some_and(|v| !v.is_null()) {
+                        return Err(rpc_error(turn));
+                    }
+                    if !matches!(
+                        turn.get("status").and_then(Value::as_str),
+                        Some("TURN_STATUS_COMPLETED" | "completed")
+                    ) || !self.calls.is_empty()
                     {
                         return Err(failure(
                             "dots_turn_failed",
@@ -346,7 +362,18 @@ impl Events {
                 "Dots 返回了其他线程的事件。",
             ));
         }
-        if let Some(turn) = params.get("turnId").or_else(|| params.pointer("/turn/id")) {
+        let outer = params.get("turnId");
+        let inner = params.pointer("/turn/id");
+        if outer
+            .zip(inner)
+            .is_some_and(|(outer, inner)| outer != inner)
+        {
+            return Err(failure(
+                "dots_event_identity",
+                "Dots 事件包含互相矛盾的回合标识。",
+            ));
+        }
+        if let Some(turn) = outer.or(inner) {
             if turn.as_str() != Some(self.turn.as_str()) {
                 if turn
                     .as_str()

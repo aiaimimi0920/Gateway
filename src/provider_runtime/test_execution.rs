@@ -188,6 +188,7 @@ pub(crate) async fn run(
                     scope: None,
                     plan_id: None,
                     media: None,
+                    flow_read: None,
                 };
                 let started = Instant::now();
                 let (_, report) =
@@ -245,6 +246,7 @@ pub(crate) async fn run(
         )
     };
     TestRunResult {
+        flow_web: None,
         health_recovery: None,
         credential_id: target.credential_id.clone(),
         provider_id: target.provider_id.clone(),

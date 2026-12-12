@@ -36,6 +36,11 @@ pub(crate) fn plan_identity(
 }
 
 pub(crate) async fn save(state: &AppState, result: &TestRunResult) -> Result<(), GatewayError> {
+    if result.flow_web.is_some() {
+        return Err(GatewayError::server_error(
+            "Flow account reads must not enter the test store",
+        ));
+    }
     let id = plan_identity(
         &state.config.console.redis_namespace,
         &result.provider_id,

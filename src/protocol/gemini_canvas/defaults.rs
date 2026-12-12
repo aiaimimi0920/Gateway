@@ -2,6 +2,16 @@
 
 pub const GEMINI_CANVAS_DEFAULT_MODEL: &str = "gemini-2.5-flash-image-preview";
 pub const GEMINI_CANVAS_DEFAULT_TEXT_MODEL: &str = "gemini-3-flash-preview";
+/// Host operation 1 only. Text probes must not dispatch image or speech operations.
+pub(crate) const GEMINI_CANVAS_HTTP_TEXT_MODELS: &[&str] = &[
+    GEMINI_CANVAS_DEFAULT_TEXT_MODEL,
+    "gemini-2.0-flash",
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-preview-04-17",
+    "gemini-2.5-flash-preview-05-20",
+    "gemini-2.5-flash-preview-09-2025",
+];
+pub(crate) const CANVAS_HTTP_SESSION_INVALID_CODE: &str = "gemini_canvas_http_session_invalid";
 pub const GEMINI_CANVAS_DEFAULT_TTS_MODEL: &str = "gemini-2.5-flash-preview-tts";
 pub const GEMINI_CANVAS_DEFAULT_API_BASE_URL: &str =
     "https://generativelanguage.googleapis.com/v1beta";

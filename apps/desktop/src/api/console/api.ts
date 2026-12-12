@@ -139,6 +139,8 @@ export type ConsoleApi = {
   getGeminiAuthSession(
     managementToken: string,
     sessionId: string,
+    secretGrant?: string,
+    ownerGrant?: string,
   ): Promise<ConsoleGeminiAuthSessionResponse>;
   probeCredential(
     managementToken: string,

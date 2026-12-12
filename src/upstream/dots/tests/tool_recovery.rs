@@ -168,3 +168,58 @@ async fn dots_required_tool_has_terminal_guard_and_allows_completion_after_faile
         false
     );
 }
+
+#[tokio::test]
+async fn dots_empty_failed_results_send_fixed_explanation_to_original_turn() {
+    for output in [
+        json!(""),
+        json!([]),
+        json!([{"type":"input_text","text":""}]),
+    ] {
+        let server = Server::start(
+            vec![vec![tool("empty")], vec![delta("fallback"), done()]],
+            false,
+        )
+        .await;
+        let runtime = Runtime::default();
+        let mut body = request(true).raw_body;
+        let first = run_json(
+            &runtime,
+            &server,
+            &normalize_responses(body.clone()).unwrap(),
+        )
+        .await
+        .unwrap();
+        body["previous_response_id"] = first["id"].clone();
+        body["input"] = json!([{
+            "type":"function_call_output","call_id":first["output"][0]["call_id"],
+            "is_error":true,"output":output
+        }]);
+        let final_response = run_json(&runtime, &server, &normalize_responses(body).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            final_response["output"][0]["content"][0]["text"],
+            "fallback"
+        );
+        let replies = response_calls(&server);
+        assert_eq!(replies.len(), 1);
+        assert_eq!(replies[0]["threadId"], "thread-fixture");
+        assert_eq!(
+            replies[0]["result"]["dynamicToolCallResponse"],
+            json!({
+                "success":false,"contentItems":{"values":[{"inputText":{
+                    "text":"The client reported tool failure without output."
+                }}]}
+            })
+        );
+        assert_eq!(
+            server
+                .methods()
+                .iter()
+                .filter(|name| *name == "AddUserMessage")
+                .count(),
+            1
+        );
+    }
+}

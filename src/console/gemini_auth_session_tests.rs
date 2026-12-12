@@ -2,15 +2,13 @@ use super::{
     build_business_generated_drafts, build_canvas_generated_drafts, build_web_generated_drafts,
     extract_last_json_object, now_rfc3339, parse_remote_gemini_business_capture_output,
     parse_remote_gemini_canvas_capture_output, parse_remote_gemini_web_capture_output,
-    prepare_gemini_auth_session_control_state, resolve_gemini_auth_helper_execution_mode,
-    GeminiAuthFamily, GeminiAuthHelperExecutionMode, GeminiAuthSessionControlState,
+    resolve_gemini_auth_helper_execution_mode, GeminiAuthFamily, GeminiAuthHelperExecutionMode,
     GeminiAuthSessionManager, GeminiAuthSessionStatus, GeminiAuthSessionView,
     GeminiWebCaptureOutput,
 };
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
-use time::OffsetDateTime;
 
 #[test]
 fn extracts_last_json_object_after_helper_logs() {
@@ -162,6 +160,7 @@ fn build_web_generated_draft_keeps_both_cookies_in_secret_edits() {
         api_key: Some("primary-cookie".to_string()),
         auth_token: Some("secondary-cookie".to_string()),
         cookie_header: None,
+        cookies: None,
         account_index: Some("1".to_string()),
         access_token: Some("access-1".to_string()),
         build_label: Some("build-1".to_string()),
@@ -344,15 +343,14 @@ fn displayless_linux_prefers_remote_helper_when_configured() {
 #[test]
 fn request_manual_completion_marks_waiting_canvas_session_and_creates_signal_file() {
     let manager = GeminiAuthSessionManager::default();
-    let session_id = format!(
-        "manual-complete-{}",
-        OffsetDateTime::now_utc().unix_timestamp_nanos()
-    );
+    let root = std::env::temp_dir().join(format!("gateway-gemini-signal-{}", uuid::Uuid::new_v4()));
+    let session_id = "manual-complete".to_string();
     let control_state =
-        prepare_gemini_auth_session_control_state(session_id.as_str()).expect("control state");
-    let complete_signal_relative_path = control_state.complete_signal_relative_path.clone();
-    let complete_signal_absolute_path =
-        super::absolute_control_path(complete_signal_relative_path.as_str());
+        super::workers::prepare_control_signal(&root, &session_id, false).expect("control state");
+    let signal = root.join("gemini-auth-sessions/manual-complete/complete.signal");
+    assert_eq!(control_state.complete_signal_path, signal);
+    assert!(control_state.remote_signal_relative_path.is_none());
+    assert!(!signal.exists());
 
     manager.sessions.insert(
         session_id.clone(),
@@ -365,14 +363,10 @@ fn request_manual_completion_marks_waiting_canvas_session_and_creates_signal_fil
             created_at: now_rfc3339(),
             updated_at: now_rfc3339(),
             generated_drafts: Vec::new(),
+            browser_mode: None,
         },
     );
-    manager.controls.insert(
-        session_id.clone(),
-        GeminiAuthSessionControlState {
-            complete_signal_relative_path,
-        },
-    );
+    manager.controls.insert(session_id.clone(), control_state);
 
     let updated = manager
         .request_manual_completion(session_id.as_str())
@@ -380,7 +374,9 @@ fn request_manual_completion_marks_waiting_canvas_session_and_creates_signal_fil
 
     assert_eq!(updated.status, GeminiAuthSessionStatus::WaitingUser);
     assert!(updated.message.contains("Finishing capture"));
-    assert!(complete_signal_absolute_path.exists());
-
-    let _ = std::fs::remove_file(complete_signal_absolute_path);
+    assert_eq!(std::fs::read(&signal).unwrap(), b"complete\n");
+    manager.cleanup_control_state(&session_id);
+    assert!(!signal.parent().unwrap().exists());
+    std::fs::remove_dir(root.join("gemini-auth-sessions")).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }

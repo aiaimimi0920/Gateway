@@ -35,6 +35,7 @@ pub(crate) fn run_if_disabled() -> Result<bool, String> {
         }
     }
     command.envs(gateway_local_data::local_environment(&root));
+    crate::process::configure_local_deployment(&mut command);
     command
         .env("GATEWAY_CONFIG_FILE", config_path)
         .env("GATEWAY_RUNTIME_ROLE", "standalone")

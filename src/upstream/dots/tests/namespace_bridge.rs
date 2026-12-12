@@ -3,7 +3,7 @@ use super::{fixture::Server, *};
 use crate::protocol::{dots::TEST_DESKTOP_TOOLS, responses::normalize_responses};
 use futures::StreamExt;
 
-fn body() -> Value {
+pub(super) fn body() -> Value {
     let group = |name| {
         json!({"type":"namespace","name":name,"description":"Fixture group","tools":[{
             "type":"function","name":"lookup","description":"Return a fixture value","strict":false,
@@ -18,7 +18,7 @@ fn body() -> Value {
     })
 }
 
-fn call_at(alias: usize, id: &str) -> Value {
+pub(super) fn call_at(alias: usize, id: &str) -> Value {
     let mut event = tool(id);
     event["result"]["serverRequest"]["itemToolCall"]["params"]["tool"] =
         json!(format!("gateway_tool_{alias}"));
@@ -295,7 +295,8 @@ async fn stream(
     ))
     .await
     .unwrap();
-    let UpstreamStreamingResponse::NativeEvents(mut stream) = response else {
+    let UpstreamStreamingResponse::NativeEvents(mut stream) = response.split_native_usage().0
+    else {
         panic!("expected native Responses SSE");
     };
     let mut frames = Vec::new();

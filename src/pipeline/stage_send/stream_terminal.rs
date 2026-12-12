@@ -283,12 +283,15 @@ pub(in super::super) fn track(
                 provider = %provider_id, error = %failure_message,
                 chunks = metrics.chunk_count, bytes = metrics.total_bytes,
                 duration_ms = metrics.total_duration_ms, "stream failed after handoff");
-                // A local deadline or caller cancellation still finalizes/refunds,
-                // but must not poison provider health or reduce its capacity.
+                // Native body failures still finalize/refund as interrupted streams.
+                // As before handoff, only typed transport evidence exempts them from
+                // account/model penalties; an upstream error string is not evidence.
                 if upstream_failed
                     && !sap_indeterminate
                     && !classified.is_some_and(|error| {
-                        error.code.as_deref() == Some("freebuff_business_run_journal_unavailable")
+                        error.native_transport.is_some()
+                            || error.code.as_deref()
+                                == Some("freebuff_business_run_journal_unavailable")
                     })
                 {
                     if let Some(error) = classified {
@@ -335,6 +338,7 @@ pub(in super::super) fn track(
                     .local_runtime
                     .as_ref()
                     .map(|local| local.track_finalizer());
+                let classified = classified.cloned();
                 tokio::spawn(async move {
                     let _finalizer = finalizer;
                     let _timer =
@@ -344,6 +348,7 @@ pub(in super::super) fn track(
                         &state_for_finalize,
                         &failure_message,
                         cause,
+                        classified.as_ref(),
                     )
                     .await;
                 });

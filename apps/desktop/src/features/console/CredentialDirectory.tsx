@@ -12,6 +12,7 @@ import {
   type TrafficModalTarget,
 } from "./CredentialDirectoryDialogs";
 import { CredentialPoolParentRow } from "./CredentialPoolParentRow";
+import { usesGeminiImportMethodPicker } from "./geminiProviderMode";
 import { PagerA } from "./OperationsPaginationBar";
 import {
   PROVIDER_ACCESS_KINDS,
@@ -335,7 +336,7 @@ export function CredentialDirectory({
                         : undefined
                     }
                     onAddAccount={() =>
-                      section.manualAddFamily
+                      section.manualAddFamily && !usesGeminiImportMethodPicker(section.manualAddFamily)
                         ? props.onOpenGeminiManualAdd(section.manualAddFamily, section.providerId)
                         : props.onAddExplicit(section.providerId)
                     }

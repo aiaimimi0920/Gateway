@@ -6,6 +6,7 @@ import type { buildPilotStatsView } from "./pilotStatsView";
 import { PilotAccountProbePanel } from "./PilotAccountProbePanel";
 import { PilotAccountStatsPanel } from "./PilotAccountStatsPanel";
 import { LumaMediaProbeDialog } from "./LumaMediaProbeDialog";
+import { FlowWebProbeDialog, isFlowWebPool } from "./FlowWebProbeDialog";
 import { ChataibotMediaProbeDialog } from "./ChataibotMediaProbeDialog";
 import { SunoMediaProbeDialog } from "./SunoMediaProbeDialog";
 import { UdioMediaProbeDialog } from "./UdioMediaProbeDialog";
@@ -127,6 +128,17 @@ export function PilotActionDialog({
     ? accountPilotSections?.find((section) => section.providerIds.includes(pilotActionDialog.providerId))
     : pilotActionDialog?.kind === "provider-probe" || pilotActionDialog?.kind === "provider-schedule" ? pilotActionDialog.section : null;
   const targetIds = pilotActionDialog?.kind === "probe" ? [pilotActionDialog.providerId] : testSection?.providerIds;
+  if (targetIds?.length && (pilotActionDialog?.kind === "probe" || pilotActionDialog?.kind === "provider-probe")
+      && targetIds.every(id => isFlowWebPool(testPolicyDocument, id))) {
+    const accountId = pilotActionDialog.kind === "probe" ? pilotActionDialog.account.accountId : undefined;
+    return <FlowWebProbeDialog
+      key={JSON.stringify([targetIds, accountId, activeRevision])}
+      authorizationContext={authorizationContext}
+      document={testPolicyDocument ?? null} providerIds={targetIds} accountId={accountId}
+      t={t} onProbe={startProviderProbe} onClose={closePilotActionDialog}
+      locked={editorLocked || providerProbeBusy} draftReady={!draftDirty && draftMatchesActiveRevision}
+      error={providerProbeError} />;
+  }
   if (targetIds?.length && targetIds.every(id => {
     const provider = testPolicyDocument?.providers.find(p => isRecord(p) && p.id === id);
     return isRecord(provider) && isCursorProvider(provider);

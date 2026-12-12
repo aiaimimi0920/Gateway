@@ -13,6 +13,7 @@ pub(crate) struct ConsoleProbeRequest {
     pub scope: Option<ConsoleTestScope>,
     pub plan_id: Option<String>,
     pub media: Option<super::media_probe_request::MediaProbeRequest>,
+    pub flow_read: Option<crate::upstream::flow_web::FlowRead>,
 }
 
 pub(crate) use crate::credential_test_plan::TestScope as ConsoleTestScope;
@@ -34,6 +35,17 @@ impl ConsoleProbeRequest {
             return Err(invalid());
         }
         let request: Self = serde_json::from_slice(body).map_err(|_| invalid())?;
+        if request.flow_read.is_some()
+            && (!request.prompt.is_empty()
+                || request.media.is_some()
+                || request.test_plan.is_some()
+                || request.plan_id.is_some()
+                || request.scope.is_some()
+                || request.model.is_some()
+                || request.credential_ids.as_ref().map(Vec::len) != Some(1))
+        {
+            return Err(invalid());
+        }
         if request
             .media
             .as_ref()
@@ -42,6 +54,7 @@ impl ConsoleProbeRequest {
             return Err(invalid());
         }
         if (request.test_plan.is_none()
+            && request.flow_read.is_none()
             && request.plan_id.is_none()
             && request.prompt.trim().is_empty()
             && !request.media.as_ref().is_some_and(|m| {

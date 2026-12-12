@@ -413,7 +413,8 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
         )
         .route(
             "/v1/internal/gateway/console/gemini-auth-sessions/:session_id",
-            get(internal_console::get_gemini_auth_session),
+            get(internal_console::get_gemini_auth_session)
+                .post(internal_console::get_gemini_auth_session),
         )
         .route(
             "/v1/internal/gateway/console/gemini-auth-sessions/:session_id/complete",

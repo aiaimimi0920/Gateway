@@ -78,6 +78,7 @@ type ConsoleGlobalDialogsProps = {
     | "editorLocked"
     | "error"
     | "autosavePending"
+    | "retrySave"
     | "explicitCredentialIds"
     | "geminiManualAddDialogState"
     | "hasSecretAccess"
@@ -379,7 +380,27 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
               onApply={(catalog, keys) => apply((value) => stageFreebuffCatalog(value, catalog, keys))}
               onRequestSecretAccess={() => setSecretDialogOpen(true)} />
           ) : null}
-          renderAuthentication={oauth.renderAuthentication}
+          renderAuthentication={(id, onActivityChange) => {
+            const authentication = oauth.renderAuthentication(id, onActivityChange);
+            if (!draftDirty || googleWebAuthFamily(credentialProvider(id)?.preset) !== "gemini-canvas") {
+              return authentication;
+            }
+            const saving = controller.autosavePending || editorLocked;
+            return <>
+              <Notice tone={saving ? "info" : "danger"}>
+                {saving
+                  ? t("正在保存配置，请在保存完成后重新打开「添加账号」。", "Saving configuration. Reopen Add account after it finishes.")
+                  : t("当前配置尚未保存，无法导入。请先保存更改，再重新打开「添加账号」。", "Save the pending configuration changes and reopen Add account before importing.")}
+                {!saving && controller.error && <div>{controller.error}</div>}
+                {!saving && controller.error && !controller.draftDocumentState.invalid && (
+                  <Button type="button" compact onClick={() => void controller.retrySave()}>
+                    {t("重试保存当前配置", "Retry saving current configuration")}
+                  </Button>
+                )}
+              </Notice>
+              {authentication}
+            </>;
+          }}
         />
       ) : null}
       <GeminiManualAddDialog

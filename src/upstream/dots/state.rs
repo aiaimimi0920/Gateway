@@ -77,6 +77,7 @@ impl Binding {
 pub(crate) struct Runtime {
     pub(super) slots: Arc<Semaphore>,
     pub(super) pending: Arc<Mutex<HashMap<String, Pending>>>,
+    pub(super) tool_image_steer_bridge: bool,
 }
 
 impl Default for Runtime {
@@ -84,6 +85,11 @@ impl Default for Runtime {
         Self {
             slots: Arc::new(Semaphore::new(CAPACITY)),
             pending: Arc::new(Mutex::new(HashMap::new())),
+            tool_image_steer_bridge: super::tool_image_bridge::configured(
+                std::env::var("GATEWAY_DOTS_TOOL_IMAGE_STEER_BRIDGE")
+                    .ok()
+                    .as_deref(),
+            ),
         }
     }
 }
@@ -109,6 +115,8 @@ pub(super) struct Session {
     pub events: Events,
     pub permit: Option<OwnedSemaphorePermit>,
     pub history: History,
+    pub full_history: bool,
+    pub image_replay: super::tool_image_history::ImageReplay,
     pub response_id: String,
 }
 
@@ -172,7 +180,8 @@ impl Runtime {
             .as_deref()
             .filter(|id| id.starts_with("resp_dots_"));
         let calls = call_ids(request);
-        if previous.is_none() && calls.is_empty() {
+        let reasoning = history::reasoning_pin(request)?;
+        if previous.is_none() && calls.is_empty() && reasoning.is_none() {
             return Ok(None);
         }
         if caller_scope.is_empty() {
@@ -183,12 +192,18 @@ impl Runtime {
             entries.get(id)
         } else {
             entries.values().find(|entry| {
-                entry
-                    .session
-                    .events
-                    .calls
-                    .iter()
-                    .any(|call| calls.contains(&call.call_id.as_str()))
+                (!calls.is_empty()
+                    && entry
+                        .session
+                        .events
+                        .calls
+                        .iter()
+                        .any(|call| calls.contains(&call.call_id.as_str())))
+                    || (calls.is_empty()
+                        && reasoning.is_some_and(|digest| {
+                            entry.binding.caller == caller_scope
+                                && entry.session.history.contains(&digest)
+                        }))
             })
         }
         .ok_or_else(missing)?;
@@ -213,15 +228,30 @@ impl Runtime {
         if let Ok(permit) = self.slots.clone().try_acquire_owned() {
             return Ok(permit);
         }
+        self.acquire_after_contention()
+    }
+
+    pub(super) fn acquire_after_contention(&self) -> Result<OwnedSemaphorePermit, GatewayError> {
         // An idle completed cache entry must not monopolize all active capacity.
         let mut entries = self.pending.lock().expect("Dots pending mutex poisoned");
+        // A running request may have released capacity while we waited for this lock.
+        if let Ok(permit) = self.slots.clone().try_acquire_owned() {
+            return Ok(permit);
+        }
         let oldest = entries
             .iter()
             .filter(|(_, entry)| entry.session.events.complete)
             .min_by_key(|(_, entry)| entry.expires)
             .map(|(key, _)| key.clone());
         if let Some(key) = oldest {
-            entries.remove(&key);
+            // Transfer ownership without exposing a free slot to racing cold starts.
+            return Ok(entries
+                .remove(&key)
+                .expect("selected completed entry")
+                .session
+                .permit
+                .take()
+                .expect("cached session owns capacity"));
         }
         self.slots.clone().try_acquire_owned().map_err(|_| {
             let mut error = invalid("dots_capacity", "Dots 活跃线程已达上限。");
@@ -240,7 +270,11 @@ impl Runtime {
         // A child may share the exact parent prefix. Its delegation is a
         // separate cloud thread, not an implicit continuation of that parent.
         if binding.caller.is_empty() || prepared.starts_agent_task {
-            return Ok(None);
+            return if prepared.replays_reasoning {
+                Err(missing())
+            } else {
+                Ok(None)
+            };
         }
         let results: HashMap<&str, bool> = prepared
             .tool_results
@@ -269,6 +303,7 @@ impl Runtime {
                     entry.binding.key == binding.key
                         && entry.signature == prepared.signature
                         && entry.session.events.complete
+                        && entry.session.full_history
                         && entry.expires > Instant::now()
                         && incoming.len() == entry.session.history.len() + 1
                         && incoming.starts_with(&entry.session.history)
@@ -277,7 +312,7 @@ impl Runtime {
                 .map(|(key, _)| key.clone())
         };
         let Some(key) = key else {
-            return if !results.is_empty() {
+            return if !results.is_empty() || prepared.replays_reasoning {
                 Err(missing())
             } else {
                 Ok(None)
@@ -312,10 +347,16 @@ impl Runtime {
                 "dots_tool_results_required",
                 "Dots 当前响应仍在等待工具结果。",
             ));
+        } else if !entry.session.events.has_turn_capacity() {
+            return Err(conflict(
+                "dots_turn_limit",
+                "Dots 会话已达回合上限；请显式开始新会话，未自动重放。",
+            ));
         }
         let tail_count = if tool_count > 0 { tool_count } else { 1 };
         if incoming.len() != tail_count
-            && (incoming.len() != entry.session.history.len() + tail_count
+            && (!entry.session.full_history
+                || incoming.len() != entry.session.history.len() + tail_count
                 || !incoming.starts_with(&entry.session.history))
         {
             return Err(invalid(
@@ -323,14 +364,17 @@ impl Runtime {
                 "Dots 续轮历史与最新线程不一致。",
             ));
         }
-        if entry.session.history.len() + tail_count + 1 > 512 {
-            return Err(invalid("dots_history_limit", "Dots 会话历史数量超限。"));
-        }
         let mut session = entries.remove(&key).expect("validated entry").session;
-        history::append(
-            &mut session.history,
-            &prepared.history[prepared.history.len() - tail_count..],
-        )?;
+        if session.full_history && session.history.len() + tail_count <= history::MAX_MESSAGES {
+            history::append(
+                &mut session.history,
+                &prepared.history[prepared.history.len() - tail_count..],
+            )?;
+        } else {
+            session.full_history = false;
+            session.history.clear();
+            session.image_replay.clear();
+        }
         session.response_id = format!("resp_dots_{}", uuid::Uuid::new_v4().simple());
         Ok(Some(session))
     }

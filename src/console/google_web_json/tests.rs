@@ -42,8 +42,11 @@ fn all_three_formats_build_exact_target_drafts_without_claiming_online_verificat
             .to_string()
             .contains("fixture-private-cookie"));
         if family == GeminiAuthFamily::GeminiWeb {
-            assert!(object.is_none());
-            assert_eq!(draft.secret_edits.len(), 3);
+            assert!(draft.credential["runtime_state_object_key"]
+                .as_str()
+                .unwrap()
+                .starts_with("credential-runtime/gemini-web/"));
+            assert_eq!(draft.secret_edits.len(), 2);
             assert_eq!(draft.credential["extra_body"]["authUser"], "0");
         } else {
             assert!(draft.secret_edits.is_empty());
@@ -134,14 +137,42 @@ fn rejects_limits_duplicates_and_ambiguous_web_cookie_scopes() {
     let mut data = material(family);
     data["cookies"][1] = data["cookies"][0].clone();
     data["cookies"][1]["domain"] = json!("gemini.google.com");
-    let parsed = parse(&data.to_string(), family).unwrap();
-    assert!(cookies::web_header(&parsed.cookies).is_err());
+    rejected(&data, family);
     let mut data = material(family);
     for i in 0..5 {
         let mut c = cookie(&format!("extra{i}"));
         c["value"] = json!("x".repeat(7000));
         data["cookies"].as_array_mut().unwrap().push(c);
     }
+    rejected(&data, family);
+}
+
+#[test]
+fn web_stores_scoped_osid_and_accepts_explicit_browser_cookie_attributes() {
+    let family = GeminiAuthFamily::GeminiWeb;
+    let mut data = material(family);
+    data["cookies"].as_array_mut().unwrap().push(json!({
+        "name":"OSID", "value":"app-only", "domain":"gemini.google.com", "path":"/app",
+        "hostOnly":true, "secure":true, "httpOnly":true, "expirationDate":4_000_000_000u64,
+    }));
+    let parsed = parse(&data.to_string(), family).unwrap();
+    let input = CreateGeminiAuthSessionInput {
+        target_family: family,
+        provider_id: "web".into(),
+        account_label: None,
+    };
+    let (draft, object) = draft(parsed, &input, "fixture").unwrap();
+    let (key, bytes) = object.unwrap();
+    assert_eq!(draft.credential["runtime_state_object_key"], key);
+    let state: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(state["cookies"][2]["path"], "/app");
+    assert_eq!(state["cookies"][2]["expires"], 4_000_000_000_f64);
+    assert!(state["cookies"][2].get("hostOnly").is_none());
+    assert!(draft
+        .secret_edits
+        .iter()
+        .all(|edit| edit.field != "headers/Cookie"));
+    data["cookies"][2]["hostOnly"] = json!(false);
     rejected(&data, family);
 }
 

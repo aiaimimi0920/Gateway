@@ -12,6 +12,7 @@ mod material;
 pub(crate) mod media;
 mod namespace;
 mod parameters;
+pub(crate) mod reasoning;
 pub(crate) mod request;
 mod structured;
 #[cfg(test)]

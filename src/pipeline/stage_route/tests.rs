@@ -16,6 +16,8 @@ mod account_groups;
 mod commandcode_zdr;
 #[cfg(feature = "line-dots-cloud-session-api")]
 mod dots;
+#[cfg(feature = "line-dots-cloud-session-api")]
+mod dots_custom;
 mod egress;
 mod identity_wait;
 mod latency;

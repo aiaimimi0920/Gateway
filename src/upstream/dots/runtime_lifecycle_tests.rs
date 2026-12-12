@@ -1,11 +1,65 @@
 use super::*;
 use crate::upstream::dots::tests::{
-    continued, done, fixture::Server, payload, request, tool, with_caller,
+    continued, delta, done, fixture::Server, payload, request, tool, with_caller,
 };
 use std::sync::Arc;
 
 fn http() -> rquest::Client {
     rquest::Client::builder().no_proxy().build().unwrap()
+}
+
+#[tokio::test]
+async fn dots_expired_deadline_rejects_ready_records_and_queued_deltas_before_delivery() {
+    for queued in [false, true] {
+        for buffered in [done(), tool("late"), json!({"result":{"error":{"code":8}}})] {
+            let server = Server::start(vec![vec![]], false).await;
+            let runtime = Runtime::default();
+            let mut exchange = with_caller(runtime.open(
+                &http(),
+                Duration::from_secs(30),
+                "a",
+                &payload(),
+                &request(true),
+                "fixture-model",
+                &server.url,
+            ))
+            .await
+            .unwrap();
+            exchange.session.as_mut().unwrap().wire =
+                Some(super::super::transport::Ndjson::buffered_for_test(&[
+                    delta("before"),
+                    buffered,
+                ]));
+            assert!(
+                matches!(exchange.next().await.unwrap(), Update::Delta(Delta::Text(text)) if text == "before")
+            );
+            if queued {
+                exchange
+                    .session
+                    .as_mut()
+                    .unwrap()
+                    .events
+                    .updates
+                    .push_back(Delta::Text("queued".into()));
+            }
+            exchange.deadline = Instant::now();
+            let error = match exchange.next().await {
+                Err(error) => error,
+                Ok(_) => panic!("expired ready event must not become a success or tool"),
+            };
+            assert_eq!(error.code.as_deref(), Some("dots_timeout"));
+            assert_eq!(error.http_status, Some(504));
+            assert!(!error.retryable);
+            assert!(!exchange.session.as_ref().unwrap().events.complete);
+            drop(exchange);
+            server.wait_for("InterruptTurn").await;
+            assert!(runtime.pending.lock().unwrap().is_empty());
+            assert_eq!(
+                server.methods(),
+                ["Prewarm", "Attach", "AddUserMessage", "InterruptTurn"]
+            );
+        }
+    }
 }
 
 #[tokio::test]

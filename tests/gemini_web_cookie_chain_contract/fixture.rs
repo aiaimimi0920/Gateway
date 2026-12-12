@@ -22,6 +22,7 @@ pub struct Capture {
 pub struct Options {
     pub cookies: Vec<&'static str>,
     pub status: StatusCode,
+    pub location: &'static str,
     pub app: String,
     pub speech: bool,
     pub chunked: bool,
@@ -32,6 +33,7 @@ impl Default for Options {
         Self {
             cookies: vec![],
             status: StatusCode::OK,
+            location: "/target",
             app: APP.into(),
             speech: false,
             chunked: false,
@@ -56,7 +58,7 @@ async fn app(State(state): State<FixtureState>, request: HeaderMap) -> Response 
     );
     let mut headers = HeaderMap::new();
     headers.insert("content-type", "text/html".parse().unwrap());
-    headers.insert("location", "/target".parse().unwrap());
+    headers.insert("location", state.options.location.parse().unwrap());
     for cookie in &state.options.cookies {
         headers.append("set-cookie", cookie.parse().unwrap());
     }

@@ -105,16 +105,47 @@ impl GeminiAuthSessionManager {
         account_label: Option<String>,
     ) {
         match run_gemini_web_capture_worker(provider_id.as_str()).await {
-            Ok(output) => {
+            Ok(mut output) => {
+                let primary = output
+                    .api_key
+                    .as_deref()
+                    .expect("validated Gemini Web primary cookie");
+                let key = if let Some(cookies) = output.cookies.take() {
+                    match crate::console::google_web_json::store_gemini_web_capture(
+                        cookies,
+                        output.account_index.as_deref(),
+                        primary,
+                        &session_id,
+                    )
+                    .await
+                    {
+                        Ok(key) => {
+                            output.cookie_header = None;
+                            Some(key)
+                        }
+                        Err(error) => {
+                            self.update_session(
+                                &session_id,
+                                GeminiAuthSessionStatus::Failed,
+                                error.message,
+                                Vec::new(),
+                            );
+                            return;
+                        }
+                    }
+                } else {
+                    // Older host helpers only return the legacy Cookie header.
+                    None
+                };
                 let mut generated_drafts = build_web_generated_drafts(
                     provider_id.as_str(),
-                    output
-                        .api_key
-                        .as_deref()
-                        .expect("validated Gemini Web primary cookie"),
+                    primary,
                     output.auth_token.as_deref(),
                     &output,
                 );
+                if let Some(key) = key {
+                    generated_drafts[0].credential["runtime_state_object_key"] = key.into();
+                }
                 apply_account_label(&mut generated_drafts, account_label.as_deref());
                 self.update_session(
                     &session_id,

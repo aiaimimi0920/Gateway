@@ -3,7 +3,7 @@ import argparse
 from contextlib import closing
 import datetime
 import hashlib
-from http.client import IncompleteRead
+import importlib.util
 import json
 import os
 import pathlib
@@ -21,26 +21,18 @@ import urllib.request
 import yaml
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+_wire_spec = importlib.util.spec_from_file_location('dots_wire', ROOT / 'tools/probe-dots-wire.py')
+wire_checks = importlib.util.module_from_spec(_wire_spec)
+_wire_spec.loader.exec_module(wire_checks)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 def http(base, path, token, body=None, timeout=90):
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(base + path, data=data, headers={
-        'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
-    try:
-        response = urllib.request.urlopen(request, timeout=timeout)
-    except urllib.error.HTTPError as error:
-        response = error
-    with response:
-        retry_after = response.headers.get('Retry-After') or ''
-        retry_after = int(retry_after) if re.fullmatch(r'[0-9]{1,9}', retry_after) else None
-        try:
-            wire = response.read(2 * 1024 * 1024 + 1)
-            if len(wire) > 2 * 1024 * 1024:
-                raise RuntimeError('Response exceeded probe limit')
-            return response.status, wire.decode(), True, retry_after
-        except IncompleteRead as error:
-            return response.status, error.partial.decode(errors='replace'), False, retry_after
+    return wire_checks.http(base, path, token, body, timeout)
 
 
 def json_request(base, path, token, body=None, expected=200):
@@ -66,12 +58,12 @@ def diagnostic(value):
     return None
 
 
-def infer(base, token, stream, question=None, expected=None):
+def infer(base, token, stream, question=None, expected=None, model='gpt-6-astra'):
     started = time.monotonic()
     content = question if question is not None else (
         f'Reply with exactly DOTS_OK and nothing else. Test nonce: {secrets.token_hex(8)}')
     code, raw, complete, retry_after = http(base, '/v1/chat/completions', token, {
-        'model': 'gpt-6-astra', 'stream': stream,
+        'model': model, 'stream': stream,
         'messages': [{'role': 'user', 'content': content}],
         **({'stream_options': {'include_usage': True}} if stream else {}),
     })
@@ -97,6 +89,11 @@ def infer(base, token, stream, question=None, expected=None):
                 text += choice.get('delta', {}).get('content') or ''
                 stopped |= choice.get('finish_reason') == 'stop'
         terminal = stopped and done
+        if complete and not error:
+            try:
+                wire_checks.validate_chat(raw, model)
+            except (ValueError, KeyError, TypeError):
+                error = {'code': 'invalid_response'}
     else:
         try:
             frame = json.loads(raw)
@@ -109,7 +106,7 @@ def infer(base, token, stream, question=None, expected=None):
             text = choices[0].get('message', {}).get('content') or ''
             terminal = choices[0].get('finish_reason') == 'stop'
     matches = expected in text if expected is not None else text.strip() == 'DOTS_OK'
-    return {'stream': stream, **({'question': question} if question is not None else {}),
+    return {'stream': stream, 'model': model, **({'question': question} if question is not None else {}),
             'httpStatus': code, 'seconds': round(time.monotonic() - started, 3),
             'text': text[:256], 'terminal': terminal, 'transportComplete': complete,
             'usage': usage, 'errorCode': error.get('code') if isinstance(error, dict) else None,
@@ -127,10 +124,17 @@ def audit(data):
         row = json.loads(payload)
         trace = row.get('routeTrace') or {}
         result.append({**{key: row.get(key) for key in (
-            'id', 'providerAccountId', 'requestedModel', 'resolvedModel', 'stream', 'status',
+            'id', 'endpointKind', 'providerAccountId', 'requestedModel', 'resolvedModel', 'stream', 'status',
             'upstreamStatus', 'promptTokens', 'completionTokens', 'totalTokens')},
             **{key: trace.get(key) for key in ('realCredentialRef', 'routeAttemptCount',
                                              'attemptedProviderIds', 'upstreamModelResolution')},
+             'errorCode': (trace.get('errorCode') if trace.get('errorCode') in {
+                 'dots_continuation_missing', 'dots_unsupported_request',
+                 'dots_continuation_route_unavailable', 'dots_tool_results_mismatch',
+                 'dots_tool_image_history_unbound', 'dots_turn_limit',
+                 'dots_history_mismatch'} else None),
+             'terminationReason': (trace.get('terminationReason') if trace.get('terminationReason') in {
+                 'stream_consumer_closed', 'client_disconnected', 'upstream_error'} else None),
              'errorCategory': diagnostic(row.get('errorSummary'))})
     return result
 
@@ -138,26 +142,58 @@ def audit(data):
 def audit_matches(row, call, credential_id):
     return (
         row['status'] == 'completed' and row['upstreamStatus'] == 200
+        and row['endpointKind'] == call.get('endpointKind', 'chat_completions')
         and row['stream'] is call['stream'] and row['realCredentialRef'] == credential_id
-        and row['requestedModel'] == row['resolvedModel'] == 'gpt-6-astra'
+        and row['requestedModel'] == row['resolvedModel'] == call.get('model', 'gpt-6-astra')
         and row['providerAccountId'] == 'dots' and row['routeAttemptCount'] == 1
         and row['attemptedProviderIds'] == ['dots']
     )
 
 
-def probe(binary, credential, checks=2, question=None, expected=None):
+def correlate_audits(calls, rows, credential_id, audit_check=None):
+    """Strict one-to-one multiset proof, not chronology or request-ID correlation.
+
+    HTTP request IDs and pipeline audit IDs are independent. Concurrent completion
+    order is therefore not a safe join key. No audit may be reused or left unmatched.
+    """
+    check = audit_check or audit_matches
+    edges = [[index for index, row in enumerate(rows) if check(row, call, credential_id)]
+             for call in calls]
+    matches = {}
+
+    def assign(call_index, visited):
+        for row_index in edges[call_index]:
+            if row_index in visited:
+                continue
+            visited.add(row_index)
+            if row_index not in matches or assign(matches[row_index], visited):
+                matches[row_index] = call_index
+                return True
+        return False
+
+    passed = (bool(calls) and len(calls) == len(rows)
+              and all(assign(index, set()) for index in range(len(calls))))
+    for call in calls:
+        call['auditPassed'] = passed
+    return passed
+
+
+def probe(binary, credential, checks=2, question=None, expected=None, *,
+          run_checks=None, scopes=None, audit_check=None, model='gpt-6-astra'):
     scratch = ROOT / '.tmp'
     scratch.mkdir(exist_ok=True)
+    if scratch.is_symlink() or scratch.is_junction() or scratch.resolve().parent != ROOT.resolve():
+        raise RuntimeError('Probe scratch must be a real directory inside this checkout')
     data = pathlib.Path(tempfile.mkdtemp(prefix='dots-live-private-', dir=scratch))
     process = None
-    result = {'credentialId': credential['id'], 'calls': []}
+    result = {'credentialId': credential['id'], 'model': model, 'calls': []}
     try:
         (data / 'local').mkdir()
         routes = {'providers': [{'id': 'dots', 'preset': 'dots', 'protocol_profile': 'dots',
             'base_url': 'https://codex-cloud-backend.chatgpt.com', 'auth_mode': 'dots_access_token',
-            'explicit_credentials_only': True, 'supported_models': ['gpt-6-astra'],
+            'explicit_credentials_only': True, 'supported_models': [model],
             'credentials': [{**{k: credential[k] for k in ('id', 'api_key', 'headers') if k in credential},
-                             'enabled': True, 'supported_models': ['gpt-6-astra']}]}], 'model_routes': []}
+                             'enabled': True, 'supported_models': [model]}]}], 'model_routes': []}
         (data / 'local/routes.yaml').write_text(yaml.safe_dump(routes), encoding='utf-8')
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
@@ -181,7 +217,7 @@ def probe(binary, credential, checks=2, question=None, expected=None):
                     if ready.get('storage_backend') != 'sqlite':
                         raise RuntimeError('Unexpected storage backend')
                     break
-                except (urllib.error.URLError, TimeoutError):
+                except (urllib.error.URLError, TimeoutError, ConnectionError):
                     if time.monotonic() >= deadline:
                         raise RuntimeError('Isolated readiness deadline exceeded') from None
                     time.sleep(0.2)
@@ -189,16 +225,20 @@ def probe(binary, credential, checks=2, question=None, expected=None):
                 'ownerType': 'user', 'ownerId': 'local', 'resolvedProjectId': 'local',
                 'resolvedTenantId': 'local', 'keyKind': 'normal', 'publicKeyPrefix': 'ng',
                 'displayName': 'Isolated Dots live verification',
-                'metadata': {'providerIds': ['dots'], 'models': ['gpt-6-astra'], 'scopes': ['chat.completions']}})
+                'metadata': {'providerIds': ['dots'], 'models': [model],
+                             'scopes': scopes or ['chat.completions']}})
             try:
-                for index in range(checks):
-                    call = infer(base, key['token'], bool(index % 2))
-                    result['calls'].append(call)
-                    if call['httpStatus'] == 429 or call['errorCategory'] in {'rate_limit', 'usage_limit'}:
-                        break
+                if run_checks is not None:
+                    run_checks(base, key['token'], result['calls'])
                 else:
-                    if question is not None and any(call['passed'] for call in result['calls']):
-                        result['calls'].append(infer(base, key['token'], False, question, expected))
+                    for index in range(checks):
+                        call = infer(base, key['token'], bool(index % 2), model=model)
+                        result['calls'].append(call)
+                        if call['httpStatus'] == 429 or call['errorCategory'] in {'rate_limit', 'usage_limit'}:
+                            break
+                    else:
+                        if question is not None and any(call['passed'] for call in result['calls']):
+                            result['calls'].append(infer(base, key['token'], False, question, expected, model))
             finally:
                 json_request(base, f"/v1/internal/gateway/access/keys/{key['id']}/revoke", admin,
                              {'reason': 'Isolated verification finished'})
@@ -208,11 +248,9 @@ def probe(binary, credential, checks=2, question=None, expected=None):
             process.wait(timeout=20)
             result['exitCode'] = process.returncode
         result['audits'] = audit(data)
-        same_count = len(result['audits']) == len(result['calls'])
-        for index, call in enumerate(result['calls']):
-            call['auditPassed'] = same_count and audit_matches(
-                result['audits'][index], call, credential['id'])
-        result['auditPassed'] = all(call['auditPassed'] for call in result['calls'])
+        result['auditMatchBasis'] = 'strict_one_to_one_multiset'
+        result['auditPassed'] = correlate_audits(
+            result['calls'], result['audits'], credential['id'], audit_check)
     finally:
         if process and process.poll() is None:
             process.terminate()
@@ -222,8 +260,10 @@ def probe(binary, credential, checks=2, question=None, expected=None):
                 process.kill()
                 process.wait(timeout=10)
         # Only this newly created private directory may be removed, and only inside this checkout.
-        assert data.resolve().is_relative_to(ROOT.resolve()) and data.resolve() != ROOT.resolve()
-        assert not any(p.is_symlink() or p.is_junction() for p in [data, *data.rglob('*')])
+        if (data.resolve().parent != scratch.resolve()
+                or not data.name.startswith('dots-live-private-')
+                or any(p.is_symlink() or p.is_junction() for p in [data, *data.rglob('*')])):
+            raise RuntimeError('Unsafe private probe cleanup target; retained for inspection')
         shutil.rmtree(data)
         result['privateDataRemoved'] = True
     return result

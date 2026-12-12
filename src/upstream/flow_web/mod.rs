@@ -1,7 +1,9 @@
 //! Google Flow control plane is native HTTP. Generation has no browser/proof fallback.
+mod catalog;
 #[cfg(test)]
 mod live_tests;
 mod session;
+mod snapshot;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -9,6 +11,7 @@ mod wire;
 
 use crate::error::{FallbackHint, GatewayError};
 use crate::routing::candidate::ProviderAccountPayload;
+pub use snapshot::{FlowRead, FlowSnapshot};
 use std::time::Duration;
 
 pub(crate) fn failure(code: &str, message: &str) -> GatewayError {
@@ -31,6 +34,21 @@ pub async fn read_credits(
     client: &rquest::Client,
     payload: &ProviderAccountPayload,
 ) -> Result<u64, GatewayError> {
+    let bytes = material(payload).await?;
+    read_credits_bundle(client, &bytes).await
+}
+
+pub(crate) async fn inspect(
+    client: &rquest::Client,
+    payload: &ProviderAccountPayload,
+    operation: FlowRead,
+) -> Result<FlowSnapshot, GatewayError> {
+    let bytes = material(payload).await?;
+    let (text, _) = exchange(client, &bytes, operation).await?;
+    snapshot::decode(operation, &text)
+}
+
+async fn material(payload: &ProviderAccountPayload) -> Result<Vec<u8>, GatewayError> {
     if payload.base_url.trim_end_matches('/') != "https://flow.google.com" {
         return Err(failure(
             "flow_web_origin_invalid",
@@ -40,14 +58,22 @@ pub async fn read_credits(
     let key = payload
         .runtime_state_object_key
         .as_deref()
-        .filter(|key| !key.trim().is_empty())
+        .filter(|key| {
+            key.strip_prefix("credential-runtime/flow-web/")
+                .and_then(|path| path.strip_suffix("/http-cookies.json"))
+                .is_some_and(|id| {
+                    !id.is_empty()
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                })
+        })
         .ok_or_else(|| failure("flow_web_session_missing", "请先导入 Google Flow 账号。"))?;
-    let bytes = crate::object_storage::gateway_object_storage()
+    crate::object_storage::gateway_object_storage()
         .map_err(|_| failure("flow_web_session_unavailable", "无法读取 Flow 凭据对象。"))?
         .read_bytes_with_limit(key, 32768)
         .await
-        .map_err(|_| failure("flow_web_session_unavailable", "无法读取 Flow 凭据对象。"))?;
-    read_credits_bundle(client, &bytes).await
+        .map_err(|_| failure("flow_web_session_unavailable", "无法读取 Flow 凭据对象。"))
 }
 
 pub(crate) async fn read_credits_bundle(
@@ -70,12 +96,22 @@ async fn verified_session(
     client: &rquest::Client,
     bytes: &[u8],
 ) -> Result<(u64, session::FlowCookies), GatewayError> {
+    let (text, cookies) = exchange(client, bytes, FlowRead::Credits).await?;
+    let data = wire::response(FlowRead::Credits, &text)?;
+    Ok((snapshot::credits(&data)?, cookies))
+}
+
+async fn exchange(
+    client: &rquest::Client,
+    bytes: &[u8],
+    operation: FlowRead,
+) -> Result<(String, session::FlowCookies), GatewayError> {
     let mut cookies = session::FlowCookies::from_bundle(bytes)?;
-    let credits = tokio::time::timeout(
+    let data = tokio::time::timeout(
         Duration::from_secs(45),
-        transport::read_credits(client, &mut cookies),
+        transport::read(client, &mut cookies, operation),
     )
     .await
     .map_err(|_| failure("flow_web_deadline_exceeded", "Flow HTTP 只读验证超时。"))??;
-    Ok((credits, cookies))
+    Ok((data, cookies))
 }

@@ -1,0 +1,56 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { ConsoleProviderProbeResponse } from "../../api/contracts";
+import { CredentialTestResults } from "./CredentialTestResults";
+import { testScopeKey } from "./credentialTestPolicyDocument";
+
+function showResult(code: string, status: "failed" | "passed" = "failed") {
+  const providerId = "studio-custom";
+  const model = "gemini-3.5-flash-lite";
+  const message = `Model call failed. Model: ${model}. AI Studio Web request failed. (${code})`;
+  const checkedAt = "2026-12-12T06:00:00Z";
+  const response = { result: {
+    providerId, checkedAt, status, message: "round", totalCount: 1, passedCount: Number(status === "passed"),
+    failedCount: Number(status === "failed"), unsupportedCount: 0,
+    results: [{
+      credentialId: "selected", providerId, status, checkedAt, probePoint: "matrix", message: "summary",
+      assessment: {
+        policySource: "account:temporary", mode: "manual", models: [],
+        cases: ["a", "b"].map((caseId) => ({
+          caseId, model, name: caseId, difficulty: 1, status, message,
+          expectedAnswer: null, answer: null, correct: null,
+        })),
+      },
+    }],
+  } } satisfies ConsoleProviderProbeResponse;
+  render(<CredentialTestResults response={response} responses={[]} accounts={[{
+    key: testScopeKey({ kind: "account", providerId, id: "selected" }),
+    providerId, id: "selected", name: "Selected", models: [model], enabled: true,
+  }]} busy={false} error={null} t={(zh) => zh} />);
+}
+
+describe("AI Studio Web test feedback", () => {
+  it("shows a deployment problem once above collapsed answers without blaming sign-in", () => {
+    showResult("aistudio_http_waa_helper_missing");
+    expect(screen.getByText(/内置的 AI Studio Web 组件 aistudio-proof\.exe/)).toHaveTextContent("完整 Gateway 包");
+    expect(screen.getByText(/请求未发往 Google/)).toHaveTextContent("aistudio_http_waa_helper_missing");
+    expect(screen.queryByText(/Google 要求重新登录/)).not.toBeInTheDocument();
+  });
+
+  it("distinguishes deployment authorization from account login", () => {
+    showResult("aistudio_http_waa_api_key_missing");
+    expect(screen.getByText(/部署授权缺失/)).toBeVisible();
+    expect(screen.queryByText(/Google 要求重新登录/)).not.toBeInTheDocument();
+  });
+
+  it("asks for login only on the explicit sign-in error", () => {
+    showResult("aistudio_http_login_required");
+    expect(screen.getByText(/Google 要求重新登录/)).toBeVisible();
+    expect(screen.queryByText(/部署授权缺失/)).not.toBeInTheDocument();
+  });
+
+  it("does not interpret a successful reply as an error", () => {
+    showResult("aistudio_http_waa_helper_missing", "passed");
+    expect(screen.queryByText(/aistudio-proof\.exe/)).not.toBeInTheDocument();
+  });
+});

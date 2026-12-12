@@ -4,7 +4,7 @@ use bytes::Bytes;
 use serde_json::json;
 
 use super::{GEMINI_WEB_BROWSER_CHALLENGE_REQUIRED_CODE, GEMINI_WEB_SESSION_INVALID_CODE};
-use crate::error::{classify_upstream_error, GatewayError};
+use crate::error::{classify_upstream_error, FallbackHint, GatewayError};
 use crate::protocol::canonical::CanonicalRelayResponse;
 
 mod completion;
@@ -24,11 +24,15 @@ pub fn classify_gemini_web_http_error(
     let provider = "gemini_web_compatible";
     if response_indicates_browser_challenge(status, content_type, body) {
         let mut error = GatewayError::service_unavailable(
-            "Gemini Web direct replay hit an upstream browser challenge and requires fresh session material.",
+            "Google requires browser verification for Gemini Web. Check normal Gemini access before retrying.",
         )
         .with_provider(provider)
         .with_code(GEMINI_WEB_BROWSER_CHALLENGE_REQUIRED_CODE);
         error.http_status = Some(status);
+        error.retryable = false;
+        error.fallback_hint = FallbackHint::Abort {
+            reason: "Gemini Web browser verification requires operator review.".into(),
+        };
         return error;
     }
     if response_indicates_session_invalid(status, content_type, body) {

@@ -50,6 +50,9 @@ pub struct TestAssessment {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TestRunResult {
+    /// Ephemeral operator-only read, never a model assessment or a routing health signal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow_web: Option<crate::upstream::flow_web::FlowSnapshot>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub health_recovery:
         Option<crate::db::provider_credential_model_states::recovery::ModelHealthRecovery>,

@@ -18,6 +18,7 @@ use super::gemini_auth_sessions::{
 use crate::{error::GatewayError, object_storage::gateway_object_storage};
 
 const MAX_BYTES: usize = 64 * 1024;
+const MAX_OBJECT_BYTES: usize = 32 * 1024;
 const AISTUDIO_MODELS: [&str; 4] = [
     "gemini-3.5-flash-lite",
     "gemini-3.5-transcribe",
@@ -138,11 +139,9 @@ fn draft(
                 value: cookie.value.clone(),
             });
         }
-        secret_edits.push(GeminiAuthSecretEdit {
-            field: "headers/Cookie".into(),
-            operation: "replace".into(),
-            value: cookies::web_header(&material.cookies)?,
-        });
+        let (key, bytes) = gemini_web_cookie_object(&material.cookies, id)?;
+        credential["runtime_state_object_key"] = json!(key);
+        object = Some((key, bytes));
         let mut session = material.session.unwrap_or_default();
         session.insert("authUser".into(), json!(material.auth_user));
         credential["extra_body"] = json!(session);
@@ -158,7 +157,7 @@ fn draft(
             json!({"cookies":material.cookies})
         };
         let bytes = serde_json::to_vec(&value).map_err(|_| invalid("Cookie 无效。"))?;
-        if bytes.len() > 32768 {
+        if bytes.len() > MAX_OBJECT_BYTES {
             return Err(invalid("Cookie 材料不能超过 32 KiB。"));
         }
         object = Some((key.clone(), bytes));
@@ -189,6 +188,58 @@ fn draft(
     ))
 }
 
+fn gemini_web_cookie_object(
+    cookies: &[cookies::Cookie],
+    id: &str,
+) -> Result<(String, Vec<u8>), GatewayError> {
+    let prefix = crate::protocol::gemini::shared::GEMINI_WEB_COOKIE_OBJECT_PREFIX;
+    let bytes =
+        serde_json::to_vec(&json!({"cookies":cookies})).map_err(|_| invalid("Cookie 无效。"))?;
+    if bytes.len() > MAX_OBJECT_BYTES {
+        return Err(invalid("Cookie 材料不能超过 32 KiB。"));
+    }
+    Ok((format!("{prefix}{id}/http-cookies.json"), bytes))
+}
+
+pub(super) async fn store_gemini_web_capture(
+    value: Value,
+    account_index: Option<&str>,
+    primary: &str,
+    id: &str,
+) -> Result<String, GatewayError> {
+    if account_index.is_some_and(|index| index != "0") {
+        return Err(invalid(
+            "Gemini Web 请在专用浏览器中只登录要导入的账号（索引 0）。",
+        ));
+    }
+    let mut cookies =
+        serde_json::from_value(value).map_err(|_| invalid("浏览器 Cookie 格式无效。"))?;
+    cookies::validate(&mut cookies, GeminiAuthFamily::GeminiWeb)?;
+    if !cookies.iter().any(|c| {
+        c.name == "__Secure-1PSID" && c.value == primary && c.matches_root("gemini.google.com")
+    }) {
+        return Err(invalid(
+            "Gemini Web 验证与 Cookie 快照不匹配；没有导入账号。",
+        ));
+    }
+    let (key, bytes) = gemini_web_cookie_object(&cookies, id)?;
+    store_object(&key, bytes).await?;
+    Ok(key)
+}
+
+async fn store_object(key: &str, bytes: Vec<u8>) -> Result<(), GatewayError> {
+    let failed = || {
+        GatewayError::service_unavailable("无法保存网页凭据对象，请检查 Gateway 存储设置。")
+            .with_code("console_google_web_json_storage_failed")
+    };
+    gateway_object_storage()
+        .map_err(|_| failed())?
+        .put_bytes(key, bytes, "application/json")
+        .await
+        .map_err(|_| failed())?;
+    Ok(())
+}
+
 pub(crate) fn validate_flow_bundle(source: &str) -> Result<Vec<u8>, GatewayError> {
     let material = parse(source, GeminiAuthFamily::FlowWeb)?;
     serde_json::to_vec(&json!({"schemaVersion":1,"provider":"flow-web","authUser":material.auth_user,"cookies":material.cookies}))
@@ -201,6 +252,24 @@ pub(crate) fn validate_stitch_bundle(source: &str) -> Result<Vec<u8>, GatewayErr
         .map_err(|_|invalid("Stitch Cookie 材料无效。"))
 }
 
+/// Browser captures use the same material contract before any private object is written.
+pub(crate) fn validate_gemini_bundle(
+    source: &str,
+    family: GeminiAuthFamily,
+) -> Result<Value, GatewayError> {
+    if !matches!(
+        family,
+        GeminiAuthFamily::GeminiWeb | GeminiAuthFamily::GeminiCanvas
+    ) {
+        return Err(invalid("普通浏览器导入仅支持 Gemini Web 和 Canvas。"));
+    }
+    let material = parse(source, family)?;
+    if material.auth_user != "0" {
+        return Err(invalid("请只登录本次要导入的 Gemini 账号（默认账号 0）。"));
+    }
+    Ok(json!({"cookies": material.cookies}))
+}
+
 pub async fn import(
     input: CreateGeminiAuthSessionInput,
     source: &str,
@@ -209,15 +278,7 @@ pub async fn import(
     let id = Uuid::new_v4().to_string();
     let (draft, object) = draft(material, &input, &id)?;
     if let Some((key, bytes)) = object {
-        let failed = || {
-            GatewayError::service_unavailable("无法保存网页凭据对象，请检查 Gateway 存储设置。")
-                .with_code("console_google_web_json_storage_failed")
-        };
-        gateway_object_storage()
-            .map_err(|_| failed())?
-            .put_bytes(&key, bytes, "application/json")
-            .await
-            .map_err(|_| failed())?;
+        store_object(&key, bytes).await?;
     }
     let now = time::OffsetDateTime::now_utc()
         .format(&time::format_description::well_known::Rfc3339)
@@ -231,5 +292,6 @@ pub async fn import(
         created_at: now.clone(),
         updated_at: now,
         generated_drafts: vec![draft],
+        browser_mode: None,
     })
 }

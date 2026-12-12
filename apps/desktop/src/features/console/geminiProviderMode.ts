@@ -1,4 +1,11 @@
 // Presets own credential/execution protocols; names are only a legacy fallback.
+import type { ConsoleGeminiAuthFamily } from "../../api/contracts";
+
+export function usesGeminiImportMethodPicker(family: ConsoleGeminiAuthFamily): boolean {
+  // Let users name and authorize the isolated normal-browser import before opening it.
+  return family === "gemini-web" || family === "gemini-canvas";
+}
+
 export type GeminiProviderMode = "web" | "canvas" | "canvas-chat" | "business";
 
 export function geminiProviderMode(providerId: string, preset: string | null, label = ""): GeminiProviderMode | null {

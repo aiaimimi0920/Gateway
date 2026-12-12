@@ -220,6 +220,18 @@ class GatewayPackageContractTests(GatewayPackageFixture):
                 self.assertIn("build provenance", (result.stdout + result.stderr).lower())
                 self.assertFalse((release_root / "contract-v1").exists())
 
+    def test_release_rejects_changed_sources_even_with_a_valid_receipt(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source, releases = root / "source", root / "releases"
+            self._write_fixture(source)
+            self._write_build_provenance(source)
+            (source / "scripts/worker.mjs").write_text("export default 1;", encoding="utf-8")
+            result = self._run_packager(source, releases, write_provenance=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("source tree changed after", (result.stdout + result.stderr).lower())
+            self.assertFalse(releases.exists())
+
     def test_existing_evidence_provenance_blocks_release_without_overwrite(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary_root = pathlib.Path(temporary_directory)
@@ -301,6 +313,13 @@ class GatewayPackageContractTests(GatewayPackageFixture):
             self.assertTrue((release_root / "contract-v1").is_dir())
 
     def test_packager_rejects_source_changes_during_staging(self):
+        self._check_source_change_during_staging(devtest=False)
+
+    def test_devtest_records_source_changes_during_staging(self):
+        self._check_source_change_during_staging(devtest=True)
+
+    def _check_source_change_during_staging(self, *, devtest):
+        version = "gateway-devtest-staging" if devtest else "contract-v1"
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary_root = pathlib.Path(temporary_directory)
             source_root = temporary_root / "Gateway-source"
@@ -310,7 +329,10 @@ class GatewayPackageContractTests(GatewayPackageFixture):
             for index in range(250):
                 path = source_root / "scripts" / f"mutation-padding-{index:03d}.txt"
                 path.write_bytes((f"padding-{index}\n" * 64).encode("ascii"))
-            self._write_build_provenance(source_root)
+            if devtest:
+                self.write_devtest_receipt(source_root, edition="desktop")
+            else:
+                self._write_build_provenance(source_root)
 
             command = [
                 powershell_executable(),
@@ -322,13 +344,15 @@ class GatewayPackageContractTests(GatewayPackageFixture):
                 "-SourceRoot",
                 str(source_root),
                 "-VersionId",
-                "contract-v1",
+                version,
                 "-ReleaseRoot",
                 str(release_root),
                 "-StageOnly",
                 "-SkipBuild",
                 "-AllowCustomReleaseRoot",
             ]
+            if devtest:
+                command.extend(["-BuildKind", "devtest"])
             process = subprocess.Popen(
                 command,
                 cwd=REPO_ROOT,
@@ -341,7 +365,7 @@ class GatewayPackageContractTests(GatewayPackageFixture):
             deadline = time.monotonic() + 30
             while process.poll() is None and time.monotonic() < deadline:
                 if release_root.exists():
-                    staging_candidates = list(release_root.glob(".contract-v1.staging-*"))
+                    staging_candidates = list(release_root.glob(f".{version}.staging-*"))
                     if staging_candidates:
                         staging_path = staging_candidates[0]
                         break
@@ -354,6 +378,23 @@ class GatewayPackageContractTests(GatewayPackageFixture):
             )
             stdout, stderr = process.communicate(timeout=60)
 
+            self.assertFalse(
+                any(release_root.glob(f".{version}.staging-*")),
+                msg=f"staging directory was not cleaned: {staging_path}",
+            )
+            if devtest:
+                self.assertEqual(process.returncode, 0, stdout + stderr)
+                self.assertIn("Source changed during packaging", stdout)
+                package = release_root / version
+                manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
+                drift = manifest["sourceDrift"]
+                self.assertFalse(drift["changedAfterBuild"])
+                self.assertTrue(drift["changedDuringPackaging"])
+                self.assertEqual(drift["afterStaging"], self._source_tree_state(source_root))
+                self.assertNotEqual(drift["afterStaging"]["fingerprint"], manifest["sourceTreeFingerprint"])
+                smoke = self._run_smoke(UI_SMOKE, package)
+                self.assertEqual(smoke.returncode, 0, smoke.stdout + smoke.stderr)
+                return
             self.assertNotEqual(process.returncode, 0, msg=stdout + stderr)
             self.assertIn("source tree changed during packaging", (stdout + stderr).lower())
             self.assertFalse((release_root / "contract-v1").exists())
@@ -362,10 +403,6 @@ class GatewayPackageContractTests(GatewayPackageFixture):
                     source_root
                     / "target/release-evidence/contract-v1/gateway-build-provenance.json"
                 ).exists()
-            )
-            self.assertFalse(
-                any(release_root.glob(".contract-v1.staging-*")),
-                msg=f"staging directory was not cleaned: {staging_path}",
             )
 
     def test_missing_environment_template_creates_no_release_or_evidence(self):

@@ -17,18 +17,27 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 class GatewayStandaloneSourceStateTests(GatewayRepositoryTextFixture, unittest.TestCase):
     def test_release_artifacts_are_excluded_from_source_fingerprints(self):
-        scripts = {
-            "build": GATEWAY_ROOT / "tools/package-release/source-provenance.ps1",
-            "package": GATEWAY_ROOT / "tools/package-release/source-provenance.ps1",
-        }
-        for name, path in scripts.items():
-            script = path.read_text(encoding="utf-8")
-            function_start = script.index("function Get-SourceTreeState")
-            function_end = script.index("\nfunction ", function_start + 1)
-            function_text = script[function_start:function_end]
-            with self.subTest(script=name):
-                self.assertIn('$excludedRootDirectoryNames = @("release")', function_text)
-                self.assertIn("$index -eq 0", function_text)
+        # Exercise the shared hasher without Git: only top-level staging and output are excluded.
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "source"
+            for name in ("release/pkg", ".tmp/gateway-devtest-packages", "docs/release"):
+                folder = source / name
+                folder.mkdir(parents=True)
+                (folder / "file.txt").write_text(name, encoding="utf-8")
+            builder = (GATEWAY_ROOT / "tools/build-gateway-release.ps1").read_text(encoding="utf-8")
+            probe = root / "probe.ps1"
+            probe.write_text(
+                self._powershell_function_block(builder, "Get-RelativeUnixPath")
+                + "\n. ./tools/package-release/source-provenance.ps1\n"
+                + "(Get-SourceTreeState -Root $args[0]).fileCount\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [powershell_executable(), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(probe), str(source)],
+                cwd=GATEWAY_ROOT, text=True, capture_output=True, timeout=60, check=True,
+            )
+            self.assertEqual(result.stdout.strip(), "1")
 
     def test_source_fingerprints_follow_git_ignore_rules(self):
         scripts = {
@@ -294,6 +303,9 @@ class GatewayStandaloneSourceStateTests(GatewayRepositoryTextFixture, unittest.T
 
             (source_root / ".env").write_text("SECRET=changed\n", encoding="utf-8")
             generated.write_text("cache-v2\n", encoding="utf-8")
+            for name in ("release", ".tmp"):
+                (source_root / name).mkdir()
+                (source_root / name / "output.txt").write_text("staging", encoding="utf-8")
             ignored_changed = read_states()
             self.assertEqual(ignored_changed["build"], ignored_changed["package"])
             self.assertEqual(

@@ -1,0 +1,163 @@
+use super::*;
+use axum::{
+    extract::OriginalUri,
+    http::{HeaderMap, StatusCode},
+    routing::get,
+    Json, Router,
+};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
+
+#[tokio::test]
+async fn latest_version_drives_catalog_only_and_preserves_metadata() {
+    let app = Router::new()
+        .route(
+            "/latest",
+            get(|headers: HeaderMap| async move {
+                assert!(!headers.contains_key("authorization"));
+                assert!(!headers.contains_key("chatgpt-account-id"));
+                assert!(!headers.contains_key("cookie"));
+                Json(serde_json::json!({"name":"@openai/codex","version":"9.42.1"}))
+            }),
+        )
+        .route(
+            "/next",
+            get(|| async { Json(serde_json::json!({"name":"@openai/codex","version":"9.43.0"})) }),
+        )
+        .route(
+            "/backend-api/codex/models",
+            get(
+                |headers: HeaderMap, OriginalUri(uri): OriginalUri| async move {
+                    assert_eq!(uri.path(), "/backend-api/codex/models");
+                    let version = uri
+                        .query()
+                        .unwrap()
+                        .strip_prefix("client_version=")
+                        .unwrap();
+                    assert!(["9.42.1", "9.43.0"].contains(&version));
+                    assert_eq!(headers["chatgpt-account-id"], "fixture-account");
+                    assert_eq!(headers["authorization"], "Bearer fixture-token");
+                    assert_eq!(headers["originator"], "codex_cli_rs");
+                    assert_eq!(
+                        headers["user-agent"],
+                        format!("codex_cli_rs/{version} (Windows; x86_64) (model-catalog-refresh)")
+                    );
+                    Json(serde_json::json!({"requested_version":version,"models":[
+                        {"slug":"normal","visibility":"list","supported_in_api":true},
+                        {"slug":"hidden","visibility":"hide","supported_in_api":false},
+                        {"slug":"normal"}
+                    ]}))
+                },
+            ),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = rquest::Client::builder().no_proxy().build().unwrap();
+    for (path, expected) in [("latest", "9.42.1"), ("next", "9.43.0")] {
+        let (version, body) = body_from_endpoints(
+            &client,
+            &format!("http://{address}/{path}"),
+            &format!("http://{address}/backend-api/codex"),
+            "fixture-token",
+            "fixture-account",
+        )
+        .await
+        .unwrap();
+        assert_eq!(version, expected);
+        assert_eq!(body["requested_version"], expected);
+        let models = serde_json::to_value(parse(&body).unwrap()).unwrap();
+        assert_eq!(models.as_array().unwrap().len(), 2);
+        assert_eq!(models[1]["visibility"], "hide");
+        assert_eq!(models[1]["supported_in_api"], false);
+    }
+    assert_eq!(super::super::VERSION, "0.155.1");
+    assert!(super::super::USER_AGENT.contains("0.155.1"));
+    task.abort();
+    let _ = task.await;
+}
+
+#[tokio::test]
+async fn latest_failure_never_sends_credentials_or_falls_back_and_redirects_are_not_followed() {
+    let hits = Arc::new(AtomicUsize::new(0));
+    let target_hits = hits.clone();
+    let catalog_hits = Arc::new(AtomicUsize::new(0));
+    let redirected_catalog_hits = catalog_hits.clone();
+    let app = Router::new()
+        .route(
+            "/latest",
+            get(|| async { Json(serde_json::json!({"name":"@openai/codex","version":"9.42.1"})) }),
+        )
+        .route(
+            "/bad-version",
+            get(|| async {
+                Json(serde_json::json!({"name":"@openai/codex","version":"9.42.1-alpha"}))
+            }),
+        )
+        .route(
+            "/wrong-package",
+            get(|| async { Json(serde_json::json!({"name":"other","version":"9.42.1"})) }),
+        )
+        .route("/invalid-json", get(|| async { "not-json" }))
+        .route(
+            "/unavailable",
+            get(|| async { StatusCode::SERVICE_UNAVAILABLE }),
+        )
+        .route("/oversized", get(|| async { "x".repeat(64 * 1024 + 1) }))
+        .route(
+            "/redirect",
+            get(|| async { (StatusCode::FOUND, [("location", "/target")]) }),
+        )
+        .route(
+            "/redirect-catalog/models",
+            get(|| async move {
+                redirected_catalog_hits.fetch_add(1, Ordering::SeqCst);
+                (StatusCode::FOUND, [("location", "/target")])
+            }),
+        )
+        .route(
+            "/target",
+            get(|| async move {
+                target_hits.fetch_add(1, Ordering::SeqCst);
+                Json(serde_json::json!({"models":[{"slug":"unexpected"}]}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = rquest::Client::builder().no_proxy().build().unwrap();
+    for path in [
+        "bad-version",
+        "wrong-package",
+        "invalid-json",
+        "unavailable",
+        "oversized",
+        "redirect",
+    ] {
+        assert!(body_from_endpoints(
+            &client,
+            &format!("http://{address}/{path}"),
+            &format!("http://{address}/redirect-catalog"),
+            "fixture-token",
+            "fixture-account",
+        )
+        .await
+        .is_err());
+    }
+    assert_eq!(catalog_hits.load(Ordering::SeqCst), 0);
+    assert!(body_from_endpoints(
+        &client,
+        &format!("http://{address}/latest"),
+        &format!("http://{address}/redirect-catalog"),
+        "fixture-token",
+        "fixture-account",
+    )
+    .await
+    .is_err());
+    assert_eq!(catalog_hits.load(Ordering::SeqCst), 1);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    task.abort();
+    let _ = task.await;
+}

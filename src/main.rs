@@ -163,6 +163,9 @@ fn main() -> anyhow::Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let local_data_lease = local_installation::configure()?;
     let desktop_managed = std::env::var("GATEWAY_DESKTOP_MANAGED").as_deref() == Ok("1");
+    if desktop_managed {
+        neuro_gateway::upstream::aistudio::capture_managed_deployment();
+    }
     // Desktop-managed instances receive a complete, isolated environment.
     // Do not discover another deployment's .env in the package or its parents.
     if local_data_lease.is_none() && !desktop_managed {

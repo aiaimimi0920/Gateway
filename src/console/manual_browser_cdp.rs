@@ -85,26 +85,45 @@ pub(crate) fn resolve_browser_executable(executable_env: &str) -> Option<PathBuf
         .find(|path| path.is_file())
 }
 
-fn manual_login_args(profile_dir: &Path, target_url: &str) -> Vec<String> {
-    vec![
-        format!("--user-data-dir={}", profile_dir.display()),
+fn browser_args(
+    profile_dir: &Path,
+    target_url: &str,
+    import_port: Option<u16>,
+) -> Result<Vec<String>, &'static str> {
+    // Rust canonicalizes Windows paths to \\?\C:\... . Chromium can create Preferences
+    // there but lose persistent site state on restart. Only change the launch spelling;
+    // keep the canonical path for ownership checks and cleanup.
+    if !profile_dir.is_absolute() {
+        return Err("profile_not_absolute");
+    }
+    let path = profile_dir.to_str().ok_or("profile_path_encoding")?;
+    #[cfg(windows)]
+    let path = {
+        use std::path::{Component, Prefix};
+        let local = path.strip_prefix(r"\\?\").unwrap_or(path);
+        if !matches!(Path::new(local).components().next(),
+            Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_)))
+        {
+            return Err("profile_not_local_disk");
+        }
+        local
+    };
+    let launch = Path::new(path);
+    if !launch.is_absolute() || launch.canonicalize().as_deref().ok() != Some(profile_dir) {
+        return Err("profile_identity_changed");
+    }
+    let mut args = vec![
+        format!("--user-data-dir={path}"),
         "--no-first-run".to_string(),
         "--no-default-browser-check".to_string(),
         "--disable-background-mode".to_string(),
-        target_url.to_string(),
-    ]
-}
-
-fn cookie_import_args(profile_dir: &Path, target_url: &str, port: u16) -> Vec<String> {
-    vec![
-        format!("--user-data-dir={}", profile_dir.display()),
-        "--no-first-run".to_string(),
-        "--no-default-browser-check".to_string(),
-        "--disable-background-mode".to_string(),
-        "--remote-debugging-address=127.0.0.1".to_string(),
-        format!("--remote-debugging-port={port}"),
-        target_url.to_string(),
-    ]
+    ];
+    if let Some(port) = import_port {
+        args.push("--remote-debugging-address=127.0.0.1".to_string());
+        args.push(format!("--remote-debugging-port={port}"));
+    }
+    args.push(target_url.to_string());
+    Ok(args)
 }
 
 fn allocate_loopback_port() -> Result<u16, &'static str> {
@@ -127,11 +146,21 @@ fn spawn_browser(executable: &Path, args: &[String]) -> Result<Child, &'static s
         .map_err(|_| "browser_spawn_failed")
 }
 
-async fn terminate_child(child: &mut Child) {
-    if child.try_wait().ok().flatten().is_none() {
-        let _ = child.kill().await;
+async fn terminate_child(child: &mut Child) -> Result<(), &'static str> {
+    if child
+        .try_wait()
+        .map_err(|_| "browser_exit_check_failed")?
+        .is_none()
+    {
+        child
+            .start_kill()
+            .map_err(|_| "browser_termination_failed")?;
     }
-    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
+    tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await
+        .map_err(|_| "browser_exit_timeout")?
+        .map_err(|_| "browser_exit_check_failed")?;
+    Ok(())
 }
 
 fn verify_owned_profile_path(
@@ -158,16 +187,21 @@ fn verify_owned_profile_path(
     Ok(())
 }
 
-async fn cleanup_owned_profile(canonical_root: &Path, profile_dir: &Path) {
-    if !profile_dir.exists() || verify_owned_profile_path(canonical_root, profile_dir).is_err() {
-        return;
+async fn cleanup_owned_profile(
+    canonical_root: &Path,
+    profile_dir: &Path,
+) -> Result<(), &'static str> {
+    if !profile_dir.exists() {
+        return Ok(());
     }
+    verify_owned_profile_path(canonical_root, profile_dir)?;
     for _ in 0..6 {
         if tokio::fs::remove_dir_all(profile_dir).await.is_ok() || !profile_dir.exists() {
-            return;
+            return Ok(());
         }
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    Err("profile_cleanup_failed")
 }
 
 pub(crate) async fn capture_manual_login_cookies(
@@ -192,13 +226,13 @@ pub(crate) async fn capture_manual_login_cookies(
     let result = async {
         let mut manual_child = spawn_browser(
             &executable,
-            &manual_login_args(&profile_dir, options.target_url),
+            &browser_args(&profile_dir, options.target_url, None)?,
         )?;
         let manual_exit = tokio::time::timeout(options.manual_timeout, manual_child.wait()).await;
         match manual_exit {
             Ok(Ok(status)) if status.success() => {}
             _ => {
-                terminate_child(&mut manual_child).await;
+                terminate_child(&mut manual_child).await?;
                 return Err("manual_browser_failed_or_timed_out");
             }
         }
@@ -206,10 +240,10 @@ pub(crate) async fn capture_manual_login_cookies(
         let port = allocate_loopback_port()?;
         let mut import_child = spawn_browser(
             &executable,
-            &cookie_import_args(&profile_dir, options.target_url, port),
+            &browser_args(&profile_dir, options.target_url, Some(port))?,
         )?;
         let Some(pid) = import_child.id() else {
-            terminate_child(&mut import_child).await;
+            terminate_child(&mut import_child).await?;
             return Err("import_browser_pid_missing");
         };
 
@@ -220,14 +254,20 @@ pub(crate) async fn capture_manual_login_cookies(
             &mut import_child,
         )
         .await;
-        terminate_child(&mut import_child).await;
+        // Browser.close needs time to flush the owned profile and release its files.
+        let _ = tokio::time::timeout(Duration::from_secs(3), import_child.wait()).await;
+        terminate_child(&mut import_child).await?;
         cookies
     }
     .await;
 
-    cleanup_owned_profile(&canonical_root, &profile_dir).await;
+    cleanup_owned_profile(&canonical_root, &profile_dir).await?;
     result
 }
+
+#[cfg(all(test, windows))]
+#[path = "manual_browser_cdp/profile_persistence_tests.rs"]
+mod profile_persistence_tests;
 
 #[cfg(test)]
 mod tests {
@@ -235,7 +275,9 @@ mod tests {
 
     #[tokio::test]
     async fn owned_profile_verification_and_cleanup_stay_inside_canonical_root() {
-        let base = std::env::temp_dir().join(format!("gw-cdp-test-{}", Uuid::new_v4()));
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("target/test-temp")
+            .join(format!("gw-cdp-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&base).unwrap();
         let root = std::fs::canonicalize(&base).unwrap();
         let owned = root.join(format!("aistudio-login-{}", Uuid::new_v4()));
@@ -247,8 +289,39 @@ mod tests {
         std::fs::create_dir(&foreign).unwrap();
         assert!(verify_owned_profile_path(&root, &foreign).is_err());
 
-        cleanup_owned_profile(&root, &owned).await;
+        cleanup_owned_profile(&root, &owned).await.unwrap();
         assert!(!owned.exists());
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn normal_login_has_no_automation_or_debugging_flags() {
+        let profile = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let login = browser_args(&profile, "https://gemini.google.com/app", None).unwrap();
+        assert!(login
+            .iter()
+            .all(|arg| !arg.contains("automation") && !arg.contains("debugging")));
+        assert!(login.contains(&"--disable-background-mode".into()));
+        let capture = browser_args(&profile, "https://gemini.google.com/app", Some(9123)).unwrap();
+        assert_eq!(login[0], capture[0]);
+        let launched = Path::new(login[0].strip_prefix("--user-data-dir=").unwrap());
+        assert_eq!(launched.canonicalize().unwrap(), profile);
+        #[cfg(windows)]
+        assert!(!launched.to_str().unwrap().starts_with(r"\\?\"));
+        assert!(capture.contains(&"--remote-debugging-address=127.0.0.1".into()));
+        assert!(capture.contains(&"--remote-debugging-port=9123".into()));
+    }
+
+    #[test]
+    fn browser_launch_rejects_missing_or_relative_profile() {
+        let missing = std::env::temp_dir().join(Uuid::new_v4().to_string());
+        for (path, reason) in [
+            (missing.as_path(), "profile_identity_changed"),
+            (Path::new("."), "profile_not_absolute"),
+        ] {
+            for port in [None, Some(9123)] {
+                assert_eq!(browser_args(path, "about:blank", port).unwrap_err(), reason);
+            }
+        }
     }
 }

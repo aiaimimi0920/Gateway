@@ -12,6 +12,8 @@ use crate::upstream::response_types::BinaryUpstreamResponse;
 use rquest::Client;
 use serde_json::Value;
 
+#[cfg(feature = "line-aistudio-official")]
+mod image_edits;
 mod music;
 mod transport;
 mod video;
@@ -22,13 +24,14 @@ pub use video::execute_official_video;
 use transport::send_official_json;
 
 pub fn supports_media_endpoint(endpoint_kind: EndpointKind) -> bool {
-    matches!(
-        endpoint_kind,
-        EndpointKind::AudioSpeech
-            | EndpointKind::ImagesGenerations
-            | EndpointKind::MusicGenerations
-            | EndpointKind::VideosGenerations
-    )
+    (cfg!(feature = "line-aistudio-official") && endpoint_kind == EndpointKind::ImagesEdits)
+        || matches!(
+            endpoint_kind,
+            EndpointKind::AudioSpeech
+                | EndpointKind::ImagesGenerations
+                | EndpointKind::MusicGenerations
+                | EndpointKind::VideosGenerations
+        )
 }
 
 pub async fn execute_official_tts(
@@ -86,6 +89,9 @@ pub async fn execute_official_media(
         EndpointKind::VideosGenerations => {
             execute_official_video(http, timeout, payload, req, model, extra_headers, None).await
         }
+        #[cfg(feature = "line-aistudio-official")]
+        EndpointKind::ImagesEdits => image_edits::execute(http, timeout, payload, req, model).await,
+        #[cfg(not(feature = "line-aistudio-official"))]
         EndpointKind::ImagesEdits => Err(GatewayError::bad_request(
             "Gemini official API does not support image edits on this compatibility surface yet.",
         )

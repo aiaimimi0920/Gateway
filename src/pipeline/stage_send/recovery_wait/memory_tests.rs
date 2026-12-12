@@ -1,5 +1,6 @@
 use super::*;
 use crate::provider_identity::ProviderAliases;
+use crate::request_wait::WaitRegistry;
 
 fn context() -> PipelineContext {
     PipelineContext::new(
@@ -46,7 +47,7 @@ fn identity_reservation_counts_against_queue_limit_and_is_released() {
         .enter(
             "other".into(),
             "other".into(),
-            64 * 1024 * 1024 - local_bytes,
+            WaitRegistry::BYTE_LIMIT - local_bytes,
         )
         .unwrap();
     let local = queue
@@ -67,6 +68,6 @@ fn identity_reservation_counts_against_queue_limit_and_is_released() {
         .unwrap();
     drop((other, replacement));
     assert!(queue
-        .enter("all".into(), "p".into(), 64 * 1024 * 1024)
+        .enter("all".into(), "p".into(), WaitRegistry::BYTE_LIMIT)
         .is_ok());
 }

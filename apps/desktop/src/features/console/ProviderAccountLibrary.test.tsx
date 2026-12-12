@@ -30,6 +30,16 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it.each(["gemini-web", "gemini-canvas"] as const)("opens the selected %s import form without starting the browser helper", async (family) => {
+  const openForm = vi.fn(), startLogin = vi.fn();
+  render(<ProviderAccountLibrary section={pilotSection({ providerId: "selected-pool", manualAddFamily: family })}
+    providerAccounts={[]} t={t} editorLocked={false} onAddExplicit={openForm}
+    onOpenGeminiManualAdd={startLogin} renderAccount={() => null} />);
+  await userEvent.click(screen.getByRole("button", { name: "手动添加" }));
+  expect(openForm).toHaveBeenCalledExactlyOnceWith("selected-pool");
+  expect(startLogin).not.toHaveBeenCalled();
+});
+
 describe("ProviderAccountLibrary shared tab height", () => {
   it("keeps a one-row ChatGPT library stable when switching to plus with zero accounts", async () => {
     const free = accounts(2);

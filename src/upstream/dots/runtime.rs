@@ -64,6 +64,7 @@ impl Runtime {
             .await?;
         loop {
             if let Update::Complete(answer) = exchange.next().await? {
+                exchange.record_answer(&answer)?;
                 exchange.commit();
                 return Ok(answer);
             }
@@ -85,6 +86,7 @@ impl Runtime {
         if binding.caller.is_empty()
             && (!request.tools.is_empty()
                 || prepared.desktop_bridge
+                || prepared.replays_reasoning
                 || !prepared.tool_results.is_empty()
                 || request.previous_response_id.is_some())
         {
@@ -105,10 +107,23 @@ impl Runtime {
                     // but Resume looks up a saved thread and may return thread not found.
                     session.wire = Some(session.rpc.attach(&session.events.thread).await?);
                     if prepared.tool_results.is_empty() {
+                        if self.tool_image_steer_bridge && session.full_history {
+                            session
+                                .image_replay
+                                .augment(&mut prepared, session.history.len());
+                        }
                         let turn =
                             admit(&session.rpc, &session.events.thread, &prepared, true).await?;
                         session.events.begin_turn(turn, prepared.summary)?;
                     } else {
+                        if self.tool_image_steer_bridge {
+                            super::tool_image_bridge::steer(
+                                &session.rpc,
+                                &session.events,
+                                &prepared.tool_results,
+                            )
+                            .await?;
+                        }
                         for result in &prepared.tool_results {
                             let call = session
                                 .events
@@ -126,6 +141,13 @@ impl Runtime {
                             .await?;
                             session.events.answered.insert(call.request_id.clone());
                         }
+                        if self.tool_image_steer_bridge && session.full_history {
+                            session.image_replay.record(
+                                &session.events,
+                                &prepared.tool_results,
+                                session.history.len(),
+                            );
+                        }
                         session.events.next_segment();
                     }
                     Ok(session)
@@ -134,7 +156,8 @@ impl Runtime {
             }
         })
         .await
-        .map_err(|_| failure("dots_timeout", "Dots 请求超时；未自动重放。"))??;
+        .map_err(|_| super::errors::timeout("Dots 请求超时；未自动重放。"))??;
+        check_deadline(deadline)?;
         Ok(Exchange {
             runtime: self.clone(),
             session: Some(session),
@@ -158,6 +181,7 @@ impl Runtime {
         prepared: &Prepared,
         model: &str,
     ) -> Result<Session, GatewayError> {
+        super::tool_image_history::reject_unbound_images(prepared)?;
         let permit = self.acquire()?;
         let prewarm = rpc.thread("Prewarm", prepared.prewarm.clone()).await?;
         super::events::check_model(prewarm.get("model"), model)?;
@@ -185,9 +209,18 @@ impl Runtime {
             events,
             permit: Some(permit),
             history: history::fingerprint(&prepared.history)?,
+            full_history: true,
+            image_replay: Default::default(),
             response_id: format!("resp_dots_{}", uuid::Uuid::new_v4().simple()),
         })
     }
+}
+
+fn check_deadline(deadline: Instant) -> Result<(), GatewayError> {
+    if Instant::now() >= deadline {
+        return Err(super::errors::timeout("Dots 请求超时；未自动重放。"));
+    }
+    Ok(())
 }
 
 async fn respond_tool(
@@ -242,6 +275,8 @@ impl Exchange {
     pub async fn next(&mut self) -> Result<Update, GatewayError> {
         assert!(!self.finished, "completed exchange polled again");
         loop {
+            // timeout_at polls a ready inner future first; buffered events need an explicit guard.
+            check_deadline(self.deadline)?;
             let session = self.session.as_mut().expect("active exchange");
             if let Some(delta) = session.events.updates.pop_front() {
                 return Ok(Update::Delta(delta));
@@ -259,11 +294,13 @@ impl Exchange {
             .await
             {
                 Ok(Ok(Some(value))) => {
+                    check_deadline(self.deadline)?;
                     session.events.accept(value)?;
                     if let Some(call) = session.events.search_call.take() {
                         let result =
                             super::search::execute(self.search.as_ref(), call.query, self.deadline)
                                 .await;
+                        check_deadline(self.deadline)?;
                         let success = result.sources.is_some();
                         let items = [json!({"inputText":{"text":result.text()}})];
                         timeout_at(
@@ -278,7 +315,7 @@ impl Exchange {
                         )
                         .await
                         .map_err(|_| {
-                            failure("dots_timeout", "Dots 搜索结果确认超时；未自动重放。")
+                            super::errors::timeout("Dots 搜索结果确认超时；未自动重放。")
                         })??;
                         session.events.answered.insert(call.request_id);
                         session.events.search_succeeded |= success;
@@ -299,7 +336,7 @@ impl Exchange {
                         )
                         .await
                         .map_err(|_| {
-                            failure("dots_timeout", "Dots 工具结果确认超时；未自动重放。")
+                            super::errors::timeout("Dots 工具结果确认超时；未自动重放。")
                         })??;
                         session.events.answered.insert(rejected.request_id);
                         self.settle = None;
@@ -333,7 +370,7 @@ impl Exchange {
                     }
                     return self.finish();
                 }
-                Err(_) => return Err(failure("dots_timeout", "Dots 请求超时；未自动重放。")),
+                Err(_) => return Err(super::errors::timeout("Dots 请求超时；未自动重放。")),
             }
         }
     }
@@ -341,9 +378,36 @@ impl Exchange {
     fn finish(&mut self) -> Result<Update, GatewayError> {
         let session = self.session.as_mut().expect("active exchange");
         let answer = session.events.answer();
-        history::assistant(&mut session.history, &answer, session.events.desktop_bridge)?;
         self.finished = true;
         Ok(Update::Complete(answer))
+    }
+
+    pub fn record_answer(&mut self, answer: &CanonicalRelayResponse) -> Result<(), GatewayError> {
+        let session = self.session.as_mut().expect("active exchange");
+        let count = if session.events.desktop_bridge {
+            usize::from(!answer.text.is_empty()) + answer.tool_calls.len()
+        } else {
+            1
+        };
+        if !session.full_history || session.history.len() + count > history::MAX_MESSAGES {
+            session.full_history = false;
+            session.history.clear();
+            session.image_replay.clear();
+            return Ok(());
+        }
+        history::assistant(&mut session.history, answer, session.events.desktop_bridge)
+    }
+
+    pub fn record_response(&mut self, response: &Value) -> Result<(), GatewayError> {
+        let session = self.session.as_mut().expect("active exchange");
+        if session.full_history && !history::response(&mut session.history, response)? {
+            // Keep the live ASB thread and delta/tool continuation, but never claim
+            // to verify full replay once its bounded fingerprint cache is exhausted.
+            session.full_history = false;
+            session.history.clear();
+            session.image_replay.clear();
+        }
+        Ok(())
     }
 
     pub fn commit(&mut self) {

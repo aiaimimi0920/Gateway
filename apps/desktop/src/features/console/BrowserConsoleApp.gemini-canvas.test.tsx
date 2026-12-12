@@ -16,7 +16,7 @@ describe("BrowserConsoleApp", () => {
     window.localStorage.clear();
   });
 
-  it("starts a browser-first Gemini Canvas manual-add flow and merges both Canvas families into the draft", async () => {
+  it("starts normal Gemini Canvas login and imports only the selected Canvas pool", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -105,6 +105,7 @@ describe("BrowserConsoleApp", () => {
     vi.mocked(consoleApi.createGeminiAuthSession).mockResolvedValue({
       session: {
         id: "gemini-session-1",
+        browserMode: "system",
         targetFamily: "gemini-canvas",
         providerId: "gemini-canvas",
         status: "waiting_user",
@@ -117,6 +118,7 @@ describe("BrowserConsoleApp", () => {
     vi.mocked(consoleApi.getGeminiAuthSession).mockResolvedValue({
       session: {
         id: "gemini-session-1",
+        browserMode: "system",
         targetFamily: "gemini-canvas",
         providerId: "gemini-canvas",
         status: "succeeded",
@@ -137,35 +139,27 @@ describe("BrowserConsoleApp", () => {
             },
             secretEdits: [],
           },
-          {
-            providerId: "gemini-canvas-chat",
-            credential: {
-              id: "gemini-canvas-chat-manual-1",
-              account_name: "Gemini Canvas Chat Manual 1",
-              runtime_state_object_key:
-                "credential-runtime/gemini-canvas/manual-1/storage-state.json",
-              extra_body: {
-                shareId: "fe24c455a570",
-                apiBaseUrl: "https://generativelanguage.googleapis.com/v1beta",
-              },
-            },
-            secretEdits: [],
-          },
         ],
       },
     });
 
-    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
+    renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />, { session: { secretAccessGranted: true },
+      secretGrant: { grant: "browser-grant", expiresAt: "2099-01-01T00:00:00Z" } });
 
     await waitForConsoleReady();
     await openWorkspace(user, /凭据池/i);
     await user.click(screen.getByRole("button", { name: /添加账号 · gemini-canvas/i }));
+    await user.selectOptions(within(screen.getByRole("dialog", { name: "添加账号" }))
+      .getByLabelText("录入方式"), "browser");
+    await user.click(within(screen.getByRole("dialog", { name: "添加账号" }))
+      .getByRole("button", { name: "Gemini Canvas 网页登录并导入" }));
 
     await waitFor(() =>
       expect(consoleApi.createGeminiAuthSession).toHaveBeenCalledWith("management-secret", {
         targetFamily: "gemini-canvas",
         providerId: "gemini-canvas",
-      }),
+        browserMode: "system", expectedRevision: "r1-deadbeefcafe",
+      }, "browser-grant"),
     );
 
     const dialog = screen.getByRole("dialog", { name: /Gemini 手动添加|Gemini manual add/i });
@@ -175,6 +169,8 @@ describe("BrowserConsoleApp", () => {
       expect(consoleApi.getGeminiAuthSession).toHaveBeenCalledWith(
         "management-secret",
         "gemini-session-1",
+        "browser-grant",
+        "browser-grant",
       ),
     );
     await waitFor(() =>
@@ -189,21 +185,16 @@ describe("BrowserConsoleApp", () => {
                   expect.objectContaining({ id: "gemini-canvas-manual-1" }),
                 ]),
               }),
-              expect.objectContaining({
-                id: "gemini-canvas-chat",
-                credentials: expect.arrayContaining([
-                  expect.objectContaining({ id: "gemini-canvas-chat-manual-1" }),
-                ]),
-              }),
             ]),
           }),
         }),
+        "browser-grant",
       ),
     );
 
   });
 
-  it("allows the operator to manually continue Gemini Canvas import after finishing login", async () => {
+  it("retains the legacy Canvas Chat helper's manual completion", async () => {
     const consoleApi = createConsoleApi();
     const user = userEvent.setup();
 
@@ -220,7 +211,7 @@ describe("BrowserConsoleApp", () => {
               label: "gemini-canvas",
               vendor_key: "google-gemini",
               vendor_name: "Google / Gemini",
-              preset: "gemini-canvas",
+              preset: "gemini-canvas-chat",
               base_url: "https://gemini.google.com",
               supported_models: ["gemini-2.5-flash"],
             },
@@ -272,7 +263,7 @@ describe("BrowserConsoleApp", () => {
     vi.mocked(consoleApi.createGeminiAuthSession).mockResolvedValue({
       session: {
         id: "gemini-session-manual-complete",
-        targetFamily: "gemini-canvas",
+        targetFamily: "gemini-canvas-chat",
         providerId: "gemini-canvas",
         status: "waiting_user",
         message: "Complete Gemini login in the opened browser window.",
@@ -284,7 +275,7 @@ describe("BrowserConsoleApp", () => {
     vi.mocked(consoleApi.completeGeminiAuthSession).mockResolvedValue({
       session: {
         id: "gemini-session-manual-complete",
-        targetFamily: "gemini-canvas",
+        targetFamily: "gemini-canvas-chat",
         providerId: "gemini-canvas",
         status: "waiting_user",
         message: "Manual Gemini import requested. Finishing capture.",
@@ -297,7 +288,7 @@ describe("BrowserConsoleApp", () => {
       .mockResolvedValueOnce({
         session: {
           id: "gemini-session-manual-complete",
-          targetFamily: "gemini-canvas",
+          targetFamily: "gemini-canvas-chat",
           providerId: "gemini-canvas",
           status: "waiting_user",
           message: "Complete Gemini login in the opened browser window.",
@@ -309,7 +300,7 @@ describe("BrowserConsoleApp", () => {
       .mockResolvedValue({
         session: {
           id: "gemini-session-manual-complete",
-          targetFamily: "gemini-canvas",
+          targetFamily: "gemini-canvas-chat",
           providerId: "gemini-canvas",
           status: "succeeded",
           message: "Gemini Canvas runtime captured.",
@@ -336,9 +327,9 @@ describe("BrowserConsoleApp", () => {
     renderWithProviders(<BrowserConsoleApp consoleApi={consoleApi} />);
 
     await waitForConsoleReady();
-    await openWorkspace(user, /凭据池/i);
-    await user.click(screen.getByRole("button", { name: /添加账号 · gemini-canvas/i }));
-
+    await user.click(screen.getByRole("button", { name: /^添加账号$/ }));
+    await user.selectOptions(screen.getByLabelText("Provider"), "gemini-canvas");
+    await user.click(screen.getByRole("button", { name: "Gemini Canvas 网页登录并导入" }));
     const dialog = screen.getByRole("dialog", { name: /Gemini 手动添加|Gemini manual add/i });
     const continueButton = within(dialog).getByRole("button", {
       name: /已完成登录.*导入|I finished login.*import/i,

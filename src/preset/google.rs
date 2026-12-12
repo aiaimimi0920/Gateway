@@ -198,7 +198,7 @@ pub fn aistudio_web_reverse_preset() -> ProviderPreset {
         adapter: "aistudio_web_reverse_compatible".to_string(),
         headers,
         extra_body,
-        default_model: Some("gemini-3.5-flash-lite".to_string()),
+        default_model: Some(crate::protocol::aistudio_web::AISTUDIO_TEXT_MODEL.to_string()),
         auth_mode: None,
         anthropic_version: None,
         beta_headers: None,

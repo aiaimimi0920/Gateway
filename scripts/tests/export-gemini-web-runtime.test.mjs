@@ -10,9 +10,10 @@ import {
   requestContainsValidationPrompt,
 } from "../export-gemini-web-runtime.mjs";
 
-test("targets the second Gemini account", () => {
-  assert.equal(DEFAULT_TARGET_URL, "https://gemini.google.com/u/1/");
-  assert.equal(extractAccountIndex(DEFAULT_TARGET_URL), "1");
+test("a fresh sign-in opens Gemini without requiring a pre-existing second account", () => {
+  assert.equal(DEFAULT_TARGET_URL, "https://gemini.google.com/app");
+  assert.equal(extractAccountIndex(DEFAULT_TARGET_URL), null);
+  assert.equal(extractAccountIndex("https://gemini.google.com/u/1/app"), "1");
 });
 
 test("matches only Gemini Web StreamGenerate requests", () => {

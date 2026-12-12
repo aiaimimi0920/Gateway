@@ -18,8 +18,26 @@ mod support;
 use support::*;
 type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
-async fn bootstrap() -> &'static str {
-    r#"<html>{"SNlM0e":"access-secret","cfb2h":"build-test","FdrFJe":"session-secret"}</html>"#
+async fn bootstrap(headers: HeaderMap) -> impl axum::response::IntoResponse {
+    if headers
+        .get("cookie")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|cookie| cookie.contains("__Secure-1PSID=challenged-secret"))
+    {
+        return (
+            StatusCode::FOUND,
+            [(
+                "location",
+                "https://www.google.com/sorry/index?q=challenge-secret",
+            )],
+            "challenge-secret",
+        );
+    }
+    (
+        StatusCode::OK,
+        [("content-type", "text/html")],
+        r#"<html>{"SNlM0e":"access-secret","cfb2h":"build-test","FdrFJe":"session-secret"}</html>"#,
+    )
 }
 
 async fn upstream(
@@ -71,7 +89,7 @@ async fn gemini_web_probe_keeps_session_identity_and_rejects_non_answers() {
         )
         .with_state(calls.clone());
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let credentials = ["good", "bad", "partial", "empty", "malformed", "disabled"].map(|id| json!({
+    let credentials = ["good", "bad", "partial", "empty", "malformed", "challenged", "disabled"].map(|id| json!({
         "id":id,"api_key":format!("{id}-secret"),"auth_token":"secondary-secret", "enabled":id!="disabled",
         "headers":{"Cookie":"__Secure-1PSID=stale; SID=supplemental-secret"},
         "extra_body":{"accessToken":"access-secret","sessionId":"session-secret"},
@@ -87,6 +105,7 @@ async fn gemini_web_probe_keeps_session_identity_and_rejects_non_answers() {
         ("partial", "gemini-web-chat", "failed", true),
         ("empty", "gemini-web-chat", "failed", true),
         ("malformed", "gemini-web-chat", "failed", true),
+        ("challenged", "gemini-web-chat", "failed", true),
         ("disabled", "gemini-web-chat", "unsupported", true),
         ("good", "unknown-model", "unsupported", true),
         ("good", "gemini-web-chat", "passed", false),
@@ -127,6 +146,13 @@ async fn gemini_web_probe_keeps_session_identity_and_rejects_non_answers() {
         assert_eq!(result["credentialId"], id);
         assert_eq!(result["status"], expected, "{body}");
         assert!(!body.to_string().contains("-secret"), "{body}");
+        if id == "challenged" {
+            assert_eq!(result["healthRecovery"], "failure_not_penalized");
+            assert!(result["message"]
+                .as_str()
+                .unwrap()
+                .contains("gemini_web_browser_challenge_required"));
+        }
     }
     let calls = calls.lock().unwrap().clone();
     assert_eq!(

@@ -131,6 +131,27 @@ fn antigravity_allows_only_the_official_google_authorization_endpoint() {
 }
 
 #[test]
+fn gemini_allows_only_the_plain_official_app_in_the_system_browser() {
+    let url = Url::parse("https://gemini.google.com/app").unwrap();
+    assert!(allowed(&url));
+    assert_eq!(
+        browser_command(&url).get_args().last().unwrap(),
+        url.as_str()
+    );
+    for value in [
+        "http://gemini.google.com/app",
+        "https://gemini.google.com.evil.invalid/app",
+        "https://gemini.google.com:444/app",
+        "https://gemini.google.com/u/1/app",
+        "https://user:secret@gemini.google.com/app",
+        "https://gemini.google.com/app?authuser=1",
+        "https://gemini.google.com/app#secret",
+    ] {
+        assert!(!allowed(&Url::parse(value).unwrap()), "{value}");
+    }
+}
+
+#[test]
 fn freebuff_allows_only_the_exact_approval_origin() {
     for value in [
         "https://freebuff.com/",

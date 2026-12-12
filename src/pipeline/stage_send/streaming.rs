@@ -169,6 +169,7 @@ pub(super) async fn send(
     }
     match stream_result {
         Ok((stream_response, freebuff_lease_handle, stream_started_at)) => {
+            let (stream_response, native_usage) = stream_response.split_native_usage();
             // Candidate-local state is attached only after successful preflight.
             let response_metadata = match &stream_response {
                 UpstreamStreamingResponse::Native(response) => {
@@ -200,6 +201,9 @@ pub(super) async fn send(
             let (byte_stream, attempt) = normalized?;
             let (byte_stream, stream_usage_handle) =
                 stream_translation::translate(ctx, candidate, &attempt, byte_stream);
+            // A public stream may intentionally omit usage; never replace the native
+            // validated accounting channel with a tap of those projected bytes.
+            let stream_usage_handle = native_usage.or(stream_usage_handle);
             let byte_stream = model_fallback::project_stream_reply_model(
                 candidate,
                 ctx.canonical_req.endpoint_kind,
@@ -259,6 +263,14 @@ pub(super) async fn send(
                     terminal: None,
                 },
             );
+            if candidate.adapter == crate::protocol::dots::ADAPTER {
+                // Dots produces one complete frame at a time, only after validating
+                // its terminal and committing usage/session. Check AFTER all wrappers.
+                tracked = tracked.with_validated_terminal_frame(|bytes| {
+                    bytes.as_ref() == b"data: [DONE]\n\n"
+                        || bytes.starts_with(b"event: response.completed\n")
+                });
+            }
             tracked.native_response_metadata = response_metadata;
             return Ok(PipelineOutput::Sse(tracked));
         }

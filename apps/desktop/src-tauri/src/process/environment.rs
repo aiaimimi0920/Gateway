@@ -1,8 +1,35 @@
+use super::LaunchSource;
 use crate::paths::gateway_runtime_dir;
 use crate::profile::{GatewayProfile, DESKTOP_OWNED_ENV_KEYS};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::Path;
 use std::process::Command;
+use std::sync::OnceLock;
+
+const STUDIO_KEY: &str = "GATEWAY_AISTUDIO_WAA_API_KEY";
+const STUDIO_OPT_IN: &str = "GATEWAY_DESKTOP_USE_AISTUDIO_AUTH";
+static LOCAL_STUDIO_KEY: OnceLock<OsString> = OnceLock::new();
+
+// Called only during synchronous launcher startup, before Tauri/WebView threads.
+// The value must never enter a serializable GatewayProfile or the WebView environment.
+pub(crate) fn capture_local_deployment() {
+    if let Some(value) = std::env::var_os(STUDIO_KEY) {
+        // Even when not opted in, do not pass an inherited key to WebView or saved profiles.
+        std::env::remove_var(STUDIO_KEY);
+        if std::env::var(STUDIO_OPT_IN).as_deref() == Ok("1") {
+            LOCAL_STUDIO_KEY.get_or_init(|| value);
+        }
+    }
+}
+
+pub(crate) fn configure_local_deployment(command: &mut Command) {
+    command.env_remove(STUDIO_KEY);
+    if let Some(value) = LOCAL_STUDIO_KEY.get() {
+        command.env(STUDIO_KEY, value);
+    }
+}
+
 pub(super) fn render_child_environment(
     profile: &GatewayProfile,
     working_directory: &Path,
@@ -81,6 +108,7 @@ pub(super) fn render_child_environment(
 pub(super) fn configure_child_environment(
     command: &mut Command,
     environment: BTreeMap<String, String>,
+    source: LaunchSource,
 ) {
     // The managed local instance must not inherit another deployment's state,
     // credentials or background jobs. Keep OS/PATH variables for native workers.
@@ -104,6 +132,11 @@ pub(super) fn configure_child_environment(
     }
     for (key, value) in environment {
         command.env(key, value);
+    }
+    // Saved profiles can set the managed marker themselves. Only a trusted
+    // launch site, never a profile name or a serialized flag, grants access.
+    if matches!(source, LaunchSource::Local) {
+        configure_local_deployment(command);
     }
 }
 

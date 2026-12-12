@@ -45,7 +45,7 @@
 
 - **Dots / Codex Cloud ASB（`dots`）**：按 2026-12-10 用户要求新增独立私有线程渠道；
   原理、能力与风险统一见 [Dots 合同](dots.md)。文本/工具之外已补原生流、图片输入、摘要、strict JSON schema、同进程续接、独立生图/编辑及显式认证导入；
-  **真实请求通过**（`gpt-6-astra` 在隔离后端一个账号普通及流式通过，另一账号返回 `429`，未部署；证据见合同）；
+  **真实请求通过（有限场景）**：图片桥默认关闭，仅独立 `49953` 启用。2026-12-12 新包加入图片来源标签、完整历史补图和嵌套流错误处理；修后原图片场景 **25/33** 格通过，双模型核心工具/文本/并发 **6/6**。另行明确分阶段提示的历史诊断 **5/6**，不抵消原矩阵失败；Sol 原历史场景仍 **0/5**，反序及混合成败也未全过。早前 SSE 中断根因、原工具文本联合验收仍未解决。不能声明全面稳定；未部署日常 `4200`，详细分母及证据见合同。
   不并入既有 Codex OAuth 验收，不代表网页 Dot 链接绑定、模型免费可用或已部署。
   此项为明确立项例外，不解冻下表其他私有渠道。
 
@@ -186,4 +186,5 @@
 | `you` / `exa` / `tavily` / `linkup` / `jina` / `websearchapi` | 6 家官方联网搜索与网页读取 API | 专项能力（搜索/抓取） | **真实请求通过**（均通过独立真实账号搜索验收，见 `docs/progress/2026-10-25..26-*-template-acceptance.md` 与 [搜索工具说明](../search-fetch-tools.md)；注意不可发 `chat_completions`） | **保留（搜索专项基线）** |
 | `custom-api` | 通用 OpenAI 兼容自定义渠道（承载本地 16 个第三方池） | 聊天 / 编码通用兼容 | **已部署并复验**（`4200` 近 30 天超 **22,300** 次真实 JSON/SSE 请求通过） | **保留**：所有无特殊协议的标准兼容新厂商一律直接走此底座，不单独立项写重复代码 |
 | `anthropic-api` / `deepseek-api` / `groq` / `poe` / `azure-api` / `perplexity-api` | 主流厂商官方标准 API Key 模板 | 聊天 / 编码 | **已实现未实测**（当前本机无有效余额/Key：Anthropic/DeepSeek 为历史 `402`，Groq 为 `403`，Azure/Perplexity 仅本地合同审查，见 `providerTemplateAdaptation.ts`） | **按需补验收**：代码完备，切勿因模板存在误标为当前可用；待充值真实 Key 后按场景验收激活 |
-| `gemini-web` / `gemini-canvas` / `chatgpt-web` / `aistudio-web` / `flowmusic-web` / `stitch-web` / `flow-web` | 早期网页会话渠道 | 辅助聊天 / 专项实验 | `gemini-web` 近 30 天 15 次非流式成功；其余近 30 天仅 0–1 次记录，`flow-web` 已暂停（[说明](../provider-session-material-import.md)） | **冻结维护**：仅维持已跑通能力的被动兼容，不再投入新功能研发 |
+| `flow-web` | Google / Flow 网页会话（非 FlowMusic） | 账号、积分与项目列表 | 只读 **真实请求通过**（2026-12-12 隔离管理路由，未部署到 4200）；图片和视频生成 **资格受阻** | [账号检查](../provider-session-material-import.md#google-flow-账号检查) 只用 HTTP；生成需要官网验证，不启用浏览器、不登记未验收的模型 |
+| `gemini-web` / `gemini-canvas` / `chatgpt-web` / `aistudio-web` / `flowmusic-web` / `stitch-web` | 早期网页会话渠道 | 辅助聊天 / 专项实验 | `gemini-web` 近 30 天 15 次非流式成功；其余近 30 天仅 0–1 次记录（[说明](../provider-session-material-import.md)） | **冻结维护**：仅维持已跑通能力的被动兼容，不再投入新功能研发 |

@@ -39,6 +39,7 @@ fn allowed(url: &Url) -> bool {
             (url.host_str(), url.path()),
             (Some("auth.openai.com"), "/oauth/authorize")
                 | (Some("accounts.google.com"), "/o/oauth2/v2/auth")
+                | (Some("gemini.google.com"), "/app")
                 | (Some("dimagent.cn" | "dimagent.com"), "/oauth/authorize")
                 | (Some("agents.lumalabs.ai"), "/mcp/oauth/authorize")
                 | (
@@ -49,7 +50,10 @@ fn allowed(url: &Url) -> bool {
                 | (Some("freebuff.com"), _)
                 | (Some("portal.nousresearch.com"), _)
         )
-        && (url.host_str() != Some("account.aiaimimi.com") || url.query().is_none())
+        && (!matches!(
+            url.host_str(),
+            Some("account.aiaimimi.com" | "gemini.google.com")
+        ) || url.query().is_none())
         && (url.host_str() != Some("portal.nousresearch.com") || url.as_str().len() <= 4096)
         && url.port_or_known_default() == Some(443)
         && url.username().is_empty()

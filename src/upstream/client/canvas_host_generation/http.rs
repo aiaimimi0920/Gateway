@@ -1,6 +1,7 @@
 //! HTTP-only Canvas host transport: one account, one POST, no worker or browser fallback.
 use super::*;
-use crate::upstream::gemini::web_reverse::SessionCookies;
+use crate::protocol::gemini::shared::CANVAS_HTTP_CHALLENGE_CODE;
+use crate::upstream::gemini::web_reverse::{redirect, SessionCookies};
 
 #[path = "http_session.rs"]
 mod session;
@@ -48,7 +49,10 @@ async fn bounded_body(response: rquest::Response, limit: usize) -> Result<String
 
 fn admit_response(status: u16, content_type: Option<&str>, body: &str) -> Result<(), GatewayError> {
     if gemini_web::response_indicates_browser_challenge(status, content_type, body) {
-        return Err(failure("gemini_canvas_http_challenge_requires_user"));
+        return Err(with_status(challenge(), status));
+    }
+    if gemini_web::response_indicates_session_invalid(status, content_type, body) {
+        return Err(with_status(wire::rpc_error(16), status));
     }
     match status {
         200 => Ok(()),
@@ -58,6 +62,29 @@ fn admit_response(status: u16, content_type: Option<&str>, body: &str) -> Result
         300..=399 => Err(failure("gemini_canvas_http_redirect_rejected")),
         _ => Err(failure("gemini_canvas_http_upstream_failed")),
     }
+}
+
+fn challenge() -> GatewayError {
+    GatewayError::service_unavailable(
+        "Google requires browser verification for Gemini Canvas. Check normal Gemini access before retrying.",
+    ).with_provider(PROVIDER).with_code(CANVAS_HTTP_CHALLENGE_CODE)
+}
+
+fn with_status(mut error: GatewayError, status: u16) -> GatewayError {
+    error.http_status = Some(status);
+    error
+}
+
+fn reject_redirect(response: &rquest::Response) -> Result<(), GatewayError> {
+    let Some(redirect) = redirect::classify(response) else {
+        return Ok(());
+    };
+    let error = match redirect {
+        redirect::Redirect::Challenge => challenge(),
+        redirect::Redirect::SignIn => wire::rpc_error(16),
+        redirect::Redirect::Unexpected => failure("gemini_canvas_http_redirect_rejected"),
+    };
+    Err(with_status(error, response.status().as_u16()))
 }
 
 fn headers(payload: &ProviderAccountPayload) -> HeaderMap {
@@ -140,6 +167,7 @@ impl UpstreamClient {
             .send()
             .await
             .map_err(|_| failure("gemini_canvas_http_network_failed"))?;
+        reject_redirect(&response)?;
         let status = response.status().as_u16();
         let response_headers = response.headers().clone();
         let content_type = response_headers
@@ -188,6 +216,7 @@ impl UpstreamClient {
             .send()
             .await
             .map_err(|_| failure("gemini_canvas_http_network_failed"))?;
+        reject_redirect(&response)?;
         let status = response.status().as_u16();
         let content_type = response
             .headers()

@@ -18,7 +18,31 @@
 
 ## 2. Google Web 系列会话导入与渠道边界
 
-管理入口复用 `POST /v1/internal/gateway/console/gemini-auth-sessions`（离线 `webSessionJson` ≤64 KiB、1–64 条 Cookie；本地 Windows 宿主另支持无调试端口的两阶段专用浏览器登录后提取最小 scoped Cookie）。Canvas / AI Studio / Flow / Stitch 的 Cookie 存入受保护对象存储，路由配置仅保留 `runtime_state_object_key`。
+管理入口复用 `POST /v1/internal/gateway/console/gemini-auth-sessions`（离线 `webSessionJson` ≤64 KiB、1–64 条 Cookie；本地 Windows 宿主另支持专用浏览器登录）。各产品的 Cookie 集合存入受保护对象存储，路由配置保留 `runtime_state_object_key`；Gemini Web 主认证字段仍沿用现有密钥提交机制，旧的平面 Cookie 配置继续可读。
+
+Gemini Web 和 Gemini Canvas：凭据池的「添加账号」、账号库的「手动添加」和通用添加入口均打开所选池的录入表单，默认「普通浏览器登录并自动导入」。确认敏感信息权限后，点击「网页登录并导入」，在 Gateway 所在 Windows 电脑新开的普通 Chrome/Edge 独立窗口中只登录本次要导入的账号，进入 Gemini 后关闭该浏览器窗口，保持 Gateway 导入对话框打开。随后自动检测、导入所选池并沿现有授权/CAS 链保存，无需获取 JSON 或发送提示词。失败不发布账号草稿；保存是否生效以保存成功提示为准。JSON 保留为高级兼容入口。
+
+普通浏览器模式通过显式 `browserMode: "system"` 请求启动，校验管理认证、敏感信息权限、目标模板/官方地址与当前修订；旧客户端未指定模式时保留原助手 API，当前 Web/Canvas UI 不再使用该助手。登录阶段不使用 Playwright、自动化或调试参数，不读取日常浏览器资料；关窗后短暂重开 Gateway 自有临时 profile，限回环 CDP 读取 Cookie，关闭进程并清理目录。只保留 Gemini 作用域内未过期的非分区 Cookie；账号索引固定为新 profile 的默认账号 `0`。本模式尚不支持远程宿主或 Linux。
+
+Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录。Rust 规范化得到的 `\\?\` 路径可能让浏览器重开后丢失持久登录状态。每次启动前均重新核对目录身份，清理仍以原规范路径为准；不会复制日常浏览器资料或延长站点会话有效期。
+
+新录入器使用 Rust 和本机 Chrome/Edge，不依赖 Node.js。关窗后先只读检查官方 Gemini 顶层页面的默认账号路径、可见账号控件和输入区。兼容本地化菜单、页眉中的 Google 头像按钮、可编辑输入区及开放的网页组件；不跨框架读取。页面检查只返回固定状态码，不返回姓名、邮箱、页面内容或头像链接。`gemini_account_control_missing` 表示只识别到输入区，`gemini_composer_missing` 表示只识别到账号菜单，不等同于账号失效。
+
+浏览器确认登录后仍须通过本地 Cookie 格式、作用域及请求头校验。Gateway 按现有出站策略对官方 `GET /app` 做一次只读联网检测（6 秒，不跟随跳转、不重试）。若返回明确登录跳转、HTTP 401 或重新登录页面，在写入对象和生成草稿前拒绝保存。浏览器中尚未完成的验证也不能导入。
+
+联网检测与保存分开提示。浏览器已确认登录且材料有效时，网络故障、超时、Google 对独立 HTTP 请求的异常流量验证、非登录跳转及不完整页面等仅提示连接未确认，不丢弃账号草稿。只有完整的实时页面信息才显示网页连接正常。导入对话框展示检测结果，凭证是否已保存以授权提交结果为准。检测不发送聊天或生成请求，不代表模型或额度测试通过，不改变实际调用时的认证、挑战或错误处理。
+
+录入期间配置草稿或授权改变时停止接收结果，保留用户编辑。普通浏览器仍可能要求 Google 安全验证，Gateway 不绕过验证或关闭账号保护。真实 Google 登录与当前页面布局仍待手测。独立旧版 `gemini-canvas-chat` 继续使用原助手和手动完成信号，不支持会话 JSON。
+
+系统录入会话通过无请求体的只读 `POST /v1/internal/gateway/console/gemini-auth-sessions/:session_id` 查询状态，
+使同源浏览器与授权、创建请求保持相同的 `Origin`，不会触发手动完成。保留原 `GET` 接口兼容旧客户端；
+同源浏览器的 `GET` 可能不带 `Origin`，不会将其 `Host` 视为等价授权。系统录入会话允许正常的敏感信息授权自动续期：轮询携带当前有效 `x-secret-grant`，
+另以仅存内存的 `x-gemini-auth-owner` 保留创建时授权的回执归属（服务器只保存其哈希并绑定管理主体）。
+归属凭据不代替有效授权；无 owner 头的旧客户端仍须使用原授权。授权丢失、身份/宿主切换、
+配置修订或未保存草稿变动仍使旧结果失效；异步完成交给最新授权下的保存回调。
+关窗后的 CDP 检查在统一 20 秒内重新枚举默认账号 `/app` 页面，跳过介绍页和其他账号页，
+允许页面导航后重建上下文，不把页面存在或 Cookie 存在当作登录成功。关闭 Gateway
+导入对话框目前只停止前端接收，请同时关闭专用录入浏览器，避免旧会话继续占用导入名额。
 
 | 模板 (`preset`) | 必填 Cookie 与域名作用域 | 当前运行方式与能力边界 |
 | --- | --- | --- |
@@ -26,7 +50,25 @@
 | `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`） |
 | `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + 子进程 `aistudio-proof.exe` WAA proof（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
 | `stitch-web` | `.withgoogle.com` / `stitch.withgoogle.com` 有效会话 Cookie（如 `OSID`），`authUser: "0"` | 纯 Rust HTTPS 调用 Nemo `batchexecute`，操作别名 `stitch-design` 返回项目与 HTML screen 清单（单次最长 180s，不支持工具/附件/逐 token 流） |
-| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | **已暂停（未完成）**：仅保留只读额度 RPC（`nzlxg`），图片/视频生成因维持严格 HTTP-only（不引入浏览器或第三方 reCAPTCHA 打码）在发包前固定返回 `503 flow_web_fresh_proof_unavailable` |
+| `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
+
+### Google Flow 账号检查
+
+在服务商或账号的「测试」中选一个已启用账号，点击「验证登录并查积分」「读取项目」或「模型报价」。无需配置模型，打开弹窗不会自动查询。积分为当次可用值，只有上游提供有效时间时才显示重置时间；项目按 ID 去重，最多显示 50 项。
+
+管理接口 `POST /v1/internal/gateway/console/providers/{id}/probe` 需要管理认证和 `x-secret-grant`。请求 `{"credentialIds":["账号 ID"],"flowRead":"credits"}` 或将 `flowRead` 改为 `projects`、`models`，不能同时提交模型、提示词、媒体或测试计划。检查 `result.results[0].status`，成功数据在 `flowWeb`，不只看 HTTP 状态码。旧单账号测试及无请求体的池测试只查积分。响应为 `no-store`，不写测试历史、模型健康、计费或登录材料。
+
+「模型报价」将目录和账号积分合并在一次 `batchexecute` 请求中。只展示图片和视频系列（含放大等处理规格）；按当前账号档位匹配唯一、明确的积分数。缺失、歧义或复杂报价显示「未提供」，与明确报价 0 区分。目录的启用标记和报价不是调用授权，也不是实际扣费凭据；不写入 `supported_models`、路由或公共模型列表。
+
+只参考 [gflow-py 的目录字段](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/src/gflow/_proto/parsers.py#L87-L148)，未引入外部运行时。[gflow-cli 的 direct_http](https://github.com/ffroliva/gflow-cli/blob/72a27d7677dc2db9340d3548a80f13407a0230b3/docs/DIRECT_TRANSPORT.md#L1-L11)、[flowfast](https://github.com/JvanLeeuwen4/flowfast/blob/6d2ebc0185bfaea30a079180806474142cc921ae/README.md#L22-L24) 和 [gflow-py](https://github.com/franksong2702/gflow-py/blob/b43ca08698abf76e04430e07556fa5b3828eacd8/README.md#L11-L15) 在提交生成时仍依赖浏览器验证，不符合本渠道的请求约束。
+
+2026-12-12 用隔离 Gateway 管理路由与现有账号实测 `flow.google.com` 的 `nzlxg`、`UpteDb`，未替换日常实例。只参考 [agy-google-flow 的账号查询思路](https://github.com/LanceHE6/agy-google-flow/blob/a536cc64bb4dc5d486ed583b228b48ba371ae3c4/server/browser.mjs)，不使用其浏览器生成流程。请求阶段不打开浏览器、不跟随登录跳转、不重试。没有可验证的纯 HTTP 生成授权流程时，即使手工配置图片或视频路由，也在提交前返回 `503 flow_web_fresh_proof_unavailable`，不切换到其他渠道。
+
+Gemini Web 和 Canvas 保留 Cookie 的域、路径、安全标志和过期时间，`/app` 与 RPC 分别选择适用项。如果登录快照里有 Gemini 域的 `OSID` 或 `__Secure-OSID`，可一并导入，不要把其他 Google 产品的同名 Cookie 混入。支持 Chrome 导出的 `expirationDate` 或 Playwright 的 `expires`（二选一），未提供时视为会话 Cookie；可提供与域写法一致的 `hostOnly`。仍须使用下方 Gateway JSON 外层结构，不读取第三方服务账号、API Key 或完整浏览器状态。参考 [Gemini2API](https://github.com/xwteam/gemini2api) 和 [Gemini2API Plugin](https://github.com/xwteam/gemini2api-plugin) 的 Cookie 作用域设计，未引入第三方插件或自动保活。
+
+Gemini Web / Canvas HTTP host 遇到 Google 异常流量验证时，分别报告 `gemini_web_browser_challenge_required` / `gemini_canvas_http_challenge_requires_user`。验证跳转在推理 API 返回 `503`，内部审计保留上游原始 `302`；Gateway 不跟随跳转、不自动换账号或重试，也不因该错误降低凭据健康状态。明确的 Google 登录跳转则报告会话失效并返回 `401`。普通浏览器能打开网页不代表 Gateway 的 Direct HTTP 也已通过验证。
+
+验证 Canvas 账号的文本调用时，在服务商测试中选择该账号和 `gemini-3-flash-preview`，发送一道有预期答案的题目。标准 `gemini-canvas-browser-relay` 模板复用实际聊天的 HTTP 路径，不切换账号。测试结果中的 `passed` 表示收到了完整回复，`correct` 才表示答案匹配。图片和语音模型不执行文本测试，显示 `unsupported` 不代表登录失效。
 
 JSON 结构示例（以 `gemini-web` 为例，其余替换 `provider` 与对应 Cookie）：
 
@@ -49,6 +91,8 @@ JSON 结构示例（以 `gemini-web` 为例，其余替换 `provider` 与对应 
   ]
 }
 ```
+
+没有现成 JSON 时，可以在已登录的 Gemini 标签页打开 Chrome/Edge 开发者工具，进入「应用（Application）→ 存储（Storage）→ Cookie → `https://gemini.google.com`」。按上表仅把所需行的名称、值、域、路径及有效期填入示例；保留原有 `secure`、`httpOnly` 属性，过期时间用 Unix 秒，浏览器显示 `Session` 时用 `-1`。只在本机操作，不要导出整份浏览器状态或网络记录。
 
 ---
 

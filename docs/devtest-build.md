@@ -76,22 +76,40 @@ Cargo 使用 `--locked`。管理前端嵌入资源已解耦至 `crates/gateway-e
 
 ## 来源与验证
 
-构建前后校验源码指纹；变化则拒绝生成凭据。凭据记录类型、profile、并发参数、
-时间、源码指纹和 EXE 哈希。打包复用正式清单/哈希校验；类型不符、源码变化或文件
-哈希不符均拒绝。手测包无法通过正式打包的类型检查，不能用改名代替正式重编。
+仅 `devtest` 允许构建期间、构建结束至打包开始之间、打包复制期间的源码变化。
+检测到变化会告警并继续，不保证包内程序与资源对应同一份源码；遇到异常可在源码稳定后重编。
+构建凭据中的 `sourceTreeBeforeBuild`、`sourceTree` 分别是编译前后快照，`sourceChangedDuringBuild`
+记录是否变化。包内 `manifest.json` 的 `sourceTree` 为打包开始快照，`sourceDrift` 记录三个阶段
+的变化标记及其余快照。旧手测凭据没有编译前快照，相应字段为 `null`，不推定为未变化。
+
+编译失败、凭据损坏、包类型或能力不符、源码枚举算法不符、EXE 大小或 SHA-256 不符仍会阻止交付。
+此策略不改变 Cargo 和前端缓存判定，也不放宽原生组件来源及包完整性检查。
+正式发布要求构建前后、构建凭据、打包开始和发布前的源码指纹一致，不能用手测包改名代替正式重编。
 
 日常只跑本次改动关联的检查；包完整性必查。启动相关改动及首次流程验证使用临时
 数据目录进行隔离启动。未经授权不跑付费服务商测试，不反复全量回归。
 
 ## AI Studio 手测依赖
 
-需要包含 AI Studio HTTP proof helper 时，构建宿主可显式设置绝对目录
-`GATEWAY_AISTUDIO_RUNTIME_DIR` 后执行上述手测打包入口。该目录必须包含
-`runtime-manifest.json`，固定上游版本、当前 `tools/aistudio-proof` 源码摘要、helper
-与许可证文件的大小／SHA256；缺失、漂移、符号链接或越界路径均阻止出包。
-最终载荷位于 `scripts/aistudio-http/runtime` 并纳入包校验，不导入 Cookie 或浏览器状态。
-不设置此变量时维持原打包行为，不声称包内含 helper。Node >=22.22.0 和 MP3 可选的
-ffmpeg 仍使用宿主安装；不自动安装、升级或分发编码器。
+交付 AI Studio Web 桌面手测版用 `tools/package-gateway-devtest.ps1 -Edition desktop -WithAistudioWeb`。
+只发布一个 Gateway 目录，启动入口仍是 `gateway-ui.exe`。原生进程随包放在
+`scripts/aistudio-http/runtime`，无需另装、手动启动或设置 helper 路径。
+
+构建机选择一种可信来源，不在终端用户电脑上下载、拼装或搜索 EXE：
+
+- `GATEWAY_AISTUDIO_BUILD_ROOT`：已审核的本机构建输入根目录，含 `reference`、`spidermonkey`、
+  `llvm/bin`、`licenses`。打包入口调用现有构建器，使用本次构建的源码摘要、原始 LICENSE、
+  部署方审核的 `NOTICE.txt` 和 `MPL-2.0.txt` 自动产生内部清单。中间产物在 `target/aistudio-native`，
+  不作为独立安装包交付。`-DryRun` 仅检查目录并显示计划，不编译。
+- `GATEWAY_AISTUDIO_RUNTIME_DIR`：兼容已有可信的 devtest 运行目录。沿用 `runtime-manifest.json`
+  核对构建类型、固定上游版本、当前源码摘要、helper 与许可证的大小和 SHA256。
+
+选择两种来源、指定功能却没有来源、文件缺失或校验失败均停止出包。装入主包后、发布前再验一次，
+静态检查组件的 Windows x64 PE 格式、区段和入口，检查 worker 模块依赖，并验证桌面托管模式
+在存在外部路径覆盖时仍定位包内组件。检查不启动组件、不发请求。
+文件纳入总包清单与校验和。未选择功能也未配置来源时保持通用手测包行为，禁止通过普通脚本复制夹带运行目录。
+静态校验不能证明组件可运行、发布者可信、具备授权或真实生成通过。部署密钥、Cookie 和浏览器状态不进包。
+Node >=22.22.0 和 MP3 可选的 ffmpeg 仍使用宿主安装。
 
 ## 正式发布
 

@@ -5,11 +5,22 @@ mod events;
 pub(super) mod fixture;
 mod hosted_search;
 mod isolation;
+mod namespace_batches;
 mod namespace_bridge;
+mod reasoning_replay;
+mod reasoning_states;
 mod runtime;
+mod stream_errors;
 mod streaming;
+mod timeout;
 mod timestamps;
+mod tool_image_bridge;
+mod tool_image_bridge_failures;
+mod tool_image_history;
+mod tool_image_history_boundaries;
+mod tool_media;
 mod tool_recovery;
+mod usage_pipeline;
 
 use super::*;
 use crate::protocol::canonical::CanonicalRelayRequest;
@@ -88,7 +99,7 @@ fn note(kind: &str, params: Value) -> Value {
     json!({"result":{"notification":{kind:{"params":params}}}})
 }
 
-fn delta(text: &str) -> Value {
+pub(super) fn delta(text: &str) -> Value {
     note(
         "itemAgentMessageDelta",
         json!({
