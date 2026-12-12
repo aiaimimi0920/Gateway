@@ -129,6 +129,7 @@ pub mod perplexity_web;
 mod producer_browser_worker_io;
 mod producer_browser_worker_process;
 #[cfg(any(
+    all(windows, feature = "line-aistudio-web-reverse"),
     feature = "line-chataibot-web-reverse",
     feature = "line-dots-cloud-session-api",
     feature = "line-lumalabs-web-reverse-api",

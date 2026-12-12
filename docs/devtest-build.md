@@ -89,27 +89,26 @@ Cargo 使用 `--locked`。管理前端嵌入资源已解耦至 `crates/gateway-e
 日常只跑本次改动关联的检查；包完整性必查。启动相关改动及首次流程验证使用临时
 数据目录进行隔离启动。未经授权不跑付费服务商测试，不反复全量回归。
 
-## AI Studio 手测依赖
+## AI Studio 静态库依赖
 
-交付 AI Studio Web 桌面手测版用 `tools/package-gateway-devtest.ps1 -Edition desktop -WithAistudioWeb`。
-只发布一个 Gateway 目录，启动入口仍是 `gateway-ui.exe`。原生进程随包放在
-`scripts/aistudio-http/runtime`，无需另装、手动启动或设置 helper 路径。
+AI Studio Web 的 Playground HTTP 执行层与 WAA 运行时（`crates/gateway-aistudio-waa`，feature
+`aistudio-waa`）在 `api`、`web`、`desktop` 三个版本中均默认参与编译，不再需要 `-WithAistudioWeb`
+打包开关，不再使用 Go 或 LLVM-MinGW 工具链，也不再产出或分发 `aistudio-proof.exe` 与
+`aistudio-runtime.dll`。运行时隔离宿主直接复用 `gateway.exe --aistudio-runtime`。
 
-构建机选择一种可信来源，不在终端用户电脑上下载、拼装或搜索 EXE：
+`crates/gateway-aistudio-waa/build.rs` 在 `x86_64-pc-windows-msvc` 目标下按以下顺序解析预编译的
+SpiderMonkey MSVC 静态库（`aistudio_mozjs_shim.lib`、`js_static.lib`、`jsrust.lib`）：
 
-- `GATEWAY_AISTUDIO_BUILD_ROOT`：已审核的本机构建输入根目录，含 `reference`、`spidermonkey`、
-  `llvm/bin`、`licenses`。打包入口调用现有构建器，使用本次构建的源码摘要、原始 LICENSE、
-  部署方审核的 `NOTICE.txt` 和 `MPL-2.0.txt` 自动产生内部清单。中间产物在 `target/aistudio-native`，
-  不作为独立安装包交付。`-DryRun` 仅检查目录并显示计划，不编译。
-- `GATEWAY_AISTUDIO_RUNTIME_DIR`：兼容已有可信的 devtest 运行目录。沿用 `runtime-manifest.json`
-  核对构建类型、固定上游版本、当前源码摘要、helper 与许可证的大小和 SHA256。
+- `GATEWAY_SPIDERMONKEY_DIR`：显式指定的本地绝对目录（需包含 `lib/*.lib`），缺失库文件立即报错停止；
+- `target/spidermonkey/<version>/`：工作区构建缓存目录；离线构建（`--offline` / `CARGO_NET_OFFLINE=true`）
+  直接复用已缓存的静态库；
+- `crates/gateway-aistudio-waa/spidermonkey.lock.json`：在线构建且本地未缓存时，按锁定的 HTTPS Release
+  地址（`aiaimimi0920/spidermonkey-msvc-static`）下载压缩包，严格校验 SHA-256 后原子解压入缓存。
 
-选择两种来源、指定功能却没有来源、文件缺失或校验失败均停止出包。装入主包后、发布前再验一次，
-静态检查组件的 Windows x64 PE 格式、区段和入口，检查 worker 模块依赖，并验证桌面托管模式
-在存在外部路径覆盖时仍定位包内组件。检查不启动组件、不发请求。
-文件纳入总包清单与校验和。未选择功能也未配置来源时保持通用手测包行为，禁止通过普通脚本复制夹带运行目录。
-静态校验不能证明组件可运行、发布者可信、具备授权或真实生成通过。部署密钥、Cookie 和浏览器状态不进包。
-Node >=22.22.0 和 MP3 可选的 ffmpeg 仍使用宿主安装。
+当锁文件尚未填入发布地址且未提供本地目录时，crate 以 `cfg(waa_unlinked)` 编译以便离线单测运行，
+此时 `runtime_linked()` 为 `false`，在线生成会在发网前以 `aistudio_http_waa_helper_missing` 拒绝。
+正式分发须包含 SpiderMonkey（MPL-2.0）与 AIStudio2API（MIT）许可说明；网页登录导入所使用的 Node
+与 MP3 可选的 ffmpeg 仍使用宿主安装。
 
 ## 正式发布
 

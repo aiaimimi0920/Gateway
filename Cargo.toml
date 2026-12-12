@@ -10,7 +10,7 @@ readme = "README.md"
 
 [workspace]
 resolver = "2"
-members = ["crates/gateway-core", "crates/gateway-provider-kit"]
+members = ["crates/gateway-core", "crates/gateway-provider-kit", "crates/gateway-aistudio-waa"]
 default-members = ["."]
 # Preserve the independently locked build roots and vendored patch crates.
 exclude = [
@@ -124,7 +124,9 @@ line-azure-openai-official-vendor-api = ["family-openai-compatible-official-api"
 line-gemini-web-reverse = []
 line-gemini-canvas-program = []
 line-aistudio-official = []
-line-aistudio-web-reverse = []
+# The Playground proof runtime is part of the provider, so every edition links it.
+line-aistudio-web-reverse = ["aistudio-waa"]
+aistudio-waa = ["dep:gateway-aistudio-waa"]
 line-google-agent-platform-official = []
 line-anthropic-messages-official-model-api = ["family-anthropic-compatible-official-api"]
 line-aws-bedrock-converse-official-model-api = ["family-bedrock-converse-official-api"]
@@ -191,6 +193,7 @@ line-quick-oauth = ["family-openai-compatible-official-api"]
 gateway-core = { path = "crates/gateway-core" }
 gateway-embedded-ui = { path = "crates/gateway-embedded-ui", optional = true }
 gateway-provider-kit = { path = "crates/gateway-provider-kit" }
+gateway-aistudio-waa = { path = "crates/gateway-aistudio-waa", optional = true }
 gateway-local-data = { path = "crates/gateway-local-data" }
 # HTTP server
 axum = { version = "0.7", features = ["macros", "multipart", "ws"] }
@@ -286,7 +289,7 @@ symphonia = { version = "=0.5.5", default-features = false, features = ["mp3"], 
 [target.'cfg(windows)'.dependencies]
 mimalloc = { version = "0.1", default-features = false }
 windows-registry = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 mimalloc = { version = "0.1", default-features = false }

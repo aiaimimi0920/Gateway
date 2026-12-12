@@ -18,7 +18,7 @@ test("OSV covers every committed Cargo, npm and Go dependency pin with validated
   const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n")
     .filter((name) => manifestName.test(name) && !name.includes("node_modules/"));
   assert.deepEqual([...covered].sort(), tracked.sort());
-  assert.ok(covered.includes("tools/aistudio-proof/go.mod"));
+  assert.ok(!covered.some((name) => name.startsWith("tools/aistudio-proof/")));
   assert.match(runner, /"--all-vulns", "--no-call-analysis=go"/);
   assert.ok(security.includes("uses: ./.github/workflows/osv-scan.yml"));
   assert.match(osv, /if: inputs.enforce_findings && steps.scan.outputs.release_ready != 'true'/);

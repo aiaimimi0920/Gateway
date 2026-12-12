@@ -1,0 +1,26 @@
+[package]
+name = "gateway-aistudio-waa"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.98.0"
+license = "MIT"
+publish = false
+build = "build.rs"
+description = "Rust port of AIStudio2API internal/waa: BotGuard WAA proof runtime on an embedded SpiderMonkey."
+
+[dependencies]
+base64 = "0.22"
+encoding_rs = "0.8"
+flate2 = "1"
+getrandom = "0.2"
+hex = "0.4"
+serde_json = { version = "1", features = ["raw_value"] }
+sha1 = "0.10"
+sha2 = "0.10"
+time = { version = "0.3", features = ["parsing"] }
+url = "2"
+
+[build-dependencies]
+hex = "0.4"
+serde_json = "1"
+sha2 = "0.10"

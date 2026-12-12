@@ -24,7 +24,7 @@ function StudioTestIssues({ result, t }: { result: ConsoleCredentialProbeResult;
 function studioIssueLabel(code: string, t: TranslateFn) {
   switch (code) {
     case "aistudio_http_waa_helper_missing":
-      return t("Gateway 找不到内置的 AI Studio Web 组件 aistudio-proof.exe。请检查是否使用了包含 AI Studio Web 的完整 Gateway 包。请求未发往 Google，无需重新登录。", "Gateway could not find the built-in AI Studio Web component aistudio-proof.exe. Check that the complete Gateway package includes AI Studio Web. No request reached Google; no new sign-in is needed.");
+      return t("Gateway 找不到内置的 AI Studio Web 运行组件。请检查是否使用了包含 AI Studio Web 的完整 Gateway 包。请求未发往 Google，无需重新登录。", "Gateway could not find the built-in AI Studio Web runtime. Check that the complete Gateway package includes AI Studio Web. No request reached Google; no new sign-in is needed.");
     case "aistudio_http_worker_failed":
     case "aistudio_http_worker_output_invalid":
       return t("AI Studio Web 工作进程异常，请检查 Gateway 运行组件和 Node.js。", "AI Studio Web worker failed. Check the Gateway runtime and Node.js.");

@@ -1,0 +1,2 @@
+# Embedded upstream assets must stay byte-identical (their digests are pinned).
+assets/** -text

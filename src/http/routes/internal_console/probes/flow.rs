@@ -20,6 +20,7 @@ pub(super) async fn read(
         FlowRead::Credits => "flow_web_credits",
         FlowRead::Projects => "flow_web_projects",
         FlowRead::Models => "flow_web_models",
+        FlowRead::Videos(_) => "flow_web_videos",
     };
     let (status, message, flow_web) = if !target.enabled {
         (

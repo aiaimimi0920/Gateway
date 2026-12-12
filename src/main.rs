@@ -156,6 +156,14 @@ async fn async_main(worker_stack_bytes: usize) -> anyhow::Result<()> {
 }
 
 fn main() -> anyhow::Result<()> {
+    // A one-shot child must never start the server, acquire a data lease or read .env.
+    if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--aistudio-runtime")) {
+        #[cfg(feature = "aistudio-waa")]
+        if std::env::args_os().len() == 2 {
+            neuro_gateway::upstream::aistudio::run_isolated_host();
+        }
+        std::process::exit(2);
+    }
     if maybe_handle_meta_cli() {
         return Ok(());
     }

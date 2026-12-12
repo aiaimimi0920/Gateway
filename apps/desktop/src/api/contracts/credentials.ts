@@ -1,6 +1,6 @@
 // Account inventory, credential-pool, refill, and probe wire contracts.
 export type ConsoleProviderProbeRequest = {
-  flowRead?: "credits" | "projects" | "models";
+  flowRead?: "credits" | "projects" | "models" | { videos: string };
   planId?: string;
   prompt?: string;
   model?: string;
@@ -236,6 +236,13 @@ export type ConsoleCredentialRefillRequestResponse = {
 
 export type ConsoleCredentialProbeStatus = "passed" | "failed" | "unsupported";
 
+export type FlowVideoSpec = {
+  mode: "text" | "first_frame" | "first_last_frame" | "reference" | "extend" | "edit" | "upscale";
+  durationSeconds?: number;
+  resolution: "360p" | "720p" | "1080p" | "4K";
+  orientations: ("landscape" | "portrait")[];
+};
+
 export type FlowModelCatalog = {
   kind: "models";
   available: string;
@@ -243,7 +250,7 @@ export type FlowModelCatalog = {
     kind: "image" | "video";
     title: string;
     enabled?: boolean;
-    variants: { id: string; credits?: number }[];
+    variants: { id: string; credits?: number; videoSpec?: FlowVideoSpec }[];
   }[];
 };
 
@@ -251,7 +258,12 @@ export type ConsoleCredentialProbeResult = {
   flowWeb?:
     | FlowModelCatalog
     | { kind: "credits"; available: string; resetAt?: string }
-    | { kind: "projects"; projects: { id: string; title?: string }[]; truncated: boolean };
+    | { kind: "projects"; projects: { id: string; title?: string }[]; truncated: boolean }
+    | { kind: "videos"; projectId: string; truncated: boolean; videos: {
+        mediaId: string;
+        createdAt?: string;
+        status: "running" | "completed" | "failed" | "unknown";
+      }[] };
   healthRecovery?: import("./credentialTests").ModelHealthRecovery;
   credentialId: string;
   providerId: string;
