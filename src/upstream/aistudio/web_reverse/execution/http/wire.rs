@@ -6,7 +6,6 @@ use super::parts::{encode_parts, Budget};
 use super::Fail;
 
 const BINDING_LIMIT: usize = 9 * 1024 * 1024;
-const VISIBLE_TEXT_LIMIT: usize = 8192;
 
 /// Parse a JSON+protobuf body. Google may omit null array members (`[,1]`), so
 /// a strict parse failure is retried with the holes filled in.
@@ -105,15 +104,7 @@ pub(super) fn build_wire(body: &Value, model: &str) -> Result<WireRequest, Fail>
             &mut budget,
             false,
         )?;
-        encoded.push(json!([parts, role]));
-    }
-    let visible: Vec<&str> = encoded
-        .iter()
-        .flat_map(|c| c[0].as_array().into_iter().flatten())
-        .map(|part| part.get(1).and_then(Value::as_str).unwrap_or(""))
-        .collect();
-    if visible.join(" ").len() > VISIBLE_TEXT_LIMIT {
-        return Err(Fail("aistudio_http_prompt_limit"));
+        encoded.push(Value::Array(vec![Value::Array(parts), Value::from(role)]));
     }
     let config = generation_config(body.get("generationConfig"))?;
     if body
@@ -138,7 +129,7 @@ pub(super) fn build_wire(body: &Value, model: &str) -> Result<WireRequest, Fail>
             &mut budget,
             true,
         )?;
-        wire[5] = json!([parts, "user"]);
+        wire[5] = Value::Array(vec![Value::Array(parts), Value::from("user")]);
     }
     let binding = request_binding(wire[1].as_array().map_or(&[], Vec::as_slice))?;
     Ok(WireRequest { wire, binding })

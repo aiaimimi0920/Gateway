@@ -125,16 +125,15 @@ try {
     }
     $after = Get-SourceTreeState -Root $root
     $changedDuringBuild = Test-DevtestSourceDrift $before $after "during build"
+    Assert-UnlinkedPackagePath "$root/target/devtest/gateway.exe"
+    Assert-UnlinkedPackagePath $layout.GatewayPath
     New-Item -ItemType Directory -Path (Split-Path $layout.GatewayPath -Parent) -Force | Out-Null
     Copy-Item "$root/target/devtest/gateway.exe" $layout.GatewayPath
     if ($layout.DesktopUi) { Copy-Item "$root/apps/desktop/src-tauri/target/devtest/gateway-ui.exe" $layout.UiPath }
-    $records = @(foreach ($path in $layout.ArtifactPaths) {
-        $file = Get-Item -LiteralPath $path
-        [ordered]@{ path = Get-RelativeUnixPath -BasePath $root -Path $path; bytes = $file.Length
-            sha256 = Get-FastFileSha256Hex -LiteralPath $path }
-    })
+    $records = @(Get-GatewayBuildArtifactRecords -GatewayRoot $root -Layout $layout)
     $receipt = [ordered]@{
         schemaVersion = 1; app = "Gateway"; edition = $Edition; buildKind = "devtest"
+        aistudioWaaLinked = $true
         capabilities = @{ managementUi = $layout.WebUi; desktopUi = $layout.DesktopUi }
         builtAt = [DateTimeOffset]::UtcNow.ToString("o")
         sourceTreeBeforeBuild = $before

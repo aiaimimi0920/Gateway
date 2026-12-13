@@ -5,13 +5,18 @@ use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use super::parts::{media_bytes, OUTPUT_MEDIA_LIMIT};
 use super::Fail;
+use crate::upstream::producer_browser_worker_tree::ProcessTreeGuard;
+
+#[cfg(test)]
+mod tests;
 
 const MP3_LIMIT: usize = 8 * 1024 * 1024;
 const MP3_TIMEOUT: Duration = Duration::from_secs(15);
+const ENCODE_FAILED: Fail = Fail("aistudio_http_audio_encode_failed");
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum AudioFormat {
@@ -86,6 +91,34 @@ fn wav(bytes: &[u8], rate: u32, channels: u16) -> Vec<u8> {
     out
 }
 
+async fn exchange_pcm(
+    mut stdin: impl AsyncWrite + Unpin,
+    stdout: impl AsyncRead + Unpin,
+    bytes: &[u8],
+) -> Result<Vec<u8>, Fail> {
+    // Drop stdin as soon as the last byte is written. A short write is a
+    // failure even if the encoder returns a playable prefix and exits zero.
+    let write = async move {
+        stdin.write_all(bytes).await.map_err(|_| ENCODE_FAILED)?;
+        stdin.flush().await.map_err(|_| ENCODE_FAILED)
+    };
+    let read = async move {
+        let mut out = Vec::new();
+        stdout
+            .take(MP3_LIMIT as u64 + 1)
+            .read_to_end(&mut out)
+            .await
+            .map_err(|_| ENCODE_FAILED)?;
+        if out.is_empty() || out.len() > MP3_LIMIT {
+            return Err(ENCODE_FAILED);
+        }
+        Ok(out)
+    };
+    // Either pipe can block on the other. Stop both immediately on error.
+    let ((), out) = tokio::try_join!(write, read)?;
+    Ok(out)
+}
+
 /// Pipe-only encoding: network protocols are disabled and no temporary media files are written.
 async fn encode_mp3(
     bytes: Vec<u8>,
@@ -93,7 +126,6 @@ async fn encode_mp3(
     channels: u16,
     encoder: &Path,
 ) -> Result<Vec<u8>, Fail> {
-    let failed = || Fail("aistudio_http_audio_encode_failed");
     let (rate, channels) = (rate.to_string(), channels.to_string());
     let mut command = tokio::process::Command::new(encoder);
     command
@@ -123,34 +155,29 @@ async fn encode_mp3(
         .kill_on_drop(true);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    let mut child = command.spawn().map_err(|_| failed())?;
-    let (mut stdin, stdout) = (
-        child.stdin.take().ok_or_else(failed)?,
-        child.stdout.take().ok_or_else(failed)?,
-    );
+
+    // Both guards stay in this future: caller cancellation also terminates
+    // the direct child and its job/process group, without a detached task.
+    let mut tree = ProcessTreeGuard::prepare(&mut command).map_err(|_| ENCODE_FAILED)?;
+    let mut child = command.spawn().map_err(|_| ENCODE_FAILED)?;
     let work = async {
-        // Write and read concurrently: ffmpeg blocks on a full stdout pipe.
-        let writer = async move {
-            let _ = stdin.write_all(&bytes).await;
-            drop(stdin);
+        tree.attach(&child).map_err(|_| ENCODE_FAILED)?;
+        let stdin = child.stdin.take().ok_or(ENCODE_FAILED)?;
+        let stdout = child.stdout.take().ok_or(ENCODE_FAILED)?;
+        let wait = async {
+            let status = child.wait().await.map_err(|_| ENCODE_FAILED)?;
+            status.success().then_some(()).ok_or(ENCODE_FAILED)
         };
-        let reader = async {
-            let mut out = Vec::new();
-            let mut limited = stdout.take(MP3_LIMIT as u64 + 1);
-            limited.read_to_end(&mut out).await.map(|_| out)
-        };
-        let ((), out) = tokio::join!(writer, reader);
-        let status = child.wait().await;
-        (out, status)
+        let (out, ()) = tokio::try_join!(exchange_pcm(stdin, stdout, &bytes), wait)?;
+        Ok::<_, Fail>(out)
     };
-    let (out, status) = tokio::time::timeout(MP3_TIMEOUT, work)
-        .await
-        .map_err(|_| failed())?;
-    let out = out.map_err(|_| failed())?;
-    if !status.is_ok_and(|s| s.success()) || out.is_empty() || out.len() > MP3_LIMIT {
-        return Err(failed());
+    if let Ok(Ok(out)) = tokio::time::timeout(MP3_TIMEOUT, work).await {
+        return Ok(out);
     }
-    Ok(out)
+    tree.terminate();
+    let _ = child.start_kill();
+    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    Err(ENCODE_FAILED)
 }
 
 pub(super) async fn format_audio(

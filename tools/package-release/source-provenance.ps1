@@ -276,6 +276,70 @@ function Get-DevtestSourceDrift {
     }
 }
 
+function Assert-AistudioRuntimeLinked {
+    param([Parameter(Mandatory = $true)][string]$Path)
+
+    $probe = [Diagnostics.Process]::new()
+    try {
+        $info = $probe.StartInfo
+        $info.FileName = $Path
+        $info.WorkingDirectory = [IO.Path]::GetDirectoryName($Path)
+        $info.Arguments = "--aistudio-runtime --check-linked"
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardInput = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $info.EnvironmentVariables.Clear()
+        if ($env:SystemRoot) { $info.EnvironmentVariables["SystemRoot"] = $env:SystemRoot }
+        if (-not $probe.Start()) { throw "Cannot start Gateway AI Studio link check." }
+        try {
+            $probe.StandardInput.Close()
+            # The entire response is one short line. Leave both pipes bounded
+            # by the OS until exit; a noisy or stuck process times out instead.
+            if (-not $probe.WaitForExit(10000)) { throw "Gateway AI Studio link check timed out." }
+            $reply = $probe.StandardOutput.ReadToEndAsync()
+            if ($probe.ExitCode -ne 0 -or -not $reply.Wait(1000) -or
+                $reply.Result -cnotmatch '\Aaistudio-waa-linked(?:\r?\n)?\z') {
+                throw "Gateway AI Studio link check failed (exit $($probe.ExitCode)). Rebuild with SpiderMonkey linked."
+            }
+        } finally {
+            if (-not $probe.HasExited) {
+                $probe.Kill()
+                if (-not $probe.WaitForExit(5000)) { throw "Unable to stop Gateway AI Studio link check." }
+            }
+        }
+    } finally {
+        $probe.Dispose()
+    }
+}
+
+# Build scripts only. Never run executables from a package or a supplied
+# -SourceRoot when verifying receipts, including -StageOnly and -SkipBuild.
+function Get-GatewayBuildArtifactRecords {
+    param(
+        [Parameter(Mandatory = $true)][string]$GatewayRoot,
+        [Parameter(Mandatory = $true)]$Layout
+    )
+
+    Assert-UnlinkedPackagePath $Layout.GatewayPath
+    # Prevent writes and replacement between probing this edition and hashing it.
+    $backend = [IO.File]::OpenRead($Layout.GatewayPath)
+    try {
+        Assert-AistudioRuntimeLinked -Path $Layout.GatewayPath
+        foreach ($path in $Layout.ArtifactPaths) {
+            $item = Get-Item -LiteralPath $path -ErrorAction Stop
+            [ordered]@{
+                path = Get-RelativeUnixPath -BasePath $GatewayRoot -Path $path
+                bytes = [int64]$item.Length
+                sha256 = Get-FastFileSha256Hex -LiteralPath $path
+            }
+        }
+    } finally {
+        $backend.Dispose()
+    }
+}
+
 function Assert-BuildProvenance {
     param(
         [Parameter(Mandatory = $true)][string]$GatewayRoot,
@@ -303,8 +367,11 @@ function Assert-BuildProvenance {
     if ($recordedKind -ne $BuildKind) {
         throw "Gateway build kind mismatch: cannot package $recordedKind as $BuildKind."
     }
-    # Older desktop receipts remain readable. A new edition must prove its exact
-    # compile capability, even when a stale binary has an identical source tree.
+    if ($provenance.PSObject.Properties.Name -cnotcontains "aistudioWaaLinked" -or
+        $provenance.aistudioWaaLinked -isnot [bool] -or -not $provenance.aistudioWaaLinked) {
+        throw "Gateway build provenance must record aistudioWaaLinked=true. Rebuild with SpiderMonkey linked before packaging."
+    }
+    # A missing edition can only describe the legacy desktop layout.
     if ($provenance.PSObject.Properties.Name -contains "edition") {
         if ($provenance.edition -ne $Edition -or
             [bool]$provenance.capabilities.managementUi -ne ($Edition -ne "api") -or

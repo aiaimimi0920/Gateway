@@ -1,237 +1,130 @@
+<div align="center">
+
+<img src="apps/desktop/public/favicon.svg" width="72" alt="">
+
 # Neuro Gateway
 
-[文档导航](docs/README.md) | [场景驱动开发模式](docs/development-mode.md) | [服务商接入路线图](docs/providers/roadmap.md) | [架构规范](ARCHITECTURE.md)
+**自托管 AI 网关，让聊天客户端、编程工具和应用服务共用一个入口。**
+
+[下载 Windows 版](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker 部署](deploy/README.md#quick-start) · [快速开始](#快速开始) · [文档导航](docs/README.md) · [English](README.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-[English](README.md) | **简体中文**
+</div>
 
-Neuro Gateway 是一个可独立运行的 Rust AI 网关与模型提供方中继服务。它提供
-OpenAI 兼容接口和提供方专用接口，负责线路清单、路由、运行时凭据、浏览器
-Worker，并同时交付无界面的核心服务与 Windows 桌面启动器。
+把服务商账号接入 Gateway，再给每个应用单独发一把密钥。以后换上游密钥、调整模型线路，或限制测试应用的用量，都不用逐个修改客户端配置。
 
-独立仓库：<https://github.com/aiaimimi0920/Gateway>
+![Gateway 模型池：同一个 Gemini 模型以 Vertex AI 为主路由，Gemini API 为备选](docs/assets/model-pool.zh-CN.png)
 
-Gateway 可以作为个人电脑上的本地产品独立运行，也可以由 Neuro Platform 或
-Loom 通过 API 管理。Platform 负责账号、权限、配额、计费与公开网站策略；
-Loom 负责编排和本地 AI 大脑工作流；Otter 负责前台采集与集成入口。
+*模型池（演示数据）。把 Gemini API 拖到 Vertex AI 上方，就能将它设为主路由，应用里的模型 ID 不用改。*
 
-## 项目职责
+## 你可以用它做什么
 
-- Rust 网关运行时和 HTTP/WebSocket API：`gateway`。
-- 提供方路由、运行时读取的凭据与请求中继。
-- `manifests/` 下的线路清单和路由配置。
-- `scripts/` 下基于浏览器的提供方 Worker。
-- Gateway 管理 API 和本地桌面外壳：`gateway-ui`。
-- Windows 发布包、完整性清单、校验和与运行证据工具。
+- **继续用熟悉的客户端。** 同一个网关可以接收 OpenAI Chat Completions、Responses、Anthropic Messages 和 Gemini 请求。能否流式输出、调用工具，取决于模型和接入渠道。
+- **给不同应用分配账号和额度。** 将账号分组，按应用设置密钥有效期、请求次数或 Token 额度。停用某个应用的密钥，不需要更换上游凭据。
+- **为同一个模型设置备选线路。** 除了调整渠道顺序，还可以指定兜底模型。同一会话优先复用仍符合条件的账号；流式响应开始后，网关不会自动重放请求。
+- **查清一次请求为什么慢、为什么失败。** 在 **运维 → 请求排查** 按请求 ID 搜索，查看请求模型、实际模型、尝试过的服务商、耗时和错误信息。
 
-Platform、Loom 和 Otter 的实现代码不会复制进本仓库。模块职责和集成边界见
-[`INTEGRATION_CONTRACT.md`](INTEGRATION_CONTRACT.md)。
+除了对话，Gateway 还提供向量嵌入、[网页搜索与抓取](docs/search-fetch-tools.md)、图像、音频、音乐和视频接口。接入前可以先查[各服务商与渠道的支持情况](docs/providers/roadmap.md)。
 
-## 目录结构
+## 快速开始
 
-```text
-./
-├── apps/desktop/       # TypeScript 前端与 Tauri 桌面启动器
-├── crates/             # 工作区子库（core、provider-kit、embedded-ui、local-data、sqlx、传输层）
-├── deploy/             # 官方 Docker Compose 服务端部署栈
-├── docs/               # 开发模式、架构、运维与提供方协议合同
-├── manifests/          # 提供方线路清单与 JSON Schema
-├── scripts/            # 浏览器 Worker、有效行数检查器与测试脚本
-├── src/                # Rust 库与 gateway 二进制
-├── tests/              # Rust 聚合测试套（suite_*.rs）与 Python 合同测试
-├── tools/              # 校验、构建、打包与冒烟工具
-├── routes.yaml         # 当前开发线路配置
-└── routes.example.yaml # 可移植配置示例
+先准备一个有聊天模型使用权限的服务商账号。Gateway 将请求转发给你配置的服务商，不附带模型额度。
+
+### 1. 启动网关
+
+**Windows x64：** 在[发布页](https://github.com/aiaimimi0920/Gateway/releases/latest)下载 `Gateway-<版本号>-windows-x64.zip`，完整解压后运行 `gateway-ui.exe`。桌面端会启动本机服务，使用内置 SQLite，无需另装数据库或 Redis。
+
+首次在本机安装且未配置管理员时，用测试管理密钥 `11011101` 登录。对外开放前请更换它。**不要把管理密钥填进聊天或编程客户端。**
+
+**服务器：** 使用 [Docker Compose](deploy/README.md#quick-start) 部署 Gateway、PostgreSQL 和 Redis。启动前请检查监听地址并更换示例密钥和密码。升级已有实例时，先看[数据库迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)。
+
+### 2. 接入账号，给应用发一把密钥
+
+打开本机控制台，默认地址为 `http://127.0.0.1:4200/ui/`：
+
+1. **凭据池** → **添加服务商** → **添加账号**。按服务商要求完成认证，选择该账号能用的聊天模型。
+2. 打开 **模型池**，确认目标模型至少有一个已启用的渠道，再复制模型 ID。若列表中没有这个模型，点击 **添加模型** 并关联渠道。
+3. **密钥** → **新建密钥**。填入应用名称，选择包含该账号的权益组。未单独分组的账号归入 `default`。创建后复制 **Gateway API Key**。
+
+### 3. 发出第一条消息
+
+在兼容 OpenAI 的客户端中，把 **Base URL** 设为 `http://127.0.0.1:4200/v1`，填入刚创建的 **Gateway API Key**，选择上一步的 **模型 ID**。发一条简短消息，再到 **运维 → 请求排查** 查看这次请求用了哪个账号。
+
+控制台的「复制 API 地址」复制的是服务根地址。如果客户端不会自动补上 `/v1`，请手动加一次。`/ui/` 是控制台地址，不是 API 地址。
+
+<details>
+<summary>用 PowerShell 7.1+ 发送请求，无需安装 SDK</summary>
+
+先列出这把密钥能看到的模型。这一步只检查模型目录和访问权限，不能代替实际对话。
+
+```powershell
+$base = 'http://127.0.0.1:4200/v1'
+$key = Read-Host 'Gateway API Key' -MaskInput
+$headers = @{ Authorization = "Bearer $key" }
+(Invoke-RestMethod "$base/models" -Headers $headers).data.id
 ```
 
-## 环境要求
+在同一个窗口运行下段命令，从列表中选一个支持 Chat Completions 的模型并输入其 ID。这会发起真实请求，服务商可能收费。
 
-- Windows 10/11 或当前受支持的 Linux 发行版。
-- Rust 版本以 [`rust-toolchain.toml`](rust-toolchain.toml) 为准。
-- Node.js `>=22.22.0` 与 npm。
-- Python `3.11+`。
-- Windows 打包需要 PowerShell 5.1+。
-- 构建容器镜像需要 Docker Engine 或 Docker Desktop。
+```powershell
+$body = @{
+    model = Read-Host '聊天模型 ID'
+    messages = @(@{ role = 'user'; content = 'Reply with OK.' })
+} | ConvertTo-Json -Depth 4
+$reply = Invoke-RestMethod "$base/chat/completions" -Method Post `
+    -Headers $headers -ContentType 'application/json' -Body $body
+$reply.choices[0].message.content
+```
 
-## 独立克隆与验证
+</details>
 
-以下命令都在 Gateway 独立仓库根目录执行：
+## 下一步
+
+| 我想做什么 | 相关文档 |
+| --- | --- |
+| 找到缺失的模型，或限制应用权限 | [模型发现与账号分组](docs/account-discovery.md) · [本地密钥与额度](docs/local-access-keys.md) |
+| 调整线路，排查请求重试 | [智能路由与会话黏性](docs/smart-routing.md) · [重试策略](docs/retry-wait-policy.md) · [运维手册](docs/operations-manual.md) |
+| 迁移或升级已有实例 | [本地数据目录](docs/local-data-storage.md) · [备份与恢复](docs/sync-backup.md) · [版本选择](docs/release-editions.md) |
+| 集成或参与开发 | [接口一览](ARCHITECTURE.md#public--internal-http-surface) · [系统架构](ARCHITECTURE.md) · [集成约定](INTEGRATION_CONTRACT.md) · [文档导航](docs/README.md) |
+
+<details>
+<summary>开发者入口：从源码构建、测试与打包</summary>
+
+准备 Rust `1.98.0`、Node.js `>=22.22.0`、npm、Python 3.11+ 和 Windows PowerShell。在独立仓库中执行：
 
 ```powershell
 git clone https://github.com/aiaimimi0920/Gateway.git
 Set-Location Gateway
-
-npm run test:effective-lines --prefix scripts
+python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
+npm ci --prefix scripts
+npm ci --prefix apps/desktop
 npm run check:effective-lines --prefix scripts
-cargo fmt --all -- --check
-cargo check --locked --all-targets
+python tools/validate-gateway-line-manifests.py
 cargo test --locked -- --test-threads=1
 ```
 
-有效代码行门禁采用 Neuro 的 150/500/700/1500 阈值和已审查的采用时基线。
-CI 会阻止新增超大文件和既有 700 行以上文件继续增长，但不会要求无关任务先
-清偿全部历史旧债。扫描器、严格审计、例外 schema、支持语言和显式排除规则见
-[`docs/effective-code-lines.md`](docs/effective-code-lines.md)。
-
-仓库 Cargo 配置是直接构建时的保守兜底。日常 Windows 出包使用[增量手测流程](docs/devtest-build.md)，不走正式发布流程。
-
-运行线路清单和 Python 合同校验：
+日常 Windows 手测使用 [devtest](docs/devtest-build.md)。正式发布前先完成[模型目录审查](docs/model-display-catalog-release.md)和[安全检查](docs/security-release-gates.md)，再执行：
 
 ```powershell
-python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
-python tools/validate-gateway-line-manifests.py
-python -m unittest discover -s tests/python -p "test_*.py" -v
+$id = "gateway-desktop-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+.\tools\build-gateway-release.ps1 -Edition desktop
+.\tools\package-gateway-release.ps1 -Edition desktop -VersionId $id -SkipBuild -UseExampleRoutes
 ```
 
-安装并测试浏览器 Worker：
-
-```powershell
-npm ci --prefix scripts
-npm run audit:prod --prefix scripts
-node --test scripts/tests/*.test.mjs
-```
-
-验证桌面前端和 Tauri 外壳：
-
-```powershell
-npm ci --prefix apps/desktop
-npm run audit:prod --prefix apps/desktop
-npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop run build
-cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
-cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
-```
-
-## 运行时配置
-
-`GATEWAY_STORAGE_MODE=local` 使用 SQLite，要求 `standalone`，不需要外部 Redis 或 PostgreSQL；桌面受管后端自动选用本地模式。`GATEWAY_STORAGE_MODE=server` 要求 `GATEWAY_REDIS_URL`，配置 `GATEWAY_DATABASE_URL` 或 `DATABASE_URL` 后启用依赖 PostgreSQL 的能力。官方 Compose 同时部署 Redis 和 PostgreSQL。开发环境可从 `.env.example` 创建不入库的 `.env`。数据目录见[本地数据存储](docs/local-data-storage.md)。
-共享启动配置 `.ng/gateway.json` 可设置 `enable_management_ui`。该值与编译版本
-是否包含管理 UI 能力共同决定最终行为；也可用绝对路径环境变量
-`GATEWAY_CONFIG_FILE` 指定配置文件。详情见
-[`docs/release-editions.md`](docs/release-editions.md)。
-
-当前开发快照会继续保留已版本化的 `routes.yaml` 和其他开发状态。验证提供方
-线路矩阵时，不要把 `routes.yaml` 替换成空配置。
-
-启动无界面核心服务：
-
-```powershell
-cargo run --locked --bin gateway
-```
-
-启动桌面开发环境：
-
-```powershell
-Push-Location apps/desktop
-npm run tauri dev
-Pop-Location
-```
-
-## Windows 可移植发布包
-
-默认输出到从 Gateway 仓库根目录解析的 `../Release/Gateway/<versionId>`。Gateway 现在发布
-三种版本形态，能力矩阵和配置开关见
-[`docs/release-editions.md`](docs/release-editions.md)。每个版本目录不可覆盖。
-
-在仓库根目录构建和打包：
-
-每次发布前先执行[模型显示静态表更新守则](docs/model-display-catalog-release.md)：
-查询官方模型目录，审核公司与模型的固定知名度排序，记录来源、日期及未归类模型，
-在构建冻结源码之前更新静态表。运行时不联网调整排名，也不据此增加凭据权限。
-
-```powershell
-$id = "gateway-api-" + (Get-Date -Format "yyyyMMdd-HHmmss")
-.\tools\build-gateway-release.ps1 -Edition api
-.\tools\package-gateway-release.ps1 -Edition api -VersionId $id -SkipBuild -UseExampleRoutes
-```
-
-使用 `-Edition web` 可构建带浏览器管理后台但不带桌面启动器的版本；使用
-`-Edition desktop` 可同时得到浏览器管理后台和 `gateway-ui.exe`。使用
-`-Edition all` 会按 `api`、`web`、`desktop` 顺序串行构建三版。
-
-`-UseExampleRoutes` 将 `routes.example.yaml` 作为包内两份路由文件的来源。
-自动候选构建和标签发布始终使用此模式；不传该开关的本地打包仍保留开发者的
-`routes.yaml`，对外分发前应使用示例模式。两种模式都不会改写源路由文件。
-
-`build-gateway-release.ps1` 要求 Node.js `>=22.22.0`。API 版只审计浏览器
-Worker 依赖，并使用 `--no-default-features --features runtime-defaults` 编译；
-Web 和 Desktop 版还会安装、审计桌面依赖，执行 typecheck 和
-`npm run build:web`，随后进行 Gateway 的 Cargo release 构建，并在该 Cargo 步骤里导出
-`GATEWAY_PREBUILT_WEB_UI=1`，让根级 `build.rs` 直接复用已经生成好的 Web UI
-产物，而不是再隐式触发一轮浏览器控制台构建。Desktop 版还会构建 Tauri
-桌面壳。所有 release 构建都会强制单 job，并关闭 incremental compilation。
-
-使用 `-SkipBuild` 时，打包器会要求对应版本的 provenance、能力标记和当前
-源码树完全一致。省略 `-SkipBuild` 可以让打包器自行执行构建。正式包会排除
-测试目录和生成的测试产物，但不会删除仓库中的测试源码。
-
-CI 显式使用仓内暂存目录。本地若要复用这个隔离布局，也可以显式传入路径：
-
-```powershell
-.\tools\package-gateway-release.ps1 `
-  -VersionId $id -SkipBuild `
-  -ReleaseRoot ".\release\Gateway" -AllowCustomReleaseRoot
-```
-
-生成确定性 ZIP 与 SHA-256 文件：
-
-```powershell
-.\tools\compress-gateway-release.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id" `
-  -OutputDir "..\Release\Gateway\packages" `
-  -VersionId $id
-```
-
-输出文件为 `Gateway-<versionId>-windows-x64.zip` 和
-`Gateway-<versionId>-windows-x64.zip.sha256`。
-
-验证发布包完整性：
-
-```powershell
-.\tools\smoke-gateway-packaged-runtime.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id" -IntegrityOnly
-.\tools\smoke-gateway-ui-release.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id"
-```
-
-发布包不会携带 `scripts/node_modules`，解压后按需安装：
+如果渠道依赖 Node.js 浏览器 Worker，在源码仓库根目录为刚生成的包安装并审计依赖：
 
 ```powershell
 npm ci --prefix "..\Release\Gateway\$id\scripts"
 npm run audit:prod --prefix "..\Release\Gateway\$id\scripts"
 ```
 
-完整提供方证据矩阵仅适用于源码仓库，因为它依赖 Cargo 源码与仓库验证工具。
-可移植包会携带 `scripts/invoke-gateway-live-provider-canary.ps1`；默认可运行
-安全的 dry-run 合同，只有显式传入 `-AllowLiveProviderCalls` 和所需输入后才
-会调用真实提供方。详细说明见
-[`docs/provider-evidence.md`](docs/provider-evidence.md)。
+[完整服务商验证矩阵](docs/provider-evidence.md)只在源码仓库运行。便携包提供 `scripts/invoke-gateway-live-provider-canary.ps1`，默认只做离线演练。
 
-## Docker
+Docker 可用 `deploy/docker-deploy.sh` 准备部署环境。使用 `tools/deploy-gateway-docker.ps1` 全新部署到本机回环地址时，若未设置管理密钥，脚本会填入 `GATEWAY_MANAGEMENT_TOKEN=11011101`。命中 Docker 构建缓存不能证明本次重新执行了依赖审计。可运行 `.\tools\verify-gateway-docker-stack.ps1 -BuildImage`，或为每次构建传入新值 `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"`。
 
-配置 Compose（含 `deploy/docker-deploy.sh` 与 `tools/deploy-gateway-docker.ps1`）、密钥、持久化和验证见[部署手册](deploy/README.md#quick-start)。已有数据库按[迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)升级，不要删卷。
+</details>
 
-若需在本机验证包含最新依赖审计的镜像构建，请运行 `.\tools\verify-gateway-docker-stack.ps1 -BuildImage` 或为 `docker build` 传入 `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"`（直接命中缓存的裸构建不能证明本次重新执行了依赖审计）。
-
-启动后的管理操作见[运维手册](docs/operations-manual.md)和[凭据测试策略](docs/credential-test-policies.md)。
-
-## GitHub Actions
-
-- `ci.yml`：Windows/Linux、Python、Node、Rust、桌面前端和 Tauri 验证。
-- Windows 候选包不随 `main` 推送自动生成。在
-  [Actions → Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml)
-  选择目标 ref，将 `scan_only` 设为 `false`，从成功运行的 Artifacts 下载
-  `gateway-windows-x64-<commit-sha>`。正式版另从 GitHub Releases 下载。
-- `docker.yml`：`main` 和 PR 只验证 Docker 构建，不写 GHCR；推送 `Vx.y.z`
-  标签时，先验官方 Compose 栈，再发布版本和提交镜像标签。
-  `ghcr-stable-latest.yml` 仅在最高稳定版本的 GitHub Release 和镜像均验证后，
-  将同一镜像摘要提升为 `latest`。
-- `release-tag.yml`：只接受 `Vx.y.z`，校验后生成 ZIP、SHA-256，并发布
-  GitHub Release；同时会附带 `Gateway-Vx.y.z-docker-deploy.zip` 与对应校验文件。
-
-## 许可证
-
-Gateway 使用 [MIT License](LICENSE)。
+本项目采用 [MIT 许可证](LICENSE)。

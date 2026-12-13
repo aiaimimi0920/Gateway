@@ -202,10 +202,9 @@ fn experiment_signals_and_request_envelope_are_validated() {
 }
 
 #[test]
+#[cfg_attr(waa_unlinked, ignore = "requires linked SpiderMonkey")]
 fn linked_spidermonkey_executes_full_firefox152_dom_and_proof_lifecycle() {
-    if !crate::runtime_linked() {
-        return;
-    }
+    assert!(crate::runtime_linked());
     let interp = r#"
       window._g = {
         a(program, ready, flag, undef, noop0, signals, stored) {

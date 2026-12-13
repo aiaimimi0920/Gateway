@@ -9,11 +9,18 @@ from powershell_test_utils import powershell_environment, powershell_executable
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
 GATEWAY_ROOT = REPO_ROOT
+AISTUDIO_NOTICE = "docs/licenses/aistudio-waa/NOTICE.md"
+AISTUDIO_LICENSES = {
+    AISTUDIO_NOTICE: AISTUDIO_NOTICE,
+    "docs/licenses/aistudio-waa/AIStudio2API-MIT.txt": "crates/gateway-aistudio-waa/assets/AIStudio2API-LICENSE",
+    "docs/licenses/aistudio-waa/MPL-2.0.txt": "docs/third-party/symphonia/MPL-2.0.txt",
+}
 PACKAGE_DOCUMENTATION = (
     "docs/key-cash-billing.md",
     "docs/provider-accio-db-refresh.md",
     "docs/providers/commandcode-server-probe-audit-contract.md",
     "docs/licenses/loom-tray-MIT.txt",
+    *AISTUDIO_LICENSES,
 )
 PACKAGER = GATEWAY_ROOT / "tools" / "package-gateway-release.ps1"
 RUNTIME_SMOKE = GATEWAY_ROOT / "tools" / "smoke-gateway-packaged-runtime.ps1"
@@ -69,11 +76,26 @@ class GatewayPackageFixture(unittest.TestCase):
         for schema in (GATEWAY_ROOT / "deploy/postgres/initdb").glob("*.sql"):
             files[f"deploy/postgres/initdb/{schema.name}"] = schema.read_bytes()
         for path in PACKAGE_DOCUMENTATION:
-            files[path] = (GATEWAY_ROOT / path).read_bytes()
+            source = AISTUDIO_LICENSES.get(path, path)
+            files[source] = (GATEWAY_ROOT / source).read_bytes()
         for relative, content in files.items():
             path = root / pathlib.PurePosixPath(relative)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
+
+    def _assert_aistudio_licenses(self, package, manifest):
+        support = {record["path"]: record for record in manifest["supportFiles"]}
+        checksums = (package / "checksums.sha256").read_text(encoding="ascii").splitlines()
+        for path, source in AISTUDIO_LICENSES.items():
+            contents = (GATEWAY_ROOT / source).read_bytes()
+            digest = hashlib.sha256(contents).hexdigest()
+            self.assertEqual((package / path).read_bytes(), contents)
+            self.assertEqual(support[path]["kind"], "documentation")
+            self.assertEqual(support[path]["sha256"], digest)
+            self.assertIn(support[path], manifest["files"])
+            self.assertIn(f"{digest}  {path}", checksums)
+            if source != path:
+                self.assertFalse((package / source).exists())
 
     def _run_packager(
         self,
@@ -184,6 +206,7 @@ class GatewayPackageFixture(unittest.TestCase):
         state = self._source_tree_state(source)
         receipt = {
             "schemaVersion": 1, "edition": edition, "buildKind": kind,
+            "aistudioWaaLinked": True,
             "capabilities": {"managementUi": edition != "api", "desktopUi": edition == "desktop"},
             "sourceTreeFingerprint": state["fingerprint"], "sourceTree": state,
             "artifacts": artifacts,
@@ -203,6 +226,7 @@ class GatewayPackageFixture(unittest.TestCase):
             json.dumps(
                 {
                     "schemaVersion": 1,
+                    "aistudioWaaLinked": True,
                     "sourceTreeFingerprint": source_tree["fingerprint"],
                     "sourceTreeDirty": source_tree["dirty"],
                     "sourceTree": source_tree,

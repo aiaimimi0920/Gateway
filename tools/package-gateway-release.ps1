@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param(
     [string]$SourceRoot = "",
     [string]$VersionId = "",
@@ -247,14 +247,23 @@ $manifestsSource = Join-Path $gatewayRoot "manifests"
 $scriptsSource = Join-Path $gatewayRoot "scripts"
 $deploySource = Join-Path $gatewayRoot "deploy"
 $toolsSource = Join-Path $gatewayRoot "tools"
-# Preserve the deploy guide's local references without shipping the repository's docs tree.
-$documentationPayload = @(
+# The backend in every edition embeds WAA. Reuse the complete license texts
+# already in source control; never ship a build cache or an entire docs tree.
+$documentationPayload = [ordered]@{
+    "docs/licenses/aistudio-waa/AIStudio2API-MIT.txt" = "crates/gateway-aistudio-waa/assets/AIStudio2API-LICENSE"
+    "docs/licenses/aistudio-waa/MPL-2.0.txt" = "docs/third-party/symphonia/MPL-2.0.txt"
+}
+foreach ($document in @(
+    "docs/licenses/aistudio-waa/NOTICE.md",
     "docs/key-cash-billing.md",
     "docs/provider-accio-db-refresh.md",
     "docs/providers/commandcode-server-probe-audit-contract.md"
-)
+)) {
+    $documentationPayload[$document] = $document
+}
 if ($layout.DesktopUi) {
-    $documentationPayload += "docs/licenses/loom-tray-MIT.txt"
+    $trayLicense = "docs/licenses/loom-tray-MIT.txt"
+    $documentationPayload[$trayLicense] = $trayLicense
 }
 $deployPayloadRelativePaths = @(
     ".env.example",
@@ -411,9 +420,11 @@ try {
             -Path $deployDestination `
             -Kind "docker-deploy"))
     }
-    foreach ($relativePath in $documentationPayload) {
+    foreach ($relativePath in $documentationPayload.Keys) {
+        $documentSource = Join-Path $gatewayRoot $documentationPayload[$relativePath]
+        Assert-ArtifactPathWithoutLinks -Root $gatewayRoot -Path $documentSource
         $document = Copy-PayloadFile `
-            -Source (Join-Path $gatewayRoot $relativePath) `
+            -Source $documentSource `
             -PackageRoot $staging `
             -DestinationRelativePath $relativePath
         $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $document -Kind "documentation"))

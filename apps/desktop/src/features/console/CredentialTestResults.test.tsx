@@ -37,6 +37,15 @@ describe("AI Studio Web test feedback", () => {
     expect(screen.queryByText(/Google 要求重新登录/)).not.toBeInTheDocument();
   });
 
+  it.each(["aistudio_http_worker_failed", "aistudio_http_worker_output_invalid"])(
+    "points to the native runtime for %s without assuming the request was never sent",
+    (code) => {
+      showResult(code);
+      expect(screen.getByText(/Gateway 原生运行组件和子进程启动权限/)).toHaveTextContent(code);
+      expect(screen.queryByText(/Node\.js|重新登录|请求未发往 Google/)).not.toBeInTheDocument();
+    },
+  );
+
   it("asks for login only on the explicit sign-in error", () => {
     showResult("aistudio_http_login_required");
     expect(screen.getByText(/Google 要求重新登录/)).toBeVisible();

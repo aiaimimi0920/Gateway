@@ -23,6 +23,7 @@ class GatewayReleaseEditionsTests(GatewayPackageFixture):
             json.dumps({
                 "schemaVersion": 1,
                 "edition": edition,
+                "aistudioWaaLinked": True,
                 "capabilities": {
                     "managementUi": not management_ui if wrong_capabilities else management_ui,
                     "desktopUi": desktop_ui,
@@ -105,6 +106,7 @@ class GatewayReleaseEditionsTests(GatewayPackageFixture):
                 self.assertFalse((package / "gateway-ui.exe").exists())
                 manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
                 self.assertEqual(manifest["edition"], edition)
+                self._assert_aistudio_licenses(package, manifest)
                 self.assertEqual(manifest["capabilities"], {
                     "managementUi": edition == "web", "desktopUi": False,
                 })

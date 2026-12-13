@@ -26,7 +26,7 @@ pub(crate) fn deployment_error_message(code: &str) -> Option<&'static str> {
             "AI Studio Web runtime component is missing. No request reached Google. Ask the operator to check the deployment; signing in again will not fix this.",
         ),
         "aistudio_http_worker_failed" | "aistudio_http_worker_output_invalid" => Some(
-            "AI Studio Web worker failed. Ask the operator to check the Gateway runtime and Node.js.",
+            "AI Studio Web worker failed. Ask the operator to check the native Gateway runtime and permission to start child processes.",
         ),
         _ => None,
     }

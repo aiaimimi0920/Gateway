@@ -19,10 +19,18 @@ fn aistudio_probe_distinguishes_deployment_from_login_without_exposing_worker_de
     assert!(neutral && status.is_none());
     assert!(message.contains("No request reached Google"));
     assert!(message.ends_with("(aistudio_http_waa_helper_missing)"));
-    let (message, neutral, status) = project("aistudio_http_worker_failed");
-    assert!(neutral && status.is_none());
-    assert!(message.ends_with("(aistudio_http_worker_failed)"));
-    assert!(!message.contains("No request reached Google"));
+    for code in [
+        "aistudio_http_worker_failed",
+        "aistudio_http_worker_output_invalid",
+    ] {
+        let (message, neutral, status) = project(code);
+        assert!(neutral && status.is_none());
+        assert!(message.ends_with(&format!("({code})")));
+        assert!(message.contains("native Gateway runtime"));
+        assert!(!message.contains("Node.js"));
+        assert!(!message.contains("Sign in again"));
+        assert!(!message.contains("No request reached Google"));
+    }
     let (message, _, _) = project("aistudio_http_deadline_exceeded");
     assert!(message.ends_with("(aistudio_http_deadline_exceeded)"));
     let (message, neutral, _) = project("aistudio_http_login_required");

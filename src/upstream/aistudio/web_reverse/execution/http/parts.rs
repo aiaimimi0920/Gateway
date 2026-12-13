@@ -28,34 +28,56 @@ pub(super) const MEDIA_INPUT_LIMIT: usize = 6 * 1024 * 1024;
 pub(super) const RESPONSE_LIMIT: usize = 32 * 1024 * 1024;
 pub(super) const OUTPUT_MEDIA_LIMIT: usize = 20 * 1024 * 1024;
 const MEDIA_PART_LIMIT: usize = 16;
+const VISIBLE_TEXT_LIMIT: usize = 8192;
 
 /// Running totals shared by every content block (including the system instruction).
 #[derive(Default)]
 pub(super) struct Budget {
     bytes: usize,
     parts: usize,
+    visible_bytes: usize,
+    has_content: bool,
+}
+
+impl Budget {
+    // The bound is on contents' text joined with a space for each part boundary,
+    // including media. System instructions are covered by the whole-envelope cap.
+    fn admit_content(&mut self, text: Option<&str>) -> Result<(), Fail> {
+        self.visible_bytes += usize::from(self.has_content) + text.map_or(0, str::len);
+        self.has_content = true;
+        if self.visible_bytes > VISIBLE_TEXT_LIMIT {
+            return Err(Fail("aistudio_http_prompt_limit"));
+        }
+        Ok(())
+    }
+}
+
+/// Malformed upstream bytes must never be reported as a caller's input error.
+pub(super) fn media_bytes(data: &Value, limit: usize) -> Result<Vec<u8>, Fail> {
+    let data = data
+        .as_str()
+        .ok_or(Fail("aistudio_http_response_invalid"))?;
+    decode_media(data, limit).map_err(|error| match error {
+        Fail("aistudio_http_media_limit") => Fail("aistudio_http_response_limit"),
+        _ => Fail("aistudio_http_response_invalid"),
+    })
 }
 
 /// Strict canonical base64 only: the binding is the literal string, so a
 /// non-canonical encoding would bind different bytes than Google decodes.
-pub(super) fn media_bytes(data: &Value, limit: usize) -> Result<Vec<u8>, Fail> {
-    let Some(data) = data.as_str() else {
-        return Err(Fail("aistudio_http_media_limit"));
-    };
+fn decode_media(data: &str, limit: usize) -> Result<Vec<u8>, Fail> {
     if data.len() > limit.div_ceil(3) * 4 {
         return Err(Fail("aistudio_http_media_limit"));
     }
     if data.is_empty() || data.len() % 4 != 0 {
         return Err(Fail("aistudio_http_media_base64_invalid"));
     }
+    // STANDARD requires canonical padding and rejects nonzero trailing bits.
     let bytes = STANDARD
         .decode(data)
         .map_err(|_| Fail("aistudio_http_media_base64_invalid"))?;
     if bytes.is_empty() || bytes.len() > limit {
         return Err(Fail("aistudio_http_media_limit"));
-    }
-    if STANDARD.encode(&bytes) != data {
-        return Err(Fail("aistudio_http_media_base64_invalid"));
     }
     Ok(bytes)
 }
@@ -67,12 +89,22 @@ fn fields<'a>(value: &'a Value, names: &[&str]) -> Result<&'a Map<String, Value>
     }
 }
 
-fn inline(mime: &Value, data: &Value) -> Value {
-    json!({"inlineData": {"mimeType": mime, "data": data}})
+struct Inline<'a> {
+    mime: &'a str,
+    data: &'a str,
+}
+
+fn inline<'a>(mime: Option<&'a str>, data: Option<&'a Value>) -> Result<Inline<'a>, Fail> {
+    Ok(Inline {
+        mime: mime.ok_or(Fail("aistudio_http_media_type_unsupported"))?,
+        data: data
+            .and_then(Value::as_str)
+            .ok_or(Fail("aistudio_http_media_base64_invalid"))?,
+    })
 }
 
 /// Only `data:<mime>;base64,<payload>` URIs; remote or local references are refused.
-pub(super) fn data_part(uri: &Value) -> Result<Value, Fail> {
+fn data_part(uri: &Value) -> Result<Inline<'_>, Fail> {
     let remote = || Fail("aistudio_http_remote_media_unsupported");
     let rest = uri
         .as_str()
@@ -90,11 +122,11 @@ pub(super) fn data_part(uri: &Value) -> Result<Value, Fail> {
     if !mime_ok || !data_ok {
         return Err(remote());
     }
-    Ok(inline(&json!(mime), &json!(data)))
+    Ok(Inline { mime, data })
 }
 
-/// Normalize OpenAI / snake_case media shapes. Names are metadata, never paths.
-fn input_part(part: &Value) -> Result<Value, Fail> {
+/// Borrow media directly from every accepted shape. Names are metadata, never paths.
+fn input_media(part: &Value) -> Result<Inline<'_>, Fail> {
     match part.get("type").and_then(Value::as_str) {
         Some("input_audio") => {
             fields(part, &["type", "input_audio"])?;
@@ -108,10 +140,7 @@ fn input_part(part: &Value) -> Result<Value, Fail> {
                 Some("webm") => "audio/webm",
                 _ => return Err(Fail("aistudio_http_media_type_unsupported")),
             };
-            return Ok(inline(
-                &json!(mime),
-                &audio.get("data").cloned().unwrap_or_default(),
-            ));
+            return inline(Some(mime), audio.get("data"));
         }
         Some(kind @ ("file" | "input_file")) => {
             let nested = kind == "file";
@@ -142,15 +171,31 @@ fn input_part(part: &Value) -> Result<Value, Fail> {
     if let Some(data) = part.get("inline_data").filter(|v| truthy(v)) {
         fields(part, &["inline_data"])?;
         let data = fields(data, &["mime_type", "data"])?;
-        let get = |key| data.get(key).cloned().unwrap_or_default();
-        return Ok(inline(&get("mime_type"), &get("data")));
+        return inline(
+            data.get("mime_type").and_then(Value::as_str),
+            data.get("data"),
+        );
     }
     if let Some(file) = part.get("file_data").filter(|v| truthy(v)) {
         fields(part, &["file_data"])?;
         let file = fields(file, &["mime_type", "file_uri"])?;
         return data_part(file.get("file_uri").unwrap_or(&Value::Null));
     }
-    Ok(part.clone())
+    if !part.as_object().is_some_and(|map| map.len() == 1) {
+        return Err(Fail("aistudio_http_parts_invalid"));
+    }
+    if let Some(file) = part.get("fileData") {
+        fields(file, &["fileUri", "mimeType"])?;
+        // The data URI is authoritative; never guess a type from a URL suffix.
+        return data_part(file.get("fileUri").unwrap_or(&Value::Null));
+    }
+    let unsupported = || Fail("aistudio_http_media_type_unsupported");
+    let media = part.get("inlineData").ok_or_else(unsupported)?;
+    let media = fields(media, &["mimeType", "data"]).map_err(|_| unsupported())?;
+    inline(
+        media.get("mimeType").and_then(Value::as_str),
+        media.get("data"),
+    )
 }
 
 fn truthy(value: &Value) -> bool {
@@ -172,40 +217,26 @@ pub(super) fn encode_parts(
     parts
         .iter()
         .map(|part| {
-            let part = input_part(part)?;
-            let map = part
-                .as_object()
-                .filter(|m| m.len() == 1)
-                .ok_or_else(invalid)?;
-            if let Some(text) = map.get("text").and_then(Value::as_str) {
+            let text = part.get("text").and_then(Value::as_str);
+            if !text_only {
+                budget.admit_content(text)?;
+            }
+            if let Some(text) = text {
+                fields(part, &["text"])?;
                 return Ok(json!([null, text]));
             }
             if text_only {
                 return Err(Fail("aistudio_http_system_text_only"));
             }
-            let mut inline = map.get("inlineData").cloned();
-            if let Some(file) = map.get("fileData") {
-                fields(file, &["fileUri", "mimeType"])?;
-                // The data URI is authoritative; never guess a type from a URL suffix.
-                let mut part = data_part(file.get("fileUri").unwrap_or(&Value::Null))?;
-                inline = Some(part["inlineData"].take());
-            }
-            let unsupported = || Fail("aistudio_http_media_type_unsupported");
-            let inline = inline.ok_or_else(unsupported)?;
-            let media = fields(&inline, &["mimeType", "data"]).map_err(|_| unsupported())?;
-            let mime = media
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .ok_or_else(unsupported)?;
+            let Inline { mime, data } = input_media(part)?;
             if !INPUT_MIMES.contains(&mime) {
-                return Err(unsupported());
+                return Err(Fail("aistudio_http_media_type_unsupported"));
             }
-            let data = media.get("data").unwrap_or(&Value::Null);
-            budget.bytes += media_bytes(data, MEDIA_INPUT_LIMIT)?.len();
             budget.parts += 1;
-            if budget.bytes > MEDIA_INPUT_LIMIT || budget.parts > MEDIA_PART_LIMIT {
+            if budget.parts > MEDIA_PART_LIMIT {
                 return Err(Fail("aistudio_http_media_limit"));
             }
+            budget.bytes += decode_media(data, MEDIA_INPUT_LIMIT - budget.bytes)?.len();
             Ok(json!([null, null, [mime, data]]))
         })
         .collect()

@@ -174,9 +174,18 @@ fn dispatch(id: usize, index: i32, raw: *mut mz_call) -> Result<(), JsError> {
 ///
 /// Returns false after throwing. Panics never unwind into C++: they are caught
 /// and rethrown as a JS `Error`.
+///
+/// # Safety
+/// Null is rejected without touching the runtime. Otherwise, only the
+/// SpiderMonkey trampoline may call this on the context's owning thread.
+/// `call` must be the live, writable invocation for this context and native
+/// index, valid until the callback returns.
 #[no_mangle]
 #[allow(non_snake_case)]
-pub extern "C" fn mzGoNative(id: usize, native: i32, call: *mut mz_call) -> bool {
+unsafe extern "C" fn mzGoNative(id: usize, native: i32, call: *mut mz_call) -> bool {
+    if call.is_null() {
+        return false;
+    }
     match panic::catch_unwind(AssertUnwindSafe(|| dispatch(id, native, call))) {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
@@ -191,4 +200,10 @@ pub extern "C" fn mzGoNative(id: usize, native: i32, call: *mut mz_call) -> bool
             false
         }
     }
+}
+
+#[test]
+fn null_native_call_is_rejected_before_accessing_the_runtime() {
+    // SAFETY: null is explicitly permitted and never passed into the shim.
+    assert!(!unsafe { mzGoNative(0, 0, std::ptr::null_mut()) });
 }

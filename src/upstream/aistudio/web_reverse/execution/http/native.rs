@@ -13,13 +13,12 @@ const OUTPUT_LIMIT: u64 = 128 * 1024;
 const PROOF_LIMIT: usize = 64 * 1024;
 const PROOF_TIMEOUT: Duration = Duration::from_secs(65);
 
-/// Fail before any authenticated network request when this build has no proof runtime.
-pub(super) fn ensure_available() -> Result<(), Fail> {
-    #[cfg(feature = "aistudio-waa")]
-    if gateway_aistudio_waa::runtime_linked() {
-        return Ok(());
-    }
-    Err(Fail("aistudio_http_waa_helper_missing"))
+#[cfg(feature = "aistudio-waa")]
+pub(super) use gateway_aistudio_waa::runtime_linked;
+
+#[cfg(not(feature = "aistudio-waa"))]
+pub(super) fn runtime_linked() -> bool {
+    false
 }
 
 #[derive(Deserialize)]

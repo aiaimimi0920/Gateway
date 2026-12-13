@@ -8,15 +8,17 @@ use super::bootstrap::logging_extension;
 use super::generation::generation_config;
 use super::native::decode_for_test;
 use super::response::decode_frames;
+use super::studio::StudioRequest;
 use super::transport::admit_for_test;
 use super::wire::{build_wire, parse_wire};
-use super::Fail;
+use super::{admit_envelope, failure, Fail};
+use crate::upstream::gemini::api::parse_generate_content_response;
 
 fn cookie(name: &str) -> Value {
     json!({"name": name, "value": "fixture-only", "domain": ".google.com", "path": "/", "secure": true, "expires": -1})
 }
 
-fn bundle() -> Value {
+pub(super) fn bundle() -> Value {
     json!({"schemaVersion": 1, "provider": "aistudio-web", "authUser": "0",
         "cookies": [cookie("SAPISID"), cookie("__Secure-1PAPISID"), cookie("__Secure-3PAPISID")]})
 }
@@ -107,6 +109,86 @@ fn wire_preserves_conversation_and_binds_every_part_in_order() {
 }
 
 #[test]
+fn envelope_includes_escaped_system_text_and_all_worker_fields() {
+    let cookies = bundle();
+    let admit = |body: &Value| {
+        admit_envelope(&StudioRequest {
+            cookies: &cookies,
+            body,
+            model: "fixture",
+            timeout: std::time::Duration::from_secs(60),
+            output_format: Some("wav"),
+        })
+    };
+    for key in ["systemInstruction", "system_instruction"] {
+        let mut body = json!({"contents": [{"parts": [{"text": "x"}]}]});
+        body[key] = json!({"parts": [{"text": ""}]});
+        let base = json!({"cookies": cookies, "body": body, "model": "fixture",
+            "timeoutMs": 60000, "outputFormat": "wav"});
+        let room = 9 * 1024 * 1024 - serde_json::to_vec(&base).unwrap().len();
+        body[key]["parts"][0]["text"] = Value::String("x".repeat(room));
+        assert_eq!(admit(&body), Ok(()));
+        let Value::String(text) = &mut body[key]["parts"][0]["text"] else {
+            unreachable!()
+        };
+        // Same UTF-8 input length, one additional serialized byte from the escape.
+        text.replace_range(..1, "\n");
+        let reason = code(admit(&body));
+        assert_eq!(reason, "aistudio_http_input_limit");
+        let error = failure(reason);
+        assert_eq!(error.http_status, Some(413));
+        assert!(!error.retryable);
+        assert!(matches!(
+            error.fallback_hint,
+            crate::error::FallbackHint::Abort { .. }
+        ));
+    }
+}
+
+#[test]
+fn visible_text_budget_counts_media_separators_across_contents() {
+    let mut body = json!({"contents": [
+        {"parts": [{"text": "x".repeat(8191)}]},
+        {"parts": [{"inline_data": {"mime_type": "audio/wav", "data": "AAAA"}}]},
+    ], "system_instruction": {"parts": [{"text": "system"}]}});
+    let request = build_wire(&body, "fixture").unwrap();
+    assert_eq!(request.wire[5][0][0][1], "system");
+    assert!(request.binding.ends_with("x AAAA"));
+    body["contents"][0]["parts"][0]["text"] = json!("x".repeat(8192));
+    let reason = code(build_wire(&body, "fixture"));
+    assert_eq!(reason, "aistudio_http_prompt_limit");
+    assert_eq!(failure(reason).http_status, Some(400));
+}
+
+#[test]
+fn media_admission_borrows_all_data_uri_forms_and_distinguishes_upstream_errors() {
+    let uri = "data:application/pdf;base64,AAAA";
+    for part in [
+        json!({"fileData": {"fileUri": uri, "mimeType": "image/png"}}),
+        json!({"file_data": {"file_uri": uri}}),
+        json!({"type": "file", "file": {"file_data": uri, "filename": "name"}}),
+        json!({"type": "input_file", "file_data": uri}),
+    ] {
+        let body = json!({"contents": [{"parts": [part]}]});
+        let request = build_wire(&body, "fixture").unwrap();
+        assert_eq!(request.binding, "AAAA");
+        assert_eq!(
+            request.wire[1][0][0][0][2],
+            json!(["application/pdf", "AAAA"])
+        );
+    }
+    let part = json!({"inlineData": {"mimeType": "audio/wav", "data": "AAAA"}});
+    let body = json!({"contents": [{"parts": vec![part; 17]}]});
+    let reason = code(build_wire(&body, "fixture"));
+    assert_eq!(reason, "aistudio_http_media_limit");
+    assert_eq!(failure(reason).http_status, Some(413));
+    let candidate = json!([[[[null, null, ["audio/wav", "bad"]]], "model"], 1]);
+    let reason = code(decode_frames(&json!([[[[candidate]]]])));
+    assert_eq!(reason, "aistudio_http_response_invalid");
+    assert_eq!(failure(reason).http_status, Some(503));
+}
+
+#[test]
 fn media_base64_must_be_canonical() {
     for data in ["iVBORw=", "iVBORw==\n", "iVBORx==", ""] {
         let body = json!({"contents": [{"parts": [{"inlineData": {"mimeType": "image/png", "data": data}}]}]});
@@ -185,6 +267,75 @@ fn responses_need_a_terminal_frame_and_hide_thoughts() {
         json!([1, null, "a,,b", null])
     );
     assert!(parse_wire("[] []").is_err());
+}
+
+#[test]
+fn usage_counts_are_exact_or_unknown_through_the_gemini_parser() {
+    let candidate = json!([[[[null, "answer"]], "model"], 1]);
+    let decode = |stats: Value| decode_frames(&json!([[[[candidate], null, stats]]])).unwrap();
+    for stats in [
+        Value::Null,
+        json!([]),
+        json!([null, 2, 6]),
+        json!([4, null, 6]),
+        json!([4, 2]),
+    ] {
+        let decoded = decode(stats);
+        assert!(decoded.get("usageMetadata").is_none());
+        assert!(parse_generate_content_response(&decoded, "fixture")
+            .unwrap()
+            .usage
+            .is_none());
+    }
+    let decoded = decode(json!([4.0, 2.0, 6.0]));
+    assert_eq!(
+        decoded["usageMetadata"],
+        json!({
+            "promptTokenCount": 4, "candidatesTokenCount": 2, "totalTokenCount": 6,
+        })
+    );
+    let usage = parse_generate_content_response(&decoded, "fixture")
+        .unwrap()
+        .usage
+        .unwrap();
+    assert_eq!(
+        (
+            usage.prompt_tokens,
+            usage.completion_tokens,
+            usage.total_tokens
+        ),
+        (4, 2, 6)
+    );
+    let decoded = decode(json!([4, 0, 6, 0.0, null, null, null, null, null, 2.0]));
+    assert_eq!(
+        decoded["usageMetadata"]["candidatesTokenCount"].as_u64(),
+        Some(0)
+    );
+    assert_eq!(
+        decoded["usageMetadata"]["cachedContentTokenCount"].as_u64(),
+        Some(0)
+    );
+    assert_eq!(
+        decoded["usageMetadata"]["thoughtsTokenCount"].as_u64(),
+        Some(2)
+    );
+}
+
+#[test]
+fn invalid_usage_is_not_coerced_or_forwarded() {
+    let candidate = json!([[[[null, "answer"]], "model"], 1]);
+    for stats in [
+        json!({}),
+        json!([-1, 2, 6]),
+        json!([4, "2", 6]),
+        json!([4, 2, 6.5]),
+        json!([4, 2, 9_007_199_254_740_992_u64]),
+        json!([4, 2, 6, false]),
+        json!([4, 2, 6, null, null, null, null, null, null, -1]),
+    ] {
+        let root = json!([[[[candidate], null, stats]]]);
+        assert_eq!(code(decode_frames(&root)), "aistudio_http_response_invalid");
+    }
 }
 
 #[test]

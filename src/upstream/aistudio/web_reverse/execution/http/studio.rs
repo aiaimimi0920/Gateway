@@ -7,7 +7,7 @@ use super::audio::{audio_format, format_audio};
 use super::auth::{cookie_header, request_headers, validate_bundle, ORIGIN, RPC, USER_AGENT};
 use super::bootstrap::{prepare_proof, PageContext};
 use super::parts::RESPONSE_LIMIT;
-use super::transport::{Stage, Transport, DEFAULT_CAP};
+use super::transport::{Exchange, Stage, Transport, DEFAULT_CAP};
 use super::wire::{build_wire, parse_wire};
 use super::{native, response, Fail};
 
@@ -24,18 +24,38 @@ pub(super) struct StudioRequest<'a> {
 /// The page embeds the public RPC key as `"WIu0Nc":"<key>"`.
 fn page_key(page: &str) -> Option<&str> {
     let marker = "\"WIu0Nc\":\"";
-    let rest = &page[page.find(marker)? + marker.len()..];
-    let key = &rest[..rest.find('"')?];
-    (!key.is_empty() && !key.contains('\\')).then_some(key)
+    page.match_indices(marker).find_map(|(start, _)| {
+        let rest = &page[start + marker.len()..];
+        let (key, _) = rest.split_once('"')?;
+        (!key.is_empty() && !key.contains('\\')).then_some(key)
+    })
 }
 
 pub(super) async fn run(request: StudioRequest<'_>) -> Result<Value, Fail> {
+    run_with(
+        request,
+        native::runtime_linked,
+        Transport::new,
+        native::proof,
+    )
+    .await
+}
+
+async fn run_with<T: Exchange>(
+    request: StudioRequest<'_>,
+    runtime_linked: impl FnOnce() -> bool,
+    connect: impl FnOnce(Duration) -> Result<T, Fail>,
+    make_proof: impl AsyncFnOnce(&Value) -> Result<String, Fail>,
+) -> Result<Value, Fail> {
     // All local admission happens before the first network request.
+    super::admit_envelope(&request)?;
     let bundle = validate_bundle(request.cookies)?;
     let mut wire = build_wire(request.body, request.model)?;
     let audio = audio_format(request.output_format)?;
-    native::ensure_available()?;
-    let send = Transport::new(request.timeout)?;
+    if !runtime_linked() {
+        return Err(Fail("aistudio_http_waa_helper_missing"));
+    }
+    let send = connect(request.timeout)?;
     let page_url = format!("{ORIGIN}/prompts/new_chat");
     let page_headers = [
         ("User-Agent", USER_AGENT.to_owned()),
@@ -87,7 +107,7 @@ pub(super) async fn run(request: StudioRequest<'_>) -> Result<Value, Fail> {
     };
     let prepared = prepare_proof(&send, context, &wire.binding, request.model).await?;
     // The proof process has its own 65 s limit, but never outlives this call's deadline.
-    let proof = tokio::time::timeout(send.remaining()?, native::proof(&prepared.input))
+    let proof = tokio::time::timeout(send.remaining()?, make_proof(&prepared.input))
         .await
         .map_err(|_| Fail("aistudio_http_deadline_exceeded"))??;
     wire.wire[4] = Value::String(proof);
@@ -105,3 +125,7 @@ pub(super) async fn run(request: StudioRequest<'_>) -> Result<Value, Fail> {
     let decoded = response::decode_frames(&parse_wire(&result.text)?)?;
     format_audio(decoded, audio).await
 }
+
+#[cfg(test)]
+#[path = "chain_tests.rs"]
+mod chain_tests;

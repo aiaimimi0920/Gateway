@@ -75,7 +75,7 @@ reviewed findings, stay in the artifacts and standalone OSV SARIF.
 still blocks release. Do not ignore a whole scanner rule, file or directory.
 
 **Scanner integrity rules**:
-- **OSV Scanner (`2.5.1`, SHA-256 verified)**: Scans committed Cargo and npm locks and the AI Studio proof's `go.mod`. It checks all Go module findings without requiring the native proof toolchain, and validates that its JSON and SARIF reports agree. `crates/gateway-sqlx/Cargo.toml` is an internal path dependency covered by the root lock.
+- **OSV Scanner (`2.5.1`, SHA-256 verified)**: Scans the committed Cargo and npm locks listed in `scripts/security-scan.mjs` and validates that its JSON and SARIF reports agree. The Rust AI Studio runtime is covered by the root Cargo lock; its prebuilt SpiderMonkey archives use [separate integrity checks](devtest-build.md#ai-studio-静态库依赖), not an OSV scan. `crates/gateway-sqlx/Cargo.toml` is an internal path dependency covered by the root lock.
 - **OSV dashboard owner**: Standalone `security.yml` publishes the OSV analysis
   for its event commit to GitHub Code Scanning. Build and release workflows
   still scan the exact candidate, preserve validated artifacts, and fail

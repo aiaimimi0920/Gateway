@@ -48,7 +48,7 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 | --- | --- | --- |
 | `gemini-web` | `.google.com` / `gemini.google.com` 的 `__Secure-1PSID`（可选补 `__Secure-1PSIDTS`），`path="/"`，`authUser: "0"` | Direct HTTP 会话引导与文本对话，已登记模板实测回执 |
 | `gemini-canvas` | 匹配 `https://gemini.google.com/` 的 `SAPISID` / `__Secure-1PAPISID` / `__Secure-3PAPISID` | **调用阶段纯 Rust Direct HTTP**（`q4uTj` / `RouteLlmRequest`，不启动浏览器）；已验文本、buffered SSE、生图/改图、TTS WAV、图文/音视频/PDF 理解；音乐与视频生成未开放（返回 `gemini_canvas_host_media_contract_unavailable`）。生图优先使用运行时抓取的页面 API key，未抓到时回退到代码内置的官网公开页面 key（`GEMINI_CANVAS_PUBLIC_PAGE_API_KEY_FALLBACKS`），不使用用户的 Google Cloud 凭证 |
-| `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Node HTTP worker + `gateway.exe` 隔离宿主加载原生库（不启动浏览器），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
+| `aistudio-web` | `SAPISID` + `__Secure-1PAPISID` + `__Secure-3PAPISID` 三项齐全，匹配 `aistudio.google.com` | Rust HTTP + `gateway.exe` 隔离宿主静态链接原生运行时（生成不启动浏览器或 Node），支持多模态对话、生图/改图、ASR 与 TTS；详见 [AI Studio Web](aistudio-web-http.md) |
 | `stitch-web` | `.withgoogle.com` / `stitch.withgoogle.com` 有效会话 Cookie（如 `OSID`），`authUser: "0"` | 纯 Rust HTTPS 调用 Nemo `batchexecute`，操作别名 `stitch-design` 返回项目与 HTML screen 清单（单次最长 180s，不支持工具/附件/逐 token 流） |
 | `flow-web` | `.google.com` / `flow.google.com` 的 `__Secure-1PSID`，`authUser: "0"` | Google Flow 账号与积分、项目列表、模型目录及报价：**真实请求通过**（Rust Direct HTTP）；图片和视频生成：**资格受阻**，不发布模型路由。与下文 `flowmusic-web` 独立。 |
 

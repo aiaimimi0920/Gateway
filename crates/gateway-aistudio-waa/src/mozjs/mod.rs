@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub use call::{mzGoNative, Call, NativeFn};
+pub use call::{Call, NativeFn};
 use convert::{c_text, from_c, take_c_string, CValues};
 pub use value::{Exception, Handle, JsError, Value};
 

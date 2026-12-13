@@ -100,15 +100,21 @@ AI Studio Web 的 Playground HTTP 执行层与 WAA 运行时（`crates/gateway-a
 SpiderMonkey MSVC 静态库（`aistudio_mozjs_shim.lib`、`js_static.lib`、`jsrust.lib`）：
 
 - `GATEWAY_SPIDERMONKEY_DIR`：显式指定的本地绝对目录（需包含 `lib/*.lib`），缺失库文件立即报错停止；
-- `target/spidermonkey/<version>/`：工作区构建缓存目录；离线构建（`--offline` / `CARGO_NET_OFFLINE=true`）
-  直接复用已缓存的静态库；
+- `target/spidermonkey/<version>/`：工作区构建缓存目录；该目录或显式目录的三个库均逐一比对
+  仓库锁文件中的 SHA-256。已有目录不完整或校验失败时停止，不自动覆盖；
 - `crates/gateway-aistudio-waa/spidermonkey.lock.json`：在线构建且本地未缓存时，按锁定的 HTTPS Release
   地址（`aiaimimi0920/spidermonkey-msvc-static`）下载压缩包，严格校验 SHA-256 后原子解压入缓存。
 
-当锁文件尚未填入发布地址且未提供本地目录时，crate 以 `cfg(waa_unlinked)` 编译以便离线单测运行，
-此时 `runtime_linked()` 为 `false`，在线生成会在发网前以 `aistudio_http_waa_helper_missing` 拒绝。
-正式分发须包含 SpiderMonkey（MPL-2.0）与 AIStudio2API（MIT）许可说明；网页登录导入所使用的 Node
-与 MP3 可选的 ffmpeg 仍使用宿主安装。
+要阻止构建脚本调用外部下载工具，须显式设置 `CARGO_NET_OFFLINE=true`，不能只依赖 Cargo 的
+`--offline`。Windows x64 MSVC 仅在该离线设置下、无缓存且未设置 `CI` 或 `GATEWAY_BUILD_KIND`
+的本地 `debug` 目录允许未链接单测。下载或摘要校验失败绝不降级。其他目标目前仅编译未链接版本；
+此时 `runtime_linked()` 为 `false`，生成在发网前以 `aistudio_http_waa_helper_missing` 拒绝。
+
+三个 Windows 版本的 devtest 和正式构建都在生成构建凭据前，对本次构建的后端执行
+`gateway.exe --aistudio-runtime --check-linked`。它只检查链接状态，不启动 JS、不读配置、不联网。
+打包（含 `-SkipBuild`）只核对凭据中的布尔值 `aistudioWaaLinked=true` 和产物哈希，不执行外部传入的
+EXE。旧凭据需重编。包内 `docs/licenses/aistudio-waa/` 包含来源说明、SpiderMonkey（MPL-2.0）
+与 AIStudio2API（MIT）许可文本，均计入校验清单。网页登录导入的 Node 与 MP3 可选的 ffmpeg 仍使用宿主安装。
 
 ## 正式发布
 

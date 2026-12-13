@@ -5,12 +5,13 @@
 use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::rc::Rc;
-use std::sync::{mpsc, Arc, OnceLock};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use flate2::read::GzDecoder;
 
 use crate::event_loop::{EventLoop, Pending};
+use crate::image_loader::ImageLoader;
 use crate::input::profile::{realm_profile, realm_timing, Profile};
 use crate::mozjs::{self, Call, Context, Handle, JsError, NativeFn, Value};
 use crate::web_helpers::{
@@ -76,23 +77,6 @@ pub fn handle_of(value: Value) -> Result<Handle, JsError> {
         .ok_or_else(|| JsError::msg("结果不是对象"))
 }
 
-/// Image probe job sent from the VM thread to the scoped loader pool.
-pub struct ImageLoadRequest {
-    pub address: String,
-    pub finish: Box<dyn FnOnce(bool) + Send + 'static>,
-}
-
-/// Decrements `Pending` on drop so cancelled jobs never strand `Settle`.
-struct PendingGuard(Option<Arc<Pending>>);
-
-impl Drop for PendingGuard {
-    fn drop(&mut self) {
-        if let Some(pending) = self.0.take() {
-            pending.done();
-        }
-    }
-}
-
 /// Primitive argument posted back from timer or image tasks onto the VM thread.
 #[derive(Clone, Copy)]
 enum TaskArg {
@@ -137,7 +121,7 @@ pub struct Agent {
     pub cx: Rc<Context>,
     pub event_loop: Arc<EventLoop>,
     pub profile: Profile,
-    pub image_loader: Option<mpsc::Sender<ImageLoadRequest>>,
+    pub image_loader: Option<ImageLoader>,
     pub pending: Arc<Pending>,
     pub timezone: String,
     depth: Cell<usize>,
@@ -154,7 +138,7 @@ impl Agent {
         cx: Rc<Context>,
         event_loop: Arc<EventLoop>,
         profile: Profile,
-        image_loader: Option<mpsc::Sender<ImageLoadRequest>>,
+        image_loader: Option<ImageLoader>,
         pending: Arc<Pending>,
         timezone: String,
     ) -> Rc<Self> {
@@ -489,29 +473,15 @@ impl Agent {
             call.ret_bytes(&data);
             Ok(())
         })?;
-        if let Some(sender) = &self.image_loader {
-            let sender = sender.clone();
+        if let Some(loader) = &self.image_loader {
+            let loader = loader.clone();
             let pending = self.pending.clone();
             let loop_img = self.event_loop.clone();
             self.define_native(global, target, "loadImage", 2, move |call| {
                 let (address, id) = (call.arg_string(0), call.arg_number(1));
-                pending.add();
-                let guard = PendingGuard(Some(pending.clone()));
-                let loop_done = loop_img.clone();
-                let req = ImageLoadRequest {
-                    address,
-                    finish: Box::new(move |loaded| {
-                        drop(guard);
-                        loop_done.schedule(
-                            Duration::ZERO,
-                            Box::new(move || {
-                                dispatch_on_thread(realm_index, id, TaskArg::Bool(loaded))
-                            }),
-                        );
-                    }),
-                };
-                let _ = sender.send(req);
-                Ok(())
+                loader.submit(address, &pending, &loop_img, move |loaded| {
+                    dispatch_on_thread(realm_index, id, TaskArg::Bool(loaded))
+                })
             })?;
         }
         if realm_name == "top" {

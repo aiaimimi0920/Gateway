@@ -2,7 +2,11 @@
   "version": "152.0.4-aistudio2api.1-msvc.1",
   "url": "https://github.com/aiaimimi0920/spidermonkey-msvc-static/releases/download/v152.0.4-aistudio2api.1-msvc.1/spidermonkey-152.0.4-aistudio2api.1-x86_64-pc-windows-msvc.zip",
   "sha256": "aa21ac60835212d51ae8fa605aa5900ebc1a8145469ee903f793be33094c9e9d",
-  "libs": ["aistudio_mozjs_shim", "js_static", "jsrust"],
+  "libSha256": {
+    "aistudio_mozjs_shim": "0db489db6794b55719b7256eb68e9b9b4f1d7ae9bf530686722b325e398cb218",
+    "js_static": "d7aa8fdc8de93dd19ed44430860ee818f9aa4c31e9a192e73e9ca6705ca1ff22",
+    "jsrust": "903ad6e1a23bfc10df1fa280554b15a1d6c5b19d12ac1ac5a7508664ab8c5f54"
+  },
   "systemLibs": [
     "kernel32",
     "ws2_32",

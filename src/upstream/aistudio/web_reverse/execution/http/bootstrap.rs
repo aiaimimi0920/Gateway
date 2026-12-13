@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::auth::{matching_cookies, request_headers, Bundle, ORIGIN, RPC, USER_AGENT};
-use super::transport::{Reply, Stage, Transport, DEFAULT_CAP};
+use super::transport::{Exchange, Reply, Stage, DEFAULT_CAP};
 use super::wire::parse_wire;
 use super::Fail;
 
@@ -49,11 +49,12 @@ pub(super) fn logging_extension(fields: &Value) -> Result<String, Fail> {
                 varint(&mut bytes, u64::from(*flag));
             }
             Value::Number(number) => {
-                const SAFE: i64 = (1 << 53) - 1;
+                // Number.isSafeInteger accepts 1.0 and 1e0, not fractions or rounded large IDs.
+                const SAFE: f64 = 9_007_199_254_740_991.0;
                 let n = number
-                    .as_i64()
-                    .filter(|n| (-SAFE..=SAFE).contains(n))
-                    .ok_or_else(invalid)?;
+                    .as_f64()
+                    .filter(|n| (-SAFE..=SAFE).contains(n) && n.fract() == 0.0)
+                    .ok_or_else(invalid)? as i64;
                 varint(&mut bytes, field << 3);
                 varint(&mut bytes, n as u64); // Two's complement, like BigInt.asUintN(64).
             }
@@ -222,7 +223,7 @@ pub(super) struct PageContext<'a> {
 }
 
 pub(super) async fn prepare_proof(
-    send: &Transport,
+    send: &impl Exchange,
     context: PageContext<'_>,
     prompt: &str,
     model: &str,

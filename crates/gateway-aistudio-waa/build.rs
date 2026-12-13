@@ -3,16 +3,16 @@
 //!
 //! Resolution order: `GATEWAY_SPIDERMONKEY_DIR` → `<target>/spidermonkey/<version>/`
 //! cache → verified download of the locked release archive (online builds only).
-//! When nothing is available the crate is compiled with `cfg(waa_unlinked)`:
-//! no `mz_*` symbol is referenced and `run_proof` fails immediately, so the
-//! Gateway still links and its tests still run.
+//! Unlinked builds are limited to unsupported targets and explicitly offline
+//! local debug builds with an absent cache. Invalid artifacts are always fatal.
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sha2::{Digest, Sha256};
+mod build_policy;
 
 const LOCK_FILE: &str = "spidermonkey.lock.json";
 const DIR_ENV: &str = "GATEWAY_SPIDERMONKEY_DIR";
@@ -22,7 +22,7 @@ struct Lock {
     version: String,
     url: String,
     sha256: String,
-    libs: Vec<String>,
+    libs: BTreeMap<String, String>,
     system_libs: Vec<String>,
 }
 
@@ -30,6 +30,9 @@ fn main() {
     println!("cargo::rustc-check-cfg=cfg(waa_unlinked)");
     println!("cargo::rerun-if-changed={LOCK_FILE}");
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-changed=build_policy.rs");
+    println!("cargo::rerun-if-env-changed=CI");
+    println!("cargo::rerun-if-env-changed=GATEWAY_BUILD_KIND");
     println!("cargo::rerun-if-env-changed={DIR_ENV}");
     println!("cargo::rerun-if-env-changed={OFFLINE_ENV}");
     println!("cargo::rerun-if-env-changed=CARGO_TARGET_DIR");
@@ -39,8 +42,8 @@ fn main() {
     }
     match resolve(&lock) {
         Ok(Some(dir)) => emit_link(&lock, &dir),
-        Ok(None) => unlinked("no SpiderMonkey libraries are available (set GATEWAY_SPIDERMONKEY_DIR or publish the locked release)"),
-        Err(reason) => unlinked(&reason),
+        Ok(None) => unlinked("offline local debug build and no SpiderMonkey cache"),
+        Err(reason) => panic!("gateway-aistudio-waa cannot link SpiderMonkey: {reason}"),
     }
 }
 
@@ -61,19 +64,13 @@ fn read_lock() -> Lock {
     let value: serde_json::Value =
         serde_json::from_str(&text).expect("parse spidermonkey.lock.json");
     let text_field = |name: &str| value[name].as_str().unwrap_or_default().trim().to_string();
-    let list = |name: &str| -> Vec<String> {
-        let items = value[name].as_array().cloned().unwrap_or_default();
-        items
-            .iter()
-            .filter_map(|item| item.as_str().map(str::to_string))
-            .collect()
-    };
     let lock = Lock {
         version: text_field("version"),
         url: text_field("url"),
         sha256: text_field("sha256").to_ascii_lowercase(),
-        libs: list("libs"),
-        system_libs: list("systemLibs"),
+        libs: serde_json::from_value(value["libSha256"].clone()).expect("invalid libSha256"),
+        system_libs: serde_json::from_value(value["systemLibs"].clone())
+            .expect("invalid systemLibs"),
     };
     // The version becomes a cache directory name, so it must not traverse paths.
     let safe = |name: &str| {
@@ -86,12 +83,19 @@ fn read_lock() -> Lock {
         safe(&lock.version) && lock.version != "." && lock.version != "..",
         "invalid lock version"
     );
+    assert!(lock.url.starts_with("https://"), "invalid lock URL");
+    let valid_digest =
+        |digest: &str| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit());
+    assert!(valid_digest(&lock.sha256), "invalid archive SHA-256");
     assert!(
         lock.libs
-            .iter()
-            .chain(&lock.system_libs)
-            .all(|name| safe(name)),
-        "invalid lock library name"
+            .keys()
+            .map(String::as_str)
+            .eq(["aistudio_mozjs_shim", "js_static", "jsrust"])
+            && lock.libs.values().all(|hash| valid_digest(hash))
+            && !lock.system_libs.is_empty()
+            && lock.system_libs.iter().all(|name| safe(name)),
+        "invalid lock library list or SHA-256"
     );
     lock
 }
@@ -101,34 +105,42 @@ fn resolve(lock: &Lock) -> Result<Option<PathBuf>, String> {
         let dir = PathBuf::from(dir);
         // An explicit override that is wrong must fail loudly instead of silently unlinking.
         assert!(dir.is_absolute(), "{DIR_ENV} must be an absolute directory");
-        if let Err(missing) = check_libs(lock, &dir) {
-            panic!("{DIR_ENV}={} is missing {missing}", dir.display());
-        }
+        check_libs(lock, &dir)?;
         return Ok(Some(dir));
     }
     let cache = target_dir()?.join("spidermonkey").join(&lock.version);
-    if check_libs(lock, &cache).is_ok() {
+    if cache
+        .try_exists()
+        .map_err(|error| format!("inspect cache: {error}"))?
+    {
+        check_libs(lock, &cache)?;
         return Ok(Some(cache));
     }
-    if lock.url.is_empty() || lock.sha256.is_empty() {
-        return Ok(None);
-    }
     if env::var(OFFLINE_ENV).is_ok_and(|value| value == "true") {
+        let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+        if build_policy::allow_offline_stub(
+            &out,
+            env::var_os("CI").is_some(),
+            env::var_os("GATEWAY_BUILD_KIND").is_some(),
+        ) {
+            println!("cargo::rerun-if-changed={}", cache.display());
+            return Ok(None);
+        }
         return Err("offline build and the locked release is not cached".into());
     }
     download(lock, &cache)?;
-    check_libs(lock, &cache)
-        .map_err(|missing| format!("downloaded archive is missing {missing}"))?;
     Ok(Some(cache))
 }
 
-/// Returns the first missing `<lib>.lib` under `<dir>/lib`.
+/// Verify cached/overridden libraries against the repository lock, not the
+/// mutable receipt in the same directory as the libraries.
 fn check_libs(lock: &Lock, dir: &Path) -> Result<(), String> {
-    for name in &lock.libs {
+    for (name, expected) in &lock.libs {
         let file = dir.join("lib").join(format!("{name}.lib"));
-        if !file.is_file() {
-            return Err(file.display().to_string());
-        }
+        let input =
+            fs::File::open(&file).map_err(|error| format!("open {}: {error}", file.display()))?;
+        build_policy::verify_digest(input, expected)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
     }
     Ok(())
 }
@@ -169,16 +181,13 @@ fn system_tool(name: &str) -> Result<PathBuf, String> {
 /// sibling staging directory that is renamed into place, so an interrupted
 /// build never leaves a half-populated cache that `check_libs` would accept.
 fn download(lock: &Lock, cache: &Path) -> Result<(), String> {
-    if !lock.url.starts_with("https://") {
-        return Err("locked url must use https".into());
-    }
     let parent = cache.parent().ok_or("invalid cache directory")?;
     fs::create_dir_all(parent).map_err(|error| format!("create cache parent: {error}"))?;
     let stamp = format!("{}-{}", lock.version, std::process::id());
     let archive = parent.join(format!(".download-{stamp}.zip"));
     let staging = parent.join(format!(".staging-{stamp}"));
     let result = fetch_and_extract(lock, &archive, &staging).and_then(|root| {
-        let _ = fs::remove_dir_all(cache);
+        check_libs(lock, &root)?;
         fs::rename(&root, cache).or_else(|error| {
             // Another build may have populated the cache concurrently.
             check_libs(lock, cache).map_err(|_| format!("install cache: {error}"))
@@ -210,14 +219,9 @@ fn fetch_and_extract(lock: &Lock, archive: &Path, staging: &Path) -> Result<Path
     if !status.success() {
         return Err(format!("curl.exe failed with {status}"));
     }
-    let bytes = fs::read(archive).map_err(|error| format!("read archive: {error}"))?;
-    let actual = hex::encode(Sha256::digest(&bytes));
-    if actual != lock.sha256 {
-        return Err(format!(
-            "archive sha256 mismatch: expected {}, got {actual}",
-            lock.sha256
-        ));
-    }
+    let input = fs::File::open(archive).map_err(|error| format!("open archive: {error}"))?;
+    build_policy::verify_digest(input, &lock.sha256)
+        .map_err(|error| format!("archive: {error}"))?;
     let _ = fs::remove_dir_all(staging);
     fs::create_dir_all(staging).map_err(|error| format!("create staging: {error}"))?;
     let status = Command::new(system_tool("tar.exe")?)
@@ -258,7 +262,11 @@ fn emit_link(lock: &Lock, dir: &Path) {
     .unwrap_or_else(|error| panic!("gateway-aistudio-waa stage jsrust.lib failed: {error}"));
     println!("cargo::rustc-link-search=native={}", out_dir.display());
     println!("cargo::rustc-link-search=native={}", lib_dir.display());
-    for name in &lock.libs {
+    for name in lock.libs.keys() {
+        println!(
+            "cargo::rerun-if-changed={}",
+            lib_dir.join(format!("{name}.lib")).display()
+        );
         let linked = if name == "jsrust" {
             "jsrust_host"
         } else {

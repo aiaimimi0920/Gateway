@@ -55,23 +55,36 @@ fn is_pcm(mime: &str) -> bool {
     lower.starts_with("audio/l16") || lower.starts_with("audio/pcm")
 }
 
-fn usage(frame: &[Value]) -> Option<Value> {
-    let stats = frame.get(2)?.as_array()?;
-    let safe = |v: Option<&Value>| v.is_some_and(|v| v.as_i64().is_some() || v.as_u64().is_some());
-    if !safe(stats.first()) || !safe(stats.get(2)) {
-        return None;
-    }
-    let or_zero = |index: usize| {
-        stats
-            .get(index)
-            .filter(|v| !v.is_null())
-            .cloned()
-            .unwrap_or(json!(0))
+fn usage(stats: &Value) -> Result<Option<Value>, Fail> {
+    let invalid = || Fail("aistudio_http_response_invalid");
+    let stats = stats.as_array().ok_or_else(invalid)?;
+    let count = |index: usize| -> Result<Option<u64>, Fail> {
+        let Some(value) = stats.get(index).filter(|v| !v.is_null()) else {
+            return Ok(None);
+        };
+        // JSON+protobuf numbers use JavaScript's safe integer range; 4.0 is a count too.
+        let number = value
+            .as_f64()
+            .filter(|n| (0.0..=9_007_199_254_740_991.0).contains(n) && n.fract() == 0.0)
+            .ok_or_else(invalid)?;
+        Ok(Some(number as u64))
     };
-    Some(json!({
-        "promptTokenCount": stats[0], "candidatesTokenCount": or_zero(1), "totalTokenCount": stats[2],
-        "cachedContentTokenCount": or_zero(3), "thoughtsTokenCount": or_zero(9),
-    }))
+    let cached = count(3)?;
+    let thoughts = count(9)?;
+    let (Some(prompt), Some(candidates), Some(total)) = (count(0)?, count(1)?, count(2)?) else {
+        // Gemini canonical parsing would turn a missing primary count into a fabricated zero.
+        return Ok(None);
+    };
+    let mut usage = json!({
+        "promptTokenCount": prompt, "candidatesTokenCount": candidates, "totalTokenCount": total,
+    });
+    if let Some(value) = cached {
+        usage["cachedContentTokenCount"] = Value::from(value);
+    }
+    if let Some(value) = thoughts {
+        usage["thoughtsTokenCount"] = Value::from(value);
+    }
+    Ok(Some(usage))
 }
 
 #[derive(Default)]
@@ -154,8 +167,8 @@ pub(super) fn decode_frames(root: &Value) -> Result<Value, Fail> {
     let (mut finish, mut usage_metadata) = (None::<Value>, None);
     for frame in frames {
         let frame = frame.as_array().ok_or_else(invalid)?;
-        if let Some(stats) = usage(frame) {
-            usage_metadata = Some(stats);
+        if let Some(stats) = frame.get(2).filter(|v| !v.is_null()) {
+            usage_metadata = usage(stats)?;
         }
         let Some(candidates) = frame
             .first()
@@ -196,15 +209,22 @@ pub(super) fn decode_frames(root: &Value) -> Result<Value, Fail> {
         .groups
         .into_iter()
         .map(|group| match group {
-            Group::Text(text) => json!({"text": text}),
+            Group::Text(text) => {
+                let mut part = json!({});
+                part["text"] = Value::String(text);
+                part
+            }
             Group::Media { mime, bytes } => {
-                json!({"inlineData": {"mimeType": mime, "data": STANDARD.encode(bytes)}})
+                let mut part = json!({"inlineData": {"mimeType": mime}});
+                part["inlineData"]["data"] = Value::String(STANDARD.encode(bytes));
+                part
             }
         })
         .collect();
     let mut out = Map::new();
-    let candidate = json!({"content": {"role": "model", "parts": parts}, "finishReason": reason});
-    out.insert("candidates".into(), json!([candidate]));
+    let mut candidate = json!({"content": {"role": "model"}, "finishReason": reason});
+    candidate["content"]["parts"] = Value::Array(parts);
+    out.insert("candidates".into(), Value::Array(vec![candidate]));
     if let Some(stats) = usage_metadata {
         out.insert("usageMetadata".into(), stats);
     }

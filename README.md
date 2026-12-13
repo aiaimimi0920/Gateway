@@ -1,293 +1,130 @@
+<div align="center">
+
+<img src="apps/desktop/public/favicon.svg" width="72" alt="">
+
 # Neuro Gateway
+
+**One self-hosted AI gateway for your chat apps, coding tools, and services.**
+
+[Download for Windows](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker Compose](deploy/README.md#quick-start) · [Quick start](#quick-start) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**English** | [简体中文](README.zh-CN.md)
+</div>
 
-[Documentation index](docs/README.md) | [Scenario-driven development mode](docs/development-mode.md) | [Provider roadmap](docs/providers/roadmap.md) | [Architecture](ARCHITECTURE.md)
+Connect your provider accounts once, then give each app its own Gateway key. You can rotate a provider credential, switch routes, or cap a test app’s usage without reconfiguring every client.
 
-Neuro Gateway is an independently runnable Rust AI gateway and provider relay.
-It exposes OpenAI-compatible and provider-specific APIs, owns provider line
-manifests and routing, and ships a local Windows desktop launcher alongside
-the headless service.
+![Gateway Model pool showing Vertex AI as the primary route and Gemini API as the backup for the same model](docs/assets/model-pool.en-US.png)
 
-Repository: <https://github.com/aiaimimi0920/Gateway>
+*Model pool (demo data). Drag Gemini API above Vertex AI to make it the primary route without changing the model ID in your app.*
 
-Gateway can run by itself on a developer workstation or be managed by Neuro
-Platform and Loom through its API boundary. Platform remains responsible for
-accounts, permissions, quota, billing, and public web policy. Loom remains
-responsible for orchestration and local AI-brain workflows. Otter remains the
-foreground capture and integration client.
+## What you can do
 
-## What Gateway Owns
+- **Keep your existing clients.** Use OpenAI Chat Completions or Responses, Anthropic Messages, and Gemini APIs through one gateway. Streaming and tool support depend on the model and channel.
+- **Control access per app.** Choose which accounts a key can use, set an expiration date, and limit requests or tokens. Revoke one app’s access without rotating provider secrets.
+- **Choose how to route a conversation.** Set a backup channel or a fallback model. Gateway can favor the same eligible account across turns and won’t replay a response once streaming has begun.
+- **Trace a slow or failed request.** Search by request ID in **Operations → Request log** to see the requested and actual models, attempted providers, latency, and errors.
 
-- Rust gateway runtime and HTTP/WebSocket APIs (`gateway`).
-- Provider routing, credentials loaded by the runtime, and relay behavior.
-- Provider line manifests under `manifests/` and route configuration.
-- Browser-backed provider workers under `scripts/`.
-- Gateway management endpoints and the local desktop shell
-  (`gateway-ui`).
-- Release packaging, integrity manifests, and operational evidence tools.
+Need more than chat? Gateway also has endpoints for embeddings, [web search and page retrieval](docs/search-fetch-tools.md), images, audio, music, and video. Check [provider and channel coverage](docs/providers/roadmap.md) before choosing a provider.
 
-Platform, Loom, and Otter implementation code is intentionally not copied into
-this repository. The ownership and integration rules are documented in
-[`INTEGRATION_CONTRACT.md`](INTEGRATION_CONTRACT.md).
+## Quick start
 
-## Repository Layout
+You’ll need a provider account with access to a chat model. Gateway forwards requests to your provider and doesn’t include model credits.
 
-```text
-./
-├── apps/desktop/       # TypeScript frontend and Tauri launcher
-├── crates/             # Extracted workspace crates (core, provider-kit, embedded-ui, local-data, sqlx, transports)
-├── deploy/             # Official Docker Compose deployment stacks
-├── docs/               # Architecture, operations, development mode, and provider contracts
-├── manifests/          # Provider line manifests and JSON schema
-├── scripts/            # Browser workers, line checker, and dev/test runners
-├── src/                # Rust library and gateway binary
-├── tests/              # Consolidated Rust suites (suite_*.rs) and Python contract tests
-├── tools/              # Validation, build, package, and smoke tooling
-├── routes.yaml         # Current development route configuration
-└── routes.example.yaml # Portable configuration template
+### 1. Start Gateway
+
+**Windows x64:** [Download the latest release](https://github.com/aiaimimi0920/Gateway/releases/latest), extract the entire `Gateway-<version>-windows-x64.zip`, and run `gateway-ui.exe`. The desktop app starts a local server with SQLite. No separate database or Redis is needed.
+
+On a fresh local install with no administrator configured, sign in with the test management token `11011101`. Replace it before sharing the service. **Never use the management token as an app’s API key.**
+
+**Server:** Use the [Docker Compose guide](deploy/README.md#quick-start) to set up Gateway, PostgreSQL, and Redis. Review the bind address and replace the example secrets before starting the stack. For an existing installation, [review migrations first](deploy/README.md#postgresql-and-the-gateway-schema).
+
+### 2. Connect a provider and issue a key
+
+In the local console (`http://127.0.0.1:4200/ui/` by default):
+
+1. In **Credential pool**, choose **Add provider**, then **Add account**. Authenticate with the provider and select a chat model your account can use.
+2. In **Model pool**, check that the model has an enabled channel. If it’s missing, choose **Add model** to link it to a channel. Copy the model ID.
+3. Go to **Keys → New Key**. Name the key after your app and select the group containing the account. Accounts you haven’t grouped belong to `default`. Copy the new **Gateway API key**.
+
+### 3. Send your first message
+
+In an OpenAI-compatible client, set **Base URL** to `http://127.0.0.1:4200/v1`, paste the **Gateway API key**, and select the **model ID** from step 2. Send a short message, then open **Operations → Request log** to see which account handled it.
+
+The **Copy API URL** button gives you the server address without `/v1`. Add that suffix only if your client doesn’t append it automatically. The `/ui/` address is for the console.
+
+<details>
+<summary>Try it in PowerShell 7.1+ without installing an SDK</summary>
+
+List the models visible to your key. This checks access to the catalog, not whether the provider can generate a reply.
+
+```powershell
+$base = 'http://127.0.0.1:4200/v1'
+$key = Read-Host 'Gateway API key' -MaskInput
+$headers = @{ Authorization = "Bearer $key" }
+(Invoke-RestMethod "$base/models" -Headers $headers).data.id
 ```
 
-## Requirements
+In the same shell, choose a listed model that supports Chat Completions. This sends a real request and may incur provider charges.
 
-- Windows 10/11 or a current Linux distribution.
-- Rust `1.98.0` or the version pinned in `rust-toolchain.toml`.
-- Node.js `>=22.22.0` and npm for browser workers and the desktop frontend.
-- Python `3.11+` for repository validators and contract tests.
-- PowerShell 5.1+ for the Windows build and smoke scripts.
-- Docker Engine or Docker Desktop for container builds.
+```powershell
+$body = @{
+    model = Read-Host 'Chat model ID'
+    messages = @(@{ role = 'user'; content = 'Reply with OK.' })
+} | ConvertTo-Json -Depth 4
+$reply = Invoke-RestMethod "$base/chat/completions" -Method Post `
+    -Headers $headers -ContentType 'application/json' -Body $body
+$reply.choices[0].message.content
+```
 
-## Clone And Build
+</details>
 
-Gateway is a standalone repository. Commands below are run from the Gateway
-repository root, not from a Neuro monorepo checkout:
+## Where to go next
+
+| I want to… | Read |
+| --- | --- |
+| Find a missing model or limit access | [Model discovery and groups](docs/account-discovery.md) · [Local API keys and quotas](docs/local-access-keys.md) |
+| Tune routing or investigate retries | [Routing and session affinity](docs/smart-routing.md) · [Retry policy](docs/retry-wait-policy.md) · [Operations](docs/operations-manual.md) |
+| Move or upgrade an installation | [Local data directory](docs/local-data-storage.md) · [Backup and restore](docs/sync-backup.md) · [Release editions](docs/release-editions.md) |
+| Integrate or contribute | [API surface](ARCHITECTURE.md#public--internal-http-surface) · [Architecture](ARCHITECTURE.md) · [Integration contract](INTEGRATION_CONTRACT.md) · [Documentation index](docs/README.md) |
+
+<details>
+<summary>For contributors: build, test, and package from source</summary>
+
+You’ll need Rust `1.98.0`, Node.js `>=22.22.0` with npm, Python 3.11+, and PowerShell on Windows. Clone and check the standalone repository:
 
 ```powershell
 git clone https://github.com/aiaimimi0920/Gateway.git
 Set-Location Gateway
-
-npm run test:effective-lines --prefix scripts
+python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
+npm ci --prefix scripts
+npm ci --prefix apps/desktop
 npm run check:effective-lines --prefix scripts
-cargo fmt --all -- --check
-cargo check --locked --all-targets
+python tools/validate-gateway-line-manifests.py
 cargo test --locked -- --test-threads=1
 ```
 
-The effective-code-line gate uses the Neuro thresholds of 150/500/700/1500
-with a checked-in adoption baseline. CI rejects new oversized files and growth
-in recorded files above 700 lines without forcing unrelated work to clear all
-historical debt. The scanner, strict audit, exception schema, supported
-languages, and reviewed exclusions are documented in
-[`docs/effective-code-lines.md`](docs/effective-code-lines.md).
-
-The repository Cargo config uses a conservative fallback for direct builds.
-For routine Windows packages, use the [incremental devtest workflow](docs/devtest-build.md);
-the formal release tooling is separate.
-
-Validate manifests and Python contracts:
+Use [devtest](docs/devtest-build.md) for daily Windows builds. For a formal release, follow the [model catalog review](docs/model-display-catalog-release.md) and [security gates](docs/security-release-gates.md) before building:
 
 ```powershell
-python -m pip install --disable-pip-version-check -r tests/python/requirements.txt
-python tools/validate-gateway-line-manifests.py
-python -m unittest discover -s tests/python -p "test_*.py" -v
+$id = "gateway-desktop-" + (Get-Date -Format "yyyyMMdd-HHmmss")
+.\tools\build-gateway-release.ps1 -Edition desktop
+.\tools\package-gateway-release.ps1 -Edition desktop -VersionId $id -SkipBuild -UseExampleRoutes
 ```
 
-Install and test browser workers:
-
-```powershell
-npm ci --prefix scripts
-npm run audit:prod --prefix scripts
-node --test scripts/tests/*.test.mjs
-```
-
-Build and check the desktop shell:
-
-```powershell
-npm ci --prefix apps/desktop
-npm run audit:prod --prefix apps/desktop
-npm --prefix apps/desktop run typecheck
-npm --prefix apps/desktop run build
-cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
-cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
-```
-
-## Runtime Configuration
-
-The service reads runtime settings from environment variables. Server mode
-(`GATEWAY_STORAGE_MODE=server`) requires `GATEWAY_REDIS_URL`; `GATEWAY_DATABASE_URL`
-or `DATABASE_URL` enables PostgreSQL-owned services. Local mode
-(`GATEWAY_STORAGE_MODE=local`) uses embedded SQLite and a standalone process without
-external database services. Desktop-managed backends select local mode automatically.
-Windows EXE defaults and the stable `.ng` data directory are documented in
-[local data storage](docs/local-data-storage.md); shared quota rules are documented in
-[local access keys](docs/local-access-keys.md). Copy `.env.example` to a local `.env`
-for a server development run. Local environment files remain ignored.
-
-The optional shared startup file `.ng/gateway.json` contains
-`enable_management_ui`. Its value is ANDed with the compiled edition capability;
-see [`docs/release-editions.md`](docs/release-editions.md). An absolute
-`GATEWAY_CONFIG_FILE` can select a different file.
-
-The current development snapshot intentionally retains its versioned route
-configuration and other local development state. Do not replace `routes.yaml`
-with an empty file when testing the provider matrix.
-
-Run the headless service directly after configuring the environment:
-
-```powershell
-cargo run --locked --bin gateway
-```
-
-For the desktop shell during development:
-
-```powershell
-Push-Location apps/desktop
-npm run tauri dev
-Pop-Location
-```
-
-## Portable Windows Release
-
-Each version directory is immutable and is written to
-`../Release/Gateway/<versionId>` relative to the Gateway checkout by default. Gateway publishes three
-edition shapes; see [`docs/release-editions.md`](docs/release-editions.md) for
-the capability matrix and configuration switch.
-
-Build and package a candidate from the repository root:
-
-Before every release, complete the [static model display catalogue review](docs/model-display-catalog-release.md).
-Refresh official model identities, review the fixed company/model prominence order,
-record sources and unknown-model fallback, then freeze the table before building.
-
-```powershell
-$id = "gateway-api-" + (Get-Date -Format "yyyyMMdd-HHmmss")
-.\tools\build-gateway-release.ps1 -Edition api
-.\tools\package-gateway-release.ps1 -Edition api -VersionId $id -SkipBuild -UseExampleRoutes
-```
-
-Use `-Edition web` for the browser management backend without the desktop
-launcher, or `-Edition desktop` for both the browser backend and
-`gateway-ui.exe`. `-Edition all` builds `api`, `web`, and `desktop` serially.
-
-`-UseExampleRoutes` packages `routes.example.yaml` under both route filenames.
-Automated candidates and tagged releases always use this mode. Without the
-switch, local packaging retains the developer's `routes.yaml`; use example
-mode before distributing a package. Neither mode modifies the source route files.
-
-`build-gateway-release.ps1` requires Node.js `>=22.22.0`. API builds only audit
-the browser-worker dependency tree and compile with
-`--no-default-features --features runtime-defaults`; Web and Desktop builds
-also install and audit the desktop dependencies, typecheck, and perform
-`npm run build:web` before the Cargo release build. It exports
-`GATEWAY_PREBUILT_WEB_UI=1` for that Cargo step so the root `build.rs` reuses
-prebuilt web assets instead of launching another implicit browser-console
-build. Desktop additionally builds the Tauri shell. Incremental compilation stays
-disabled; Cargo parallelism is resource-assessed per build (`min(6, logical CPUs)`,
-3 when another `rustc` runs or free RAM is below 12 GB, 1 below 6 GB) and never
-inherited from the caller. Pass `-Jobs <n>` to override for one build.
-
-The package command can build for you when `-SkipBuild` is omitted. A skipped
-build is accepted only when the edition-specific provenance matches the
-requested capabilities and current source tree. Use a new version id for every
-package; an existing directory is never overwritten. Release copying excludes
-test directories and generated test artifacts; source tests remain available in
-the repository.
-
-Managed CI uses a checkout-local staging directory. To use the same layout
-for an isolated local run, pass an explicit release root:
-
-```powershell
-.\tools\package-gateway-release.ps1 `
-  -VersionId $id -SkipBuild `
-  -ReleaseRoot ".\release\Gateway" -AllowCustomReleaseRoot
-```
-
-Create a deterministic archive and checksum for distribution:
-
-```powershell
-.\tools\compress-gateway-release.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id" `
-  -OutputDir "..\Release\Gateway\packages" `
-  -VersionId $id
-```
-
-The archive is named `Gateway-<versionId>-windows-x64.zip`; the adjacent
-`.sha256` file contains the SHA-256 digest and archive filename.
-
-Verify the packaged artifacts without modifying the package directory:
-
-```powershell
-.\tools\smoke-gateway-packaged-runtime.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id" -IntegrityOnly
-.\tools\smoke-gateway-ui-release.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id"
-.\tools\smoke-gateway-local-storage.ps1 `
-  -ReleaseDir "..\Release\Gateway\$id"
-```
-
-Browser workers are deliberately shipped without `node_modules`. Install them
-after extracting a package:
+For channels that use Node.js browser workers, run these commands from the repository root to install and audit dependencies in the new package:
 
 ```powershell
 npm ci --prefix "..\Release\Gateway\$id\scripts"
 npm run audit:prod --prefix "..\Release\Gateway\$id\scripts"
 ```
 
-The full evidence matrix is a **source repository only** tool because it needs
-Cargo sources and repository verification helpers. The portable package
-includes `scripts/invoke-gateway-live-provider-canary.ps1`; run it without
-`-AllowLiveProviderCalls` for the safe dry-run contract, or provide the live
-inputs documented in [`docs/provider-evidence.md`](docs/provider-evidence.md).
-Keep evidence under `target/release-evidence/<versionId>` or another external
-evidence root, never inside an immutable package.
+The [full provider evidence matrix](docs/provider-evidence.md) is **source repository only**. Portable packages include `scripts/invoke-gateway-live-provider-canary.ps1` for a dry run by default.
 
-## Docker
+For Docker, `deploy/docker-deploy.sh` prepares the stack. On a fresh loopback deployment, `tools/deploy-gateway-docker.ps1` seeds `GATEWAY_MANAGEMENT_TOKEN=11011101` if unset. A cached Docker build does not prove that the dependency audit was refreshed. Run `.\tools\verify-gateway-docker-stack.ps1 -BuildImage` or pass `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"` with a fresh nonce.
 
-Use the [deployment guide](deploy/README.md#quick-start) (`deploy/docker-deploy.sh` or `tools/deploy-gateway-docker.ps1`) for Compose setup,
-secrets, persistence, and verification. Fresh loopback (`127.0.0.1`) helper deployments seed `GATEWAY_MANAGEMENT_TOKEN=11011101` when unset so the local `/ui/` console can sign in immediately; override it before exposing non-loopback endpoints. For updates to an existing database,
-see the [schema and migration instructions](deploy/README.md#postgresql-and-the-gateway-schema);
-do not remove the persistent volume to upgrade.
+</details>
 
-To verify a fresh dependency-audited image locally, run `.\tools\verify-gateway-docker-stack.ps1 -BuildImage` or pass `--build-arg "GATEWAY_AUDIT_NONCE=$auditNonce"` to `docker build` (a raw cached `docker build` does not prove that the dependency audit was refreshed).
-
-For management after startup, see the [operations manual](docs/operations-manual.md)
-and [credential test policies](docs/credential-test-policies.md).
-
-### Optional Codex Channel And Site Health
-
-See [Basispoints and site health](docs/basispoints-and-site-health.md) and
-[upstream client profiles](docs/request-client-profiles.md).
-
-## GitHub Automation
-
-- Windows candidates, Docker images, and tagged releases depend on the reusable
-  Security workflow. Dependency and secret scans resolve one immutable commit;
-  the publishing job checks out that same commit only after all security jobs
-  succeed. See [security release gates](docs/security-release-gates.md).
-- `ci.yml` validates Windows and Linux builds, Python contracts, Node workers,
-  Rust targets, the desktop frontend, and the Tauri wrapper.
-- `docker.yml` locally verifies the official Compose deployment stack before any
-  optional GHCR publish.
-- `release-tag.yml` also exports `Gateway-Vx.y.z-docker-deploy.zip` plus a
-  SHA-256 checksum alongside the Windows release ZIP.
-- Windows candidates are built on demand, not on `main` pushes. In
-  [Actions → Build Windows](https://github.com/aiaimimi0920/Gateway/actions/workflows/build-windows.yml),
-  select the intended ref, set `scan_only=false`, and download
-  `gateway-windows-x64-<commit-sha>` from that successful run's Artifacts.
-  Published Windows releases are available separately in GitHub Releases.
-- `docker.yml` verifies Docker builds on `main` and pull requests without writing
-  to GHCR. A `Vx.y.z` tag push publishes the version and commit image tags.
-  `ghcr-stable-latest.yml` promotes the same digest to `latest` only after the
-  highest stable version has both a published GitHub Release and a verified image.
-- `release-tag.yml` accepts only `Vx.y.z` tags on `main`'s history. For a manual
-  run, use the tag as the workflow ref (not a branch plus a separate tag
-  input). It validates the tree, packages the release, creates a deterministic
-  ZIP plus SHA-256 file, and publishes a GitHub Release.
-
-## License
-
-Gateway is distributed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).

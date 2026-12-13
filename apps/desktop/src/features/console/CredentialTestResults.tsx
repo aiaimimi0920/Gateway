@@ -27,7 +27,7 @@ function studioIssueLabel(code: string, t: TranslateFn) {
       return t("Gateway 找不到内置的 AI Studio Web 运行组件。请检查是否使用了包含 AI Studio Web 的完整 Gateway 包。请求未发往 Google，无需重新登录。", "Gateway could not find the built-in AI Studio Web runtime. Check that the complete Gateway package includes AI Studio Web. No request reached Google; no new sign-in is needed.");
     case "aistudio_http_worker_failed":
     case "aistudio_http_worker_output_invalid":
-      return t("AI Studio Web 工作进程异常，请检查 Gateway 运行组件和 Node.js。", "AI Studio Web worker failed. Check the Gateway runtime and Node.js.");
+      return t("AI Studio Web 工作进程异常，请检查 Gateway 原生运行组件和子进程启动权限。", "AI Studio Web worker failed. Check the native Gateway runtime and permission to start child processes.");
     case "aistudio_http_login_required":
       return t("Google 要求重新登录。请重新登录 AI Studio Web 并导入该账号。", "Google requires a new sign-in. Sign in to AI Studio Web and reimport this account.");
     case "aistudio_http_cookie_import_required":

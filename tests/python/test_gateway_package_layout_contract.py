@@ -5,10 +5,38 @@ import re
 import tempfile
 import unittest
 
-from gateway_package_fixture import GATEWAY_ROOT, PACKAGE_DOCUMENTATION, GatewayPackageFixture
+from gateway_package_fixture import (
+    AISTUDIO_LICENSES, AISTUDIO_NOTICE, GATEWAY_ROOT, PACKAGE_DOCUMENTATION, GatewayPackageFixture,
+)
 
 
 class GatewayPackageLayoutContractTests(GatewayPackageFixture):
+    def test_aistudio_notice_tracks_locked_release_and_attribution(self):
+        crate = GATEWAY_ROOT / "crates/gateway-aistudio-waa"
+        lock = json.loads((crate / "spidermonkey.lock.json").read_text(encoding="utf-8"))
+        assets = (crate / "assets/NOTICE.md").read_text(encoding="utf-8")
+        notice = (GATEWAY_ROOT / AISTUDIO_NOTICE).read_text(encoding="utf-8")
+        self.assertIn(f"/releases/tag/v{lock['version']}", notice)
+        revision = re.search(r"pinned revision `([a-f0-9]{40})`", assets)
+        self.assertIsNotNone(revision)
+        self.assertIn(f"/AIStudio2API/tree/{revision[1]}/internal/waa", notice)
+        self.assertRegex(notice, r"/firefox/tree/[0-9a-f]{40}")
+        for path in AISTUDIO_LICENSES:
+            if path != AISTUDIO_NOTICE:
+                self.assertIn(pathlib.PurePosixPath(path).name, notice)
+
+    def test_missing_aistudio_license_blocks_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source, releases = root / "source", root / "releases"
+            self._write_fixture(source)
+            (source / AISTUDIO_LICENSES["docs/licenses/aistudio-waa/MPL-2.0.txt"]).unlink()
+            result = self._run_packager(source, releases)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("MPL-2.0.txt", "".join((result.stdout + result.stderr).split()))
+            self.assertFalse((releases / "contract-v1").exists())
+            self.assertFalse((source / "target/release-evidence/contract-v1").exists())
+
     def test_staged_package_has_deterministic_gateway_layout_and_metadata(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             temporary_root = pathlib.Path(temporary_directory)
@@ -82,6 +110,7 @@ class GatewayPackageLayoutContractTests(GatewayPackageFixture):
                 self.assertFalse((destination / pathlib.PurePosixPath(forbidden)).exists())
 
             manifest = json.loads((destination / "manifest.json").read_text(encoding="utf-8"))
+            self._assert_aistudio_licenses(destination, manifest)
             self.assertEqual(manifest["schemaVersion"], 1)
             self.assertEqual(manifest["app"], "Gateway")
             self.assertEqual(manifest["sourceProject"], "Gateway")

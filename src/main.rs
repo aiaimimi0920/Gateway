@@ -159,8 +159,20 @@ fn main() -> anyhow::Result<()> {
     // A one-shot child must never start the server, acquire a data lease or read .env.
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--aistudio-runtime")) {
         #[cfg(feature = "aistudio-waa")]
-        if std::env::args_os().len() == 2 {
-            neuro_gateway::upstream::aistudio::run_isolated_host();
+        {
+            let mut args = std::env::args_os().skip(2);
+            match args.next() {
+                None => neuro_gateway::upstream::aistudio::run_isolated_host(),
+                Some(flag)
+                    if flag == "--check-linked"
+                        && args.next().is_none()
+                        && gateway_aistudio_waa::runtime_linked() =>
+                {
+                    println!("aistudio-waa-linked");
+                    return Ok(());
+                }
+                _ => {}
+            }
         }
         std::process::exit(2);
     }

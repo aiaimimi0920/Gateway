@@ -23,6 +23,7 @@ $scriptsRoot = Join-Path $repoRoot "scripts"
 $minimumNodeVersion = [version]"22.22.0"
 
 . (Join-Path $PSScriptRoot "release-editions.ps1")
+. (Join-Path $PSScriptRoot "package-release/artifact-copy.ps1")
 . (Join-Path $PSScriptRoot "package-release/source-provenance.ps1")
 $editions = if ($Edition -eq "all") { @("api", "web", "desktop") } else { @($Edition) }
 
@@ -355,27 +356,15 @@ function Get-RelativeUnixPath {
 function Write-BuildProvenance {
     param(
         [Parameter(Mandatory = $true)][string]$GatewayRoot,
-        [Parameter(Mandatory = $true)][object]$SourceTreeState,
-        [Parameter(Mandatory = $true)][string[]]$ArtifactPaths
+        [Parameter(Mandatory = $true)][object]$SourceTreeState
     )
 
-    $records = @()
-    foreach ($path in $ArtifactPaths) {
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "Missing build artifact while writing provenance: $path"
-        }
-        $item = Get-Item -LiteralPath $path
-        $records += [ordered]@{
-            path = Get-RelativeUnixPath -BasePath $GatewayRoot -Path $path
-            bytes = [int64]$item.Length
-            sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
-        }
-    }
-
+    $records = @(Get-GatewayBuildArtifactRecords -GatewayRoot $GatewayRoot -Layout $layout)
     $payload = [ordered]@{
         schemaVersion = 1
         app = "Gateway"
         edition = $Edition
+        aistudioWaaLinked = $true
         capabilities = [ordered]@{ managementUi = $layout.WebUi; desktopUi = $layout.DesktopUi }
         builtAt = [DateTimeOffset]::UtcNow.ToString("o")
         sourceTreeFingerprint = $SourceTreeState.fingerprint
@@ -531,6 +520,8 @@ try {
     }
 
     if (-not $layout.DesktopUi) {
+        Assert-UnlinkedPackagePath $headlessExe
+        Assert-UnlinkedPackagePath $layout.GatewayPath
         New-Item -ItemType Directory -Path (Split-Path -Parent $layout.GatewayPath) -Force | Out-Null
         Copy-Item -LiteralPath $headlessExe -Destination $layout.GatewayPath
     }
@@ -539,10 +530,7 @@ try {
     if ($beforeBuild.algorithm -ne $sourceTreeState.algorithm -or $beforeBuild.fingerprint -ne $sourceTreeState.fingerprint) {
         throw "Gateway source tree changed during build. Rebuild before publishing release provenance."
     }
-    Write-BuildProvenance `
-        -GatewayRoot $repoRoot `
-        -SourceTreeState $sourceTreeState `
-        -ArtifactPaths $layout.ArtifactPaths
+    Write-BuildProvenance -GatewayRoot $repoRoot -SourceTreeState $sourceTreeState
 } finally {
     Pop-Location
     if ($null -eq $previousCargoBuildJobs) {

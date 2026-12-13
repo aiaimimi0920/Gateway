@@ -5,7 +5,7 @@ pub(super) mod image;
 #[cfg(feature = "line-lumalabs-agents-official-api")]
 pub(super) mod upload;
 use futures::StreamExt;
-#[cfg(any(not(test), all(windows, feature = "line-aistudio-web-reverse")))]
+#[cfg(any(not(test), feature = "aistudio-waa"))]
 use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +95,7 @@ fn network(error: rquest::Error) -> Failure {
     }
 }
 
-#[cfg(any(not(test), all(windows, feature = "line-aistudio-web-reverse")))]
+#[cfg(any(not(test), feature = "aistudio-waa"))]
 pub(super) async fn client(url: &url::Url, remaining: Duration) -> Result<rquest::Client, Failure> {
     let host = url
         .host_str()

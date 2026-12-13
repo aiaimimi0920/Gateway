@@ -30,16 +30,22 @@ PATH 或环境变量搜索外部 helper。`crates/gateway-aistudio-waa/build.rs`
 或显式绝对目录 `GATEWAY_SPIDERMONKEY_DIR` 静态链接 MSVC ABI 的 `aistudio_mozjs_shim.lib`、
 `js_static.lib` 与 `jsrust.lib`；WAA 宿主逻辑由上游 AIStudio2API `internal/waa`
 （固定版本 `9b694a6b7c6439db1767a577994dfcc87a3cf588`）完整迁移为 Rust。
-正式分发须随包保留 SpiderMonkey（MPL-2.0）与 AIStudio2API（MIT）的来源及许可说明。
+当前只有 Windows x64 MSVC 目标链接原生运行时。构建校验归档和静态库摘要、回读后端链接状态，
+打包检查构建凭据并随包保留 SpiderMonkey（MPL-2.0）与 AIStudio2API（MIT）的来源及许可说明。
+离线条件及验证命令见[构建合同](devtest-build.md#ai-studio-静态库依赖)。
 
 Rust 负责私有子进程管道的输入限额、字段校验、结果封装和公共图片检查。图片只允许四个固定
 HTTPS 域，固定公网 DNS 解析结果，不带认证信息、不走代理、不跟随跳转，最长 10 秒、
 流式计数最多 4 MiB，非空且为 HTTP 200、`image/` 才通过。该检查不负责解码图片。
+同一次 proof 中所有页面和子框架共享 4 个图片线程、16 个排队位置和 64 次注册预算。
+URL 超过 16 KiB、队满或已过期时返回加载失败，超出注册预算时整次 proof 失败。
+排队、执行及交回 VM 的回调均计入未完成任务，关闭时取消尚未开始的任务。
 
 TTS WAV、PCM 格式化无需 ffmpeg；MP3 编码优先使用可信宿主设置的绝对路径
 `AISTUDIO_FFMPEG_BIN`，未设置时可从宿主 PATH 的绝对目录解析已安装的 ffmpeg；
 忽略相对／当前目录 PATH 项，不分发编码器。编码器仅通过管道处理 PCM，禁止访问网络协议，不写媒体临时文件；
-缺失依赖在发送认证网络请求前失败。调用者不能通过请求体指定可执行文件。
+缺失依赖在发送认证网络请求前失败。调用者不能通过请求体指定可执行文件。编码管道读写失败、
+输出超限、超时或调用取消时，按宿主进程树清理，不返回截断的音频。
 
 ## 凭据与生命周期
 
@@ -49,8 +55,10 @@ TTS WAV、PCM 格式化无需 ffmpeg；MP3 编码优先使用可信宿主设置�
 对象由 Gateway 正常存储 owner 读取，不接受调用者在请求中指定可执行文件或任意目标。
 不导出完整浏览器状态，不把 Cookie、认证头、proof 或网页正文放入日志／验收报告。
 
-Cookie 材料上限 32 KiB、64 条；请求媒体合计上限 6 MiB、16 个媒体 part，WAA binding
-上限 9 MiB，可见内容文本上限 8 KiB。HTTP 目标固定、禁止重定向；解码后生成响应上限
+Cookie 材料上限 32 KiB、64 条；首次网络请求前按紧凑 JSON 计数，Cookie、body（含两种
+system 字段拼写和 JSON 转义）、模型、超时与输出格式总计不超过 9 MiB，超限返回 413。
+请求媒体合计上限 6 MiB、16 个媒体 part，WAA binding 上限 9 MiB，contents 的可见内容文本
+连同分隔空格上限 8 KiB。HTTP 目标固定、禁止重定向；解码后生成响应上限
 32 MiB，输出媒体及文本合计上限 20 MiB。总调用 deadline 最长 180 秒，隔离 proof 子进程
 有独立 65 秒外层超时（内部 60 秒截止时间），MP3 编码最长 15 秒且输出最多 8 MiB。
 proof 准入上限为同一 Gateway 进程内 2 个；子进程由 `kill_on_drop` 与超时边界回收。
@@ -61,7 +69,11 @@ proof 准入上限为同一 Gateway 进程内 2 个；子进程由 `kill_on_drop
 失败归为 `aistudio_http_worker_failed`（不处罚模型），将超时归为 `aistudio_http_deadline_exceeded`，
 其余运行失败归为 `aistudio_http_waa_failed`。错误不回显输入片段，不触发重试。
 
-离线单测在 Rust 内直接校验 Cookie 签名、Playground wire 编解码、媒体 base64 规范性、日志上下文
+用量仅接受非负 JavaScript 安全整数（包括 `4.0` 这样的整数写法），缺少输入、候选、总量
+中任一项时整组未知，不补零。非法计数按响应错误处理。
+
+离线单测通过合成 HTTP 和原生执行回调校验执行顺序、准入失败零请求、摘要错误不调用原生执行、
+生成失败不重放；另在 Rust 内直接校验 Cookie 签名、Playground wire 编解码、媒体 base64 规范性、日志上下文
 protobuf 重编码、WAV/PCM 封装及 `gateway-aistudio-waa` 的 challenge／URL／编码／事件循环合同，
 无需启动浏览器、网络或真实账号。
 

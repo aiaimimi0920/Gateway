@@ -7,7 +7,7 @@ AIStudio2API project (MIT, see `AIStudio2API-LICENSE`), package
 | File | Upstream origin |
 | --- | --- |
 | `upstream/dom/*.js` | `internal/waa/dom.js` (modularized into 6 subsystem files under Gateway's ≤500 effective-line policy) |
-| `upstream/smhost.js` | `internal/waa/smhost.js` (verbatim) |
+| `upstream/smhost.js` | `internal/waa/smhost.js` (register image callbacks only after native admission) |
 | `upstream/firefox152.json.gz` | `internal/waa/firefox152.json.gz` (verbatim) |
 | `upstream/realm-host.js` | `hostJavaScript` raw string in `internal/waa/host.go` |
 | `upstream/prompt.js` | `promptScript` raw string in `internal/waa/runtime.go` |

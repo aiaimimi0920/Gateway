@@ -232,8 +232,10 @@
   if (natives.loadImage) {
     input.loadImage = (address, callback) => {
       const id = ++nextTask;
-      tasks.set(id, loaded => { try { callback(loaded); } catch (error) {} });
+      // Rust posts completions to this same VM thread. Register only after
+      // admission so a synchronous rejection cannot retain a DOM callback.
       natives.loadImage(String(address), id);
+      tasks.set(id, loaded => { try { callback(loaded); } catch (error) {} });
     };
   }
   const api = install(input);

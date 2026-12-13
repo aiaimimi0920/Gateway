@@ -173,6 +173,7 @@ $ErrorActionPreference='Stop'
             self.assertTrue((package / "gateway.exe").is_file())
             self.assertTrue((package / "scripts/aistudio-http/auth.mjs").is_file())
             manifest = json.loads((package / "manifest.json").read_text(encoding="utf-8"))
+            self._assert_aistudio_licenses(package, manifest)
             shipped = [f["path"] for f in manifest["files"]]
             shipped += [p.relative_to(package).as_posix() for p in package.rglob("*") if p.is_file()]
             for path in shipped:
@@ -193,11 +194,76 @@ $ErrorActionPreference='Stop'
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("build kind mismatch", result.stdout + result.stderr)
 
+    def test_skip_build_requires_boolean_link_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source, releases = root / "source", root / "releases"
+            self._write_fixture(source)
+            self._write_build_provenance(source)
+            devtest = self.write_devtest_receipt(source)
+            release = source / "target/release/gateway-build-provenance.json"
+            for path in (release, devtest):
+                original = json.loads(path.read_text(encoding="utf-8"))
+                for invalid in (None, False, "true", 1):
+                    with self.subTest(kind=path.parent.name, invalid=invalid):
+                        receipt = original.copy()
+                        if invalid is None:
+                            del receipt["aistudioWaaLinked"]
+                        else:
+                            receipt["aistudioWaaLinked"] = invalid
+                        path.write_text(json.dumps(receipt), encoding="utf-8")
+                        if path == devtest:
+                            result = self.package_web(source, releases)
+                        else:
+                            result = self._run_packager(source, releases, write_provenance=False)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("aistudioWaaLinked=true", "".join((result.stdout + result.stderr).split()))
+                        self.assertFalse(releases.exists())
+
+    def _link_probe_fixture(self):
+        # A real, isolated child exercises argv, stdout and native exit handling.
+        # Only the edition snapshot has the fixture response beside the executable.
+        directory = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
+        binary = directory / "gateway.exe"
+        if os.name == "nt":
+            compiler = pathlib.Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            program = directory / "Probe.cs"
+            program.write_text("""
+using System;
+using System.IO;
+class Probe {
+    static int Main(string[] args) {
+        if (args.Length != 2 || args[0] != "--aistudio-runtime" || args[1] != "--check-linked") return 99;
+        var response = File.ReadAllText("probe.txt");
+        Console.Write(response.Substring(1));
+        return int.Parse(response.Substring(0, 1));
+    }
+}
+""", encoding="utf-8")
+            subprocess.run([compiler, "/nologo", "/target:exe", f"/out:{binary}", program],
+                           cwd=directory, check=True, capture_output=True, timeout=30)
+        else:
+            binary.write_text("""#!/bin/sh
+[ "$#" = 2 ] && [ "$1" = "--aistudio-runtime" ] && [ "$2" = "--check-linked" ] || exit 99
+code=$(head -c 1 probe.txt)
+tail -c +2 probe.txt
+exit "$code"
+""", encoding="utf-8")
+            binary.chmod(0o755)
+        return binary
+
     def test_builder_writes_receipt_and_fails_closed_on_compiler_error(self):
-        for exit_code in (0, 1):
-            with self.subTest(exit_code=exit_code), tempfile.TemporaryDirectory() as directory:
+        binary = self._link_probe_fixture()
+        marker = "aistudio-waa-linked\n"
+        for exit_code, probe_code, reply in (
+            (0, 0, marker), (1, 0, marker), (0, 2, marker), (0, 0, marker * 2), (0, 0, marker.upper()),
+        ):
+            with self.subTest(compiler=exit_code, probe=probe_code, reply=reply), tempfile.TemporaryDirectory() as directory:
                 source = pathlib.Path(directory) / "source"
                 self._write_fixture(source)
+                snapshot = source / "target/devtest-editions/api"
+                snapshot.mkdir(parents=True)
+                (snapshot / "probe.txt").write_text(f"{probe_code}{reply}", encoding="utf-8")
                 for name in ("build-gateway-devtest.ps1", "release-editions.ps1",
                              "package-release/artifact-copy.ps1", "package-release/source-provenance.ps1"):
                     dest = source / "tools" / name
@@ -207,21 +273,25 @@ $ErrorActionPreference='Stop'
                 command = f"""
 function rtk {{
     New-Item -ItemType Directory -Path target/devtest -Force | Out-Null
-    [IO.File]::WriteAllText((Join-Path (Get-Location) 'target/devtest/gateway.exe'), 'fixture')
+    Copy-Item -LiteralPath $env:FIXTURE_BINARY -Destination target/devtest/gateway.exe
     [IO.File]::WriteAllText((Join-Path (Get-Location) 'merged.rs'), 'fn merged() {{}}')
     $global:LASTEXITCODE={exit_code}
 }}
-& '{source.as_posix()}/tools/build-gateway-devtest.ps1' -Edition api -Jobs 2
+& ./tools/build-gateway-devtest.ps1 -Edition api -Jobs 2
 """
-                result = self.run_ps("-Command", command)
-                path = source / "target/devtest-editions/api/gateway-build-provenance.json"
-                if exit_code:
+                result = self.run_ps("-Command", command, cwd=source, env=dict(os.environ, FIXTURE_BINARY=str(binary)))
+                path = snapshot / "gateway-build-provenance.json"
+                if exit_code or probe_code or reply != marker:
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(path.exists())
+                    reason = "devtest command failed" if exit_code else "AI Studio link check failed"
+                    self.assertIn(reason, result.stdout + result.stderr)
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     receipt = json.loads(path.read_text(encoding="utf-8"))
                     self.assertEqual(receipt["buildKind"], "devtest")
+                    self.assertIs(receipt["aistudioWaaLinked"], True)
+                    self.assertEqual(receipt["artifacts"][0]["sha256"], hashlib.sha256(binary.read_bytes()).hexdigest())
                     self.assertIn("Source changed during build", result.stdout)
                     self.assertTrue(receipt["sourceChangedDuringBuild"])
                     self.assertNotEqual(receipt["sourceTreeBeforeBuild"]["fingerprint"], receipt["sourceTreeFingerprint"])
@@ -245,7 +315,8 @@ function rtk {{
     def test_release_builder_rejects_the_same_mid_build_merge(self):
         with tempfile.TemporaryDirectory() as directory:
             source = pathlib.Path(directory)
-            for name in ("build-gateway-release.ps1", "release-editions.ps1", "package-release/source-provenance.ps1"):
+            for name in ("build-gateway-release.ps1", "release-editions.ps1",
+                         "package-release/artifact-copy.ps1", "package-release/source-provenance.ps1"):
                 destination = source / "tools" / name
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(REPO_ROOT / "tools" / name, destination)

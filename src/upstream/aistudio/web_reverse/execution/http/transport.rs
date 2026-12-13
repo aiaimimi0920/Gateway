@@ -26,6 +26,19 @@ pub(super) struct Reply {
     pub(super) headers: HeaderMap,
 }
 
+pub(super) trait Exchange {
+    fn remaining(&self) -> Result<Duration, Fail>;
+
+    async fn send(
+        &self,
+        stage: Stage,
+        address: &str,
+        headers: &[(&str, String)],
+        body: Option<String>,
+        cap: usize,
+    ) -> Result<Reply, Fail>;
+}
+
 pub(super) struct Transport {
     client: rquest::Client,
     deadline: Instant,
@@ -70,8 +83,10 @@ impl Transport {
             deadline: Instant::now() + timeout,
         })
     }
+}
 
-    pub(super) fn remaining(&self) -> Result<Duration, Fail> {
+impl Exchange for Transport {
+    fn remaining(&self) -> Result<Duration, Fail> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(Fail("aistudio_http_deadline_exceeded"));
@@ -79,7 +94,7 @@ impl Transport {
         Ok(left)
     }
 
-    pub(super) async fn send(
+    async fn send(
         &self,
         stage: Stage,
         address: &str,

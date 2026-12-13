@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 pub use boot::experiment_signals_json;
 
 use crate::event_loop::{EventLoop, Pending};
-use crate::host::{handle_of, Agent, ImageLoadRequest, OwnedHandle};
+use crate::host::{handle_of, Agent, OwnedHandle};
+use crate::image_loader::ImageLoader;
 use crate::input::profile::{normalize_timezone, Profile};
 use crate::input::Challenge;
 use crate::mozjs::{Handle, Interrupt, JsError, Value};
@@ -47,7 +48,7 @@ pub struct Options {
     pub challenge: Challenge,
     pub interpreter: String,
     pub profile: Profile,
-    pub image_loader: Option<mpsc::Sender<ImageLoadRequest>>,
+    pub image_loader: Option<ImageLoader>,
 }
 
 /// Thread-bound handles owned by the VM event-loop thread.
@@ -98,6 +99,7 @@ fn recv_until<T>(rx: &mpsc::Receiver<T>, deadline: Instant) -> Result<T, VmError
 pub struct Runtime {
     event_loop: Arc<EventLoop>,
     pending: Arc<Pending>,
+    image_loader: Option<ImageLoader>,
     interrupt: Arc<Mutex<Option<Arc<Interrupt>>>>,
     operation_mu: Mutex<()>,
     closed: AtomicBool,
@@ -138,6 +140,7 @@ impl Runtime {
         };
 
         let loop_for_job = event_loop.clone();
+        let image_loader = options.image_loader.clone();
         let pending_for_job = pending.clone();
         let interrupt_for_job = interrupt_slot.clone();
         let posted = event_loop.post(Box::new(move || {
@@ -162,6 +165,7 @@ impl Runtime {
         let runtime = Self {
             event_loop,
             pending,
+            image_loader,
             interrupt: interrupt_slot,
             operation_mu: Mutex::new(()),
             closed: AtomicBool::new(false),
@@ -336,6 +340,9 @@ impl Runtime {
     pub fn close(&self) {
         if self.closed.swap(true, Ordering::SeqCst) {
             return;
+        }
+        if let Some(loader) = &self.image_loader {
+            loader.close();
         }
         let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
         if self.event_loop.post(Box::new(move || {

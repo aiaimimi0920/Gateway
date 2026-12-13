@@ -1,4 +1,5 @@
 //! Playground HTTP execution in Rust with a bounded, cancellation-owned native proof process.
+use std::io;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -29,13 +30,82 @@ mod wire;
 struct Fail(&'static str);
 
 static PROOF_SLOTS: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(2));
+const ENVELOPE_LIMIT: usize = 9 * 1024 * 1024;
+
+struct EnvelopeBudget(usize);
+
+impl io::Write for EnvelopeBudget {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or(io::ErrorKind::FileTooLarge)?;
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Keep the original worker's compact JSON limit, including escaping, cookies and
+/// either system instruction spelling. Count borrowed inputs before building the wire.
+fn admit_envelope(request: &studio::StudioRequest<'_>) -> Result<(), Fail> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Envelope<'a> {
+        cookies: &'a Value,
+        body: &'a Value,
+        model: &'a str,
+        timeout_ms: u128,
+        output_format: Option<&'a str>,
+    }
+    let envelope = Envelope {
+        cookies: request.cookies,
+        body: request.body,
+        model: request.model,
+        timeout_ms: request.timeout.as_millis(),
+        output_format: request.output_format,
+    };
+    serde_json::to_writer(EnvelopeBudget(ENVELOPE_LIMIT), &envelope).map_err(|error| {
+        if error.is_io() {
+            Fail("aistudio_http_input_limit")
+        } else {
+            Fail("aistudio_http_input_invalid")
+        }
+    })
+}
 
 fn failure(code: &str) -> GatewayError {
-    let message = aistudio_web::deployment_error_message(code)
-        .unwrap_or("AI Studio HTTP request failed; private details were omitted.");
-    let mut error = GatewayError::service_unavailable(message)
-        .with_provider(aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER)
-        .with_code(code);
+    let mut error = match code {
+        "aistudio_http_input_limit" | "aistudio_http_media_limit" => {
+            let mut error =
+                GatewayError::bad_request("AI Studio request exceeds the input size limit.");
+            error.http_status = Some(413);
+            error
+        }
+        "aistudio_http_prompt_limit"
+        | "aistudio_http_output_limit"
+        | "aistudio_http_request_invalid"
+        | "aistudio_http_role_invalid"
+        | "aistudio_http_parts_invalid"
+        | "aistudio_http_system_text_only"
+        | "aistudio_http_media_type_unsupported"
+        | "aistudio_http_media_base64_invalid"
+        | "aistudio_http_remote_media_unsupported"
+        | "aistudio_http_config_invalid"
+        | "aistudio_http_option_unsupported"
+        | "aistudio_http_speech_config_unsupported"
+        | "aistudio_http_audio_format_unsupported" => {
+            GatewayError::bad_request("Invalid or unsupported AI Studio request.")
+        }
+        _ => GatewayError::service_unavailable(
+            aistudio_web::deployment_error_message(code)
+                .unwrap_or("AI Studio HTTP request failed; private details were omitted."),
+        ),
+    }
+    .with_provider(aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER)
+    .with_code(code);
     // GenerateContent has no idempotency key: a lost response may still have generated.
     error.retryable = false;
     error.fallback_hint = crate::error::FallbackHint::Abort {
