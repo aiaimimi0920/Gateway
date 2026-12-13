@@ -161,6 +161,13 @@ pub(super) struct Receipt {
 }
 
 impl Receipt {
+    pub(super) fn read_operation(&self) -> super::FlowRead {
+        super::FlowRead::Video {
+            project_id: self.project,
+            media_id: self.media,
+        }
+    }
+
     pub(super) fn decode(project: Uuid, text: &str) -> Result<Self, GatewayError> {
         let data = wire::decode_rpc(RPC, text, 4096)?;
         let invalid = || failure("flow_web_video_unconfirmed", "未能确认唯一的视频提交记录。");

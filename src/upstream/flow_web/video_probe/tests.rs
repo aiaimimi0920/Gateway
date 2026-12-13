@@ -1,5 +1,4 @@
 use super::*;
-use crate::upstream::flow_web::FlowRead;
 
 fn example() -> SingleClip<'static> {
     SingleClip {
@@ -184,10 +183,14 @@ fn flow_web_video_receipt_cannot_claim_another_clients_clip() {
     };
     let read = |rows: Value| {
         let text = frame("Zzl0ze", json!([null, [], rows]));
-        serde_json::to_value(snapshot::decode(FlowRead::Videos(project), &text).unwrap()).unwrap()
+        serde_json::to_value(snapshot::decode(receipt.read_operation(), &text).unwrap()).unwrap()
     };
     let concurrent = clip(&other, 3);
     assert_eq!(receipt.status(&read(json!([concurrent]))), None);
+    assert_eq!(
+        receipt.status(&read(json!([clip(&op.to_string(), 3)]))),
+        None
+    );
     for (code, expected) in [
         (1, Some("running")),
         (4, Some("failed")),

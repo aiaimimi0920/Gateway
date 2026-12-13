@@ -13,26 +13,41 @@ pub(super) fn uuid(id: &str) -> Option<Uuid> {
         .filter(|v| id.len() == 36 && !v.is_nil())
 }
 
-fn project_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
-    uuid(&String::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("invalid project UUID"))
+fn flow_id<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Uuid, D::Error> {
+    uuid(&String::deserialize(d)?).ok_or_else(|| serde::de::Error::custom("invalid Flow UUID"))
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum FlowRead {
     Credits,
     Projects,
     Models,
-    Videos(#[serde(deserialize_with = "project_id")] Uuid),
+    Videos(#[serde(deserialize_with = "flow_id")] Uuid),
+    Video {
+        #[serde(rename = "projectId", deserialize_with = "flow_id")]
+        project_id: Uuid,
+        #[serde(rename = "mediaId", deserialize_with = "flow_id")]
+        media_id: Uuid,
+    },
 }
 
 impl FlowRead {
+    // Both views require a fresh membership check in the same session.
+    // The media ID is a local filter, never an upstream selector.
+    pub(super) fn project(self) -> Option<Uuid> {
+        match self {
+            Self::Videos(id) | Self::Video { project_id: id, .. } => Some(id),
+            Self::Credits | Self::Projects | Self::Models => None,
+        }
+    }
+
     pub(super) fn rpc(self) -> &'static str {
         match self {
             Self::Credits => "nzlxg",
             Self::Projects => "UpteDb",
             Self::Models => "HTrJv",
-            Self::Videos(_) => videos::RPC,
+            Self::Videos(_) | Self::Video { .. } => videos::RPC,
         }
     }
 
@@ -112,7 +127,11 @@ pub(super) fn decode(op: FlowRead, text: &str) -> Result<FlowSnapshot, GatewayEr
     match op {
         FlowRead::Credits => balance(&data),
         FlowRead::Projects => projects(&data),
-        FlowRead::Videos(id) => videos::parse(&data, id),
+        FlowRead::Videos(id) => videos::parse(&data, id, None),
+        FlowRead::Video {
+            project_id,
+            media_id,
+        } => videos::parse(&data, project_id, Some(media_id)),
         // Never mix the account tier with a catalog from a different session.
         FlowRead::Models => catalog::parse(&data, &wire::response(FlowRead::Credits, text)?),
     }

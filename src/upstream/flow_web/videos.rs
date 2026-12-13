@@ -52,14 +52,20 @@ fn status(detail: &Value) -> Status {
 // video scene linked by both scene ID and media ID in the selected project.
 fn video_scenes(data: &Value, project: Uuid) -> Result<HashSet<(Uuid, Uuid)>, GatewayError> {
     let mut scenes = HashSet::new();
-    if let Some(rows) = data[1].as_array() {
-        for row in rows {
-            if row[3][2] == true && !row[3][4].is_null() {
-                if id(&row[4])? != project {
-                    return Err(invalid());
-                }
-                scenes.insert((id(&row[0])?, id(&row[3][4])?));
+    let rows = match &data[1] {
+        Value::Null => return Ok(scenes),
+        Value::Array(rows) => rows,
+        _ => return Err(invalid()),
+    };
+    for row in rows {
+        if !row.is_array() {
+            return Err(invalid());
+        }
+        if row[3][2] == true && !row[3][4].is_null() {
+            if id(&row[4])? != project {
+                return Err(invalid());
             }
+            scenes.insert((id(&row[0])?, id(&row[3][4])?));
         }
     }
     Ok(scenes)
@@ -82,7 +88,11 @@ fn media_rows(data: &Value) -> Result<&[Value], GatewayError> {
     }
 }
 
-pub(super) fn parse(data: &Value, project: Uuid) -> Result<FlowSnapshot, GatewayError> {
+pub(super) fn parse(
+    data: &Value,
+    project: Uuid,
+    selected: Option<Uuid>,
+) -> Result<FlowSnapshot, GatewayError> {
     let rows = media_rows(data)?;
     let scenes = video_scenes(data, project)?;
     let mut seen = HashMap::new();
@@ -92,6 +102,11 @@ pub(super) fn parse(data: &Value, project: Uuid) -> Result<FlowSnapshot, Gateway
         let media = id(&row[0])?;
         if id(&row[1])? != project {
             return Err(invalid());
+        }
+        // Filter before the console's 50-row cap. Keep scanning after a match:
+        // a contradictory duplicate must not produce a false terminal status.
+        if selected.is_some_and(|target| target != media) {
+            continue;
         }
         let video = match &row[7] {
             Value::Array(items) => !items.is_empty(),
@@ -220,9 +235,58 @@ mod tests {
         assert!(!read.to_string().to_lowercase().contains("private"));
         assert!(snapshot::decode(FlowRead::Videos(Uuid::new_v4()), &text).is_err());
         rows[0][5][8] = json!([4]);
-        assert!(parse(&json!([null, scenes, rows]), project).is_err());
+        assert!(parse(&json!([null, scenes, rows]), project, None).is_err());
         let denial = json!([["wrb.fr", RPC, "[null,[],[]]", null, null, [7, "private"]]]);
         assert!(snapshot::decode(op, &denial.to_string()).is_err());
+    }
+
+    #[test]
+    fn flow_web_exact_video_is_scoped_before_truncation_and_never_guesses() {
+        let project = Uuid::new_v4();
+        let media = Uuid::new_v4();
+        let id = media.to_string();
+        let p = project.to_string();
+        let op = serde_json::from_value::<FlowRead>(json!({"video":{"projectId":p,"mediaId":id}}))
+            .unwrap();
+        assert_eq!(op.project(), Some(project));
+        assert_eq!(op.rpc_ids(), FlowRead::Videos(project).rpc_ids());
+        assert_eq!(
+            wire::form(op, None),
+            wire::form(FlowRead::Videos(project), None)
+        );
+
+        let clip = |uuid: Uuid, code: u8| {
+            json!([
+                uuid.to_string(),
+                p,
+                null,
+                null,
+                null,
+                [null, "private", null, null, null, null, null, null, [code]],
+                null,
+                [["private"]]
+            ])
+        };
+        let read = |rows: &[Value]| {
+            snapshot::decode(op, &frame(RPC, json!([null, [], rows])))
+                .map(|s| serde_json::to_value(s).unwrap())
+        };
+        let mut rows: Vec<_> = (0..50).map(|_| clip(Uuid::new_v4(), 3)).collect();
+        assert_eq!(read(&rows).unwrap()["videos"], json!([]));
+        rows.push(clip(media, 2));
+        rows.push(clip(media, 2));
+        assert_eq!(
+            read(&rows).unwrap(),
+            json!({
+                "kind":"videos", "projectId":p, "truncated":false,
+                "videos":[{"mediaId":id,"status":"running"}]
+            })
+        );
+        rows.push(clip(media, 3));
+        assert!(read(&rows).is_err());
+        let mut foreign = clip(media, 3);
+        foreign[1] = json!(Uuid::new_v4().to_string());
+        assert!(read(&[foreign]).is_err());
     }
 
     #[test]
@@ -243,10 +307,10 @@ mod tests {
             })
             .collect::<Vec<_>>();
         let result =
-            serde_json::to_value(parse(&json!([null, [], rows]), project).unwrap()).unwrap();
+            serde_json::to_value(parse(&json!([null, [], rows]), project, None).unwrap()).unwrap();
         assert_eq!(result["truncated"], true);
         assert_eq!(result["videos"].as_array().unwrap().len(), 50);
-        assert!(parse(&json!([null, [], []]), project).is_ok());
+        assert!(parse(&json!([null, [], []]), project, None).is_ok());
         let empty = json!([
             null,
             null,
@@ -270,9 +334,11 @@ mod tests {
             json!([null, null, null, [["unrelated"]]]),
             json!([null, [["scene"]], null, [["model", 3, "Model"]]]),
             json!([null, [], null]),
+            json!([null, {}, []]),
+            json!([null, [false], []]),
             json!([null, [], [null]]),
         ] {
-            assert!(parse(&bad, project).is_err());
+            assert!(parse(&bad, project, None).is_err());
         }
         let op = FlowRead::Videos(project);
         assert!(wire::response(op, &frame(RPC, json!([null, [], vec![0; 65536]]))).is_err());

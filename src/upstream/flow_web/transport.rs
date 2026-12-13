@@ -159,7 +159,7 @@ pub(super) async fn read(
 ) -> Result<String, GatewayError> {
     let boot = open(client, cookies).await?;
     // Check membership in this very session, not a prior console result or a client claim.
-    let source = if let FlowRead::Videos(id) = operation {
+    let source = if let Some(id) = operation.project() {
         let listing = fetch(client, cookies, &boot, FlowRead::Projects, "/projects").await?;
         snapshot::require_project(&listing, id)?;
         format!("/project/{id}")

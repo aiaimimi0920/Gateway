@@ -21,6 +21,7 @@ pub(super) async fn read(
         FlowRead::Projects => "flow_web_projects",
         FlowRead::Models => "flow_web_models",
         FlowRead::Videos(_) => "flow_web_videos",
+        FlowRead::Video { .. } => "flow_web_video",
     };
     let (status, message, flow_web) = if !target.enabled {
         (

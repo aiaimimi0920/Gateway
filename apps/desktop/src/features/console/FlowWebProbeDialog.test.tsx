@@ -169,6 +169,55 @@ describe("Google Flow read-only control plane", () => {
     expect(screen.getByText(/图片和视频生成需要官网验证/)).toBeVisible();
   });
 
+  it("keeps a single task selected across missing snapshots, without polling or accepting other tasks", async () => {
+    const user = userEvent.setup();
+    const listing = { kind: "videos", projectId, videos: [{ mediaId, status: "running" }], truncated: false };
+    const onProbe = vi.fn()
+      .mockResolvedValueOnce(response({ kind: "projects", projects: [{ id: projectId }], truncated: false }))
+      .mockResolvedValueOnce(response(listing))
+      .mockResolvedValueOnce(response({ ...listing, videos: [] }))
+      .mockResolvedValueOnce(response({ ...listing, videos: [{ mediaId, status: "completed" }] }))
+      .mockResolvedValueOnce(response(listing))
+      .mockResolvedValueOnce(response({ ...listing, videos: [{ mediaId: projectId, status: "failed" }] }));
+    render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
+    const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+    await click("读取项目");
+    await click("查询视频任务");
+    await click("单独查看");
+    expect(await screen.findByText(/本次未查到此任务/)).toBeVisible();
+    expect(screen.getByText("媒体 ID · " + mediaId)).toBeVisible();
+    expect(onProbe).toHaveBeenCalledTimes(3);
+    await click("刷新状态");
+    expect(await screen.findByText("已完成")).toBeVisible();
+    await click("返回列表");
+    expect(await screen.findByText("处理中")).toBeVisible();
+    await click("单独查看");
+    expect(await screen.findByText(/查询结果与请求不符/)).toBeVisible();
+    expect(screen.queryByText("失败")).toBeNull();
+    for (const n of [3, 4, 6]) {
+      expect(onProbe).toHaveBeenNthCalledWith(n, {
+        flowRead: { video: { projectId, mediaId } }, credentialIds: ["one"],
+      }, providerId);
+    }
+    expect(onProbe).toHaveBeenNthCalledWith(5, { flowRead: { videos: projectId }, credentialIds: ["one"] }, providerId);
+  });
+
+  it("shows a failed RPC result rather than treating an HTTP 200 envelope as success", async () => {
+    const message = "Google Flow RPC 7：访问被拒绝，未认定为登录失效。 (flow_web_access_denied)";
+    const checkedAt = "2026-12-13T04:30:00Z";
+    const failure = consoleProviderProbeResponseSchema.parse({ result: {
+      providerId, checkedAt, message, status: "failed", failedCount: 1, totalCount: 1,
+      passedCount: 0, unsupportedCount: 0, results: [{ providerId, checkedAt, message,
+        credentialId: "one", status: "failed", probePoint: "flow_web_credits" }],
+    } });
+    const onProbe = vi.fn().mockResolvedValue(failure);
+    render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "验证登录并查积分" }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(onProbe).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/可用积分/)).toBeNull();
+  });
+
   it("reads only the chosen project's video statuses, refreshes manually and discards mismatches", async () => {
     const user = userEvent.setup();
     const projects = response({ kind: "projects", projects: [{ id: projectId, title: "First" }], truncated: false });

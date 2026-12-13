@@ -62,7 +62,11 @@ Windows 两次启动都向 Chrome/Edge 传入普通盘符形式的临时目录�
 
 选择视频系列后，可在当次目录内按模式、时长、分辨率、方向筛选。只保留同时满足所有选定条件的规格；多个选项逐个显示 ID 和报价，不按相近时长、分辨率或其他账号档位替换。无法确认参数的规格仍可在清空筛选后按 ID 查价。编辑、放大不把输入限制当成生成时长，放大报价不是从文生视频到最终分辨率的合计价。
 
-「读取项目」→「查询视频任务」使用 `{"credentialIds":["账号 ID"],"flowRead":{"videos":"项目 UUID"}}`。每次在同一会话重新核对项目列表，只有当前账号列表中的前 50 个项目可选。结果 `flowWeb.kind="videos"`，包含 `projectId`、`truncated` 和最多 50 个可识别的视频条目（`mediaId`、`status`、可选 `createdAt`）。状态为 `running`、`completed`、`failed` 或 `unknown`。这是一次项目快照，不是全量作业历史；无可识别条目不等于项目从未生成过视频。仅点击「刷新状态」才重新读取，不自动轮询、下载媒体、返回提示词或签名链接。
+「读取项目」→「查询视频任务」使用 `{"credentialIds":["账号 ID"],"flowRead":{"videos":"项目 UUID"}}`。每次在同一会话重新核对项目列表，只有当前账号列表中的前 50 个项目可选。结果 `flowWeb.kind="videos"`，包含 `projectId`、`truncated` 和最多 50 个可识别的视频条目（`mediaId`、`status`、可选 `createdAt`）。状态为 `running`、`completed`、`failed` 或 `unknown`。这是一次项目快照，不是全量作业历史；无可识别条目不等于项目从未生成过视频。
+
+「单独查看」使用 `{"credentialIds":["账号 ID"],"flowRead":{"video":{"projectId":"项目 UUID","mediaId":"媒体 UUID"}}}`，沿用同一项目权限检查和上游查询。Gateway 在列表截断前按媒体 ID 精确筛选，仍返回 `kind="videos"`，仅含 0 或 1 条，`truncated=false`。空列表仅表示此次快照未见该任务，不推断完成、失败或删除。任务详情中的「刷新状态」保留原账号、项目和媒体 ID；「返回列表」重新读取项目。不自动轮询、下载媒体、返回提示词或签名链接。
+
+失败信息区分上游 HTTP 状态与 RPC 状态（例如 `Google Flow RPC 7`），不回显上游正文。明确的额度、异常活动和模型权限原因优先；仅有 RPC 8 时报告 `flow_web_resource_exhausted`，不能断定积分用尽。单任务查询和新增诊断为**已实现未实测**，不改变下文的生成资格结论。
 
 项目查询参考 [magpie-flow-video 的项目请求](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/flow.mjs#L407)、[任务状态样例](https://github.com/isisosiris107-hub/magpie-flow-video/blob/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/test.mjs#L138-L155) 和 [gflow-py 的状态字段](https://github.com/franksong2702/gflow-py/blob/cc3d45726982a295a462a6d68cd4c7ed9a14f9e5/src/gflow/_proto/parsers.py#L253-L266)。视频规格按 [两版公开目录样本](https://github.com/isisosiris107-hub/magpie-flow-video/tree/38700c1f51e588aea1cf8235b21c6c1e3cf9f0f1/fixtures) 识别输入类型、方向、时长与目标分辨率；未接入参考项目的运行时或生成流程。
 

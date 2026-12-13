@@ -49,6 +49,9 @@ async fn flow_web_credits_require_grant_exact_pool_and_no_conflicting_intent() {
         json!({"flowRead":{"videos":"00000000-0000-0000-0000-000000000000"},"credentialIds":["chosen"]}),
         json!({"flowRead":{"videos":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","rpc":"other"},"credentialIds":["chosen"]}),
         json!({"flowRead":{"videos":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"},"credentialIds":["chosen","paused"]}),
+        json!({"flowRead":{"video":{"projectId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","mediaId":"../media"}},"credentialIds":["chosen"]}),
+        json!({"flowRead":{"video":{"projectId":"invalid","mediaId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"}},"credentialIds":["chosen"]}),
+        json!({"flowRead":{"video":{"projectId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee","mediaId":"bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee","url":"private"}},"credentialIds":["chosen"]}),
         json!({"flowRead":"anything","credentialIds":["chosen"]}),
     ] {
         let response =
@@ -105,6 +108,34 @@ async fn flow_web_videos_are_manual_no_store_and_obey_account_state() {
     assert_eq!(result["status"], "unsupported");
     assert!(result.get("flowWeb").is_none());
     assert!(!data.to_string().contains("aaaaaaaa-bbbb"));
+}
+
+#[tokio::test]
+async fn flow_web_single_video_probe_is_private_and_never_borrows_a_session() {
+    let f = flow_fixture("not-a-flow-object");
+    let grant = support::grant_console_secret_access(&f.state).await;
+    let video = json!({"projectId":"aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+                       "mediaId":"bbbbbbbb-bbbb-cccc-dddd-eeeeeeeeeeee"});
+    let body = json!({"flowRead":{"video":video},"credentialIds":["chosen"]});
+    let denied =
+        support::send_console_json(&f.state, Method::POST, PROBE, body.clone(), None, None).await;
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    let response =
+        support::send_console_json(&f.state, Method::POST, PROBE, body, Some(&grant), None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    let data = support::parse_json(response).await;
+    let result = &data["result"]["results"][0];
+    assert_eq!(result["probePoint"], "flow_web_video");
+    assert_eq!(result["status"], "failed");
+    assert!(result["message"]
+        .as_str()
+        .unwrap()
+        .contains("flow_web_session_missing"));
+    assert!(result.get("flowWeb").is_none());
+    for private in ["not-a-flow-object", "aaaaaaaa-bbbb", "bbbbbbbb-bbbb"] {
+        assert!(!data.to_string().contains(private));
+    }
 }
 
 // Run alone with a dedicated object-root selection. No browser, cookie export,

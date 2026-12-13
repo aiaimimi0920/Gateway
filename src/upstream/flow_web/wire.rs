@@ -39,11 +39,9 @@ pub(super) fn bootstrap(html: &str) -> Result<Bootstrap, GatewayError> {
 }
 
 pub(super) fn form(operation: FlowRead, at: Option<&str>) -> String {
-    let args = match operation {
-        FlowRead::Videos(id) => {
-            json!([format!("projects/{id}"), null, null, null, [1]]).to_string()
-        }
-        _ => "[]".to_owned(),
+    let args = match operation.project() {
+        Some(id) => json!([format!("projects/{id}"), null, null, null, [1]]).to_string(),
+        None => "[]".to_owned(),
     };
     let requests: Vec<_> = operation
         .rpc_ids()
@@ -75,7 +73,7 @@ pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, Gateway
     let limit = match operation {
         // The full model catalog currently has over 10,000 nested fields.
         FlowRead::Models => 32768,
-        FlowRead::Videos(_) => 65536,
+        FlowRead::Videos(_) | FlowRead::Video { .. } => 65536,
         _ => 4096,
     };
     decode_rpc(operation.rpc(), text, limit)
@@ -141,35 +139,36 @@ fn unusual_activity(status: &Value) -> bool {
 fn rejected(status: &Value) -> GatewayError {
     let code = status.get(0).unwrap_or(status).as_u64();
     let reason = public_error(status);
-    if matches!(reason, Some(49 | 50)) || (reason.is_none() && unusual_activity(status)) {
-        return failure(
-            "flow_web_unusual_activity",
-            "Google Flow 因异常活动拒绝请求，已停止；不代表登录已失效。",
-        );
-    }
+    let unusual = (
+        "flow_web_unusual_activity",
+        "因异常活动拒绝请求，已停止；不代表登录已失效。",
+    );
     let (kind, message) = match (reason, code) {
-        (Some(2 | 32 | 34 | 48), _) => (
-            "flow_web_quota_exhausted",
-            "Google Flow 返回账号或模型额度已用尽。",
-        ),
+        (Some(49 | 50), _) => unusual,
+        (None, _) if unusual_activity(status) => unusual,
+        (Some(2 | 32 | 34 | 48), _) => ("flow_web_quota_exhausted", "账号或模型额度已用尽。"),
         (Some(11), _) => (
             "flow_web_model_access_denied",
-            "Google Flow 未授权当前账号使用该模型。",
+            "当前账号未获该模型的使用权限。",
         ),
-        (None, Some(16 | 401)) => (
-            "flow_web_login_required",
-            "Google Flow 会话未通过认证，请重新登录。",
+        // A bare RESOURCE_EXHAUSTED does not establish an exhausted credit balance.
+        (None, Some(8)) => (
+            "flow_web_resource_exhausted",
+            "资源受限，无法判定是限流还是额度耗尽。",
         ),
-        (None, Some(7 | 403)) => (
-            "flow_web_access_denied",
-            "Google Flow 拒绝访问，未认定为登录失效。",
-        ),
-        _ => (
-            "flow_web_rpc_rejected",
-            "Google Flow 拒绝了该请求，未自动重试。",
-        ),
+        (None, Some(429)) => ("flow_web_rate_limited", "请求受到限流。"),
+        (None, Some(4)) => ("flow_web_deadline_exceeded", "上游处理超时，结果未确认。"),
+        (None, Some(14)) => ("flow_web_upstream_unavailable", "上游服务暂不可用。"),
+        (None, Some(16 | 401)) => ("flow_web_login_required", "会话未通过认证，请重新登录。"),
+        (None, Some(7 | 403)) => ("flow_web_access_denied", "访问被拒绝，未认定为登录失效。"),
+        _ => ("flow_web_rpc_rejected", "请求被拒绝，未自动重试。"),
     };
-    failure(kind, message)
+    // Console probes show the RPC status separately from their outer HTTP 200.
+    let stage = match code {
+        Some(n @ (1..=16 | 400..=599)) => format!("Google Flow RPC {n}"),
+        _ => "Google Flow RPC".to_owned(),
+    };
+    failure(kind, &format!("{stage}：{message}"))
 }
 
 pub(super) fn decode_rpc(rpc: &str, text: &str, limit: usize) -> Result<Value, GatewayError> {

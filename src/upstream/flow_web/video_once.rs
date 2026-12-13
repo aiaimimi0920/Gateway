@@ -116,7 +116,7 @@ async fn attempt(
     let receipt = receipt?;
     for delay in [0, 5, 10, 15, 20, 25, 30] {
         tokio::time::sleep(Duration::from_secs(delay)).await;
-        let listing = inspect(client, cookies, FlowRead::Videos(project)).await?;
+        let listing = inspect(client, cookies, receipt.read_operation()).await?;
         let status = receipt.status(&listing);
         println!("FLOW_VIDEO {}", json!({"matchedStatus":status}));
         match status {

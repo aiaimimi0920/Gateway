@@ -1,6 +1,7 @@
 // Account inventory, credential-pool, refill, and probe wire contracts.
 export type ConsoleProviderProbeRequest = {
-  flowRead?: "credits" | "projects" | "models" | { videos: string };
+  flowRead?: "credits" | "projects" | "models" | { videos: string }
+    | { video: { projectId: string; mediaId: string } };
   planId?: string;
   prompt?: string;
   model?: string;

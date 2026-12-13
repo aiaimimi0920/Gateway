@@ -37,7 +37,13 @@ function Readout({ result, t, canRead, read, intent }: {
 }) {
   const data = result.flowWeb;
   if (result.status !== "passed" || !data) return <Notice tone="danger">{result.message}</Notice>;
-  if (typeof intent === "object" ? data.kind !== "videos" || data.projectId !== intent.videos : data.kind !== intent) {
+  const single = typeof intent === "object" && "video" in intent ? intent.video : undefined;
+  const projectId = typeof intent === "object" && "videos" in intent ? intent.videos : single?.projectId;
+  const matches = data.kind === "videos"
+    ? data.projectId === projectId && (!single || (!data.truncated && data.videos.length <= 1
+      && data.videos.every(video => video.mediaId === single.mediaId)))
+    : data.kind === intent;
+  if (!matches) {
     return <Notice tone="danger">{t("查询结果与请求不符，请重新读取。", "Mismatched result. Please read again.")}</Notice>;
   }
   const labels = {
@@ -51,17 +57,27 @@ function Readout({ result, t, canRead, read, intent }: {
     </> : data.kind === "models" ? <FlowWebModelQuotes key={result.checkedAt} data={data} t={t} /> :
     data.kind === "videos" ? <>
       <div className="nt-test-case-heading">
-        <h3>{t("视频任务", "Video tasks")} · {data.videos.length}{data.truncated ? "+" : ""}</h3>
-        <Button compact disabled={!canRead} onClick={() => read({ videos: data.projectId })}>
+        <h3>{single ? t("任务详情", "Task details") : <>{t("视频任务", "Video tasks")} · {data.videos.length}{data.truncated ? "+" : ""}</>}</h3>
+        {single ? <Button compact disabled={!canRead} onClick={() => read({ videos: data.projectId })}>
+          {t("返回列表", "Back to list")}
+        </Button> : null}
+        <Button compact disabled={!canRead} onClick={() => read(intent)}>
           {t("刷新状态", "Refresh status")}
         </Button>
       </div>
       <small>{t("项目 ID", "Project ID")} · {data.projectId}</small>
-      {!data.videos.length ? <p>{t("本次未查到可识别的视频任务。", "No identifiable video tasks returned.")}</p> : null}
+      {!data.videos.length ? single ? <>
+        <p>{t("媒体 ID", "Media ID")} · {single.mediaId}</p>
+        <Notice>{t("本次未查到此任务，无法判断是否完成或失败。", "Task not found in this snapshot. Its outcome is unknown.")}</Notice>
+      </> : <p>{t("本次未查到可识别的视频任务。", "No identifiable video tasks returned.")}</p> : null}
       <div className="nt-test-cases">{data.videos.map(video => <article key={video.mediaId}>
         <div className="nt-test-case-heading">
           <strong>{labels[video.status]}</strong>
           {video.createdAt ? <small>{new Date(video.createdAt).toLocaleString()}</small> : null}
+          {!single ? <Button compact disabled={!canRead}
+            onClick={() => read({ video: { projectId: data.projectId, mediaId: video.mediaId } })}>
+            {t("单独查看", "View task")}
+          </Button> : null}
         </div>
         <p>{t("媒体 ID", "Media ID")} · {video.mediaId}</p>
       </article>)}</div>

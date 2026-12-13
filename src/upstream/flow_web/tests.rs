@@ -234,6 +234,10 @@ fn flow_web_in_band_denials_are_not_parse_errors_or_automatic_login_failures() {
             "flow_web_quota_exhausted",
         ),
         (json!([7, "private"]), "flow_web_access_denied"),
+        (json!([4, "private"]), "flow_web_deadline_exceeded"),
+        (json!([8, "private"]), "flow_web_resource_exhausted"),
+        (json!([14, "private"]), "flow_web_upstream_unavailable"),
+        (json!([429, "private"]), "flow_web_rate_limited"),
         (json!([16, "private"]), "flow_web_login_required"),
         (json!([3, "private"]), "flow_web_rpc_rejected"),
         (
@@ -244,6 +248,9 @@ fn flow_web_in_band_denials_are_not_parse_errors_or_automatic_login_failures() {
         let text = json!([["wrb.fr", "nzlxg", null, null, null, status]]).to_string();
         let error = wire::response(FlowRead::Credits, &text).unwrap_err();
         assert_eq!(error.code.as_deref(), Some(expected));
+        assert!(error
+            .message
+            .starts_with(&format!("Google Flow RPC {}：", status[0])));
         assert!(!error.message.contains("private"));
         assert!(!error.retryable);
         assert!(matches!(error.fallback_hint, FallbackHint::Abort { .. }));

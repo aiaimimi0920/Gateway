@@ -203,6 +203,27 @@ fn experiment_signals_and_request_envelope_are_validated() {
 
 #[test]
 #[cfg_attr(waa_unlinked, ignore = "requires linked SpiderMonkey")]
+fn linked_spidermonkey_bare_globals_are_isolated_without_a_provider_host() {
+    // Fixed offline expressions only: no site scripts, host callbacks or external input.
+    let cx = crate::mozjs::Context::new(32 * 1024 * 1024, "en-US").unwrap();
+    let first = cx.new_global(0, "UTC").unwrap();
+    let second = cx.new_global(0, "UTC").unwrap();
+    let value = cx
+        .evaluate(first, "globalThis.localOnly = 6 * 7", "arithmetic.js", 1)
+        .unwrap();
+    assert_eq!(value, JsVal::Number(42.0));
+    let isolated = cx.evaluate(second,
+        "typeof localOnly === 'undefined' && typeof document === 'undefined' && typeof fetch === 'undefined'",
+        "isolation.js", 1).unwrap();
+    assert_eq!(isolated, JsVal::Bool(true));
+    cx.release(first);
+    cx.release(second);
+    cx.close();
+    assert!(cx.new_global(0, "UTC").is_err());
+}
+
+#[test]
+#[cfg_attr(waa_unlinked, ignore = "requires linked SpiderMonkey")]
 fn linked_spidermonkey_executes_full_firefox152_dom_and_proof_lifecycle() {
     assert!(crate::runtime_linked());
     let interp = r#"
