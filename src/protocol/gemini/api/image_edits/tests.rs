@@ -171,6 +171,109 @@ fn gemini_image_edits_use_ordered_model_output_and_only_real_usage() {
 }
 
 #[test]
+fn gemini_image_edits_accept_media_analysis_without_treating_it_as_an_output() {
+    let background = image(2, 255);
+    let subject = image(3, 0);
+    let other = image(4, 0);
+    for (op, blocks, outputs) in [
+        ("extract", vec![&subject], vec![("object", 3, 0)]),
+        (
+            "layers",
+            vec![&background, &subject, &other],
+            vec![
+                ("background", 2, 255),
+                ("foreground", 3, 0),
+                ("foreground", 4, 0),
+            ],
+        ),
+    ] {
+        let (wire, expected) = encode(&edit(op, png(16, 1, 255)));
+        // The deployed API revision rejects explicit delivery even for inline PNG.
+        assert!(wire["response_format"].get("delivery").is_none());
+        let mut reply = result(vec![]);
+        reply["steps"] = json!([
+            {"type":"thought","summary":[other],"signature":"opaque"},
+            {"type":"processing_call","id":"media-1"},
+            {"type":"processing_result","call_id":"media-1","content":[background]},
+            {"type":"model_output","content":blocks},
+        ]);
+        let actual = parse(&reply.to_string(), expected.clone()).unwrap();
+        let images = actual["data"].as_array().unwrap();
+        assert_eq!(images.len(), outputs.len(), "{op}");
+        for (index, (role, color, alpha)) in outputs.into_iter().enumerate() {
+            assert_eq!(images[index]["role"], role, "{op}");
+            assert_eq!(images[index]["order"], index);
+            let bytes = STANDARD
+                .decode(images[index]["b64_json"].as_str().unwrap())
+                .unwrap();
+            let pixels = image::load_from_memory(&bytes).unwrap().into_rgba8();
+            assert_eq!(pixels.dimensions(), (16, 16));
+            // Transparent RGB is normalized to zero before the registered crop.
+            let opaque = [color, 4, 5, 255];
+            assert_eq!(
+                pixels.get_pixel(0, 0).0,
+                if alpha == 0 { [0; 4] } else { opaque }
+            );
+            assert!(pixels.pixels().skip(1).all(|p| p.0 == opaque));
+        }
+        reply["steps"].as_array_mut().unwrap().pop();
+        assert!(parse(&reply.to_string(), expected).is_err(), "{op}");
+    }
+}
+
+#[test]
+fn gemini_image_edits_escaped_inline_png_is_identical_to_plain_json() {
+    let (_, expected) = encode(&edit("extract", png(16, 1, 255)));
+    let plain = result(vec![image(4, 0)]).to_string();
+    let escaped = plain.replace("iVBOR", r"\u0069VBOR").replace('/', r"\/");
+    assert_ne!(plain, escaped);
+    let canonical = parse(&plain, expected.clone()).unwrap();
+    assert_eq!(parse(&escaped, expected).unwrap(), canonical);
+}
+
+#[test]
+fn gemini_image_edits_rejections_identify_operation_and_never_echo_provider_fields() {
+    let (_, expected) = encode(&edit("extract", png(16, 1, 255)));
+    let mut reply = result(vec![image(4, 0)]);
+    reply["usage"] = Value::Null;
+    reply["steps"][1]["content"][0]["uri"] = Value::Null;
+    for (path, value, reason) in [
+        ("/steps/0/type", json!("private-tool"), "unexpected step"),
+        (
+            "/steps/1/content/0/mime_type",
+            json!("private-type"),
+            "non-PNG image type",
+        ),
+        (
+            "/steps/1/content/0/uri",
+            json!("https://private.invalid"),
+            "image URI",
+        ),
+        (
+            "/steps/1/content/0/data",
+            Value::Null,
+            "missing inline image",
+        ),
+        (
+            "/usage",
+            json!({"total_input_tokens":9,"total_output_tokens":9,"total_tokens":12}),
+            "inconsistent usage",
+        ),
+    ] {
+        let mut invalid = reply.clone();
+        *invalid.pointer_mut(path).unwrap() = value;
+        let error = parse(&invalid.to_string(), expected.clone()).unwrap_err();
+        assert_eq!(
+            error.message,
+            format!("Gemini returned an invalid image interaction: Extract: {reason}.")
+        );
+        assert_eq!(error.http_status, Some(502));
+        assert!(!error.retryable);
+        assert!(matches!(error.fallback_hint, FallbackHint::Abort { .. }));
+    }
+}
+
+#[test]
 fn gemini_image_edits_reject_candidates_and_incomplete_or_unregistered_groups() {
     for op in ["layers", "extract_and_fill"] {
         reject_broken_stack(op);
@@ -227,7 +330,9 @@ fn foreground(pixels: [[u8; 4]; 4]) -> Value {
 fn gemini_image_edits_extract_and_fill_composites_only_foregrounds_in_native_z_order() {
     let (wire, expected) = encode(&edit("extract_and_fill", png(16, 1, 255)));
     let text = wire["input"][1]["text"].as_str().unwrap();
-    assert!(text.contains("3 to 6") && text.contains("ONLY the objects requested"));
+    assert!(text.contains("exactly 3") && text.contains("ONLY the objects"));
+    assert!(text.contains("LEFT half") && text.contains("RIGHT half"));
+    assert!(text.contains("own bounding box") && text.contains("not the canvas midpoint"));
     assert!(text.contains("keep every other element") && text.ends_with("移动图案"));
     let clear = [100, 77, 5, 0];
     let lower = foreground([[255, 0, 0, 128], [20, 30, 40, 255], clear, clear]);
@@ -250,6 +355,35 @@ fn gemini_image_edits_extract_and_fill_composites_only_foregrounds_in_native_z_o
         [85, 0, 170, 192, 20, 30, 40, 255, 0, 100, 10, 75, 0, 0, 0, 0]
     );
     assert!(object.as_raw()[16..].iter().all(|v| *v == 0));
+}
+
+#[test]
+fn gemini_image_edits_single_object_rejoins_registered_halves_and_rejects_missing_half() {
+    let (_, expected) = encode(&edit("extract_and_fill", png(16, 1, 255)));
+    let red = [255, 0, 0, 255];
+    let left = foreground([[0; 4], red, [0; 4], [0; 4]]);
+    let right = foreground([[0; 4], [0; 4], red, [0; 4]]);
+    let mut reply = result(vec![image(2, 255), left]);
+    reply["steps"][1]["content"][0]["private"] = json!("never log this");
+    let error = parse(&reply.to_string(), expected.clone()).unwrap_err();
+    assert_eq!(
+        error.message,
+        "Gemini returned an invalid image interaction: ExtractAndFill: insufficient images."
+    );
+    assert!(!error.retryable);
+    reply["steps"][1]["content"]
+        .as_array_mut()
+        .unwrap()
+        .push(right);
+    let pair = parse(&reply.to_string(), expected).unwrap();
+    let bytes = STANDARD
+        .decode(pair["data"][1]["b64_json"].as_str().unwrap())
+        .unwrap();
+    let rgba = image::load_from_memory(&bytes).unwrap().into_rgba8();
+    assert_eq!(rgba.dimensions(), (16, 16));
+    assert_eq!(rgba.get_pixel(1, 0).0, red);
+    assert_eq!(rgba.get_pixel(2, 0).0, red);
+    assert_eq!(rgba.pixels().filter(|p| p[3] != 0).count(), 2);
 }
 
 #[test]

@@ -77,7 +77,7 @@ pub(crate) fn invalid() -> GatewayError {
     )
 }
 
-#[derive(Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Operation {
     Edit,
@@ -196,12 +196,19 @@ impl Input {
         }
         let instruction = match self.image_operation {
             Operation::Layers => "Decompose into 3 to 6 registered full-canvas layers, in bottom-to-top order. First return the fully inpainted opaque background. Then return each foreground on a separate transparent PNG at its original coordinates and scale. Do not output alternatives.",
+            // Native decomposition needs at least three layers, even for one simple object.
+            // The caller receives the union of both foregrounds, never the individual parts.
             Operation::ExtractAndFill => concat!(
-                "Decompose this image into 3 to 6 registered full-canvas PNG layers in bottom-to-top order. ",
-                "Separate ONLY the objects requested below. In layer 0, remove those objects, ",
-                "inpaint their occluded areas and keep every other element in the opaque background. ",
-                "Layers 1 onward must contain only the selected objects or their distinct parts, ",
-                "on transparent PNGs at the original position and scale. No alternatives or duplicates."
+                "Decompose this image into exactly 3 separate full-canvas registered PNG layers. ",
+                "Use the request below to identify ONLY the objects to extract. Output in this order: ",
+                "(1) Opaque background with those objects removed and their occluded areas inpainted; ",
+                "keep every other element in this layer. ",
+                "(2) Transparent RGBA layer containing only the LEFT half of the selected objects. ",
+                "(3) Transparent RGBA layer containing only the RIGHT half of the selected objects. ",
+                "Even for a single solid shape, split its own bounding box vertically at its midpoint, ",
+                "not the canvas midpoint. Both halves must be visible and complementary, ",
+                "with no gap, overlap, divider or duplicate. Keep exact original coordinates and scale. ",
+                "Do not re-center, enlarge or crop. Return all three images, not alternatives."
             ),
             Operation::Extract => {
                 format["background"] = json!("transparent");
