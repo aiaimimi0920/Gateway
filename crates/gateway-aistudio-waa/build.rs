@@ -32,6 +32,8 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=build_policy.rs");
     println!("cargo::rerun-if-env-changed=CI");
+    println!("cargo::rerun-if-env-changed=GITHUB_ACTIONS");
+    println!("cargo::rerun-if-env-changed=RUNNER_TEMP");
     println!("cargo::rerun-if-env-changed=GATEWAY_BUILD_KIND");
     println!("cargo::rerun-if-env-changed={DIR_ENV}");
     println!("cargo::rerun-if-env-changed={OFFLINE_ENV}");
@@ -108,7 +110,18 @@ fn resolve(lock: &Lock) -> Result<Option<PathBuf>, String> {
         check_libs(lock, &dir)?;
         return Ok(Some(dir));
     }
-    let cache = target_dir()?.join("spidermonkey").join(&lock.version);
+    // Rust cache pruning can retain the version directory without the native
+    // libraries. Keep Actions downloads job-local, outside every Cargo target.
+    let actions = env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true");
+    let root = if actions {
+        env::var_os("RUNNER_TEMP")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .ok_or("GitHub Actions requires an absolute RUNNER_TEMP")?
+    } else {
+        target_dir()?
+    };
+    let cache = root.join("spidermonkey").join(&lock.version);
     if cache
         .try_exists()
         .map_err(|error| format!("inspect cache: {error}"))?
@@ -116,7 +129,10 @@ fn resolve(lock: &Lock) -> Result<Option<PathBuf>, String> {
         check_libs(lock, &cache)?;
         return Ok(Some(cache));
     }
-    if let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from) {
+    if let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR")
+        .filter(|_| !actions)
+        .map(PathBuf::from)
+    {
         if let Some(workspace_root) = manifest.parent().and_then(Path::parent) {
             let shared = workspace_root
                 .join("target")

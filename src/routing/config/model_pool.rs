@@ -350,15 +350,17 @@ pub(super) fn compile(
             pool.explicit_grants.insert(model.clone(), explicit);
             pool.managed
                 .insert(model.clone(), order.iter().cloned().collect());
+            // Plain exact routes still participate in affinity and smart routing.
+            // Only managed chains override those preferences with a fixed rank.
+            pool.ranks.insert(
+                model,
+                order
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, id)| (id, i))
+                    .collect(),
+            );
         }
-        pool.ranks.insert(
-            model,
-            order
-                .into_iter()
-                .enumerate()
-                .map(|(i, id)| (id, i))
-                .collect(),
-        );
     }
     Ok(pool)
 }

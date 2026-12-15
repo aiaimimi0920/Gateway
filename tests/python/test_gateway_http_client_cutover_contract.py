@@ -82,7 +82,8 @@ class GatewayHttpClientCutoverContractTests(unittest.TestCase):
             "console/gemini_auth_session_workers.rs": 1,
             "credential_pool_automation/driver.rs": 1,
             "http/routes/internal_provider_accounts/accio_catalog.rs": 1,
-            "http/routes/internal_provider_accounts/model_discovery.rs": 1,
+            # Both the shared discovery client and its initialization fallback.
+            "http/routes/internal_provider_accounts/model_discovery.rs": 2,
             "provider_quota.rs": 1,
             "provider_runtime/http_probe.rs": 1,
             "splitter/service.rs": 2,

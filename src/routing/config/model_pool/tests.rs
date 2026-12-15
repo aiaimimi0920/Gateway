@@ -305,6 +305,26 @@ fn manual_merge_and_split_refresh_even_when_provider_fingerprints_do_not_change(
 }
 
 #[test]
+fn ordinary_exact_routes_gain_fixed_order_only_when_managed() {
+    let mut document: RouteConfigYaml = serde_json::from_value(json!({
+        "providers": ["a", "b"].map(|id| json!({
+            "id": id, "base_url": "https://example.invalid", "api_key": "fixture",
+            "supported_models": ["actual"]
+        })),
+        "aliases": {"alias": "actual"},
+        "model_routes": [{"pattern": "actual", "provider_ids": ["b", "a"]}]
+    }))
+    .unwrap();
+    let store = RouteConfigStore::from_document(document.clone()).unwrap();
+    assert!(store.snapshot().pool_order("alias", 0).is_none());
+    document.model_routes[0].pool = Some(schema::ModelPoolPolicy::default());
+    store.replace_document(document).unwrap();
+    let snapshot = store.snapshot();
+    let ranks = snapshot.pool_order("alias", 0).unwrap();
+    assert_eq!((ranks["b"], ranks["a"]), (0, 1));
+}
+
+#[test]
 fn manual_members_override_wildcards_and_unpinned_pools_keep_advisory_routing() {
     let document: RouteConfigYaml = serde_json::from_value(json!({
         "providers":[

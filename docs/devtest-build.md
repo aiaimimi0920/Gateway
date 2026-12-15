@@ -100,7 +100,9 @@ AI Studio Web 的 Playground HTTP 执行层与 WAA 运行时（`crates/gateway-a
 SpiderMonkey MSVC 静态库（`aistudio_mozjs_shim.lib`、`js_static.lib`、`jsrust.lib`）：
 
 - `GATEWAY_SPIDERMONKEY_DIR`：显式指定的本地绝对目录（需包含 `lib/*.lib`），缺失库文件立即报错停止；
-- `target/spidermonkey/<version>/`：工作区构建缓存目录；该目录或显式目录的三个库均逐一比对
+- 本机使用 `target/spidermonkey/<version>/`；GitHub Actions 只使用作业独立的
+  `RUNNER_TEMP/spidermonkey/<version>/`，避免 Rust 缓存清理后仅恢复目录而缺少静态库。
+  缓存目录或显式目录的三个库均逐一比对
   仓库锁文件中的 SHA-256。已有目录不完整或校验失败时停止，不自动覆盖；
 - `crates/gateway-aistudio-waa/spidermonkey.lock.json`：在线构建且本地未缓存时，按锁定的 HTTPS Release
   地址（`aiaimimi0920/spidermonkey-msvc-static`）下载压缩包，严格校验 SHA-256 后原子解压入缓存。
