@@ -307,10 +307,10 @@ fn manual_merge_and_split_refresh_even_when_provider_fingerprints_do_not_change(
 #[test]
 fn ordinary_exact_routes_gain_fixed_order_only_when_managed() {
     let mut document: RouteConfigYaml = serde_json::from_value(json!({
-        "providers": ["a", "b"].map(|id| json!({
+        "providers": (["a", "b"].map(|id| json!({
             "id": id, "base_url": "https://example.invalid", "api_key": "fixture",
             "supported_models": ["actual"]
-        })),
+        }))),
         "aliases": {"alias": "actual"},
         "model_routes": [{"pattern": "actual", "provider_ids": ["b", "a"]}]
     }))
