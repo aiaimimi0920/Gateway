@@ -255,6 +255,14 @@ fn flow_web_in_band_denials_are_not_parse_errors_or_automatic_login_failures() {
         assert!(!error.retryable);
         assert!(matches!(error.fallback_hint, FallbackHint::Abort { .. }));
     }
+    let er_login = json!([["er", "nzlxg", 16]]).to_string();
+    assert_eq!(
+        wire::response(FlowRead::Credits, &er_login)
+            .unwrap_err()
+            .code
+            .as_deref(),
+        Some("flow_web_login_required")
+    );
     for (rpc, other) in [("nzlxg", "HTrJv"), ("HTrJv", "nzlxg")] {
         let text = json!([
             ["wrb.fr", rpc, null, null, null, [7, "unusual_activity"]],
@@ -263,6 +271,14 @@ fn flow_web_in_band_denials_are_not_parse_errors_or_automatic_login_failures() {
         .to_string();
         let error = snapshot::decode(FlowRead::Models, &text).unwrap_err();
         assert_eq!(error.code.as_deref(), Some("flow_web_unusual_activity"));
+        let er_batch = json!([["er", rpc, 16], ["wrb.fr", other, "[42,2]"]]).to_string();
+        assert_eq!(
+            snapshot::decode(FlowRead::Models, &er_batch)
+                .unwrap_err()
+                .code
+                .as_deref(),
+            Some("flow_web_login_required")
+        );
     }
 }
 

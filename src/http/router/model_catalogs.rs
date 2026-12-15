@@ -40,6 +40,14 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
             post(internal_console::read_river_model_catalog),
         )
         .route(
+            "/v1/internal/gateway/console/workbuddy-cn-model-catalog",
+            post(internal_console::read_workbuddy_cn_catalog),
+        )
+        .route(
+            "/v1/internal/gateway/console/workbuddy-global-model-catalog",
+            post(internal_console::read_workbuddy_global_catalog),
+        )
+        .route(
             "/v1/internal/gateway/console/zenmux-model-catalog",
             post(internal_console::read_zenmux_model_catalog),
         )

@@ -113,6 +113,12 @@ impl UpstreamClient {
                 )
                 .await;
         }
+        if let Some(region) = crate::protocol::workbuddy::region(payload) {
+            return Box::pin(crate::protocol::workbuddy::stream(
+                self, region, payload, req, model,
+            ))
+            .await;
+        }
         if crate::protocol::opencode::runtime::free_selected(payload, req.endpoint_kind) {
             return crate::protocol::opencode::runtime::execute_stream(
                 self,

@@ -13,9 +13,10 @@ pub(crate) async fn validate_images(images: Vec<(String, Vec<u8>)>) -> Result<()
         return Ok(());
     }
     let _admission = ADMISSIONS.clone().try_acquire_owned().map_err(|_| {
-        dots::stop(GatewayError::service_unavailable(
-            "Dots image decoding is busy.",
-        ))
+        dots::stop(
+            GatewayError::service_unavailable("Dots image decoding is busy.")
+                .with_code("dots_image_decode_busy"),
+        )
     })?;
     for (mime, bytes) in images {
         super::public_assets::image::validate(bytes, &mime)

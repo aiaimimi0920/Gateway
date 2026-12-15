@@ -77,10 +77,16 @@ pub(super) fn boot_on_thread(
     interrupt_slot: Arc<Mutex<Option<Arc<Interrupt>>>>,
     complete: impl Fn(Result<(), String>) + Clone + 'static,
 ) -> Result<(), JsError> {
+    mozjs::init()?;
     let camou = camou_locale(&options.profile.locale);
     mozjs::set_camou_locale(&camou[0], &camou[1], &camou[2]);
     let cx = Context::new(VM_HEAP_BYTES, &options.profile.locale)?;
     *interrupt_slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(cx.interrupt_handle());
+    // A boot timeout can close the loop before the interrupt handle is published.
+    // Once published, concurrent close can interrupt any subsequent script.
+    if event_loop.is_closed() {
+        return Err(JsError::msg("WAA 启动已取消"));
+    }
 
     let agent = Agent::new(
         cx.clone(),

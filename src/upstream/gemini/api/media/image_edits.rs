@@ -66,14 +66,16 @@ pub(super) async fn execute(
     model: &str,
 ) -> Result<Value, GatewayError> {
     let builder = request(http, timeout, payload)?;
+    // Budget the whole transaction, including owned inputs and up to 44 MiB of
+    // response text. Never reject a paid response for a second local admission.
     let permit = REQUESTS.clone().try_acquire_owned().map_err(|_| {
-        stop(GatewayError::service_unavailable(
-            "Gemini image workers are busy.",
-        ))
+        stop(
+            GatewayError::service_unavailable("Gemini image workers are busy.")
+                .with_code("gemini_image_workers_busy"),
+        )
     })?;
     let input = validate(req, model)?;
-    // Move the permit through the blocking sections: cancellation must not
-    // free a decode slot while that work is still running.
+    // A cancelled async caller must not release capacity while its worker runs.
     let (encoded, permit) = tokio::task::spawn_blocking(move || (input.encode(), permit))
         .await
         .map_err(|_| worker_error())?;
@@ -118,7 +120,8 @@ fn worker_error() -> GatewayError {
 #[tokio::test]
 async fn gemini_image_edits_json_to_configured_official_request_and_reply_without_io() {
     use crate::http::extractors::JsonBody;
-    use crate::protocol::gemini::api::image_edits::{normalize, MODEL};
+    use crate::protocol::gemini::api::image_edits::MODEL;
+    use crate::protocol::gemini_business::normalize_image_edits as normalize;
     use crate::routing::config::RouteConfigStore;
     use crate::routing::protocol_resolution::finalize_candidate_protocol_family;
     use axum::extract::{FromRequest, Request};
@@ -138,7 +141,7 @@ async fn gemini_image_edits_json_to_configured_official_request_and_reply_withou
     }
 
     let images = [7, 42, 19].map(|red| json!({"mime_type":"image/png","base64":png(red,255)}));
-    let body = json!({"model":MODEL, "prompt":"只修改选区", "image_operation":"mask",
+    let body = json!({"model":MODEL, "prompt":"只修改选区",
         "images":images,"mask":{"mime_type":"image/png","base64":png(1,0)},
         "response_format":"b64_json"});
     let incoming = Request::builder()
@@ -154,7 +157,7 @@ async fn gemini_image_edits_json_to_configured_official_request_and_reply_withou
     for (field, value) in [("source", json!("unrelated")), ("model", json!("other"))] {
         let mut conflict = body.clone();
         conflict[field] = value;
-        assert!(normalize(conflict).is_err());
+        assert!(validate(&normalize(conflict).unwrap(), MODEL).is_err());
     }
     let store = RouteConfigStore::from_document(
         serde_json::from_value(json!({
@@ -178,6 +181,22 @@ async fn gemini_image_edits_json_to_configured_official_request_and_reply_withou
     let model = candidate.upstream_model.as_deref().unwrap();
     let (bytes, expected) = validate(&canonical, model).unwrap().encode().unwrap();
     let client = rquest::Client::builder().no_proxy().build().unwrap();
+    {
+        let _saturated = REQUESTS.try_acquire_many(2).unwrap();
+        // An invalid model proves busy admission precedes validation and cannot perform I/O.
+        let err = execute(
+            &client,
+            Duration::from_secs(1),
+            &candidate.payload,
+            &canonical,
+            "invalid",
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.code.as_deref(), Some("gemini_image_workers_busy"));
+        assert!(crate::protocol::dots::local_neutral(&err));
+    }
+    assert_eq!(REQUESTS.available_permits(), 2);
     let builder = request(&client, Duration::from_secs(30), &candidate.payload).unwrap();
     let len = bytes.len();
     let mut outgoing = upload(builder, bytes).build().unwrap();
@@ -205,7 +224,7 @@ async fn gemini_image_edits_json_to_configured_official_request_and_reply_withou
     assert_eq!(wire["store"], false);
     assert_eq!(
         wire["response_format"],
-        json!({"type":"image","mime_type":"image/png","image_size":"1K","aspect_ratio":"1:1"})
+        json!({"type":"image","mime_type":"image/png"})
     );
     let input = &wire["input"];
     assert_eq!(input.as_array().unwrap().len(), 5);
@@ -217,16 +236,15 @@ async fn gemini_image_edits_json_to_configured_official_request_and_reply_withou
     let mask = STANDARD.decode(input[3]["data"].as_str().unwrap()).unwrap();
     let mask = image::load_from_memory(&mask).unwrap().into_luma8();
     assert_eq!(&mask.as_raw()[..2], &[255, 0]);
-    assert!(input[4]["text"].as_str().unwrap().ends_with("只修改选区"));
+    assert_eq!(input[4]["text"], "只修改选区");
     let output = png(67, 255);
     let reply = json!({"object":"interaction","status":"completed","model":MODEL,
         "steps":[{"type":"model_output","content":[{"type":"image","mime_type":"image/png","data":output}]}]});
     assert_eq!(
         parse(&reply.to_string(), expected).unwrap(),
         json!({
-            "model":MODEL, "image_operation":"mask",
-            "data":[{"b64_json":output, "mime_type":"image/png", "order":0,
-                "role":"edited", "offset_x":0, "offset_y":0}]
+            "model":MODEL,
+            "data":[{"b64_json":output, "mime_type":"image/png", "order":0}]
         })
     );
 }

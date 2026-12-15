@@ -7,6 +7,8 @@ import {
   normalizeFallbackModel,
   type FallbackGraphNodeLike,
 } from "./modelFallbackChain";
+import { isValidPoolModelStructure } from "./modelPoolIdentity";
+import { projectRenamedAliases } from "./modelPoolMutations";
 import { ModelPoolProviderChainField } from "./ModelPoolProviderChainField";
 import "./ModelPoolWorkspace.css";
 import "./ModelPoolModelDialog.css";
@@ -84,12 +86,26 @@ export function ModelPoolModelDialog({
   }, [initialValue, open]);
 
   const fallbackOptions = useMemo(() => {
-    const nodes: FallbackGraphNodeLike[] = fallbackCandidates
+    const initialModel = initialValue?.model?.trim() ?? "";
+    const sourceModel = value.model.trim() || initialModel;
+    const baseNodes: FallbackGraphNodeLike[] = fallbackCandidates
       ? [...fallbackCandidates]
       : existingModels.map((model) => ({ model, enabled: true }));
-    const sourceModel = value.model.trim() || initialValue?.model?.trim() || "";
-    return buildFallbackModelOptions(nodes, sourceModel, aliases);
-  }, [aliases, existingModels, fallbackCandidates, initialValue?.model, value.model]);
+    const nodes =
+      mode === "edit" && initialModel && sourceModel && initialModel !== sourceModel
+        ? baseNodes.map((node) => ({
+            ...node,
+            model: node.model === initialModel ? sourceModel : node.model,
+            fallbackModel:
+              node.fallbackModel === initialModel ? sourceModel : node.fallbackModel,
+          }))
+        : baseNodes;
+    const effectiveAliases =
+      mode === "edit" && initialModel && sourceModel && initialModel !== sourceModel && aliases
+        ? projectRenamedAliases(aliases, initialModel, sourceModel)
+        : aliases;
+    return buildFallbackModelOptions(nodes, sourceModel, effectiveAliases);
+  }, [aliases, existingModels, fallbackCandidates, initialValue?.model, mode, value.model]);
 
   const toggleProvider = (providerId: string) => {
     setSessionProviderIds((current) =>
@@ -129,11 +145,20 @@ export function ModelPoolModelDialog({
       setValidationError(t("模型名称不能为空。", "Model name is required."));
       return;
     }
-    if (model.includes("*")) {
+    if (model.includes("*") || model.includes("?") || !isValidPoolModelStructure(model)) {
       setValidationError(
         t(
-          "模型名称不能包含 *，通配规则请在路由中配置。",
-          "A model name cannot contain *; configure wildcard patterns as routes.",
+          "模型名称不能包含 *、? 或控制字符，通配规则请在路由中配置。",
+          "A model name cannot contain *, ?, or control characters; configure wildcard patterns as routes.",
+        ),
+      );
+      return;
+    }
+    if (Object.hasOwn(aliases ?? {}, model)) {
+      setValidationError(
+        t(
+          `模型名称不能与已有别名 ${model} 冲突。`,
+          `Model name cannot collide with existing alias ${model}.`,
         ),
       );
       return;
@@ -173,7 +198,7 @@ export function ModelPoolModelDialog({
       }
     }
     const members = [...new Set(memberText.split(/[,，\n]/).map((id) => id.trim()).filter(Boolean))];
-    if (members.length > 256 || members.some((id) => /[*?\p{Cc}]/u.test(id) || new TextEncoder().encode(id).length > 2048 || Object.hasOwn(aliases ?? {}, id))) {
+    if (members.length > 256 || members.some((id) => !isValidPoolModelStructure(id) || Object.hasOwn(aliases ?? {}, id))) {
       setValidationError(t("请填写有效的上游模型 ID，不要使用通配符或别名。", "Use exact upstream IDs, not aliases or wildcards."));
       return;
     }

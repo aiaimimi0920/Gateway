@@ -6,18 +6,14 @@ use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
 use flate2::read::GzDecoder;
 
 use crate::event_loop::{EventLoop, Pending};
 use crate::image_loader::ImageLoader;
 use crate::input::profile::{realm_profile, realm_timing, Profile};
-use crate::mozjs::{self, Call, Context, Handle, JsError, NativeFn, Value};
-use crate::web_helpers::{
-    decode_text, digest_bytes, encoding_name, parse_url, random_closure_id, random_uuid,
-    replace_closure_listener_maps, update_url,
-};
+use crate::mozjs::{self, Context, Handle, JsError, Value};
+use crate::web_helpers::{random_closure_id, replace_closure_listener_maps};
 
 /// Origin filename given to SpiderMonkey for host bootstrap scripts so they are
 /// omitted from JS stack traces and caller attribution (`host.go:hostScriptName`).
@@ -60,6 +56,12 @@ impl<'a> OwnedHandle<'a> {
 
     pub fn get(&self) -> Handle {
         self.1
+    }
+
+    pub fn into_raw(self) -> Handle {
+        let raw = self.1;
+        std::mem::forget(self);
+        raw
     }
 }
 
@@ -177,7 +179,7 @@ impl Agent {
         let result = self.cx.call(function, this, args);
         let remaining = self.depth.get() - 1;
         self.depth.set(remaining);
-        if remaining == 0 {
+        if remaining == 0 && !self.event_loop.is_closed() && !self.cx.is_interrupted() {
             self.cx.run_jobs();
         }
         result
@@ -189,7 +191,7 @@ impl Agent {
         let result = self.cx.evaluate(global, source, name, 1);
         let remaining = self.depth.get() - 1;
         self.depth.set(remaining);
-        if remaining == 0 {
+        if remaining == 0 && !self.event_loop.is_closed() && !self.cx.is_interrupted() {
             self.cx.run_jobs();
         }
         result
@@ -257,10 +259,16 @@ impl Agent {
         name: &str,
         same: Handle,
     ) -> Result<Rc<RealmHost>, JsError> {
+        if self.realms.borrow().len() >= 16 {
+            return Err(JsError::msg("WAA iframe Realm 数量超出上限"));
+        }
         let cx = &self.cx;
-        let global = cx
-            .new_global(same, &self.timezone)
-            .map_err(|e| e.context(&format!("新建 WAA {name} Realm")))?;
+        let global_guard = OwnedHandle::new(
+            cx,
+            cx.new_global(same, &self.timezone)
+                .map_err(|e| e.context(&format!("新建 WAA {name} Realm")))?,
+        );
+        let global = global_guard.get();
         cx.install_window_natives(global)?;
         let dom_factory = OwnedHandle::new(
             cx,
@@ -342,17 +350,17 @@ impl Agent {
                     .map_err(|e| e.context(&format!("安装 WAA {name} 宿主")))?,
             )?,
         );
-        let dispatch = handle_of(cx.get(result.get(), "dispatch")?)?;
-        let report = handle_of(cx.get(result.get(), "report")?)?;
-        let order = handle_of(cx.get(result.get(), "orderGlobal")?)?;
+        let dispatch = OwnedHandle::new(cx, handle_of(cx.get(result.get(), "dispatch")?)?);
+        let report = OwnedHandle::new(cx, handle_of(cx.get(result.get(), "report")?)?);
+        let order = OwnedHandle::new(cx, handle_of(cx.get(result.get(), "orderGlobal")?)?);
         if self.shared.get() == 0 {
             self.install_agent(result.get())?;
         }
         let realm = Rc::new(RealmHost {
-            global,
-            dispatch,
-            report,
-            order,
+            global: global_guard.into_raw(),
+            dispatch: dispatch.into_raw(),
+            report: report.into_raw(),
+            order: order.into_raw(),
         });
         self.realms.borrow_mut().push(realm.clone());
         Ok(realm)
@@ -360,160 +368,20 @@ impl Agent {
 
     fn install_agent(&self, result: Handle) -> Result<(), JsError> {
         let cx = &self.cx;
-        let shared = handle_of(cx.get(result, "shared")?)?;
-        self.shared.set(shared);
-        self.track.set(handle_of(cx.get(result, "track")?)?);
-        self.notify.set(handle_of(cx.get(result, "notify")?)?);
-        let reporter = handle_of(cx.get(result, "reportMicrotask")?)?;
-        cx.set_microtask_reporter(reporter);
-        let registry = OwnedHandle::new(cx, handle_of(cx.get(shared, "registry")?)?);
-        let trusted = handle_of(cx.get(registry.get(), "trusted")?)?;
-        cx.set_trusted_types(trusted, self.profile.trusted_types);
-        Ok(())
-    }
-
-    fn define_native(
-        &self,
-        global: Handle,
-        target: Handle,
-        name: &str,
-        arity: u32,
-        func: impl Fn(&Call<'_>) -> Result<(), JsError> + 'static,
-    ) -> Result<(), JsError> {
-        let handle = OwnedHandle::new(
-            &self.cx,
-            self.cx
-                .new_function(global, name, arity, Rc::new(func) as NativeFn)?,
-        );
-        self.cx.set(target, name, &Value::Object(handle.get()))
-    }
-
-    fn install_rust_natives(
-        self: &Rc<Self>,
-        global: Handle,
-        target: Handle,
-        realm_name: &str,
-        realm_index: usize,
-    ) -> Result<(), JsError> {
-        let loop_ref = self.event_loop.clone();
-        self.define_native(global, target, "schedule", 2, move |call| {
-            let (delay, id) = (call.arg_number(0), call.arg_number(1));
-            // HTML timers clamp positive delays cleanly; NaN and negative delays fire immediately.
-            let wait = if !delay.is_finite() || delay <= 0.0 {
-                Duration::ZERO
-            } else {
-                Duration::from_nanos((delay.min(2_147_483_647.0) * 1_000_000.0) as u64)
-            };
-            loop_ref.schedule(
-                wait,
-                Box::new(move || dispatch_on_thread(realm_index, id, TaskArg::Undefined)),
-            );
-            Ok(())
-        })?;
-        self.define_native(global, target, "digest", 2, |call| {
-            let name = call.arg_string(0);
-            let bytes = call.arg_bytes(1).unwrap_or_default();
-            call.ret_bytes(&digest_bytes(&name, &bytes));
-            Ok(())
-        })?;
-        self.define_native(global, target, "encodingName", 1, |call| {
-            call.ret(&Value::String(encoding_name(&call.arg_string(0))));
-            Ok(())
-        })?;
-        self.define_native(global, target, "decodeText", 3, |call| {
-            let name = call.arg_string(0);
-            let data = call.arg_bytes(1).unwrap_or_default();
-            let fatal_arg = call.arg(2);
-            let fatal = fatal_arg.boolean();
-            call.release_value(&fatal_arg);
-            match decode_text(&name, &data, fatal) {
-                Ok(text) => {
-                    call.ret(&Value::String(text));
-                    Ok(())
-                }
-                Err(()) => Err(JsError::throw(
-                    "TypeError",
-                    "TextDecoder.decode: Decoding failed.",
-                )),
-            }
-        })?;
-        self.define_native(global, target, "parseURL", 2, |call| {
-            let input = call.arg_string(0);
-            let base_val = call.arg(1);
-            let record = match &base_val {
-                Value::String(base) => parse_url(&input, Some(base.as_str())),
-                _ => parse_url(&input, None),
-            };
-            call.release_value(&base_val);
-            call.ret(&url_json(record));
-            Ok(())
-        })?;
-        self.define_native(global, target, "updateURL", 3, |call| {
-            let record = update_url(
-                &call.arg_string(0),
-                &call.arg_string(1),
-                &call.arg_string(2),
-            );
-            call.ret(&url_json(record));
-            Ok(())
-        })?;
-        self.define_native(global, target, "randomUUID", 0, |call| {
-            call.ret(&Value::String(random_uuid()));
-            Ok(())
-        })?;
-        self.define_native(global, target, "randomBytes", 1, |call| {
-            let requested = call.arg_number(0);
-            let size = if !requested.is_finite() || requested <= 0.0 {
-                0
-            } else {
-                (requested as usize).min(16 << 20)
-            };
-            let mut data = vec![0u8; size];
-            let _ = getrandom::getrandom(&mut data);
-            call.ret_bytes(&data);
-            Ok(())
-        })?;
-        if let Some(loader) = &self.image_loader {
-            let loader = loader.clone();
-            let pending = self.pending.clone();
-            let loop_img = self.event_loop.clone();
-            self.define_native(global, target, "loadImage", 2, move |call| {
-                let (address, id) = (call.arg_string(0), call.arg_number(1));
-                loader.submit(address, &pending, &loop_img, move |loaded| {
-                    dispatch_on_thread(realm_index, id, TaskArg::Bool(loaded))
-                })
-            })?;
-        }
-        if realm_name == "top" {
-            let agent = Rc::downgrade(self);
-            self.define_native(global, target, "createIframeWindow", 0, move |call| {
-                let agent = agent
-                    .upgrade()
-                    .ok_or_else(|| JsError::msg("WAA 宿主已释放"))?;
-                let top_global = agent.top().map(|r| r.global).unwrap_or(0);
-                let frame = agent.install_realm("frame", top_global)?;
-                call.ret(&Value::Object(frame.global));
-                Ok(())
-            })?;
-        }
+        let shared = OwnedHandle::new(cx, handle_of(cx.get(result, "shared")?)?);
+        let track = OwnedHandle::new(cx, handle_of(cx.get(result, "track")?)?);
+        let notify = OwnedHandle::new(cx, handle_of(cx.get(result, "notify")?)?);
+        let reporter = OwnedHandle::new(cx, handle_of(cx.get(result, "reportMicrotask")?)?);
+        let registry = OwnedHandle::new(cx, handle_of(cx.get(shared.get(), "registry")?)?);
+        let trusted = OwnedHandle::new(cx, handle_of(cx.get(registry.get(), "trusted")?)?);
+        cx.set_microtask_reporter(reporter.into_raw());
+        cx.set_trusted_types(trusted.into_raw(), self.profile.trusted_types);
+        self.shared.set(shared.into_raw());
+        self.track.set(track.into_raw());
+        self.notify.set(notify.into_raw());
         Ok(())
     }
 }
 
-fn dispatch_on_thread(realm_index: usize, id: f64, arg: TaskArg) {
-    let pair = THREAD_AGENT.with(|slot| {
-        let agent = slot.borrow().clone()?;
-        let realm = agent.realm(realm_index)?;
-        Some((agent, realm))
-    });
-    if let Some((agent, realm)) = pair {
-        agent.dispatch(&realm, id, arg.into_value());
-    }
-}
-
-fn url_json(record: Option<serde_json::Value>) -> Value {
-    match record {
-        Some(value) => Value::String(value.to_string()),
-        None => Value::Null,
-    }
-}
+#[path = "host/natives.rs"]
+mod natives;

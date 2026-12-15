@@ -130,6 +130,8 @@ pub(super) struct ModelPool {
     pub(super) variants: HashMap<String, Vec<String>>,
     // Only managed chains are exclusive: a wildcard or group fallback cannot undo a switch.
     managed: HashMap<String, HashSet<String>>,
+    // Explicit route provider_ids before auto-discovered sources are appended.
+    explicit_grants: HashMap<String, HashSet<String>>,
     ranks: HashMap<String, HashMap<String, usize>>,
 }
 
@@ -146,6 +148,10 @@ impl ModelPool {
 
     pub(super) fn managed(&self, model: &str) -> bool {
         self.managed.contains_key(model)
+    }
+
+    pub(super) fn explicit_grants(&self, model: &str) -> Option<&HashSet<String>> {
+        self.explicit_grants.get(model)
     }
 }
 
@@ -233,22 +239,27 @@ pub(super) fn compile(
     );
     inventory.extend(manual.keys());
     for raw in inventory {
-        let id = if let Some(target) = manual.get(raw) {
-            target.clone()
+        let (id, is_manual) = if let Some(target) = manual.get(raw) {
+            (target.clone(), true)
         } else {
             if fixed.contains(raw) {
                 continue;
             }
-            revisions
-                .get(raw)
-                .map_or_else(|| automatic(raw), |id| (*id).clone())
+            (
+                revisions
+                    .get(raw)
+                    .map_or_else(|| automatic(raw), |id| (*id).clone()),
+                false,
+            )
         };
         // Never appropriate a user-defined alias as the public identity.
+        // Wildcard boundaries guard automatic merges only; explicit manual members win.
         if raw != &id
             && !aliases.contains_key(&id)
-            && !wildcards
-                .iter()
-                .any(|pattern| glob_match(pattern, raw) && !glob_match(pattern, &id))
+            && (is_manual
+                || !wildcards
+                    .iter()
+                    .any(|pattern| glob_match(pattern, raw) && !glob_match(pattern, &id)))
         {
             pool.names.insert(raw.clone(), id.clone());
             pool.variants.entry(id).or_default().push(raw.clone());
@@ -307,10 +318,12 @@ pub(super) fn compile(
             }
         }
         if managed {
+            let mut explicit: HashSet<String> = order.iter().cloned().collect();
             if routes[indices[0]].provider_ids.is_empty()
                 && routes[indices[0]].fallback_model.is_some()
             {
                 order.clear();
+                explicit.clear();
             }
             if !order.is_empty() {
                 for id in sources.remove(&model).unwrap_or_default() {
@@ -320,6 +333,7 @@ pub(super) fn compile(
                 }
             }
             order.retain(|id| !disabled.contains(id));
+            explicit.retain(|id| !disabled.contains(id));
             let enabled = indices.iter().all(|&i| routes[i].enabled);
             for &i in &indices {
                 routes[i].provider_ids.clear();
@@ -331,7 +345,9 @@ pub(super) fn compile(
                 routes[indices[0]].provider_ids.clone_from(&order);
             } else {
                 order.clear();
+                explicit.clear();
             }
+            pool.explicit_grants.insert(model.clone(), explicit);
             pool.managed
                 .insert(model.clone(), order.iter().cloned().collect());
         }
@@ -343,20 +359,6 @@ pub(super) fn compile(
                 .map(|(i, id)| (id, i))
                 .collect(),
         );
-    }
-    // A multi-source automatic pool has a deterministic initial display order. Explicit
-    // wildcard routes and fallback authorization retain their independent semantics.
-    for (model, ids) in sources {
-        if ids.len() > 1
-            && pool.variants.contains_key(&model)
-            && !pool.ranks.contains_key(&model)
-            && !wildcards.iter().any(|pattern| glob_match(pattern, &model))
-        {
-            pool.ranks.insert(
-                model,
-                ids.into_iter().enumerate().map(|(i, id)| (id, i)).collect(),
-            );
-        }
     }
     Ok(pool)
 }
@@ -371,6 +373,21 @@ impl RouteConfigSnapshot {
             .iter()
             .find(|raw| pool.public(raw) == public)
             .cloned()
+    }
+
+    pub(crate) fn permitted_pool_ids(&self, public: &str, allowed: &[String]) -> Vec<String> {
+        let pool = &self.compiled().model_pool;
+        let mut seen = HashSet::new();
+        let mut matched = Vec::new();
+        if allowed.iter().any(|id| id == public) && seen.insert(public.to_owned()) {
+            matched.push(public.to_owned());
+        }
+        for raw in allowed {
+            if pool.public(raw) == public && seen.insert(raw.clone()) {
+                matched.push(raw.clone());
+            }
+        }
+        matched
     }
 
     pub(crate) fn pool_order(&self, requested: &str, hop: u8) -> Option<&HashMap<String, usize>> {

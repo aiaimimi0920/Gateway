@@ -148,6 +148,9 @@ impl EventLoop {
             if panic::catch_unwind(AssertUnwindSafe(job)).is_err() {
                 return;
             }
+            if self.is_closed() {
+                return;
+            }
             let after = HOOKS.with(|hooks| hooks.borrow().after_task.clone());
             if let Some(after) = after {
                 if panic::catch_unwind(AssertUnwindSafe(|| after())).is_err() {
@@ -155,6 +158,10 @@ impl EventLoop {
                 }
             }
         }
+    }
+
+    pub fn is_closed(&self) -> bool {
+        self.lock().closed
     }
 
     fn next_job(&self) -> Option<Job> {

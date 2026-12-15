@@ -52,6 +52,9 @@ pub async fn discover_account(
             .select_credential_probe_target(&id)
             .ok_or_else(|| GatewayError::not_found("Credential not found."))?;
         crate::protocol::lobsterai::management_boundary::reject_generic(&target.payload)?;
+        if crate::protocol::workbuddy::region(&target.payload).is_some() {
+            return Err(crate::protocol::workbuddy::invalid());
+        }
         if crate::protocol::commandcode::owns_payload(&target.payload) {
             return Err(crate::protocol::commandcode::invalid());
         }
@@ -80,7 +83,11 @@ pub async fn discover_account(
         let cred = provider
             .credentials
             .iter()
-            .find(|c| c.id.as_deref() == Some(&id))
+            .enumerate()
+            .find(|(idx, c)| {
+                crate::routing::config::effective_credential_id(&provider.id, *idx, c) == id
+            })
+            .map(|(_, c)| c)
             .ok_or_else(|| GatewayError::bad_request("Discovery requires an explicit account."))?;
         // Never send a stored key to a caller-supplied replacement address.
         if body.base_url.is_some() || body.api_key.is_some() {

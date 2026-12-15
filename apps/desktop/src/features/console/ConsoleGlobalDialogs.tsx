@@ -33,6 +33,7 @@ import { ProviderCatalogDialog } from "./ProviderCatalogDialog";
 import { sapDeploymentLookup } from "../../api/sapAiCoreDeployments";
 import { ProviderModelMappingDialog } from "./ProviderModelMappingDialog";
 import { CredentialPruneDialog } from "./CredentialPruneDialog";
+import { isWorkBuddy } from "./workbuddyCatalog";
 import { useConsoleOAuthAuthentication } from "./ConsoleOAuthAuthentication";
 import type { useConsoleController } from "./useConsoleController";
 
@@ -328,7 +329,9 @@ export function ConsoleGlobalDialogs({ controller }: ConsoleGlobalDialogsProps) 
           modelPolicy={(id) => isNousProvider(credentialProvider(id)) ? modelIdPolicy(credentialProvider(id)) : undefined}
           onCaptureWebBrowser={captureWebBrowser}
           reauthenticationOnly={oauth.reauthenticationOnly}
-          manualAuthentication={(id) => credentialProvider(id)?.preset === "sap-aicore-chat" ? {
+          manualAuthentication={(id) => isWorkBuddy(credentialProvider(id)?.preset) ? {
+            oauthLabel: t("网页登录", "Browser sign-in"), manualLabel: t("手动导入 JSON", "Import JSON"), secretLabel: "WorkBuddy JSON", note: "",
+          } : credentialProvider(id)?.preset === "sap-aicore-chat" ? {
             oauthLabel: "", manualLabel: "", secretLabel: "Service Key JSON", note: "",
           } : credentialProvider(id)?.preset === "dots" ? {
             oauthLabel: t("用 ChatGPT 登录", "Sign in with ChatGPT"), manualLabel: t("备用：导入凭据", "Fallback: import credentials"), secretLabel: "Access Token", note: "",

@@ -17,6 +17,7 @@ import { KIRO_OAUTH_TEMPLATE, writeKiroOAuthCatalog } from "./kiroOAuthCatalog";
 import { RIVER_TEMPLATE } from "./riverCatalog";
 import { together } from "./togetherCatalog";
 import { zenmux } from "./zenmuxCatalog";
+import { isWorkBuddy, workbuddy } from "./workbuddyCatalog";
 import { mimoProducts } from "./mimoCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
 import { assertApprovedOpenCodeDraft, opencodeProducts } from "./opencodeCatalog";
@@ -360,6 +361,7 @@ const STANDARD_CATALOG_TEMPLATES = [
   RIVER_TEMPLATE,
   together.template,
   zenmux.template,
+  ...Object.values(workbuddy).map(product => product.template),
   ...mimoProducts.map(product => product.template),
   { ...amdRadeon.template, protocolProfile: "amd_radeon" },
   ...opencodeProducts.map(product => product.template),
@@ -411,6 +413,9 @@ export function providerDefinitionFromCatalogDraft(
   draft: ProviderCatalogDraft,
 ): Record<string, unknown> {
   if (template.id === CURSOR_TEMPLATE.id) return cursorProvider(draft);
+  if (isWorkBuddy(template.id) && !workbuddy[template.id].isApprovedBaseUrl(draft.baseUrl)) {
+    throw new Error("WorkBuddy 会话仅可用于对应地区的固定地址。");
+  }
   const mimo = mimoProducts.find(p => p.template.id === template.id);
   if (mimo && !mimo.isApprovedBaseUrl(draft.baseUrl)) throw new Error("MiMo Key 必须使用所选产品的官方地址。");
   if (template.id === together.template.id && !together.isApprovedBaseUrl(draft.baseUrl)) throw new Error("Together AI API Key 仅支持官方 v1 API 地址。");

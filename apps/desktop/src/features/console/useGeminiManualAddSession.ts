@@ -102,14 +102,14 @@ export function useGeminiManualAddSession({
             rejectSystemResult(t("配置草稿或授权已改变，请重新开始登录导入。", "Configuration draft or access changed; restart sign-in import."));
             return;
           }
-          if (binding && isAuthenticationError(cause)) {
+          if (isAuthenticationError(cause)) {
             // Only a stale in-flight grant rejection may retry after a successful renewal.
-            if (cause.status === 403 && cause.code === "console_secret_access_required"
+            if (binding && cause.status === 403 && cause.code === "console_secret_access_required"
               && jsonContext.current?.secretGrant && jsonContext.current.secretGrant !== requestGrant) return;
             rejectSystemResult(t("登录导入授权已失效，请重新确认敏感信息权限后重试。", "Import authorization expired; confirm secret access and try again."));
             return;
           }
-          if (binding && cause instanceof GatewayApiError && (cause.status === 404 || cause.status === 405)) {
+          if (cause instanceof GatewayApiError && (cause.status === 404 || cause.status === 405)) {
             rejectSystemResult(t("登录会话已失效或服务端不支持授权查询，请关闭录入浏览器，使用配套版本重新导入。", "The login session is unavailable or the server does not support authorized polling. Close the sign-in browser and restart import with matching versions."));
             return;
           }

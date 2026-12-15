@@ -65,7 +65,11 @@ impl GeminiAuthSessionManager {
             session.message =
                 "已有 Gemini 登录导入正在运行，请先完成或关闭该录入浏览器窗口。".into();
         }
-        // Bound retained secret-bearing receipts without evicting an in-flight login.
+        if session.status != GeminiAuthSessionStatus::WaitingUser {
+            return session;
+        }
+        // Bound retained secret-bearing receipts without evicting an in-flight login;
+        // evict older Failed entries before Succeeded receipts.
         let mut finished: Vec<_> = self
             .sessions
             .iter()
@@ -76,11 +80,17 @@ impl GeminiAuthSessionManager {
                         GeminiAuthSessionStatus::Succeeded | GeminiAuthSessionStatus::Failed
                     )
             })
-            .map(|s| (s.id.clone(), s.updated_at.clone()))
+            .map(|s| {
+                (
+                    s.id.clone(),
+                    u8::from(s.status == GeminiAuthSessionStatus::Succeeded),
+                    s.updated_at.clone(),
+                )
+            })
             .collect();
-        finished.sort_by(|a, b| a.1.cmp(&b.1));
+        finished.sort_by(|a, b| (a.1, &a.2).cmp(&(b.1, &b.2)));
         let remove = finished.len().saturating_sub(30);
-        for (id, _) in finished.into_iter().take(remove) {
+        for (id, _, _) in finished.into_iter().take(remove) {
             self.sessions.remove(&id);
             self.system_browser_owners.remove(&id);
         }
@@ -135,16 +145,35 @@ fn bundle_from_cookies(cookies: &[CdpCookie], family: GeminiAuthFamily) -> Resul
         return Err("浏览器 Cookie 数量超出限制，没有导入账号。".into());
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp() as f64;
-    let selected: Vec<_> = cookies
+    let mut candidates: Vec<&CdpCookie> = cookies
         .iter()
         .filter(|cookie| {
             // Preserve host-only vs Domain scope; never convert partitioned or foreign cookies.
             matches!(
                 cookie.domain.to_ascii_lowercase().as_str(),
                 ".google.com" | "gemini.google.com" | ".gemini.google.com"
-            ) && !cookie.partitioned
-                && (cookie.expires == -1.0 || cookie.expires > now)
+            ) && cookie.is_admissible_web_cookie(now, true)
         })
+        .collect();
+    candidates.sort_by_key(|cookie| {
+        u8::from(!matches!(
+            cookie.name.as_str(),
+            "__Secure-1PSID"
+                | "__Secure-1PSIDTS"
+                | "__Secure-1PSIDCC"
+                | "__Secure-3PSID"
+                | "SAPISID"
+                | "__Secure-1PAPISID"
+                | "__Secure-3PAPISID"
+                | "SID"
+                | "HSID"
+                | "SSID"
+                | "APISID"
+        ))
+    });
+    candidates.truncate(64);
+    let selected: Vec<_> = candidates
+        .into_iter()
         .map(ExportedWebCookie::from)
         .collect();
     let provider = match family {

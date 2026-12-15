@@ -195,6 +195,22 @@ impl FlowCookies {
             if cookie
                 .domain()
                 .is_some_and(|d| !matches!(d, "google.com" | "flow.google.com"))
+                || cookie.name().is_empty()
+                || cookie.name().len() > 256
+                || !cookie
+                    .name()
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&c))
+                || cookie.value().len() > 8192
+                || !cookie
+                    .value()
+                    .bytes()
+                    .all(|c| (0x21..=0x7e).contains(&c) && !b";,\"\\".contains(&c))
+                || cookie.path().is_some_and(|p| {
+                    !p.starts_with('/')
+                        || p.len() > 2048
+                        || p.bytes().any(|c| c < 0x20 || c == 0x7f || c == b';')
+                })
                 || (cookie.name().starts_with("__Secure-") || cookie.name().starts_with("__Host-"))
                     && cookie.secure() != Some(true)
             {

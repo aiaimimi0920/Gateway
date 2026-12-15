@@ -58,13 +58,15 @@ fn apply_mapping(
     // Refuse the conflict rather than bypassing an entitlement policy.
     if current_model != mapped_model
         && ctx.canonical_req.endpoint_kind == crate::protocol::canonical::EndpointKind::ImagesEdits
-        && ctx.canonical_req.raw_body.get("image_operation").is_some()
+        && ["mask", "background", "image_size", "aspect_ratio"]
+            .iter()
+            .any(|key| ctx.canonical_req.raw_body.get(*key).is_some())
     {
         ctx.pre_model_mapping_checked = false;
         return Err(GatewayError::bad_request(
-            "Image operations require the exact selected model.",
+            "Image edit controls require the exact selected model.",
         )
-        .with_code("image_operation_model_mapping"));
+        .with_code("image_edit_control_model_mapping"));
     }
     ctx.pre_mapped_from_model = Some(current_model);
     ctx.canonical_req.requested_model = Some(mapped_model.clone());
@@ -85,21 +87,28 @@ mod tests {
     fn gemini_image_edits_reject_pre_mapping_without_changing_either_model() {
         let original = "gemini-nano-banana-3";
         let request = crate::protocol::gemini_business::normalize_image_edits(serde_json::json!({
-            "model":original,"prompt":"test","image_operation":"edit",
+            "model":original,"prompt":"test",
             "images":[{"mime_type":"image/png","base64":"test"}]
         }))
         .unwrap();
         let mut ctx = super::PipelineContext::new(request, None);
-        let error = super::apply_mapping(&mut ctx, original.into(), "other".into()).unwrap_err();
-        assert_eq!(error.code.as_deref(), Some("image_operation_model_mapping"));
-        assert!(ctx.pre_mapped_from_model.is_none());
-        assert_eq!(ctx.canonical_req.requested_model.as_deref(), Some(original));
-        assert_eq!(ctx.canonical_req.raw_body["model"], original);
-        ctx.canonical_req
-            .raw_body
-            .as_object_mut()
-            .unwrap()
-            .remove("image_operation");
+        for key in ["mask", "background", "image_size", "aspect_ratio"] {
+            ctx.canonical_req.raw_body[key] = serde_json::Value::Null;
+            let error =
+                super::apply_mapping(&mut ctx, original.into(), "other".into()).unwrap_err();
+            assert_eq!(
+                error.code.as_deref(),
+                Some("image_edit_control_model_mapping")
+            );
+            assert!(ctx.pre_mapped_from_model.is_none());
+            assert_eq!(ctx.canonical_req.requested_model.as_deref(), Some(original));
+            assert_eq!(ctx.canonical_req.raw_body["model"], original);
+            ctx.canonical_req
+                .raw_body
+                .as_object_mut()
+                .unwrap()
+                .remove(key);
+        }
         super::apply_mapping(&mut ctx, original.into(), "other".into()).unwrap();
         assert_eq!(ctx.canonical_req.requested_model.as_deref(), Some("other"));
         assert_eq!(ctx.canonical_req.raw_body["model"], "other");

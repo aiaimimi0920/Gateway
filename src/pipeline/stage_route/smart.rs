@@ -200,6 +200,30 @@ pub(super) async fn apply(
     } else {
         key_order.unwrap_or_else(|| policy.order.clone())
     };
+    let strategy_label = format!(
+        "sticky_then_{}",
+        order
+            .0
+            .iter()
+            .map(|d| match d {
+                Dimension::Availability => "availability",
+                Dimension::Intelligence => "intelligence",
+                Dimension::Price => "price",
+            })
+            .collect::<Vec<_>>()
+            .join("_")
+    );
+    if ctx.candidates.len() <= 1 {
+        if !ctx.projected_access_candidates.is_empty()
+            && ctx.projected_access_candidates.len() != ctx.candidates.len()
+        {
+            return Err(GatewayError::server_error(
+                "Projected routing rows are misaligned",
+            ));
+        }
+        ctx.route_selection_strategy = Some(strategy_label);
+        return Ok(());
+    }
     let model = ctx
         .canonical_req
         .requested_model
@@ -340,29 +364,27 @@ pub(super) async fn apply(
         }
         a.0.cmp(&b.0)
     });
-    let candidates = ctx.candidates.clone();
-    let projected = ctx.projected_access_candidates.clone();
-    ctx.candidates = scored.iter().map(|s| candidates[s.0].clone()).collect();
-    if !projected.is_empty() {
-        if projected.len() != candidates.len() {
-            return Err(GatewayError::server_error(
-                "Projected routing rows are misaligned",
-            ));
-        }
-        ctx.projected_access_candidates = scored.iter().map(|s| projected[s.0].clone()).collect();
+    let mut candidates: Vec<Option<_>> = std::mem::take(&mut ctx.candidates)
+        .into_iter()
+        .map(Some)
+        .collect();
+    let projected_raw = std::mem::take(&mut ctx.projected_access_candidates);
+    if !projected_raw.is_empty() && projected_raw.len() != candidates.len() {
+        return Err(GatewayError::server_error(
+            "Projected routing rows are misaligned",
+        ));
     }
-    ctx.route_selection_strategy = Some(format!(
-        "sticky_then_{}",
-        order
-            .0
+    ctx.candidates = scored
+        .iter()
+        .filter_map(|s| candidates[s.0].take())
+        .collect();
+    if !projected_raw.is_empty() {
+        let mut projected: Vec<Option<_>> = projected_raw.into_iter().map(Some).collect();
+        ctx.projected_access_candidates = scored
             .iter()
-            .map(|d| match d {
-                Dimension::Availability => "availability",
-                Dimension::Intelligence => "intelligence",
-                Dimension::Price => "price",
-            })
-            .collect::<Vec<_>>()
-            .join("_")
-    ));
+            .filter_map(|s| projected[s.0].take())
+            .collect();
+    }
+    ctx.route_selection_strategy = Some(strategy_label);
     Ok(())
 }

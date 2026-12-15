@@ -10,7 +10,7 @@ mod value;
 use std::cell::Cell;
 use std::os::raw::c_char;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 pub use call::{Call, NativeFn};
@@ -64,16 +64,22 @@ pub fn now() -> f64 {
 /// the lock before freeing the context, so a late interrupt cannot touch freed memory.
 pub struct Interrupt {
     raw: Mutex<usize>,
+    requested: AtomicBool,
 }
 
 impl Interrupt {
     /// Requests termination of running script; callable from any thread.
     pub fn request(&self) {
+        self.requested.store(true, Ordering::Release);
         let raw = self.raw.lock().unwrap_or_else(|poison| poison.into_inner());
         if *raw != 0 {
             // SAFETY: the pointer stays valid while the lock is held and non-zero.
             unsafe { ffi::mz_request_interrupt(*raw as *mut mz_context) };
         }
+    }
+
+    pub fn is_requested(&self) -> bool {
+        self.requested.load(Ordering::Acquire)
     }
 
     fn clear(&self) {
@@ -106,6 +112,7 @@ impl Context {
         call::register_context(id, raw);
         let interrupt = Arc::new(Interrupt {
             raw: Mutex::new(raw as usize),
+            requested: AtomicBool::new(false),
         });
         Ok(Rc::new(Context {
             raw,
@@ -117,6 +124,10 @@ impl Context {
 
     pub fn interrupt_handle(&self) -> Arc<Interrupt> {
         self.interrupt.clone()
+    }
+
+    pub fn is_interrupted(&self) -> bool {
+        self.interrupt.is_requested()
     }
 
     /// Destroys the context; later calls fail or do nothing.

@@ -32,15 +32,21 @@ async fn single_flight_persistence_and_user_recovery_beats_stale_probe() {
     let ticket = claim(&local, &route).await.unwrap().unwrap();
     assert_eq!(ticket.id, "glm-5.2");
     assert!(claim(&local, &route).await.unwrap().is_none());
-    finish(&local, &ticket.id, now(), None, Some((true, true)))
-        .await
-        .unwrap();
+    finish(
+        &local,
+        &ticket.id,
+        now(),
+        None,
+        FinishOutcome::Result(true, true),
+    )
+    .await
+    .unwrap();
     finish(
         &local,
         &ticket.id,
         ticket.started,
         Some(&ticket.token),
-        Some((false, false)),
+        FinishOutcome::Result(false, false),
     )
     .await
     .unwrap();
@@ -55,7 +61,7 @@ async fn single_flight_persistence_and_user_recovery_beats_stale_probe() {
         &ticket.id,
         now() - 90000,
         None,
-        Some((false, false)),
+        FinishOutcome::Result(false, false),
     )
     .await
     .unwrap();
@@ -65,7 +71,7 @@ async fn single_flight_persistence_and_user_recovery_beats_stale_probe() {
         &day.id,
         day.started,
         Some(&day.token),
-        Some((false, false)),
+        FinishOutcome::Result(false, false),
     )
     .await
     .unwrap();
@@ -74,11 +80,58 @@ async fn single_flight_persistence_and_user_recovery_beats_stale_probe() {
     let r = views(&local, &route).await.unwrap()[&day.id].record;
     assert!(r.hidden);
     assert_eq!(r.next_at, Some(day.started + 86400));
-    finish(&local, &day.id, now(), None, Some((true, false)))
-        .await
-        .unwrap();
+    finish(
+        &local,
+        &day.id,
+        now(),
+        None,
+        FinishOutcome::Result(true, false),
+    )
+    .await
+    .unwrap();
     let r = views(&local, &route).await.unwrap()[&day.id].record;
     assert!(!r.hidden && r.next_at.is_none());
+
+    // Disabled-account models stay in availability_catalog for observation/recovery,
+    // while background unqueued claim skips them and neutral Defer keeps gray models gray.
+    let disabled_doc = serde_json::from_value(serde_json::json!({
+        "providers":[{"id":"fixture","base_url":"https://example.invalid","credentials":[
+            {"id":"off","api_key":"fixture","enabled":false,"supported_models":["claude-sonnet-5"]}
+        ]}],
+        "model_routes":[]
+    }))
+    .unwrap();
+    let disabled_route = RouteConfigStore::from_document(disabled_doc)
+        .unwrap()
+        .snapshot();
+    assert!(disabled_route
+        .availability_catalog()
+        .contains("claude-sonnet-5"));
+    assert!(claim(&local, &disabled_route).await.unwrap().is_none());
+
+    let gray_doc = serde_json::from_value(serde_json::json!({
+        "providers":[{"id":"fixture","base_url":"https://example.invalid","api_key":"fixture",
+            "supported_models":["claude-sonnet-5"]}],
+        "model_routes":[]
+    }))
+    .unwrap();
+    let gray_route = RouteConfigStore::from_document(gray_doc)
+        .unwrap()
+        .snapshot();
+    let defer_ticket = claim(&local, &gray_route).await.unwrap().unwrap();
+    finish(
+        &local,
+        &defer_ticket.id,
+        defer_ticket.started,
+        Some(&defer_ticket.token),
+        FinishOutcome::Defer,
+    )
+    .await
+    .unwrap();
+    let deferred = views(&local, &gray_route).await.unwrap()["claude-sonnet-5"].record;
+    assert!(deferred.last_at.is_none() && deferred.failed_since.is_none());
+    assert!(deferred.next_at.is_some());
+    assert!(claim(&local, &gray_route).await.unwrap().is_none());
     local.close().await;
     crate::local_runtime::test_support::remove_test_root(&root).await;
 }

@@ -153,6 +153,12 @@ pub(super) fn request_compatible_wire_protocol_families(
             | EndpointKind::AudioSpeech => {
                 vec![GEMINI_GENERATE_CONTENT_FAMILY.to_string()]
             }
+            #[cfg(feature = "line-aistudio-official")]
+            EndpointKind::ImagesEdits
+                if crate::protocol::gemini::api::image_edits::accepts(payload) =>
+            {
+                vec![GEMINI_CANVAS_IMAGES_FAMILY.to_string()]
+            }
             EndpointKind::ImagesGenerations => vec![GEMINI_CANVAS_IMAGES_FAMILY.to_string()],
             EndpointKind::MusicGenerations => vec![GEMINI_CANVAS_MUSIC_FAMILY.to_string()],
             EndpointKind::VideosGenerations => vec![GEMINI_CANVAS_VIDEOS_FAMILY.to_string()],

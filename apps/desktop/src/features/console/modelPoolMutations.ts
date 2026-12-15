@@ -4,6 +4,7 @@ import {
   detectModelFallbackCycle,
   normalizeFallbackModel,
 } from "./modelFallbackChain";
+import { automaticPoolId } from "./modelPoolIdentity";
 import {
   declareModelOnProviders,
   findModelRoute,
@@ -31,6 +32,72 @@ export function extractDocumentAliases(
     }
   }
   return aliases;
+}
+
+export function projectRenamedAliases(
+  aliases: Readonly<Record<string, string>>,
+  previousModel: string | null | undefined,
+  nextModel: string,
+): Record<string, string> {
+  if (!previousModel || previousModel === nextModel) {
+    return { ...aliases };
+  }
+  const projected: Record<string, string> = {};
+  for (const [key, target] of Object.entries(aliases)) {
+    Object.defineProperty(projected, key, {
+      value: target === previousModel ? nextModel : target,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  }
+  return projected;
+}
+
+export function computeDeselectedPoolProviders(
+  document: ConsoleRouteDocument,
+  nextModel: string,
+  members: readonly string[] | undefined,
+  selectedProviderIds: readonly string[],
+  baseDisabled: readonly string[] = [],
+): string[] {
+  const selectedSet = new Set(selectedProviderIds);
+  const disabledSet = new Set(baseDisabled.filter((id) => !selectedSet.has(id)));
+  const targetNames = new Set([nextModel, ...(members ?? [])]);
+  for (const rawProvider of document.providers) {
+    if (!isRecord(rawProvider) || typeof rawProvider.id !== "string") continue;
+    const pid = rawProvider.id.trim();
+    if (!pid || selectedSet.has(pid)) continue;
+    const providerModels = Array.isArray(rawProvider.supported_models)
+      ? rawProvider.supported_models
+      : [];
+    const mappedKeys = [
+      ...(isRecord(rawProvider.model_map) ? Object.keys(rawProvider.model_map) : []),
+      ...(isRecord(rawProvider.model_map_targets) ? Object.keys(rawProvider.model_map_targets) : []),
+    ];
+    const credModels = Array.isArray(rawProvider.credentials)
+      ? rawProvider.credentials.flatMap((c) => {
+          if (!isRecord(c)) return [];
+          const direct = Array.isArray(c.supported_models) ? c.supported_models : [];
+          const sel = isRecord(c.model_selection)
+            ? [
+                ...(Array.isArray(c.model_selection.manual) ? c.model_selection.manual : []),
+                ...(Array.isArray(c.model_selection.fetched) ? c.model_selection.fetched : []),
+              ]
+            : [];
+          return [...direct, ...sel];
+        })
+      : [];
+    const declaresTarget = [...providerModels, ...mappedKeys, ...credModels].some(
+      (entry) =>
+        typeof entry === "string" &&
+        (targetNames.has(entry.trim()) || automaticPoolId(entry.trim()) === nextModel),
+    );
+    if (declaresTarget) {
+      disabledSet.add(pid);
+    }
+  }
+  return [...disabledSet];
 }
 
 export function validateFallbackAssignment(
@@ -76,12 +143,22 @@ export function upsertModelDialogToDocument(
     const pattern = route.pattern.trim();
     return pattern !== nextModel && pattern !== previousModel;
   });
+  const disabledProviders = computeDeselectedPoolProviders(
+    document,
+    nextModel,
+    members,
+    providerIds,
+  );
+  const poolPolicy: Record<string, unknown> = {
+    ...(disabledProviders.length > 0 ? { disabled_provider_ids: disabledProviders } : {}),
+    ...(members?.length ? { members: [...members] } : {}),
+  };
   const priority = carriedPriority > 0 ? carriedPriority : highestModelRoutePriority(document) + 1;
   const nextRoute: Record<string, unknown> = {
     ...(carried ?? {}),
     pattern: nextModel,
     provider_ids: [...providerIds],
-    pool: members?.length ? { members: [...members] } : {},
+    pool: poolPolicy,
     priority,
   };
   const normalizedFallback = normalizeFallbackModel(fallbackModel);

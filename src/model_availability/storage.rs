@@ -135,25 +135,47 @@ pub(super) async fn claim(
     route: &RouteConfigSnapshot,
 ) -> Result<Option<Ticket>, sqlx::Error> {
     let at = now();
-    let Some((id, _)) = views(local, route)
+    let runnable: HashSet<String> = route
+        .list_models()
+        .into_iter()
+        .map(|m| route.availability_id(&m.id).to_owned())
+        .collect();
+    let mut candidates: Vec<_> = views(local, route)
         .await?
         .into_iter()
-        .filter(|(_, v)| !v.testing && (v.queued || v.record.due(at)))
-        .min_by_key(|(_, v)| (!v.queued, v.record.next_at.unwrap_or(i64::MAX)))
-    else {
-        return Ok(None);
-    };
-    let token = uuid::Uuid::new_v4().to_string();
-    // Check eligibility again under the write lock. No transaction spans a provider call.
-    let result = sqlx::query("INSERT INTO model_availability(model,lease,lease_until) VALUES(?,?,?)
-        ON CONFLICT(model) DO UPDATE SET lease=excluded.lease,lease_until=excluded.lease_until,queued=0,invalidated=0
-        WHERE lease_until<=? AND (queued=1 OR last_at IS NULL OR next_at<=?)")
-        .bind(&id).bind(&token).bind(at+240).bind(at).bind(at).execute(&local.pool).await?;
-    Ok((result.rows_affected() == 1).then_some(Ticket {
-        id,
-        token,
-        started: at,
-    }))
+        .filter(|(id, v)| !v.testing && (v.queued || (v.record.due(at) && runnable.contains(id))))
+        .collect();
+    candidates.sort_by(|(id_a, a), (id_b, b)| {
+        (!a.queued, a.record.next_at.unwrap_or(i64::MAX), id_a).cmp(&(
+            !b.queued,
+            b.record.next_at.unwrap_or(i64::MAX),
+            id_b,
+        ))
+    });
+    for (id, _) in candidates.into_iter().take(8) {
+        let token = uuid::Uuid::new_v4().to_string();
+        // Check eligibility again under the write lock. No transaction spans a provider call.
+        let result = sqlx::query(
+            "INSERT INTO model_availability(model,lease,lease_until) VALUES(?,?,?)
+            ON CONFLICT(model) DO UPDATE SET lease=excluded.lease,lease_until=excluded.lease_until,queued=0,invalidated=0
+            WHERE lease_until<=? AND (queued=1 OR (next_at IS NULL AND last_at IS NULL) OR next_at<=?)",
+        )
+        .bind(&id)
+        .bind(&token)
+        .bind(at + 240)
+        .bind(at)
+        .bind(at)
+        .execute(&local.pool)
+        .await?;
+        if result.rows_affected() == 1 {
+            return Ok(Some(Ticket {
+                id,
+                token,
+                started: at,
+            }));
+        }
+    }
+    Ok(None)
 }
 
 async fn save(
@@ -171,14 +193,40 @@ async fn save(
     Ok(())
 }
 
-// None cancels a lease without changing the last real result.
+pub(super) enum FinishOutcome {
+    Cancel,
+    Defer,
+    Result(bool, bool),
+}
+
+// Cancel releases a lease without changing the last real result; Defer postpones re-probing.
 pub(super) async fn finish(
     local: &LocalRuntime,
     id: &str,
     started: i64,
     ticket: Option<&str>,
-    outcome: Option<(bool, bool)>,
+    outcome: FinishOutcome,
 ) -> Result<(), sqlx::Error> {
+    // Fast WAL read-pool check avoids single-connection BEGIN IMMEDIATE contention on
+    // steady-state healthy traffic; any read error falls through to the write transaction.
+    if let (None, FinishOutcome::Result(true, fallback)) = (ticket, &outcome) {
+        let at = now();
+        let already_fresh: Result<Option<bool>, _> = sqlx::query_scalar(
+            "SELECT failed_since IS NULL AND hidden=0 AND queued=0 AND via_fallback=?
+             AND last_at IS NOT NULL AND last_at>=? AND last_at<=? AND (lease_until<=? OR invalidated=1)
+             FROM model_availability WHERE model=?",
+        )
+        .bind(*fallback)
+        .bind(at - 60)
+        .bind(at)
+        .bind(at)
+        .bind(id)
+        .fetch_optional(&local.read_pool)
+        .await;
+        if matches!(already_fresh, Ok(Some(true))) {
+            return Ok(());
+        }
+    }
     let mut tx = local.pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query("SELECT * FROM model_availability WHERE model=?")
         .bind(id)
@@ -198,14 +246,24 @@ pub(super) async fn finish(
             return tx.commit().await;
         }
     }
-    if let Some((success, fallback)) = outcome {
-        let at = now();
-        if success {
-            r = Record::success(at, fallback);
-        } else {
-            r.fail(started, at, ticket.is_some());
+    match outcome {
+        FinishOutcome::Cancel => {}
+        FinishOutcome::Defer => {
+            let at = now();
+            if r.failed_since.is_some() || r.last_at.is_none() {
+                r.next_at = Some(r.next_at.unwrap_or(0).max(at + 3600));
+            }
+            save(&mut tx, id, r, false).await?;
         }
-        save(&mut tx, id, r, ticket.is_none() && success).await?;
+        FinishOutcome::Result(success, fallback) => {
+            let at = now();
+            if success {
+                r = Record::success(at, fallback);
+            } else {
+                r.fail(started, at, ticket.is_some());
+            }
+            save(&mut tx, id, r, ticket.is_none() && success).await?;
+        }
     }
     tx.commit().await
 }

@@ -135,21 +135,29 @@ impl Call<'_> {
     }
 
     /// Sets the return value.
-    pub fn ret(&self, value: &Value) {
+    pub fn ret(&self, value: &Value) -> Result<(), JsError> {
         let values = CValues::new(std::slice::from_ref(value));
         // SAFETY: `values` outlives the call and holds exactly one element.
-        unsafe { ffi::mz_call_return(self.raw, values.as_ptr()) };
+        if unsafe { ffi::mz_call_return(self.raw, values.as_ptr()) } {
+            Ok(())
+        } else {
+            Err(JsError::already_pending())
+        }
     }
 
     /// Returns a new ArrayBuffer holding `data`.
-    pub fn ret_bytes(&self, data: &[u8]) {
+    pub fn ret_bytes(&self, data: &[u8]) -> Result<(), JsError> {
         let pointer = if data.is_empty() {
             std::ptr::null()
         } else {
             data.as_ptr()
         };
         // SAFETY: the C side copies `data.len()` bytes before returning.
-        unsafe { ffi::mz_call_return_bytes(self.raw, pointer, data.len()) };
+        if unsafe { ffi::mz_call_return_bytes(self.raw, pointer, data.len()) } {
+            Ok(())
+        } else {
+            Err(JsError::already_pending())
+        }
     }
 }
 
@@ -189,9 +197,16 @@ unsafe extern "C" fn mzGoNative(id: usize, native: i32, call: *mut mz_call) -> b
     match panic::catch_unwind(AssertUnwindSafe(|| dispatch(id, native, call))) {
         Ok(Ok(())) => true,
         Ok(Err(error)) => {
-            match error.thrown() {
-                Some((kind, message)) => throw_raw(call, kind, message),
-                None => throw_raw(call, "Error", &error.to_string()),
+            if let Some(exc) = error.exception().filter(|exc| exc.value != 0) {
+                if let Some((mz, _)) = lookup(id, native) {
+                    unsafe { ffi::mz_release(mz, exc.value) };
+                }
+            }
+            if !error.is_already_pending() {
+                match error.thrown() {
+                    Some((kind, message)) => throw_raw(call, kind, message),
+                    None => throw_raw(call, "Error", &error.to_string()),
+                }
             }
             false
         }

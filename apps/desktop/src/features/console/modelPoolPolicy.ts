@@ -1,4 +1,5 @@
 import type { ConsoleRouteDocument } from "../../api/contracts";
+import { automaticPoolId } from "./modelPoolIdentity";
 import { createModelRouteDraftRow, rewriteModelReferences, type ModelRouteDraftRow } from "./modelRouteDraft";
 import { modelRoutePriority, type ModelPoolCard } from "./modelPoolViewModel";
 
@@ -46,6 +47,10 @@ export function nativePoolIds(card: ModelPoolCard) {
   return [...new Set([...(card.members ?? []), ...card.chain.flatMap((link) => link.upstreamIds ?? [])])];
 }
 
+function upstreamPoolIds(card: ModelPoolCard) {
+  return [...new Set(card.chain.flatMap((link) => link.upstreamIds ?? []))];
+}
+
 export function renamePool(
   document: ConsoleRouteDocument,
   rows: ModelRouteDraftRow[],
@@ -53,7 +58,20 @@ export function renamePool(
   model: string,
   edit: PoolEdit = {},
 ) {
-  const members = new Set([...(edit.members ?? card.members ?? []), card.model, ...nativePoolIds(card)]);
+  const upstreamIds = upstreamPoolIds(card);
+  const baseMembers = edit.members !== undefined ? edit.members : (card.members ?? []);
+  const migratedAutomatic = upstreamIds.filter(
+    (raw) => raw === card.model || automaticPoolId(raw) === card.model,
+  );
+  const members = new Set([...baseMembers, ...migratedAutomatic]);
+  if (
+    automaticPoolId(model) !== model &&
+    (baseMembers.includes(model) || upstreamIds.includes(model))
+  ) {
+    members.add(model);
+  } else {
+    members.delete(model);
+  }
   document.model_routes = editPoolRows(rows, card, { ...edit, model, members: [...members] })
     .map((row) => ({ ...row.route, pattern: row.pattern }));
   rewriteModelReferences(document, card.model, model, true);

@@ -21,6 +21,7 @@ pub(crate) use cpa::{identity as is_cpa_identity, transport as apply_cpa_transpo
 pub(crate) use cpa_full::{headers as finalize_cpa_full_headers, prepare as prepare_cpa_full};
 pub(crate) use cpa_wire::{order as order_cpa_headers, plan as apply_cpa_plan};
 pub(crate) use headers::apply_headers;
+pub(crate) use workbuddy::apply as apply_workbuddy;
 pub(crate) use workbuddy::is_identity as is_workbuddy_identity;
 pub(crate) use workbuddy::order as order_workbuddy_headers;
 pub(crate) use workbuddy_transport::apply as apply_workbuddy_transport;

@@ -116,6 +116,22 @@ fn resolve(lock: &Lock) -> Result<Option<PathBuf>, String> {
         check_libs(lock, &cache)?;
         return Ok(Some(cache));
     }
+    if let Some(manifest) = env::var_os("CARGO_MANIFEST_DIR").map(PathBuf::from) {
+        if let Some(workspace_root) = manifest.parent().and_then(Path::parent) {
+            let shared = workspace_root
+                .join("target")
+                .join("spidermonkey")
+                .join(&lock.version);
+            if shared != cache
+                && shared
+                    .try_exists()
+                    .map_err(|error| format!("inspect shared cache: {error}"))?
+            {
+                check_libs(lock, &shared)?;
+                return Ok(Some(shared));
+            }
+        }
+    }
     if env::var(OFFLINE_ENV).is_ok_and(|value| value == "true") {
         let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
         if build_policy::allow_offline_stub(

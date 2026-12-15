@@ -48,7 +48,7 @@ pub async fn handle_models(
     };
     let mut models = if let (Some(local), Some(id)) = (&state.local_runtime, local_id) {
         local
-            .local_access_models_admitted(id, &state.route_config, &admit)
+            .local_access_models_admitted_for_snapshot(id, &route, &admit)
             .await?
     } else if let Some(pg_pool) = &state.pg_pool {
         provider_runtime::sweep_cooling_provider_accounts_best_effort(&state, 10).await;
@@ -72,13 +72,12 @@ pub async fn handle_models(
         models
     };
     if local_id.is_none() {
-        let snapshot = state.route_config.snapshot();
         if let Some(groups) =
-            crate::access_key_groups::session_constraint(&state, Some(&session), &snapshot).await?
+            crate::access_key_groups::session_constraint(&state, Some(&session), &route).await?
         {
             // Group restrictions narrow server entitlements; they never grant a missing bundle right.
             models.retain(|model| {
-                snapshot.has_admitted_candidate(&model.id, Some(&groups), None, &admit)
+                route.has_admitted_candidate(&model.id, Some(&groups), None, &admit)
             });
         }
     }

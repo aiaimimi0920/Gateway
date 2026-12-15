@@ -20,6 +20,7 @@ pub(super) async fn finish(state: &Arc<AppState>) -> anyhow::Result<()> {
     state.lifecycle.cursor_import.join().await;
     state.lifecycle.cursor_remote.join().await;
     state.lifecycle.lobsterai_oauth.join().await;
+    state.lifecycle.workbuddy_login.join().await;
     state.lifecycle.quick_oauth.join().await;
     state.lifecycle.grok_oauth.join().await;
     state.lifecycle.accio_oauth.join().await;

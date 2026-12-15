@@ -7,6 +7,7 @@ import { isQwenProvider, qwenCatalogEndpoint } from "./qwenEndpoint";
 import { cloudflareEndpoint } from "./cloudflareWorkersAi";
 import { isTogetherCatalogSource, together, togetherCatalogCallableModels } from "./togetherCatalog";
 import { zenmux } from "./zenmuxCatalog";
+import { isWorkBuddy, workbuddy } from "./workbuddyCatalog";
 import { amdRadeon } from "./amdRadeonCatalog";
 import { opencodeConsole, opencodeGo } from "./opencodeCatalog";
 
@@ -14,6 +15,8 @@ export const catalogSources = { gemini: "https://generativelanguage.googleapis.c
   openrouter: "https://openrouter.ai/api/v1/models", poe: "https://api.poe.com/v1/models", mistral: "https://api.mistral.ai/v1/models",
   together: together.modelsCatalogUrl!,
   zenmux: zenmux.modelsCatalogUrl!,
+  "workbuddy-cn": workbuddy["workbuddy-cn"].source,
+  "workbuddy-global": workbuddy["workbuddy-global"].source,
   "amd-radeon": amdRadeon.modelsCatalogUrl!,
   opencode: opencodeConsole.modelsCatalogUrl!,
   "opencode-go": opencodeGo.modelsCatalogUrl!,
@@ -55,6 +58,7 @@ export type OfficialModelCatalog = z.infer<typeof officialCatalogSchema>;
 export type CatalogInput = { credentialId: string } | { providerId: string; apiKey: string; accountBaseUrl?: string };
 export type DiscoverProviderModels = (input: CatalogInput, signal?: AbortSignal) => Promise<OfficialModelCatalog>;
 export function officialCatalogBase(kind: CatalogProviderKind, base: string): boolean {
+  if (isWorkBuddy(kind)) return workbuddy[kind].isApprovedBaseUrl(base);
   if (kind === "together") return together.isApprovedBaseUrl(base);
   if (kind === "zenmux") return zenmux.isApprovedBaseUrl(base);
   if (kind === "amd-radeon") return amdRadeon.isApprovedBaseUrl(base);
@@ -77,6 +81,7 @@ export function officialCatalogBase(kind: CatalogProviderKind, base: string): bo
       : ["https://openrouter.ai", "https://openrouter.ai/api", "https://openrouter.ai/api/v1"]).includes(base.replace(/\/+$/, ""));
 }
 export function catalogProviderKind(provider: Record<string, unknown>): CatalogProviderKind | undefined {
+  if (isWorkBuddy(provider.preset)) return provider.preset;
   if (provider.preset === together.template.preset) return "together";
   if (provider.preset === zenmux.template.preset) return "zenmux";
   if (provider.preset === amdRadeon.template.preset) return "amd-radeon";

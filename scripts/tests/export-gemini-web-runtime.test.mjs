@@ -47,6 +47,11 @@ test("extracts account-scoped Gemini Web runtime without Business fields", () =>
       "x-goog-ext-525001261-jspb": '[1,null,null,null,"model"]',
     },
     cookies: [
+      null,
+      { name: ["broken"], value: "invalid", domain: ".google.com" },
+      { name: "broken", value: "invalid", domain: ".google.com", path: 0 },
+      { name: "broken", value: "invalid", domain: ".google.com", expires: "invalid" },
+      { name: "broken", value: "invalid", domain: ".google.com", secure: "false" },
       { name: "__Secure-1PSID", value: "primary-cookie", domain: ".google.com" },
       { name: "__Secure-1PSIDTS", value: "secondary-cookie", domain: ".google.com" },
     ],
@@ -54,6 +59,7 @@ test("extracts account-scoped Gemini Web runtime without Business fields", () =>
   });
 
   assert.equal(runtime.apiKey, "primary-cookie");
+  assert.equal(runtime.cookies.length, 2);
   assert.equal(runtime.authToken, "secondary-cookie");
   assert.equal(runtime.accountIndex, "1");
   assert.equal(runtime.appPagePath, "/u/1/app");
@@ -64,4 +70,3 @@ test("extracts account-scoped Gemini Web runtime without Business fields", () =>
   assert.equal("configId" in runtime, false);
   assert.equal("session" in runtime, false);
 });
-

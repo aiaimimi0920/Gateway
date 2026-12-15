@@ -26,6 +26,19 @@ struct Launch {
     last_started: Option<Instant>,
 }
 
+fn workbuddy_allowed(url: &Url, platform: &str) -> bool {
+    let pairs: Vec<_> = url.query_pairs().collect();
+    url.as_str().len() <= 4096
+        && pairs.len() == 2
+        && pairs.iter().any(|(k, v)| k == "platform" && v == platform)
+        && pairs.iter().any(|(k, v)| {
+            k == "state"
+                && !v.is_empty()
+                && v.len() <= 1024
+                && v.bytes().all(|c| c.is_ascii_graphic())
+        })
+}
+
 fn allowed(url: &Url) -> bool {
     if url.host_str() == Some("www.cursor.com") {
         return cursor::allowed(url);
@@ -49,7 +62,13 @@ fn allowed(url: &Url) -> bool {
                 | (Some("account.aiaimimi.com"), "/")
                 | (Some("freebuff.com"), _)
                 | (Some("portal.nousresearch.com"), _)
+                | (Some("www.workbuddy.cn" | "www.workbuddy.ai"), "/login")
         )
+        && match url.host_str() {
+            Some("www.workbuddy.cn") => workbuddy_allowed(url, "workbuddy"),
+            Some("www.workbuddy.ai") => workbuddy_allowed(url, "workbuddy-ai"),
+            _ => true,
+        }
         && (!matches!(
             url.host_str(),
             Some("account.aiaimimi.com" | "gemini.google.com")

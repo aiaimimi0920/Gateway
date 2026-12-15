@@ -1,5 +1,6 @@
 //! Public catalog metadata, deliberately separate from protocol/generation evidence.
 use crate::error::GatewayError;
+use crate::protocol::workbuddy::Region;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, time::Duration};
@@ -26,6 +27,7 @@ mod gemini;
 mod item_filter;
 mod qwen;
 pub mod qwen_endpoint;
+mod transport;
 pub use qwen::fetch_catalog as fetch_qwen_catalog;
 
 #[derive(Clone, Copy)]
@@ -40,6 +42,7 @@ pub enum CatalogProvider {
     Groq,
     River,
     ZenMux,
+    WorkBuddy(Region),
     AmdRadeon,
     OpenCodeMetered,
     OpenCodeGo,
@@ -63,6 +66,7 @@ impl CatalogProvider {
             Self::Groq => GROQ_SOURCE,
             Self::River => RIVER_SOURCE,
             Self::ZenMux => crate::protocol::zenmux::SOURCE,
+            Self::WorkBuddy(region) => region.source(),
             Self::AmdRadeon => crate::protocol::amd_radeon::SOURCE,
             Self::OpenCodeMetered => crate::protocol::opencode::METERED_SOURCE,
             Self::OpenCodeGo => crate::protocol::opencode::GO_SOURCE,
@@ -76,6 +80,9 @@ impl CatalogProvider {
 
     pub fn accepts(self, preset: Option<&str>, base: &str) -> bool {
         match self {
+            Self::WorkBuddy(region) => {
+                preset == Some(region.id()) && base.trim_end_matches('/') == region.base()
+            }
             Self::CommandCode => {
                 preset == Some(crate::protocol::commandcode::PRESET)
                     && base.trim_end_matches('/') == crate::protocol::commandcode::BASE
@@ -169,6 +176,7 @@ impl CatalogProvider {
             | Self::Groq
             | Self::River
             | Self::ZenMux
+            | Self::WorkBuddy(_)
             | Self::AmdRadeon
             | Self::OpenCodeMetered
             | Self::OpenCodeGo
@@ -250,6 +258,8 @@ impl ModelCatalog {
                         CatalogProvider::Groq,
                         CatalogProvider::River,
                         CatalogProvider::ZenMux,
+                        CatalogProvider::WorkBuddy(Region::Cn),
+                        CatalogProvider::WorkBuddy(Region::Global),
                         CatalogProvider::AmdRadeon,
                         CatalogProvider::OpenCodeMetered,
                         CatalogProvider::OpenCodeGo,
@@ -343,11 +353,25 @@ pub async fn fetch_catalog(kind: CatalogProvider, key: &str) -> Result<ModelCata
     if let Some((client, url)) = catalog_test_loopback::test_target(kind) {
         return fetch_from(&client, &url, key, kind).await;
     }
-    let client = crate::http_client::builder()
-        .redirect(rquest::redirect::Policy::none())
-        .build()
-        .map_err(|_| unavailable())?;
-    fetch_from(&client, kind.source(), key, kind).await
+    static CATALOG_CLIENT: std::sync::LazyLock<Option<rquest::Client>> =
+        std::sync::LazyLock::new(|| {
+            crate::http_client::builder()
+                .redirect(rquest::redirect::Policy::none())
+                .build()
+                .ok()
+        });
+    let fallback;
+    let client = match CATALOG_CLIENT.as_ref() {
+        Some(shared) => shared,
+        None => {
+            fallback = crate::http_client::builder()
+                .redirect(rquest::redirect::Policy::none())
+                .build()
+                .map_err(|_| unavailable())?;
+            &fallback
+        }
+    };
+    fetch_from(client, kind.source(), key, kind).await
 }
 
 /// Uses the same parser and official destination; only the isolated devtest client differs.
@@ -388,45 +412,10 @@ async fn fetch_from(
         return cohere::fetch(client, url, key).await;
     }
     tokio::time::timeout(Duration::from_secs(30), async {
-        // Command Code's public directory needs no account identity, including ambient headers.
-        let request = client.get(url);
-        let request = if matches!(kind, CatalogProvider::CommandCode) {
-            request.default_headers(false)
-        } else {
-            request.bearer_auth(key)
-        };
-        let request = if matches!(kind, CatalogProvider::Mistral { vibe: true }) {
-            request.header(
-                rquest::header::USER_AGENT,
-                crate::preset::MISTRAL_VIBE_USER_AGENT,
-            )
-        } else {
-            request
-        };
-        let response = request
-            .timeout(Duration::from_secs(25))
-            .send()
-            .await
-            .map_err(|_| unavailable())?;
-        if !response.status().is_success() {
-            return Err(unavailable());
+        let body = transport::read(client, url, key, kind).await?;
+        if let CatalogProvider::WorkBuddy(region) = kind {
+            return transport::workbuddy_catalog(region, &body);
         }
-        if response
-            .content_length()
-            .is_some_and(|size| size > kind.limit() as u64)
-        {
-            return Err(unavailable());
-        }
-        let mut stream = response.bytes_stream();
-        let mut bytes = Vec::new();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.map_err(|_| unavailable())?;
-            if bytes.len().saturating_add(chunk.len()) > kind.limit() {
-                return Err(unavailable());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
-        let body: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
         let data = if matches!(kind, CatalogProvider::Together) {
             crate::protocol::together::extract_catalog_items(&body)
         } else {

@@ -215,7 +215,15 @@ fn studio_error(error: GatewayError) -> (ModelProbeResult, bool) {
         "aistudio_http_cookie_import_required"
         | "aistudio_http_cookie_material_invalid"
         | "aistudio_http_signing_cookie_missing" => "Reimport the account's web session.",
-        "aistudio_http_state_unavailable" => "The saved session could not be read.",
+        "aistudio_http_state_unavailable" | "aistudio_http_capacity_unavailable" => {
+            return (
+                failed(
+                    error.http_status,
+                    &format!("AI Studio Web: The local runtime state or proof capacity was temporarily unavailable. ({code})"),
+                ),
+                true,
+            )
+        }
         "aistudio_http_permission_denied" => "The request was denied. Check account permissions.",
         "aistudio_http_model_unavailable" => "The model is unavailable for this account.",
         "aistudio_http_deadline_exceeded" => "The request timed out.",

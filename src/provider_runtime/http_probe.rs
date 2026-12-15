@@ -37,7 +37,9 @@ pub(super) async fn probe_known_http_payload(
             send_probe_request(
                 client,
                 Method::GET,
-                if payload.canonical_adapter() == "anthropic_compatible" {
+                if payload.canonical_adapter() == "anthropic_compatible"
+                    && !base_url.ends_with("/v1")
+                {
                     format!("{base_url}/v1/models")
                 } else {
                     format!("{base_url}/models")
@@ -159,6 +161,9 @@ pub(super) async fn send_probe_request(
 ) -> Result<(), GatewayError> {
     crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
     crate::protocol::luma_mcp::boundary::reject_generic(payload)?;
+    if crate::protocol::workbuddy::region(payload).is_some() {
+        return Err(crate::protocol::workbuddy::invalid());
+    }
     if crate::protocol::commandcode::owns_payload(payload) {
         return Err(crate::protocol::commandcode::invalid());
     }

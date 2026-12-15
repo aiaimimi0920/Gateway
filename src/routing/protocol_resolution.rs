@@ -38,25 +38,37 @@ pub fn finalize_candidate_protocol_family_with_override(
     if crate::routing::call_flow::prepare_candidate(candidate, req.endpoint_kind).is_err() {
         return None;
     }
-    // The control itself opts into strict handling, even on a wrong model.
-    // Never let another channel treat a mask as a reference or drop an operation.
-    let official_edit = req.endpoint_kind == crate::protocol::canonical::EndpointKind::ImagesEdits
-        && req.raw_body.get("image_operation").is_some();
-    if official_edit {
-        #[cfg(not(feature = "line-aistudio-official"))]
-        return None;
+    if req.endpoint_kind == crate::protocol::canonical::EndpointKind::ImagesEdits {
+        let gemini = matches!(
+            candidate.payload.canonical_adapter(),
+            "gemini_api_compatible" | "gemini_api_modular_compatible"
+        );
         #[cfg(feature = "line-aistudio-official")]
-        {
-            use crate::protocol::gemini::api::image_edits::{accepts, MODEL};
-            if candidate.adapter != candidate.payload.adapter
+        use crate::protocol::gemini::api::image_edits::{accepts, MODEL};
+        #[cfg(not(feature = "line-aistudio-official"))]
+        const MODEL: &str = "gemini-nano-banana-3";
+        // Reject lossy fallback before discovery or a special adapter can claim the request.
+        let strict = req.requested_model.as_deref() == Some(MODEL)
+            && (req.raw_body.get("mask").is_some_and(|v| !v.is_null())
+                || ["background", "image_size", "aspect_ratio"]
+                    .iter()
+                    .any(|k| req.raw_body.get(*k).is_some()));
+        if strict && !gemini {
+            return None;
+        }
+        #[cfg(not(feature = "line-aistudio-official"))]
+        if gemini {
+            return None;
+        }
+        #[cfg(feature = "line-aistudio-official")]
+        if gemini
+            && (candidate.adapter != candidate.payload.adapter
                 || !accepts(&candidate.payload)
-                || req.raw_body["model"] != MODEL
                 || req.requested_model.as_deref() != Some(MODEL)
                 || candidate.upstream_model.as_deref() != Some(MODEL)
-                || candidate.model_fallback_hop != 0
-            {
-                return None;
-            }
+                || candidate.model_fallback_hop != 0)
+        {
+            return None;
         }
     }
     if crate::protocol::commandcode::owns_payload(&candidate.payload)
@@ -93,15 +105,11 @@ pub fn finalize_candidate_protocol_family_with_override(
             .map(|value| canonicalize_wire_protocol_family_key(value))
             .collect()
     };
-    let request_compatible = if official_edit {
-        vec![crate::protocol::registry::GEMINI_CANVAS_IMAGES_FAMILY.to_string()]
-    } else {
-        request_compatible_wire_protocol_families(
-            &candidate.payload,
-            req.endpoint_kind,
-            &candidate.protocol_family,
-        )
-    };
+    let request_compatible = request_compatible_wire_protocol_families(
+        &candidate.payload,
+        req.endpoint_kind,
+        &candidate.protocol_family,
+    );
     let compatible = request_compatible
         .into_iter()
         .filter(|family| supported.iter().any(|allowed| allowed == family))

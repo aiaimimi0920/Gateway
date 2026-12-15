@@ -79,6 +79,13 @@ pub(super) fn response(operation: FlowRead, text: &str) -> Result<Value, Gateway
     decode_rpc(operation.rpc(), text, limit)
 }
 
+pub(super) fn models_and_credits(text: &str) -> Result<(Value, Value), GatewayError> {
+    let mut batch = decode_batch(&[("HTrJv", 32768), ("nzlxg", 4096)], text)?;
+    let credits = batch.pop().unwrap();
+    let models = batch.pop().unwrap();
+    Ok((models, credits))
+}
+
 // A Boq status may carry a typed public reason as JSPB or as a protobuf Any.
 // Never expose Status.message, opaque detail bytes, account data or arbitrary reason text.
 pub(super) fn public_error(status: &Value) -> Option<u8> {
@@ -172,16 +179,25 @@ fn rejected(status: &Value) -> GatewayError {
 }
 
 pub(super) fn decode_rpc(rpc: &str, text: &str, limit: usize) -> Result<Value, GatewayError> {
+    decode_batch(&[(rpc, limit)], text).map(|mut out| out.pop().unwrap())
+}
+
+fn decode_batch(rpcs: &[(&str, usize)], text: &str) -> Result<Vec<Value>, GatewayError> {
     let invalid = || {
         failure(
             "flow_web_rpc_invalid",
             "Flow HTTP 响应格式无效，未推断请求结果。",
         )
     };
-    if text.len() > byte_limit(rpc) {
+    let max_bytes = rpcs
+        .iter()
+        .map(|(rpc, _)| byte_limit(rpc))
+        .max()
+        .unwrap_or(1024 * 1024);
+    if text.len() > max_bytes {
         return Err(invalid());
     }
-    let mut payload = None;
+    let mut payloads: Vec<Option<Value>> = vec![None; rpcs.len()];
     for line in text
         .lines()
         .map(str::trim)
@@ -190,25 +206,35 @@ pub(super) fn decode_rpc(rpc: &str, text: &str, limit: usize) -> Result<Value, G
         let frame: Value = serde_json::from_str(line).map_err(|_| invalid())?;
         let rows = frame.as_array().ok_or_else(invalid)?;
         for row in rows {
+            let row_rpc = row.get(1).and_then(Value::as_str);
             if row.get(0).and_then(Value::as_str) == Some("er") {
-                return Err(if row[1] == rpc {
-                    rejected(&row[5])
-                } else {
-                    rejected(&Value::Null)
-                });
+                return Err(
+                    if row_rpc.is_some_and(|id| rpcs.iter().any(|(rpc, _)| *rpc == id)) {
+                        let detail = row
+                            .get(5)
+                            .filter(|v| !v.is_null())
+                            .or_else(|| row.get(2))
+                            .unwrap_or(&Value::Null);
+                        rejected(detail)
+                    } else {
+                        rejected(&Value::Null)
+                    },
+                );
             }
-            if row.get(0).and_then(Value::as_str) != Some("wrb.fr")
-                || row.get(1).and_then(Value::as_str) != Some(rpc)
-            {
+            if row.get(0).and_then(Value::as_str) != Some("wrb.fr") {
                 continue;
             }
-            if payload.is_some() {
+            let Some(slot) = row_rpc.and_then(|id| rpcs.iter().position(|(rpc, _)| *rpc == id))
+            else {
+                continue;
+            };
+            if payloads[slot].is_some() {
                 return Err(invalid());
             }
             if let Some(status) = row.get(5).filter(|v| !v.is_null()) {
                 return Err(rejected(status));
             }
-            payload = Some(
+            payloads[slot] = Some(
                 serde_json::from_str::<Value>(
                     row.get(2).and_then(Value::as_str).ok_or_else(invalid)?,
                 )
@@ -216,27 +242,31 @@ pub(super) fn decode_rpc(rpc: &str, text: &str, limit: usize) -> Result<Value, G
             );
         }
     }
-    let payload = payload.ok_or_else(invalid)?;
-    let mut pending = vec![&payload];
-    let mut visited = 0;
-    while let Some(value) = pending.pop() {
-        visited += 1;
-        if visited + pending.len() > limit {
-            return Err(invalid());
-        }
-        match value {
-            // Project media include per-task errors and free text. Reject RPC
-            // errors above; interpret task state only at its schema position.
-            Value::String(s)
-                if rpc != videos::RPC
-                    && (s.starts_with("PUBLIC_ERROR_") || s.starts_with("ERROR_")) =>
-            {
-                return Err(invalid())
+    let mut resolved = Vec::with_capacity(rpcs.len());
+    for ((rpc, limit), payload) in rpcs.iter().zip(payloads) {
+        let payload = payload.ok_or_else(invalid)?;
+        let mut pending = vec![&payload];
+        let mut visited = 0;
+        while let Some(value) = pending.pop() {
+            visited += 1;
+            if visited + pending.len() > *limit {
+                return Err(invalid());
             }
-            Value::Array(items) => pending.extend(items),
-            Value::Object(items) => pending.extend(items.values()),
-            _ => {}
+            match value {
+                // Project media include per-task errors and free text. Reject RPC
+                // errors above; interpret task state only at its schema position.
+                Value::String(s)
+                    if *rpc != videos::RPC
+                        && (s.starts_with("PUBLIC_ERROR_") || s.starts_with("ERROR_")) =>
+                {
+                    return Err(invalid())
+                }
+                Value::Array(items) => pending.extend(items),
+                Value::Object(items) => pending.extend(items.values()),
+                _ => {}
+            }
         }
+        resolved.push(payload);
     }
-    Ok(payload)
+    Ok(resolved)
 }

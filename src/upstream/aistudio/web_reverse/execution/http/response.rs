@@ -95,12 +95,18 @@ struct Decoder {
 }
 
 impl Decoder {
-    fn text(&mut self, text: &str) {
-        self.bytes += text.len();
+    fn text(&mut self, text: &str) -> Result<(), Fail> {
+        let next_bytes = self
+            .bytes
+            .checked_add(text.len())
+            .filter(|&n| n <= OUTPUT_MEDIA_LIMIT)
+            .ok_or(Fail("aistudio_http_response_limit"))?;
+        self.bytes = next_bytes;
         match self.groups.last_mut() {
             Some(Group::Text(chunks)) => chunks.push_str(text),
             _ => self.groups.push(Group::Text(text.to_owned())),
         }
+        Ok(())
     }
 
     fn part(&mut self, part: &Value) -> Result<(), Fail> {
@@ -120,7 +126,7 @@ impl Decoder {
             .flatten()
             .filter(|s| !s.is_empty())
         {
-            self.text(value);
+            self.text(value)?;
         }
         if let Some(media) = part.get(2).filter(|v| !v.is_null()) {
             let mime = media
@@ -128,7 +134,8 @@ impl Decoder {
                 .and_then(Value::as_str)
                 .filter(|m| supported_mime(m));
             let mime = mime.ok_or(Fail("aistudio_http_response_media_unsupported"))?;
-            let data = media_bytes(media.get(1).unwrap_or(&Value::Null), OUTPUT_MEDIA_LIMIT)?;
+            let remaining = OUTPUT_MEDIA_LIMIT.saturating_sub(self.bytes);
+            let data = media_bytes(media.get(1).unwrap_or(&Value::Null), remaining)?;
             self.bytes += data.len();
             match self.groups.last_mut() {
                 Some(Group::Media { mime: last, bytes }) if is_pcm(mime) && last == mime => {
@@ -168,7 +175,9 @@ pub(super) fn decode_frames(root: &Value) -> Result<Value, Fail> {
     for frame in frames {
         let frame = frame.as_array().ok_or_else(invalid)?;
         if let Some(stats) = frame.get(2).filter(|v| !v.is_null()) {
-            usage_metadata = usage(stats)?;
+            if let Some(parsed) = usage(stats)? {
+                usage_metadata = Some(parsed);
+            }
         }
         let Some(candidates) = frame
             .first()

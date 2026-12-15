@@ -11,7 +11,7 @@ pub(crate) fn is_identity(headers: &HeaderMap) -> bool {
         && headers.get("x-codebuddy-request").is_some_and(|v| v == "1")
 }
 
-pub(super) fn apply(headers: &mut HeaderMap) {
+pub(crate) fn apply(headers: &mut HeaderMap) {
     for (name, value) in [
         ("user-agent", USER_AGENT),
         ("x-requested-with", "XMLHttpRequest"),

@@ -180,6 +180,11 @@ impl CompiledProvider {
     pub(crate) fn supports_exact_model(&self, model: &str) -> bool {
         !self.supported_models.is_empty() && self.supported_model_set.contains(model)
     }
+
+    #[inline]
+    pub(crate) fn has_pool_target(&self, model: &str) -> bool {
+        self.pool_targets.contains_key(model)
+    }
 }
 
 /// A single credential within a provider's credential pool.

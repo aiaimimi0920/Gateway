@@ -23,6 +23,9 @@ impl UpstreamClient {
         mut headers: rquest::header::HeaderMap,
         context: Option<&std::collections::HashMap<String, String>>,
     ) -> Result<crate::upstream::profiled_request::Pending, GatewayError> {
+        if crate::protocol::workbuddy::region(payload).is_some() {
+            return Err(crate::protocol::workbuddy::invalid());
+        }
         if crate::protocol::commandcode::owns_payload(payload) {
             return Err(crate::protocol::commandcode::invalid());
         }

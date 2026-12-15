@@ -140,6 +140,8 @@ export function modelPatternMatches(pattern: string, model: string): boolean {
 type ResolvedChainOrder = {
   providerIds: string[];
   patterns: string[];
+  matchedAny: boolean;
+  hasEnabledMatch: boolean;
 };
 
 /**
@@ -148,14 +150,22 @@ type ResolvedChainOrder = {
  * order-preserving dedupe. Same algorithm as `resolve` upstream, so the card
  * shows the chain that actually runs.
  */
-function resolveChainOrder(chains: readonly ModelRouteChain[], model: string): ResolvedChainOrder {
-  const matching = chains
-    .filter((chain) => chain.pattern.length > 0 && modelPatternMatches(chain.pattern, model))
-    .sort((left, right) => right.priority - left.priority);
+function resolveChainOrder(sortedChains: readonly ModelRouteChain[], model: string): ResolvedChainOrder {
   const seen = new Set<string>();
   const providerIds: string[] = [];
   const patterns: string[] = [];
-  for (const chain of matching) {
+  let matchedAny = false;
+  let hasEnabledMatch = false;
+  for (const chain of sortedChains) {
+    if (chain.pattern.length === 0 || !modelPatternMatches(chain.pattern, model)) {
+      continue;
+    }
+    matchedAny = true;
+    if (!chain.enabled) {
+      patterns.push(chain.pattern);
+      continue;
+    }
+    hasEnabledMatch = true;
     let contributed = false;
     for (const providerId of chain.providerIds) {
       if (seen.has(providerId)) {
@@ -169,7 +179,7 @@ function resolveChainOrder(chains: readonly ModelRouteChain[], model: string): R
       patterns.push(chain.pattern);
     }
   }
-  return { providerIds, patterns };
+  return { providerIds, patterns, matchedAny, hasEnabledMatch };
 }
 
 type ProviderBucket = {
@@ -242,7 +252,9 @@ export function buildModelPoolDirectory(
   aliases?: Readonly<Record<string, string>>,
 ): ModelPoolCard[] {
   const publicId = compilePoolIds(chains, modelPatternMatches, mappings, aliases);
-  const wildcard = chains.filter((c) => c.pattern.includes("*"));
+  const wildcard = chains
+    .filter((c) => c.pattern.includes("*"))
+    .sort((left, right) => right.priority - left.priority);
   const exact = new Map<string, ModelRouteChain[]>();
   const providerRank = new Map(providerOrder.map((providerId, index) => [providerId, index]));
   const compareUnrouted = (
@@ -310,8 +322,12 @@ export function buildModelPoolDirectory(
       const disabled = new Set(rows.flatMap((r) => r.disabledProviderIds ?? []));
       const managed = rows.some((r) => r.managed || r.pattern !== model)
         || [...byProvider.values()].some((bucket) => [...bucket.native].some((raw) => raw !== model));
-      const fallbackOnly = pinnedChain?.fallbackModel && !pinnedChain.providerIds.length;
-      const explicit = new Set(fallbackOnly ? [] : rows.flatMap((r) => r.providerIds));
+      const fallbackOnly = Boolean(pinnedChain?.fallbackModel && !pinnedChain.providerIds.length);
+      const allRowsDisabled = rows.length > 0 && rows.every((r) => !r.enabled);
+      const explicitSourceRows = allRowsDisabled ? rows : rows.filter((r) => r.enabled);
+      const explicit = new Set(
+        fallbackOnly ? [] : explicitSourceRows.flatMap((r) => r.providerIds),
+      );
       const linkContext: LinkContext = { model, metricsByAccountId, resolver };
 
       const inheritedSet = new Set<string>();
@@ -322,17 +338,22 @@ export function buildModelPoolDirectory(
           defaultProviderIds.push(providerId);
         }
       }
-      const unroutedInherited = [...byProvider.entries()]
-        .filter(([providerId]) => !inheritedSet.has(providerId))
-        .sort(compareUnrouted);
-      for (const [providerId] of unroutedInherited) {
-        inheritedSet.add(providerId);
-        defaultProviderIds.push(providerId);
+      if (!wildcardOrder.matchedAny) {
+        const unroutedInherited = [...byProvider.entries()]
+          .filter(([providerId]) => !inheritedSet.has(providerId))
+          .sort(compareUnrouted);
+        for (const [providerId] of unroutedInherited) {
+          inheritedSet.add(providerId);
+          defaultProviderIds.push(providerId);
+        }
       }
 
       // Never silently enable an omitted member of an existing allow-list.
       const placed = new Set(explicit);
-      const inherited = managed ? [...byProvider.entries()].sort(compareUnrouted).map(([id]) => id) : defaultProviderIds;
+      const inherited =
+        pinnedChain && managed
+          ? [...byProvider.entries()].sort(compareUnrouted).map(([id]) => id)
+          : defaultProviderIds;
       if (!pinnedChain || explicit.size > 0) {
         for (const id of inherited) {
           if (pinnedChain && !managed && !explicit.has(id)) disabled.add(id);
@@ -393,7 +414,12 @@ export function buildModelPoolDirectory(
         customOrder,
         defaultProviderIds,
         fallbackModel: rows.find((r) => r.fallbackModel)?.fallbackModel ?? null,
-        enabled: managed ? rows.every((r) => r.enabled) : pinnedChain?.enabled ?? true,
+        enabled:
+          rows.length > 0
+            ? managed
+              ? rows.every((r) => r.enabled)
+              : pinnedChain?.enabled ?? true
+            : !wildcardOrder.matchedAny || wildcardOrder.hasEnabledMatch,
         routedPatterns: [...rows.map((r) => r.pattern), ...wildcardOrder.patterns],
         metrics: cardMetrics.length > 0 ? aggregateProviderMetrics(cardMetrics) : null,
       };

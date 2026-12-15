@@ -25,6 +25,14 @@ fn failure(code: &str) -> GatewayError {
     .with_code(code)
 }
 
+fn transport_failure(error: &rquest::Error) -> GatewayError {
+    if error.is_timeout() {
+        failure("gemini_canvas_http_deadline_exceeded")
+    } else {
+        failure("gemini_canvas_http_network_failed")
+    }
+}
+
 async fn bounded_body(response: rquest::Response, limit: usize) -> Result<String, GatewayError> {
     if response
         .content_length()
@@ -35,7 +43,7 @@ async fn bounded_body(response: rquest::Response, limit: usize) -> Result<String
     let mut stream = response.bytes_stream();
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| failure("gemini_canvas_http_network_failed"))?;
+        let chunk = chunk.map_err(|error| transport_failure(&error))?;
         if bytes.len().saturating_add(chunk.len()) > limit {
             return Err(failure("gemini_canvas_http_response_too_large"));
         }
@@ -166,7 +174,7 @@ impl UpstreamClient {
             .timeout(remaining(end)?)
             .send()
             .await
-            .map_err(|_| failure("gemini_canvas_http_network_failed"))?;
+            .map_err(|error| transport_failure(&error))?;
         reject_redirect(&response)?;
         let status = response.status().as_u16();
         let response_headers = response.headers().clone();
@@ -200,6 +208,10 @@ impl UpstreamClient {
             ("rt", "c"),
         ];
         let form = wire::form(&packed, bootstrap.access_token.as_deref())?;
+        let form_len = form.len();
+        let one_shot = futures::stream::once(async move {
+            Ok::<_, std::io::Error>(bytes::Bytes::from(form.into_bytes()))
+        });
         // Exactly one generation send. No XSRF retry, alternate endpoint, Web or browser fallback.
         let response = self
             .http
@@ -210,12 +222,13 @@ impl UpstreamClient {
                 rquest::header::CONTENT_TYPE,
                 "application/x-www-form-urlencoded",
             )
-            .body(form)
+            .header(rquest::header::CONTENT_LENGTH, form_len.to_string())
+            .body(rquest::Body::wrap_stream(one_shot))
             .redirect(rquest::redirect::Policy::none())
             .timeout(remaining(end)?)
             .send()
             .await
-            .map_err(|_| failure("gemini_canvas_http_network_failed"))?;
+            .map_err(|error| transport_failure(&error))?;
         reject_redirect(&response)?;
         let status = response.status().as_u16();
         let content_type = response

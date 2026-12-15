@@ -39,7 +39,12 @@ pub(crate) fn text_model(raw: &str) -> bool {
     }
     let lower = raw.to_ascii_lowercase().replace('_', "-");
     let leaf = lower.rsplit('/').next().unwrap_or_default();
-    if lower == "google/diffusiongemma-26b-a4b-it" {
+    if matches!(
+        lower.as_str(),
+        "diffusiongemma-26b-a4b-it"
+            | "google/diffusiongemma-26b-a4b-it"
+            | "models/diffusiongemma-26b-a4b-it"
+    ) {
         return true;
     }
     !NON_TEXT.is_match(&lower) && FAMILY.is_match(leaf)
@@ -82,6 +87,9 @@ mod tests {
             "gpt-*",
             "doubao-seededit-3.0",
             "hunyuan-3d",
+            "video/diffusiongemma-26b-a4b-it",
+            "image/diffusiongemma-26b-a4b-it",
+            "embedding/diffusiongemma-26b-a4b-it",
         ] {
             assert!(!text_model(id), "{id}");
         }

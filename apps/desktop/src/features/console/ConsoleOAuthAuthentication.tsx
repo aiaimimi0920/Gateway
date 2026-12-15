@@ -22,6 +22,8 @@ import type { LumaOAuthOperations } from "./useLumaOAuth";
 import { isNousProvider } from "./nousCatalog";
 import { NousOAuthPanel, type NousOAuthOperations } from "./NousOAuthPanel";
 import { isQuickOAuthProvider } from "./quickCatalog";
+import { isWorkBuddy } from "./workbuddyCatalog";
+import { WorkBuddyLoginPanel, type WorkBuddyOperations } from "./WorkBuddyLoginPanel";
 import { QuickOAuthPanel, type QuickOAuthOperations } from "./QuickOAuthPanel";
 import { isVertexOAuthProvider, vertexAuthorizationTarget } from "./vertexOAuth";
 import { VertexOAuthPanel } from "./VertexOAuthPanel";
@@ -55,6 +57,7 @@ export function useConsoleOAuthAuthentication(deps: OAuthAuthDeps) {
   const nousOperations = useMemo<NousOAuthOperations>(() => new Map(), [deps.client, deps.managementToken]);
   const lobsterOperations = useMemo<LobsterAiOAuthOperations>(() => new Map(), [deps.client, deps.managementToken]);
   const quickOperations = useMemo<QuickOAuthOperations>(() => new Map(), [deps.client, deps.managementToken]);
+  const workBuddyOperations = useMemo<WorkBuddyOperations>(() => new Map(), [deps.client, deps.managementToken]);
   const kiroOperations = useMemo<KiroOAuthOperations>(() => new Map(), [deps.client, deps.managementToken]);
   const vertexOperations = useMemo<VertexOAuthOperations>(() => new Map(), [deps.client, deps.managementToken]);
   const freebuffOperations = useMemo<FreebuffLoginOperations>(() => new Map(), [deps.client, deps.managementToken]);
@@ -87,6 +90,10 @@ export function useConsoleOAuthAuthentication(deps: OAuthAuthDeps) {
     credentialId?: string,
   ) => {
     const provider = deps.credentialProvider(providerId);
+    if (isWorkBuddy(provider?.preset)) {
+      return <WorkBuddyLoginPanel {...common(providerId, credentialId)} kind={provider.preset}
+        operations={workBuddyOperations} onActivityChange={onActivityChange} />;
+    }
     if (isCursorProvider(provider)) {
       const account = (Array.isArray(provider?.credentials) ? provider.credentials : [])
         .find((entry: Record<string, unknown>) => entry.id === credentialId);

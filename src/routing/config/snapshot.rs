@@ -190,6 +190,37 @@ impl RouteConfigSnapshot {
         self.compiled.providers.len()
     }
 
+    pub(crate) fn provider(&self, provider_id: &str) -> Option<&CompiledProvider> {
+        self.compiled.provider(provider_id)
+    }
+
+    pub(crate) fn provider_for_credential(
+        &self,
+        provider_id: &str,
+        credential_id: &str,
+    ) -> Option<(&CompiledProvider, &[String])> {
+        let credential_id = credential_id.trim();
+        for provider in &self.compiled.providers {
+            if provider.id != provider_id {
+                continue;
+            }
+            if provider.uses_provider_default_account() {
+                if credential_id == provider_default_account_id(&provider.id) {
+                    return Some((provider, &[]));
+                }
+                continue;
+            }
+            if let Some(credential) = provider
+                .credential_pool
+                .iter()
+                .find(|c| c.id.trim() == credential_id)
+            {
+                return Some((provider, credential.supported_models.as_slice()));
+            }
+        }
+        None
+    }
+
     pub(crate) fn get_providers(&self) -> Vec<CompiledProvider> {
         self.compiled.providers.clone()
     }

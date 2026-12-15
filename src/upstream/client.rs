@@ -343,7 +343,7 @@ pub struct UpstreamClient {
     native_claude_http: initialization::LazyClient<Client>,
     native_http: initialization::LazyClient<reqwest::Client>,
     fallback_native_http: crate::http_client::NativeCodexConnection,
-    wait_http: std::sync::OnceLock<Client>,
+    pub(crate) wait_http: std::sync::OnceLock<Client>,
     pub(crate) sensenova_fixture_http: Option<Client>,
     pub(crate) commandcode_fixture_http: Option<Client>,
     pub(crate) native_sessions:

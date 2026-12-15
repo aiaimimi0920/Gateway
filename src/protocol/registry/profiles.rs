@@ -90,6 +90,7 @@ pub fn default_protocol_profile_for_preset(preset_id: &str) -> &'static str {
         "groq-openai" => "groq",
         "river-api" => "river",
         "zenmux-api" => "zenmux",
+        "workbuddy-cn" | "workbuddy-global" => "openai_compatible_generic",
         "mimo-api" | "mimo-token-plan" => "openai_compatible_generic",
         "amd-radeon-api" => "amd_radeon",
         "opencode-api" => "opencode",

@@ -1,10 +1,7 @@
-//! Interactions responses are ordered steps. Never infer layers from choices,
+//! Interactions responses are ordered steps. Never infer results from choices,
 //! candidates, thought images, arbitrary URLs or an unconfirmed upstream model.
 
-use super::{
-    raster::{Budget, Raster},
-    stop, Expected, Operation, MIB, MODEL, PNG,
-};
+use super::{raster::Budget, stop, Expected, MIB, MODEL, PNG};
 use crate::error::GatewayError;
 use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -86,10 +83,10 @@ fn bounded<'de, T: Deserialize<'de>, D: Deserializer<'de>>(d: D) -> Result<Vec<T
 }
 
 // Only static categories may reach the request audit, never provider text or pixels.
-fn rejection(operation: Operation, reason: &'static str) -> GatewayError {
+fn rejected(reason: &'static str) -> GatewayError {
     let mut error = stop(
         GatewayError::server_error(format!(
-            "Gemini returned an invalid image interaction: {operation:?}: {reason}."
+            "Gemini returned an invalid image interaction: {reason}."
         ))
         .with_code("invalid_gemini_image_interaction"),
     );
@@ -98,8 +95,6 @@ fn rejection(operation: Operation, reason: &'static str) -> GatewayError {
 }
 
 pub(crate) fn parse(text: &str, mut expected: Expected) -> Result<Value, GatewayError> {
-    let operation = expected.operation;
-    let rejected = |reason| rejection(operation, reason);
     let value: Interaction = serde_json::from_str(text).map_err(|err| {
         rejected(if err.is_data() {
             "interaction schema"
@@ -118,12 +113,6 @@ pub(crate) fn parse(text: &str, mut expected: Expected) -> Result<Value, Gateway
     }
     let mut output = vec![];
     let mut budget = Budget::new(32 * MIB);
-    let layered = matches!(
-        expected.operation,
-        Operation::Layers | Operation::ExtractAndFill
-    );
-    let mut count = 0;
-    let mut object: Option<Raster> = None;
     let inputs = expected.digests.len();
     for step in value.steps {
         match step.kind.as_ref() {
@@ -142,7 +131,7 @@ pub(crate) fn parse(text: &str, mut expected: Expected) -> Result<Value, Gateway
             if block.kind == "text" {
                 continue;
             }
-            let index = count;
+            let index = output.len();
             if block.kind != "image" {
                 return Err(rejected("unexpected output block"));
             }
@@ -152,36 +141,15 @@ pub(crate) fn parse(text: &str, mut expected: Expected) -> Result<Value, Gateway
             if block.mime_type.as_ref().map(|mime| mime.0.as_ref()) != Some(PNG) {
                 return Err(rejected("non-PNG image type"));
             }
-            if index >= 6 || (!layered && index != 0) {
+            if index >= 6 {
                 return Err(rejected("too many images"));
             }
             let WireString(encoded) = block.data.ok_or_else(|| rejected("missing inline image"))?;
             let raster = budget
                 .decode(&encoded)
                 .ok_or_else(|| rejected("PNG or budget"))?;
-            // Validate and hash the exact pixels that will leave Gateway.
-            // Transparent padding must not make an opaque object qualify.
-            let raster = if let Some(grid) = expected.grid {
-                raster
-                    .unpad(grid)
-                    .ok_or_else(|| rejected("canvas mismatch"))?
-            } else {
-                raster
-            };
-            // Google defines layer 0 as the filled background and the remaining
-            // model_output image blocks as registered foregrounds in z-order.
-            let role = match (expected.operation, index) {
-                (Operation::Layers | Operation::ExtractAndFill, 0) => "background",
-                (Operation::Layers | Operation::ExtractAndFill, _) => "foreground",
-                (Operation::Extract, _) => "object",
-                _ => "edited",
-            };
-            if !raster.valid_for(role) {
-                return Err(rejected(match role {
-                    "background" => "background not opaque",
-                    "foreground" => "foreground alpha",
-                    _ => "image alpha",
-                }));
+            if !raster.valid_output(expected.transparent_background) {
+                return Err(rejected("image alpha"));
             }
             let digest = raster.digest();
             if expected.digests.contains(&digest) {
@@ -192,46 +160,15 @@ pub(crate) fn parse(text: &str, mut expected: Expected) -> Result<Value, Gateway
                 }));
             }
             expected.digests.push(digest);
-            count += 1;
-            if expected.operation == Operation::ExtractAndFill && index > 0 {
-                if let Some(base) = &mut object {
-                    base.overlay(raster);
-                } else {
-                    object = Some(raster);
-                }
-                continue;
-            }
-            let mut item = json!({"role":role, "order":index,"offset_x":0,"offset_y":0,
-                "mime_type":PNG});
-            item["b64_json"] = Value::String(if expected.grid.is_some_and(super::Grid::padded) {
-                raster
-                    .encode_png()
-                    .ok_or_else(|| rejected("cropped PNG encoding"))?
-            } else {
-                encoded.into_owned()
-            });
+            let mut item = json!({"order":index,"mime_type":PNG});
+            item["b64_json"] = Value::String(encoded.into_owned());
             output.push(item);
         }
     }
-    if count == 0 || (layered && count < 3) {
+    if output.is_empty() {
         return Err(rejected("insufficient images"));
     }
-    if expected.operation == Operation::ExtractAndFill {
-        // Never accept a native two-image result. Only publish the derived
-        // object after validating the complete 3–6 layer decomposition.
-        let object = object.ok_or_else(|| rejected("missing foreground"))?;
-        if !object.valid_for("object") || expected.digests[..inputs].contains(&object.digest()) {
-            return Err(rejected("invalid foreground composite"));
-        }
-        let mut item = json!({"role":"object","order":1,"offset_x":0,"offset_y":0,"mime_type":PNG});
-        item["b64_json"] = Value::String(
-            object
-                .encode_png()
-                .ok_or_else(|| rejected("composite PNG encoding"))?,
-        );
-        output.push(item);
-    }
-    let mut body = json!({"model":value.model, "image_operation":expected.operation});
+    let mut body = json!({"model":value.model});
     body["data"] = Value::Array(output);
     if let Some(Usage {
         total_input_tokens: Some(prompt),

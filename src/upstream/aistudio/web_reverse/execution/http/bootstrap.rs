@@ -70,10 +70,26 @@ fn challenge_fields(outer: &Value) -> Result<Value, Fail> {
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
     {
+        use base64::alphabet::STANDARD as ALPHABET;
+        use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
+        const LENIENT: GeneralPurpose = GeneralPurpose::new(
+            &ALPHABET,
+            GeneralPurposeConfig::new()
+                .with_decode_allow_trailing_bits(true)
+                .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+        );
         let failed = || Fail("aistudio_http_request_failed");
-        let mut bytes = STANDARD.decode(encoded).map_err(|_| failed())?;
+        let cleaned: String = encoded
+            .chars()
+            .filter(|c| !matches!(c, '\r' | '\n'))
+            .collect();
+        let mut bytes = LENIENT.decode(cleaned).map_err(|_| failed())?;
         bytes.iter_mut().for_each(|b| *b = b.wrapping_add(97));
-        return serde_json::from_slice(&bytes).map_err(|_| failed());
+        let parsed: Value = serde_json::from_slice(&bytes).map_err(|_| failed())?;
+        return match parsed {
+            Value::Array(_) => Ok(parsed),
+            _ => Err(Fail("aistudio_http_challenge_invalid")),
+        };
     }
     match outer.get(0) {
         Some(fields @ Value::Array(_)) => Ok(fields.clone()),
@@ -175,17 +191,18 @@ fn utc_navigation_start() -> String {
 }
 
 fn profile(bundle: &Bundle, page: &Reply, model: &str) -> Value {
-    let csp = page
+    let trusted = page
         .headers
-        .get("content-security-policy")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let trusted = csp
-        .match_indices("require-trusted-types-for")
-        .any(|(start, name)| {
-            let rest = &csp[start + name.len()..];
-            let value = rest.trim_start();
-            value.len() < rest.len() && value.starts_with("'script'")
+        .get_all("content-security-policy")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .any(|csp| {
+            csp.match_indices("require-trusted-types-for")
+                .any(|(start, name)| {
+                    let rest = &csp[start + name.len()..];
+                    let value = rest.trim_start();
+                    value.len() < rest.len() && value.starts_with("'script'")
+                })
         });
     let cookies: Vec<String> = matching_cookies(bundle, &format!("{ORIGIN}/"))
         .into_iter()

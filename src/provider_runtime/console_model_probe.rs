@@ -51,6 +51,7 @@ pub(crate) async fn probe_console_target_with_request(
     let studio =
         target.payload.adapter == crate::protocol::aistudio_web::AISTUDIO_WEB_REVERSE_ADAPTER;
     let strict_product = studio
+        || crate::protocol::workbuddy::region(&target.payload).is_some()
         || crate::protocol::commandcode::owns_payload(&target.payload)
         || crate::protocol::sensenova::owns_payload(&target.payload)
         || crate::protocol::agnes::owns_payload(&target.payload)
@@ -196,25 +197,17 @@ pub(crate) async fn probe_console_target_with_request(
         return (point, report(ProviderPayloadProbeStatus::Unsupported,
             "Prompt tests require an OpenAI-compatible chat endpoint or official Codex account; this adapter is not supported."));
     }
-    let provider = snapshot
-        .get_providers()
-        .into_iter()
-        .find(|p| p.id == target.provider_id);
-    let Some(provider) = provider else {
+    let Some((provider, credential_models)) =
+        snapshot.provider_for_credential(&target.provider_id, &target.credential_id)
+    else {
         return (
             point,
             report(
                 ProviderPayloadProbeStatus::Unsupported,
-                "Provider is no longer configured.",
+                "Provider or credential is no longer configured.",
             ),
         );
     };
-    let credential_models = provider
-        .credential_pool
-        .iter()
-        .find(|credential| credential.id == target.credential_id)
-        .map(|credential| credential.supported_models.as_slice())
-        .unwrap_or_default();
     let configured: Vec<_> = target
         .payload
         .default_model
@@ -223,6 +216,13 @@ pub(crate) async fn probe_console_target_with_request(
         .chain(provider.supported_models.iter().map(String::as_str))
         .chain(credential_models.iter().map(String::as_str))
         .collect();
+    let probe_target =
+        |m: &str| crate::routing::config::model_for_probe(provider, &target.credential_id, m);
+    let has_mapped_or_pooled = |m: &str| {
+        provider.model_map.contains_key(m)
+            || provider.model_map_targets.contains_key(m)
+            || (provider.has_pool_target(m) && probe_target(m).is_some())
+    };
     let requested = options.and_then(|options| options.model.as_deref());
     if matches!(
         media_product,
@@ -232,20 +232,15 @@ pub(crate) async fn probe_console_target_with_request(
                 | super::media_probe_request::MediaProbeProduct::Udio
                 | super::media_probe_request::MediaProbeProduct::LumaWeb
         )
-    ) && requested.is_some_and(|model| {
-        !configured.contains(&model)
-            && !provider.model_map.contains_key(model)
-            && !provider.model_map_targets.contains_key(model)
-    }) {
+    ) && requested
+        .is_some_and(|model| !configured.contains(&model) && !has_mapped_or_pooled(model))
+    {
         return (point, report(ProviderPayloadProbeStatus::Unsupported,
             "Media tests require an explicitly configured model or alias; generation was not sent."));
     }
     if strict_product
-        && requested.is_some_and(|model| {
-            !configured.contains(&model)
-                && !provider.model_map.contains_key(model)
-                && !provider.model_map_targets.contains_key(model)
-        })
+        && requested
+            .is_some_and(|model| !configured.contains(&model) && !has_mapped_or_pooled(model))
     {
         return (
             point,
@@ -255,7 +250,15 @@ pub(crate) async fn probe_console_target_with_request(
             ),
         );
     }
-    if qwen_web && requested.is_some_and(|model| !configured.contains(&model)) {
+    if qwen_web
+        && requested.is_some_and(|model| {
+            !configured.contains(&model)
+                && !probe_target(model).is_some_and(|wire| {
+                    configured.contains(&wire.as_str())
+                        && (credential_models.is_empty() || credential_models.contains(&wire))
+                })
+        })
+    {
         return (
             point,
             report(
@@ -264,17 +267,23 @@ pub(crate) async fn probe_console_target_with_request(
             ),
         );
     }
-    if requested
-        .is_some_and(|model| !crate::provider_model_id::valid_for_payload(model, &target.payload))
-    {
-        return (point, report(ProviderPayloadProbeStatus::Unsupported,
-            "Model identity exceeds this product's limit or uses invalid syntax; call not sent."));
+    if let Some(req_model) = requested {
+        let valid_input = crate::provider_model_id::valid_structure(req_model)
+            && (crate::provider_model_id::valid_for_payload(req_model, &target.payload)
+                || (has_mapped_or_pooled(req_model)
+                    && probe_target(req_model).is_some_and(|wire| {
+                        crate::provider_model_id::valid_for_payload(&wire, &target.payload)
+                    })));
+        if !valid_input {
+            return (point, report(ProviderPayloadProbeStatus::Unsupported,
+                "Model identity exceeds this product's limit or uses invalid syntax; call not sent."));
+        }
     }
     let models = requested.map_or(configured, |model| vec![model]);
     let model = models
         .into_iter()
         .find(|model| {
-            crate::provider_model_id::valid_for_payload(model, &target.payload)
+            crate::provider_model_id::valid_structure(model)
                 && (credential_models.is_empty()
                     || credential_models.iter().any(|allowed| allowed == model)
                     || provider
@@ -288,11 +297,10 @@ pub(crate) async fn probe_console_target_with_request(
                             targets
                                 .iter()
                                 .any(|mapped| credential_models.contains(mapped))
-                        }))
+                        })
+                    || (provider.has_pool_target(model) && probe_target(model).is_some()))
         })
-        .and_then(|model| {
-            crate::routing::config::model_for_probe(&provider, &target.credential_id, model)
-        })
+        .and_then(probe_target)
         .filter(|model| crate::provider_model_id::valid_for_payload(model, &target.payload));
     let Some(model) = model else {
         return ("Model call".into(), report(ProviderPayloadProbeStatus::Unsupported,
@@ -390,7 +398,11 @@ pub(crate) async fn probe_console_target_with_request(
     {
         body["reasoning_effort"] = json!("low");
     }
+    let buddy = crate::protocol::workbuddy::region(&target.payload);
     let plan = crate::protocol::openai::normalize_chat_completions(body).and_then(|request| {
+        if let Some(region) = buddy {
+            return crate::protocol::workbuddy::plan(region, &target.payload, &request, &model);
+        }
         crate::upstream::openai_compatible_request_plan::build_request_plan(
             &target.payload,
             &request,
@@ -400,10 +412,10 @@ pub(crate) async fn probe_console_target_with_request(
     });
     let Ok(plan) = plan else {
         return (
-            "NVIDIA model call".into(),
+            "Chat model call".into(),
             report(
                 ProviderPayloadProbeStatus::Failed,
-                "Cannot build NVIDIA model test request.",
+                "Cannot build Chat model test request.",
             ),
         );
     };
@@ -413,10 +425,15 @@ pub(crate) async fn probe_console_target_with_request(
     );
     let audit = super::model_probe_recording::begin(state, target, &model, false).await;
     let started = Instant::now();
-    let result = tokio::time::timeout(
-        Duration::from_secs(60),
-        super::openai_model_probe_response::generate(state, target, &plan),
-    )
+    let result = tokio::time::timeout(Duration::from_secs(60), async {
+        if let Some(region) = buddy {
+            return super::openai_model_probe_response::workbuddy(
+                state, target, &model, prompt, region,
+            )
+            .await;
+        }
+        super::openai_model_probe_response::generate(state, target, &plan).await
+    })
     .await
     .unwrap_or_else(|_| ModelProbeResult {
         status: None,

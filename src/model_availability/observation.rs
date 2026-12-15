@@ -6,10 +6,14 @@ use crate::{
     protocol::canonical::EndpointKind,
     state::AppState,
 };
+use serde::{de::IgnoredAny, Deserialize};
 use serde_json::Value;
-use std::sync::{
-    atomic::{AtomicU8, Ordering},
-    Arc,
+use std::{
+    borrow::Cow,
+    sync::{
+        atomic::{AtomicU8, Ordering},
+        Arc,
+    },
 };
 
 #[derive(Default, Clone, Debug)]
@@ -24,10 +28,29 @@ fn nonempty(v: &Value) -> bool {
     v.as_str().is_some_and(|s| !s.trim().is_empty())
 }
 
+fn is_tool_type(kind: &str) -> bool {
+    matches!(
+        kind,
+        "function_call"
+            | "tool_use"
+            | "server_tool_use"
+            | "custom_tool_call"
+            | "input_json_delta"
+            | "mcp_call"
+            | "web_search_call"
+            | "computer_call"
+            | "local_shell_call"
+            | "shell_call"
+            | "apply_patch_call"
+            | "code_interpreter_call"
+            | "file_search_call"
+    )
+}
+
 fn part(v: &Value) -> u8 {
     match v["type"].as_str() {
         Some("output_text" | "text" | "text_delta") if nonempty(&v["text"]) => TEXT,
-        Some("function_call" | "tool_use" | "custom_tool_call" | "input_json_delta") => TOOL,
+        Some(kind) if is_tool_type(kind) => TOOL,
         Some("message") => content(&v["content"]),
         _ => 0,
     }
@@ -46,7 +69,11 @@ fn flags(body: &Value, event: Option<&str>) -> u8 {
     let mut bits = match kind {
         Some("response.output_text.delta") if nonempty(&body["delta"]) => TEXT,
         Some("response.output_text.done") if nonempty(&body["text"]) => TEXT,
-        Some("response.function_call_arguments.delta") => TOOL,
+        Some(
+            "response.function_call_arguments.delta"
+            | "response.mcp_call_arguments.delta"
+            | "response.custom_tool_call_input.delta",
+        ) => TOOL,
         Some("content_block_delta") => part(&body["delta"]),
         Some("content_block_start") => part(&body["content_block"]),
         Some("response.output_item.added" | "response.output_item.done") => part(&body["item"]),
@@ -71,14 +98,222 @@ fn flags(body: &Value, event: Option<&str>) -> u8 {
     bits
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StrOrList<'a> {
+    #[serde(borrow)]
+    Str(Cow<'a, str>),
+    #[serde(borrow)]
+    List(Vec<PartRef<'a>>),
+    Other(IgnoredAny),
+}
+
+#[derive(Default, Deserialize)]
+struct PartRef<'a> {
+    #[serde(rename = "type", borrow, default)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    text: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    content: Option<StrOrList<'a>>,
+}
+
+#[derive(Deserialize)]
+struct ObjOnly {}
+
+#[derive(Default, Deserialize)]
+struct MsgRef<'a> {
+    #[serde(borrow, default)]
+    content: Option<StrOrList<'a>>,
+    #[serde(default)]
+    tool_calls: Option<Vec<IgnoredAny>>,
+    #[serde(default)]
+    function_call: Option<ObjOnly>,
+    #[serde(rename = "type", borrow, default)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    text: Option<Cow<'a, str>>,
+}
+
+#[derive(Deserialize)]
+struct ChoiceRef<'a> {
+    #[serde(borrow, default)]
+    delta: Option<MsgRef<'a>>,
+    #[serde(borrow, default)]
+    message: Option<MsgRef<'a>>,
+    #[serde(borrow, default)]
+    text: Option<Cow<'a, str>>,
+}
+
+#[derive(Default, Deserialize)]
+struct BodyRef<'a> {
+    #[serde(borrow, default)]
+    output: Option<StrOrList<'a>>,
+    #[serde(borrow, default)]
+    content: Option<StrOrList<'a>>,
+    #[serde(borrow, default)]
+    output_text: Option<StrOrList<'a>>,
+    #[serde(borrow, default)]
+    choices: Option<Vec<ChoiceRef<'a>>>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum DeltaField<'a> {
+    #[serde(borrow)]
+    Text(Cow<'a, str>),
+    #[serde(borrow)]
+    Msg(Box<MsgRef<'a>>),
+    Other(IgnoredAny),
+}
+
+#[derive(Deserialize)]
+struct FrameRef<'a> {
+    #[serde(rename = "type", borrow, default)]
+    kind: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    delta: Option<DeltaField<'a>>,
+    #[serde(borrow, default)]
+    text: Option<Cow<'a, str>>,
+    #[serde(borrow, default)]
+    content_block: Option<PartRef<'a>>,
+    #[serde(borrow, default)]
+    item: Option<PartRef<'a>>,
+    #[serde(borrow, default)]
+    part: Option<PartRef<'a>>,
+    #[serde(borrow, default)]
+    response: Option<BodyRef<'a>>,
+    #[serde(flatten, borrow)]
+    body: BodyRef<'a>,
+}
+
+fn nonempty_str(s: Option<&str>) -> bool {
+    s.is_some_and(|s| !s.trim().is_empty())
+}
+
+fn part_ref(p: &PartRef<'_>) -> u8 {
+    match p.kind.as_deref() {
+        Some("output_text" | "text" | "text_delta") if nonempty_str(p.text.as_deref()) => TEXT,
+        Some(kind) if is_tool_type(kind) => TOOL,
+        Some("message") => content_ref(p.content.as_ref()),
+        _ => 0,
+    }
+}
+
+fn content_ref(v: Option<&StrOrList<'_>>) -> u8 {
+    match v {
+        Some(StrOrList::Str(s)) if !s.trim().is_empty() => TEXT,
+        Some(StrOrList::List(parts)) => parts.iter().fold(0, |b, p| b | part_ref(p)),
+        _ => 0,
+    }
+}
+
+fn body_ref_flags(b: &BodyRef<'_>) -> u8 {
+    let mut bits = content_ref(b.output.as_ref())
+        | content_ref(b.content.as_ref())
+        | content_ref(b.output_text.as_ref());
+    if let Some(choices) = &b.choices {
+        for c in choices {
+            if nonempty_str(c.text.as_deref()) {
+                bits |= TEXT;
+            }
+            if let Some(m) = c.delta.as_ref().or(c.message.as_ref()) {
+                bits |= content_ref(m.content.as_ref());
+                if m.tool_calls.as_ref().is_some_and(|calls| !calls.is_empty())
+                    || m.function_call.is_some()
+                {
+                    bits |= TOOL;
+                }
+            }
+        }
+    }
+    bits
+}
+
+fn frame_flags(f: &FrameRef<'_>, event: Option<&str>) -> u8 {
+    let kind = f.kind.as_deref().or(event);
+    let mut bits = match kind {
+        Some("response.output_text.delta") => match &f.delta {
+            Some(DeltaField::Text(s)) if !s.trim().is_empty() => TEXT,
+            _ => 0,
+        },
+        Some("response.output_text.done") if nonempty_str(f.text.as_deref()) => TEXT,
+        Some(
+            "response.function_call_arguments.delta"
+            | "response.mcp_call_arguments.delta"
+            | "response.custom_tool_call_input.delta",
+        ) => TOOL,
+        Some("content_block_delta") => match &f.delta {
+            Some(DeltaField::Msg(m)) => match m.kind.as_deref() {
+                Some("output_text" | "text" | "text_delta") if nonempty_str(m.text.as_deref()) => {
+                    TEXT
+                }
+                Some(k) if is_tool_type(k) => TOOL,
+                _ => 0,
+            },
+            _ => 0,
+        },
+        Some("content_block_start") => f.content_block.as_ref().map_or(0, part_ref),
+        Some("response.output_item.added" | "response.output_item.done") => {
+            f.item.as_ref().map_or(0, part_ref)
+        }
+        Some("response.content_part.done") => f.part.as_ref().map_or(0, part_ref),
+        _ => 0,
+    };
+    bits |= body_ref_flags(f.response.as_ref().unwrap_or(&f.body));
+    bits
+}
+
 impl Evidence {
     pub(crate) fn frame(&self, event: Option<&str>, data: &str) {
-        if self.0.load(Ordering::Relaxed) & TEXT != 0 {
+        let current = self.0.load(Ordering::Relaxed);
+        if current & TEXT != 0 || data.is_empty() || data == "[DONE]" {
             return;
         }
-        if let Ok(value) = serde_json::from_str::<Value>(data) {
-            self.0.fetch_or(flags(&value, event), Ordering::Relaxed);
+        if matches!(
+            event,
+            Some(
+                "ping"
+                    | "message_stop"
+                    | "content_block_stop"
+                    | "response.queued"
+                    | "response.in_progress"
+                    | "response.reasoning_text.delta"
+                    | "response.reasoning_text.done"
+                    | "response.reasoning_summary_text.delta"
+                    | "response.reasoning_summary_text.done"
+                    | "response.reasoning_summary_part.added"
+                    | "response.reasoning_summary_part.done"
+            )
+        ) {
+            return;
         }
+        if current & TOOL != 0
+            && matches!(
+                event,
+                Some(
+                    "response.function_call_arguments.delta"
+                        | "response.function_call_arguments.done"
+                        | "response.mcp_call_arguments.delta"
+                        | "response.mcp_call_arguments.done"
+                        | "response.custom_tool_call_input.delta"
+                        | "response.custom_tool_call_input.done"
+                )
+            )
+        {
+            return;
+        }
+        let bits = match serde_json::from_str::<FrameRef<'_>>(data) {
+            Ok(frame) => frame_flags(&frame, event),
+            Err(_) => serde_json::from_str::<Value>(data).map_or(0, |v| flags(&v, event)),
+        };
+        if bits != 0 {
+            self.0.fetch_or(bits, Ordering::Relaxed);
+        }
+    }
+    pub(super) fn is_pure_tool(&self) -> bool {
+        let bits = self.0.load(Ordering::Acquire);
+        bits & COMPLETE != 0 && bits & (TEXT | TOOL) == TOOL
     }
     pub(super) fn result(&self) -> (bool, bool) {
         let bits = self.0.load(Ordering::Acquire);
@@ -110,10 +345,9 @@ impl Observation {
         ) {
             return None;
         }
-        let raw = ctx
-            .pre_mapped_from_model
-            .as_deref()
-            .or(ctx.canonical_req.requested_model.as_deref())?;
+        // Attribute availability to the model actually routed after entitlement-pool
+        // pre_model_mapping, never to a virtual source model that was never called.
+        let raw = ctx.canonical_req.requested_model.as_deref()?;
         let route = ctx
             .cash_route_snapshot
             .clone()
@@ -143,17 +377,17 @@ impl Observation {
         if self.probe || state.shutdown.is_requested() {
             return;
         }
-        let bits = self.evidence.0.load(Ordering::Acquire);
-        if bits & COMPLETE != 0 && bits & (TEXT | TOOL) == TOOL {
+        if self.evidence.is_pure_tool() {
             return;
         }
         if let Some(local) = &state.local_runtime {
+            let (ok, fb) = self.evidence.result();
             if let Err(error) = storage::finish(
                 local,
                 &self.id,
                 self.started,
                 None,
-                Some(self.evidence.result()),
+                storage::FinishOutcome::Result(ok, fb),
             )
             .await
             {
@@ -242,6 +476,28 @@ mod tests {
             ),
             0
         );
+        for tool in [
+            "server_tool_use",
+            "mcp_call",
+            "web_search_call",
+            "apply_patch_call",
+        ] {
+            assert_eq!(flags(&json!({"output":[{"type":tool}]}), None), TOOL);
+        }
+        let ev = Evidence::default();
+        ev.frame(
+            Some("response.reasoning_text.delta"),
+            r#"{"delta":"thinking"}"#,
+        );
+        ev.frame(None, "[DONE]");
+        assert_eq!(ev.0.load(Ordering::Relaxed), 0);
+        ev.frame(
+            Some("response.output_item.added"),
+            r#"{"item":{"type":"mcp_call"}}"#,
+        );
+        assert_eq!(ev.0.load(Ordering::Relaxed), TOOL);
+        ev.frame(Some("response.output_text.delta"), r#"{"delta":"巴黎"}"#);
+        assert_eq!(ev.0.load(Ordering::Relaxed), TOOL | TEXT);
     }
     #[test]
     fn user_input_denials_are_not_outages() {

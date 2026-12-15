@@ -60,6 +60,7 @@ pub struct JsError {
     message: String,
     exception: Option<Exception>,
     throw: Option<(String, String)>,
+    already_pending: bool,
 }
 
 impl JsError {
@@ -69,7 +70,21 @@ impl JsError {
             message: message.into(),
             exception: None,
             throw: None,
+            already_pending: false,
         }
+    }
+
+    pub(crate) fn already_pending() -> Self {
+        Self {
+            message: "SpiderMonkey exception already pending".into(),
+            exception: None,
+            throw: None,
+            already_pending: true,
+        }
+    }
+
+    pub fn is_already_pending(&self) -> bool {
+        self.already_pending
     }
 
     /// Asks the native trampoline to throw `message` with the global error
@@ -79,6 +94,7 @@ impl JsError {
             message: format!("{kind}: {message}"),
             exception: None,
             throw: Some((kind.into(), message.into())),
+            already_pending: false,
         }
     }
 
@@ -92,6 +108,7 @@ impl JsError {
             message,
             exception: Some(exception),
             throw: None,
+            already_pending: false,
         }
     }
 

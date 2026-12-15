@@ -131,8 +131,12 @@ export function ModelPoolWorkspace({
     [models],
   );
 
+  const searched = useMemo(
+    () => visibleModelCards(models, effectiveView),
+    [effectiveView, models],
+  );
+
   const filtered = useMemo(() => {
-    const searched = visibleModelCards(models, effectiveView);
     return searched.filter((card) => {
       if (statusFilter === "hidden" && !availability?.[card.model]?.hidden) return false;
       if (statusFilter === "enabled" && !card.enabled) {
@@ -146,7 +150,7 @@ export function ModelPoolWorkspace({
       }
       return true;
     });
-  }, [availability, effectiveView, models, statusFilter, vendorFilter]);
+  }, [availability, searched, statusFilter, vendorFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / MODELS_PER_PAGE));
   const clampedPage = Math.min(page, pageCount - 1);

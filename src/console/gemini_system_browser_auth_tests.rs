@@ -27,11 +27,14 @@ fn gemini_capture_preserves_scope_and_filters_foreign_expired_and_partitioned_co
         expired.expires = 1.0;
         let mut partitioned = cookie("PARTITIONED", ".google.com");
         partitioned.partitioned = true;
+        let mut g_state = cookie("g_state", ".google.com");
+        g_state.value = "{\"i_l\":0,\"i_p\":1}".into();
         let cookies = [
             valid,
             host,
             expired,
             partitioned,
+            g_state,
             cookie("FOREIGN", "accounts.google.com"),
             cookie("NOT_SUBDOMAIN", "google.com"),
             cookie("BAD_SUFFIX", ".evilgoogle.com"),

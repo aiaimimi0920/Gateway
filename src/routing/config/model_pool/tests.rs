@@ -303,3 +303,73 @@ fn manual_merge_and_split_refresh_even_when_provider_fingerprints_do_not_change(
         .push("openai/gpt-5.4".into());
     assert!(store.replace_document(d).is_err());
 }
+
+#[test]
+fn manual_members_override_wildcards_and_unpinned_pools_keep_advisory_routing() {
+    let document: RouteConfigYaml = serde_json::from_value(json!({
+        "providers":[
+            {"id":"official","base_url":"https://example.invalid","api_key":"fixture","supported_models":["gpt-5.4"]},
+            {"id":"relay","base_url":"https://relay.invalid","api_key":"fixture","supported_models":["openai/gpt-5.4","GPT_5.4"]}
+        ],
+        "model_routes":[]
+    }))
+    .unwrap();
+    let unpinned = RouteConfigStore::from_document(document)
+        .unwrap()
+        .snapshot();
+    assert!(unpinned.pool_order("gpt-5.4", 0).is_none());
+    assert_eq!(
+        unpinned.permitted_pool_ids(
+            "gpt-5.4",
+            &["openai/gpt-5.4".into(), "GPT_5.4".into(), "other".into()]
+        ),
+        vec!["openai/gpt-5.4".to_string(), "GPT_5.4".to_string()]
+    );
+
+    let wildcard_manual: RouteConfigYaml = serde_json::from_value(json!({
+        "providers":[
+            {"id":"official","base_url":"https://example.invalid","api_key":"fixture","supported_models":["gpt-5.4"]},
+            {"id":"relay","base_url":"https://relay.invalid","api_key":"fixture","supported_models":["openai/gpt-5.4"]}
+        ],
+        "model_routes":[
+            {"pattern":"openai/*","provider_ids":["relay"],"priority":5},
+            {"pattern":"gpt-5.4","provider_ids":["official"],"priority":20,"pool":{"members":["openai/gpt-5.4"]}}
+        ]
+    }))
+    .unwrap();
+    let pinned = RouteConfigStore::from_document(wildcard_manual)
+        .unwrap()
+        .snapshot();
+    assert!(pinned.pool_order("gpt-5.4", 0).is_some());
+    assert_eq!(
+        pinned
+            .list_models()
+            .into_iter()
+            .map(|m| m.id)
+            .collect::<Vec<_>>(),
+        ["gpt-5.4"]
+    );
+    let canonical_res = pinned.resolve_candidates_with_constraint(Some("gpt-5.4"), None);
+    assert_eq!(
+        canonical_res
+            .candidates
+            .iter()
+            .map(|c| c.provider_account_id.as_str())
+            .collect::<Vec<_>>(),
+        ["official", "relay"]
+    );
+    assert_eq!(
+        canonical_res.explicit_provider_ids,
+        Some(vec!["official".to_string()])
+    );
+    let raw_res = pinned.resolve_candidates_with_constraint(Some("openai/gpt-5.4"), None);
+    assert_eq!(
+        raw_res
+            .candidates
+            .iter()
+            .map(|c| c.provider_account_id.as_str())
+            .collect::<Vec<_>>(),
+        ["relay"]
+    );
+    assert_eq!(raw_res.explicit_provider_ids, Some(Vec::<String>::new()));
+}

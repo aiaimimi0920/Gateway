@@ -2,8 +2,11 @@ import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { ConsoleRouteDocument } from "../../api/contracts";
 import { normalizeFallbackModel } from "./modelFallbackChain";
 import type { ModelPoolModelDialogMode, ModelPoolModelDialogValue } from "./ModelPoolModelDialog";
+import { isValidPoolModelStructure } from "./modelPoolIdentity";
 import {
+  computeDeselectedPoolProviders,
   extractDocumentAliases,
+  projectRenamedAliases,
   upsertModelDialogToDocument,
   validateFallbackAssignment,
 } from "./modelPoolMutations";
@@ -103,32 +106,36 @@ export function useModelPoolEditor({
   const resetModelPoolChain = useCallback(
     (model: string) => {
       const current = modelPoolDirectory.find((entry) => entry.model === model);
-      if (current?.defaultProviderIds?.length) {
-        applyModelRouteDraftRows(editPoolRows(modelRouteDraftRows, current, { order: current.defaultProviderIds }));
-        return;
-      }
-      const pinnedRow = modelRouteDraftRows.find((row) => row.pattern.trim() === model);
-      if (!pinnedRow) {
-        return;
-      }
-      const card = modelPoolDirectory.find((entry) => entry.model === model);
-      const hasFallback = normalizeFallbackModel(pinnedRow.route.fallback_model) !== null;
-      const isDisabled = pinnedRow.route.enabled === false;
-      if (!hasFallback && !isDisabled) {
-        applyModelRouteDraftRows(modelRouteDraftRows.filter((row) => row.id !== pinnedRow.id));
-        return;
-      }
-      const inherited = card?.defaultProviderIds ?? [];
-      if (inherited.length === 0 && !hasFallback) {
-        return;
-      }
-      applyModelRouteDraftRows(
-        modelRouteDraftRows.map((row) =>
-          row.id === pinnedRow.id
-            ? { ...row, route: { ...row.route, provider_ids: [...inherited] } }
-            : row,
-        ),
+      const ids = new Set(current?.sourceRowIds);
+      const sourceRows = modelRouteDraftRows.filter(
+        (row) => ids.has(row.id) || row.pattern.trim() === model,
       );
+      if (sourceRows.length === 0) {
+        return;
+      }
+      const hasConstraints = Boolean(
+        current?.fallbackModel ||
+          current?.enabled === false ||
+          current?.members?.length ||
+          current?.disabledProviderIds?.length ||
+          sourceRows.some(
+            (row) =>
+              normalizeFallbackModel(row.route.fallback_model) !== null ||
+              row.route.enabled === false,
+          ),
+      );
+      if (!hasConstraints) {
+        applyModelRouteDraftRows(
+          modelRouteDraftRows.filter((row) => !sourceRows.includes(row)),
+        );
+        return;
+      }
+      const inherited = current?.defaultProviderIds ?? [];
+      if (current && (inherited.length > 0 || current.fallbackModel)) {
+        applyModelRouteDraftRows(
+          editPoolRows(modelRouteDraftRows, current, { order: [...inherited] }),
+        );
+      }
     },
     [applyModelRouteDraftRows, modelPoolDirectory, modelRouteDraftRows],
   );
@@ -136,7 +143,12 @@ export function useModelPoolEditor({
   const toggleModelPoolEnabled = useCallback(
     (model: string, enabled: boolean) => {
       const current = modelPoolDirectory.find((entry) => entry.model === model);
-      if (current && (current.chain.length || current.fallbackModel)) {
+      if (
+        current &&
+        (current.chain.length ||
+          current.fallbackModel ||
+          (enabled && current.sourceRowIds?.length))
+      ) {
         applyModelRouteDraftRows(editPoolRows(modelRouteDraftRows, current, { enabled }));
         return;
       }
@@ -245,8 +257,13 @@ export function useModelPoolEditor({
       if (!nextModel || nextModel === oldModel) {
         return;
       }
-      if (nextModel.includes("*")) {
-        setError(t("模型名称不能包含 *。", "A model name cannot contain *."));
+      if (!isValidPoolModelStructure(nextModel)) {
+        setError(
+          t(
+            "模型名称无效（不能包含 *、? 或控制字符，且不超过 2048 字节）。",
+            "Invalid model name (no *, ?, or control characters, max 2048 bytes).",
+          ),
+        );
         return;
       }
       if (modelPoolDirectory.some((entry) => entry.model === nextModel)) {
@@ -265,6 +282,28 @@ export function useModelPoolEditor({
       }
       mutateDraftDocument((document) => {
         if (!card) return false;
+        const aliases = extractDocumentAliases(document);
+        if (Object.hasOwn(aliases, nextModel)) {
+          setError(t(`模型名称不能与已有别名 ${nextModel} 冲突。`, `Model name cannot collide with alias ${nextModel}.`));
+          return false;
+        }
+        const projectedAliases = projectRenamedAliases(aliases, oldModel, nextModel);
+        const virtualDirectory = modelPoolDirectory.map((entry) => ({
+          ...entry,
+          model: entry.model === oldModel ? nextModel : entry.model,
+          fallbackModel: entry.fallbackModel === oldModel ? nextModel : entry.fallbackModel,
+        }));
+        const cycleError = validateFallbackAssignment(
+          virtualDirectory,
+          nextModel,
+          card.fallbackModel === oldModel ? nextModel : card.fallbackModel,
+          projectedAliases,
+          t,
+        );
+        if (cycleError) {
+          setError(cycleError);
+          return false;
+        }
         renamePool(document, modelRouteDraftRows, card, nextModel);
       });
     },
@@ -296,12 +335,64 @@ export function useModelPoolEditor({
       const previousModel = modelPoolDialog?.initial?.model ?? null;
       const current = modelPoolDirectory.find((card) => card.model === previousModel);
       if (current) {
-        const selected = new Set(value.providerIds);
-        const disabled = new Set(current.disabledProviderIds);
-        for (const link of current.chain) disabled.add(link.providerId);
-        for (const id of selected) disabled.delete(id);
+        let parsedDoc: ConsoleRouteDocument;
+        try {
+          parsedDoc = parseRouteDocument(editorText);
+        } catch {
+          setError(MODEL_ROUTE_EDITOR_JSON_ERROR);
+          return;
+        }
+        const aliases = extractDocumentAliases(parsedDoc);
+        if (
+          !isValidPoolModelStructure(value.model) ||
+          Object.hasOwn(aliases, value.model) ||
+          (current.model !== value.model &&
+            modelPoolDirectory.some((entry) => entry.model === value.model))
+        ) {
+          setError(
+            t(
+              `模型名称 ${value.model} 无效或与现有模型/别名冲突。`,
+              `Model name ${value.model} is invalid or collides with an existing model or alias.`,
+            ),
+          );
+          return;
+        }
+        const projectedAliases = projectRenamedAliases(aliases, current.model, value.model);
+        const virtualDirectory =
+          current.model === value.model
+            ? modelPoolDirectory
+            : modelPoolDirectory.map((card) => ({
+                ...card,
+                model: card.model === current.model ? value.model : card.model,
+                fallbackModel:
+                  card.fallbackModel === current.model ? value.model : card.fallbackModel,
+              }));
+        const cycleError = validateFallbackAssignment(
+          virtualDirectory,
+          value.model,
+          value.fallbackModel,
+          projectedAliases,
+          t,
+        );
+        if (cycleError) {
+          setError(cycleError);
+          return;
+        }
+        const baseDisabled = [
+          ...(current.disabledProviderIds ?? []),
+          ...current.chain.map((link) => link.providerId),
+        ];
+        const disabled = computeDeselectedPoolProviders(
+          parsedDoc,
+          value.model,
+          value.members,
+          value.providerIds,
+          baseDisabled,
+        );
         const edit = {
-          order: value.providerIds, disabled: [...disabled], members: value.members ?? [],
+          order: value.providerIds,
+          disabled,
+          members: value.members ?? [],
           fallback: value.fallbackModel ?? null,
         };
         if (current.model !== value.model) {
@@ -336,7 +427,7 @@ export function useModelPoolEditor({
       });
       setModelPoolDialog(null);
     },
-    [applyModelRouteDraftRows, modelRouteDraftRows, modelPoolDialog, modelPoolDirectory, mutateDraftDocument, setError, setModelPoolDialog, t],
+    [applyModelRouteDraftRows, editorText, modelRouteDraftRows, modelPoolDialog, modelPoolDirectory, mutateDraftDocument, setError, setModelPoolDialog, t],
   );
 
   const deleteModelPoolModel = useCallback(

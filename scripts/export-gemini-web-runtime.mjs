@@ -111,10 +111,31 @@ export function extractGeminiWebRuntime({ requestUrl, postData, headers, cookies
   );
   const request = new URL(requestUrl);
   const form = new URLSearchParams(postData ?? "");
-  const sessionCookies = (cookies ?? [])
-    .filter(cookie => /^(?:\.google\.com|\.?gemini\.google\.com)$/i.test(cookie.domain ?? "")
-      && !cookie.partitionKey && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(cookie.name ?? "")
-      && typeof cookie.value === "string" && !/[;\r\n]/.test(cookie.value))
+  const now = Date.now() / 1000;
+  if (!Array.isArray(cookies)) throw new Error("Invalid browser cookie list.");
+  const sessionCookies = cookies
+    .filter(cookie => {
+      if (!cookie || typeof cookie !== "object") return false;
+      const { domain, name, value, path = "/", expires = -1, sameSite } = cookie;
+      if (typeof domain !== "string" || typeof name !== "string" || typeof path !== "string"
+        || typeof expires !== "number"
+        || (cookie.secure !== undefined && typeof cookie.secure !== "boolean")
+        || (cookie.httpOnly !== undefined && typeof cookie.httpOnly !== "boolean")) return false;
+      return /^(?:\.google\.com|\.?gemini\.google\.com)$/i.test(domain)
+        && !cookie.partitionKey
+        && name.length > 0 && name.length <= 256
+        && /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)
+        && typeof value === "string" && value.length <= 8192
+        && /^[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*$/.test(value)
+        && path.startsWith("/") && path.length <= 2048 && !/[\x00-\x1F\x7F;]/.test(path)
+        && (expires === -1 || (expires > now && expires <= 253402300799))
+        && (sameSite === undefined || sameSite === "Strict" || sameSite === "Lax" || sameSite === "None")
+        && (cookie.secure !== false || !/^__(?:Secure|Host)-/.test(name))
+        && (!name.startsWith("__Host-") || (!domain.startsWith(".") && path === "/"));
+    })
+    .sort((a, b) => Number(a.name !== PRIMARY_COOKIE_NAME && a.name !== SECONDARY_COOKIE_NAME)
+      - Number(b.name !== PRIMARY_COOKIE_NAME && b.name !== SECONDARY_COOKIE_NAME))
+    .slice(0, 64)
     .map(({ name, value, domain, path, expires, secure, httpOnly, sameSite }) =>
       ({ name, value, domain, path: path ?? "/", expires, secure, httpOnly, sameSite }));
   const primaryCookie = sessionCookies.find(cookie => cookie.name === PRIMARY_COOKIE_NAME && cookie.path === "/");
@@ -125,7 +146,7 @@ export function extractGeminiWebRuntime({ requestUrl, postData, headers, cookies
   // Older callers consume the flat export; do not widen path-scoped cookies there.
   const cookieHeader = sessionCookies.filter(cookie => cookie.path === "/")
     .map(cookie => `${cookie.name}=${cookie.value}`).join("; ");
-  if (sessionCookies.length > 64 || Buffer.byteLength(JSON.stringify(sessionCookies)) > 32000) {
+  if (Buffer.byteLength(JSON.stringify(sessionCookies)) > 32000) {
     throw new Error("Gemini Web session cookies exceeded the capture limit.");
   }
 

@@ -46,6 +46,12 @@ impl UpstreamClient {
         crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if let Some(region) = crate::protocol::workbuddy::region(payload) {
+            return Box::pin(crate::protocol::workbuddy::execute(
+                self, region, payload, req, model,
+            ))
+            .await;
+        }
         if flow.executor == crate::protocol::dots::ADAPTER {
             return self
                 .dots

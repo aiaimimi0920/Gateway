@@ -181,12 +181,40 @@ pub(super) fn resolve_candidates_filtered_with_rotation(
                         }
                     }
                 }
+                let explicit_grants = guard.model_pool.explicit_grants(model);
                 explicit_provider_ids = Some(
                     result
                         .iter()
+                        .filter(|provider| {
+                            explicit_grants.is_none_or(|grants| grants.contains(provider.id))
+                        })
                         .map(|provider| provider.id.to_string())
                         .collect(),
                 );
+                // Preserve raw-only wildcard boundaries when a literal member spelling is called.
+                if let Some(original) = alias_used.filter(|orig| !guard.aliases.contains_key(*orig))
+                {
+                    let raw_wildcards: Vec<&ModelRoute> = guard
+                        .model_routes
+                        .iter()
+                        .filter(|r| {
+                            r.pattern.contains('*')
+                                && glob_match(&r.pattern, original)
+                                && !glob_match(&r.pattern, model)
+                        })
+                        .collect();
+                    if !raw_wildcards.is_empty() {
+                        let raw_allowed: std::collections::HashSet<&str> = raw_wildcards
+                            .into_iter()
+                            .filter(|r| r.enabled)
+                            .flat_map(|r| r.provider_ids.iter().map(String::as_str))
+                            .collect();
+                        result.retain(|p| raw_allowed.contains(p.id));
+                        if let Some(ids) = &mut explicit_provider_ids {
+                            ids.retain(|id| raw_allowed.contains(id.as_str()));
+                        }
+                    }
+                }
                 result
             }
         }

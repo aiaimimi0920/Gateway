@@ -46,6 +46,34 @@ pub(super) struct KeepBindings {
     checked: HashSet<(usize, Option<usize>)>,
 }
 
+fn seg<'a>(p: &'a ParsedPointer, idx: usize) -> Result<&'a str, SecretPatchError> {
+    p.segments
+        .get(idx)
+        .map(String::as_str)
+        .ok_or_else(|| changed(p))
+}
+
+fn provider_at<'a>(
+    doc: &'a RouteConfigYaml,
+    p: &ParsedPointer,
+) -> Result<(usize, &'a ProviderConfigYaml), SecretPatchError> {
+    let idx = parse_array_index(seg(p, 1)?, p)?;
+    let prov = doc.providers.get(idx).ok_or_else(|| changed(p))?;
+    Ok((idx, prov))
+}
+
+fn credential_at<'a>(
+    prov: &'a ProviderConfigYaml,
+    p: &ParsedPointer,
+) -> Result<(usize, &'a ProviderCredentialYaml), SecretPatchError> {
+    if seg(p, 2)? != "credentials" {
+        return Err(changed(p));
+    }
+    let idx = parse_array_index(seg(p, 3)?, p)?;
+    let cred = prov.credentials.get(idx).ok_or_else(|| changed(p))?;
+    Ok((idx, cred))
+}
+
 impl KeepBindings {
     pub(super) fn stage(
         &mut self,
@@ -54,15 +82,15 @@ impl KeepBindings {
         source: ParsedPointer,
         target: &ParsedPointer,
     ) -> Result<(), SecretPatchError> {
-        let old = &active.providers[parse_array_index(&source.segments[1], &source)?];
-        let new = &draft.providers[parse_array_index(&target.segments[1], target)?];
-        let offset = if target.segments[2] == "credentials" {
+        let (_, old) = provider_at(active, &source)?;
+        let (_, new) = provider_at(draft, target)?;
+        let offset = if seg(target, 2)? == "credentials" {
             4
         } else {
             2
         };
         if matches!(
-            target.segments[offset].as_str(),
+            seg(target, offset)?,
             "api_key"
                 | "auth_token"
                 | "refresh_token"
@@ -91,8 +119,8 @@ impl KeepBindings {
         resolved: &RouteConfigYaml,
     ) -> Result<(), SecretPatchError> {
         for (source, target) in std::mem::take(&mut self.pending) {
-            let old = &active.providers[parse_array_index(&source.segments[1], &source)?];
-            let new = &resolved.providers[parse_array_index(&target.segments[1], &target)?];
+            let (_, old) = provider_at(active, &source)?;
+            let (_, new) = provider_at(resolved, &target)?;
             // Only the complete resolved document determines actual ownership and inheritance.
             if protected_owner(old, &source)? || protected_owner(new, &target)? {
                 self.validate(active, resolved, &source, &target)?;
@@ -108,30 +136,25 @@ impl KeepBindings {
         source: &ParsedPointer,
         target: &ParsedPointer,
     ) -> Result<(), SecretPatchError> {
-        let source_index = parse_array_index(&source.segments[1], source)?;
-        let target_index = parse_array_index(&target.segments[1], target)?;
-        let active = &active.providers[source_index];
-        let draft = &draft.providers[target_index];
-        let (field, credential) = if target.segments[2] == "credentials" {
-            (
-                &target.segments[4..],
-                Some(parse_array_index(&target.segments[3], target)?),
-            )
-        } else {
-            (&target.segments[2..], None)
-        };
-        if let Some(index) = credential {
-            let source_credential = parse_array_index(&source.segments[3], source)?;
+        let (_, active) = provider_at(active, source)?;
+        let (target_index, draft) = provider_at(draft, target)?;
+        if seg(target, 2)? == "credentials" {
+            let (_, active_cred) = credential_at(active, source)?;
+            let (index, draft_cred) = credential_at(draft, target)?;
             return self.require_pair(
                 target_index,
                 Some(index),
                 active,
                 draft,
-                Some(&active.credentials[source_credential]),
-                Some(&draft.credentials[index]),
+                Some(active_cred),
+                Some(draft_cred),
                 target,
             );
         }
+        if seg(source, 2)? == "credentials" {
+            return Err(changed(target));
+        }
+        let field = target.segments.get(2..).ok_or_else(|| changed(target))?;
         // Bind the provider's own configuration, including an empty pool's future default.
         self.require_pair(target_index, None, active, draft, None, None, target)?;
         let old: HashMap<_, _> = active
@@ -199,6 +222,7 @@ fn protected_product(
         || provider.preset.as_deref() == Some(crate::protocol::together::PRESET)
         || provider.preset.as_deref() == Some("perplexity-search")
         || provider.preset.as_deref() == Some("zenmux-api")
+        || crate::protocol::workbuddy::Region::preset(provider.preset.as_deref()).is_some()
         || crate::protocol::mimo::base(provider.preset.as_deref()).is_some()
         || provider.preset.as_deref() == Some(crate::protocol::amd_radeon::PRESET)
         || credential
@@ -360,14 +384,14 @@ fn protected_owner(
     provider: &ProviderConfigYaml,
     pointer: &ParsedPointer,
 ) -> Result<bool, SecretPatchError> {
-    if pointer.segments[2] == "credentials" {
-        let credential = &provider.credentials[parse_array_index(&pointer.segments[3], pointer)?];
+    if seg(pointer, 2)? == "credentials" {
+        let (_, credential) = credential_at(provider, pointer)?;
         return Ok(protected_product(provider, Some(credential)));
     }
+    let field = pointer.segments.get(2..).ok_or_else(|| changed(pointer))?;
     Ok(protected_product(provider, None)
         || provider.credentials.iter().any(|credential| {
-            inherits(credential, &pointer.segments[2..])
-                && protected_product(provider, Some(credential))
+            inherits(credential, field) && protected_product(provider, Some(credential))
         }))
 }
 

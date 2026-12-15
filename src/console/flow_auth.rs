@@ -82,18 +82,20 @@ fn bundle_from_cookies(cookies: &[CdpCookie]) -> Result<String, ()> {
         return Err(());
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp() as f64;
-    let selected: Vec<ExportedWebCookie<'_>> = cookies
+    let mut candidates: Vec<&CdpCookie> = cookies
         .iter()
         .filter(|c| {
             let domain = c.domain.to_ascii_lowercase();
             matches!(
                 domain.as_str(),
                 ".google.com" | "flow.google.com" | ".flow.google.com"
-            ) && !c.partitioned
-                && (!(c.name.starts_with("__Secure-") || c.name.starts_with("__Host-")) || c.secure)
-                && (!c.name.starts_with("__Host-") || (!domain.starts_with('.') && c.path == "/"))
-                && (c.expires == -1.0 || c.expires > now)
+            ) && c.is_admissible_web_cookie(now, false)
         })
+        .collect();
+    candidates.sort_by_key(|c| u8::from(!c.name.starts_with("__Secure-") && c.name != "SAPISID"));
+    candidates.truncate(64);
+    let selected: Vec<ExportedWebCookie<'_>> = candidates
+        .into_iter()
         .map(ExportedWebCookie::from)
         .collect();
     if selected.is_empty()

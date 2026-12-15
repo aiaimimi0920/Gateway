@@ -66,13 +66,17 @@ async fn check(state: Arc<AppState>, ticket: storage::Ticket) {
     };
     let route = state.route_config.snapshot();
     let outcome = if !route.availability_catalog().contains(&ticket.id) {
-        None
+        storage::FinishOutcome::Cancel
     } else {
         tokio::select! {
             biased;
-            _ = state.shutdown.wait() => None,
+            _ = state.shutdown.wait() => storage::FinishOutcome::Cancel,
             result = timeout(Duration::from_secs(180),Box::pin(probe(&state,&ticket.id))) => {
-                (!state.shutdown.is_requested()).then_some(result.unwrap_or((false,false)))
+                if state.shutdown.is_requested() {
+                    storage::FinishOutcome::Cancel
+                } else {
+                    result.unwrap_or(storage::FinishOutcome::Result(false, false))
+                }
             }
         }
     };
@@ -89,18 +93,22 @@ async fn check(state: Arc<AppState>, ticket: storage::Ticket) {
     }
 }
 
-async fn probe(state: &Arc<AppState>, id: &str) -> (bool, bool) {
+async fn probe(state: &Arc<AppState>, id: &str) -> storage::FinishOutcome {
     let evidence = Evidence::default();
     match Box::pin(run_availability_probe(state, id, evidence.clone())).await {
         Ok(PipelineOutput::Sse(mut stream)) => {
             while let Some(chunk) = stream.next().await {
                 if chunk.is_err() {
-                    return (false, false);
+                    return storage::FinishOutcome::Result(false, false);
                 }
             }
         }
         Ok(PipelineOutput::Json(_)) => {}
-        _ => return (false, false),
+        _ => return storage::FinishOutcome::Result(false, false),
     }
-    evidence.result()
+    if evidence.is_pure_tool() {
+        return storage::FinishOutcome::Defer;
+    }
+    let (ok, fb) = evidence.result();
+    storage::FinishOutcome::Result(ok, fb)
 }

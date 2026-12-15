@@ -21,7 +21,7 @@ pub use nvidia_catalog::{
     read_groq_model_catalog, read_mistral_model_catalog, read_nvidia_model_catalog,
     read_openai_model_catalog, read_openrouter_model_catalog, read_poe_model_catalog,
     read_river_model_catalog, read_sensenova_model_catalog, read_together_model_catalog,
-    read_zenmux_model_catalog,
+    read_workbuddy_cn_catalog, read_workbuddy_global_catalog, read_zenmux_model_catalog,
 };
 pub use qwen_catalog::read_qwen_model_catalog;
 mod accio_oauth;
@@ -48,7 +48,9 @@ pub(crate) use nous_oauth::mount as mount_nous_oauth;
 pub(crate) use sap_deployments::mount_sap_deployments;
 mod lobsterai_catalog;
 mod lobsterai_oauth;
+mod workbuddy_login;
 pub(crate) use lobsterai_oauth::mount as mount_lobsterai_oauth;
+pub(crate) use workbuddy_login::mount as mount_workbuddy_login;
 mod quick_oauth;
 pub(crate) use quick_oauth::mount as mount_quick_oauth;
 mod freebuff_catalog;

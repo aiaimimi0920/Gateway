@@ -202,8 +202,13 @@ fn guess_image_mime(image_url: &str) -> &'static str {
 pub fn detect_accio_provider_error(chunk: &[u8]) -> Option<GatewayError> {
     let mut buffer = chunk.to_vec();
     for event in drain_parsed_events(&mut buffer) {
-        if let ParsedEvent::ProviderError { code, message } = event {
-            return Some(classify_accio_provider_error(&code, &message));
+        match event {
+            ParsedEvent::ProviderError { code, message } => {
+                return Some(classify_accio_provider_error(&code, &message));
+            }
+            ParsedEvent::Text(ref delta) if !delta.is_empty() => return None,
+            ParsedEvent::ToolCall { .. } => return None,
+            _ => {}
         }
     }
     None

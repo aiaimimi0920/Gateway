@@ -9,6 +9,7 @@
 #[path = "manual_browser_cdp/cdp_client.rs"]
 mod cdp_client;
 
+use crate::upstream::producer_browser_worker_tree::ProcessTreeGuard;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -33,6 +34,52 @@ pub(crate) struct CdpCookie {
     pub(crate) http_only: bool,
     pub(crate) same_site: Option<String>,
     pub(crate) partitioned: bool,
+}
+
+impl CdpCookie {
+    /// Filters live browser profile cookies to entries matching `google_web_json/cookies.rs`
+    /// RFC-6265 unquoted `cookie-octet` and scope rules so ancillary JS cookies (e.g. `g_state`)
+    /// are ignored instead of failing the entire sign-in import.
+    pub(crate) fn is_admissible_web_cookie(&self, now: f64, limit_canvas_wire: bool) -> bool {
+        let domain = self.domain.to_ascii_lowercase();
+        let pair_len = self.name.len() + 1 + self.value.len();
+        let canvas_wire_len = pair_len
+            + 7
+            + self.path.len()
+            + if domain.starts_with('.') {
+                9 + domain.len()
+            } else {
+                0
+            }
+            + if self.secure { 8 } else { 0 };
+        !self.partitioned
+            && !self.name.is_empty()
+            && self.name.len() <= 256
+            && self
+                .name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+            && self.value.len() <= 8192
+            && (!limit_canvas_wire || canvas_wire_len <= 8192)
+            && self
+                .value
+                .bytes()
+                .all(|b| (0x21..=0x7e).contains(&b) && !b";,\"\\".contains(&b))
+            && self.path.starts_with('/')
+            && self.path.len() <= 2048
+            && !self
+                .path
+                .bytes()
+                .any(|b| b < 0x20 || b == 0x7f || b == b';')
+            && (self.expires == -1.0 || (self.expires > now && self.expires <= 253402300799.0))
+            && self
+                .same_site
+                .as_deref()
+                .is_none_or(|s| matches!(s, "Strict" | "Lax" | "None"))
+            && (!(self.name.starts_with("__Secure-") || self.name.starts_with("__Host-"))
+                || self.secure)
+            && (!self.name.starts_with("__Host-") || (!domain.starts_with('.') && self.path == "/"))
+    }
 }
 
 #[derive(Serialize)]
@@ -135,18 +182,31 @@ fn allocate_loopback_port() -> Result<u16, &'static str> {
         .map_err(|_| "loopback_port_addr_failed")
 }
 
-fn spawn_browser(executable: &Path, args: &[String]) -> Result<Child, &'static str> {
-    Command::new(executable)
-        .args(args)
+fn spawn_browser(
+    executable: &Path,
+    args: &[String],
+) -> Result<(Child, ProcessTreeGuard), &'static str> {
+    let mut cmd = Command::new(executable);
+    cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|_| "browser_spawn_failed")
+        .kill_on_drop(true);
+    let mut tree = ProcessTreeGuard::prepare(&mut cmd).map_err(|_| "browser_spawn_failed")?;
+    let mut child = cmd.spawn().map_err(|_| "browser_spawn_failed")?;
+    if tree.attach(&child).is_err() {
+        tree.terminate();
+        let _ = child.start_kill();
+        return Err("browser_spawn_failed");
+    }
+    Ok((child, tree))
 }
 
-async fn terminate_child(child: &mut Child) -> Result<(), &'static str> {
+async fn terminate_child(
+    child: &mut Child,
+    tree: &mut ProcessTreeGuard,
+) -> Result<(), &'static str> {
+    tree.terminate();
     if child
         .try_wait()
         .map_err(|_| "browser_exit_check_failed")?
@@ -173,7 +233,12 @@ fn verify_owned_profile_path(
     let Some(name) = profile_dir.file_name().and_then(|s| s.to_str()) else {
         return Err("profile_name_invalid");
     };
-    if profile_dir.parent() != Some(canonical_root) || !name.starts_with("aistudio-login-") {
+    let Some(suffix) = name.strip_prefix("aistudio-login-") else {
+        return Err("profile_outside_owned_root");
+    };
+    if profile_dir.parent() != Some(canonical_root)
+        || !Uuid::parse_str(suffix).is_ok_and(|id| id.hyphenated().to_string() == suffix)
+    {
         return Err("profile_outside_owned_root");
     }
     let meta = std::fs::symlink_metadata(profile_dir).map_err(|_| "profile_stat_failed")?;
@@ -191,17 +256,70 @@ async fn cleanup_owned_profile(
     canonical_root: &Path,
     profile_dir: &Path,
 ) -> Result<(), &'static str> {
-    if !profile_dir.exists() {
-        return Ok(());
-    }
-    verify_owned_profile_path(canonical_root, profile_dir)?;
-    for _ in 0..6 {
-        if tokio::fs::remove_dir_all(profile_dir).await.is_ok() || !profile_dir.exists() {
+    for _ in 0..16 {
+        if !profile_dir
+            .try_exists()
+            .map_err(|_| "profile_stat_failed")?
+        {
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        verify_owned_profile_path(canonical_root, profile_dir)?;
+        match tokio::fs::remove_dir_all(profile_dir).await {
+            Ok(()) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(_) => {}
+        }
+        tokio::time::sleep(Duration::from_millis(250)).await;
     }
     Err("profile_cleanup_failed")
+}
+
+struct OwnedProfileGuard {
+    canonical_root: PathBuf,
+    profile_dir: PathBuf,
+    cleaned: bool,
+}
+
+impl OwnedProfileGuard {
+    async fn finish(mut self) -> Result<(), &'static str> {
+        let res = cleanup_owned_profile(&self.canonical_root, &self.profile_dir).await;
+        if res.is_ok() {
+            self.cleaned = true;
+        }
+        res
+    }
+}
+
+impl Drop for OwnedProfileGuard {
+    fn drop(&mut self) {
+        if self.cleaned {
+            return;
+        }
+        let root = self.canonical_root.clone();
+        let dir = self.profile_dir.clone();
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move {
+                let _ = cleanup_owned_profile(&root, &dir).await;
+            });
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("cdp-profile-cleanup".into())
+            .spawn(move || {
+                if verify_owned_profile_path(&root, &dir).is_ok() {
+                    let _ = std::fs::remove_dir_all(&dir);
+                }
+            });
+    }
+}
+
+async fn create_owned_profile(canonical_root: &Path) -> Result<PathBuf, &'static str> {
+    // Other logins may share this root. Only a successful create grants cleanup authority.
+    let profile = canonical_root.join(format!("aistudio-login-{}", Uuid::new_v4()));
+    tokio::fs::create_dir(&profile)
+        .await
+        .map_err(|_| "profile_mkdir_failed")?;
+    Ok(profile)
 }
 
 pub(crate) async fn capture_manual_login_cookies(
@@ -218,13 +336,15 @@ pub(crate) async fn capture_manual_login_cookies(
         .map_err(|_| "temp_root_mkdir_failed")?;
     let canonical_root =
         std::fs::canonicalize(&options.temp_root).map_err(|_| "temp_root_canonicalize_failed")?;
-    let profile_dir = canonical_root.join(format!("aistudio-login-{}", Uuid::new_v4()));
-    tokio::fs::create_dir(&profile_dir)
-        .await
-        .map_err(|_| "profile_mkdir_failed")?;
+    let profile_dir = create_owned_profile(&canonical_root).await?;
+    let profile_guard = OwnedProfileGuard {
+        canonical_root: canonical_root.clone(),
+        profile_dir: profile_dir.clone(),
+        cleaned: false,
+    };
 
     let result = async {
-        let mut manual_child = spawn_browser(
+        let (mut manual_child, mut manual_tree) = spawn_browser(
             &executable,
             &browser_args(&profile_dir, options.target_url, None)?,
         )?;
@@ -232,18 +352,19 @@ pub(crate) async fn capture_manual_login_cookies(
         match manual_exit {
             Ok(Ok(status)) if status.success() => {}
             _ => {
-                terminate_child(&mut manual_child).await?;
+                terminate_child(&mut manual_child, &mut manual_tree).await?;
                 return Err("manual_browser_failed_or_timed_out");
             }
         }
+        drop(manual_tree);
 
         let port = allocate_loopback_port()?;
-        let mut import_child = spawn_browser(
+        let (mut import_child, mut import_tree) = spawn_browser(
             &executable,
             &browser_args(&profile_dir, options.target_url, Some(port))?,
         )?;
         let Some(pid) = import_child.id() else {
-            terminate_child(&mut import_child).await?;
+            terminate_child(&mut import_child, &mut import_tree).await?;
             return Err("import_browser_pid_missing");
         };
 
@@ -256,12 +377,12 @@ pub(crate) async fn capture_manual_login_cookies(
         .await;
         // Browser.close needs time to flush the owned profile and release its files.
         let _ = tokio::time::timeout(Duration::from_secs(3), import_child.wait()).await;
-        terminate_child(&mut import_child).await?;
+        terminate_child(&mut import_child, &mut import_tree).await?;
         cookies
     }
     .await;
 
-    cleanup_owned_profile(&canonical_root, &profile_dir).await?;
+    profile_guard.finish().await?;
     result
 }
 
@@ -280,17 +401,23 @@ mod tests {
             .join(format!("gw-cdp-test-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&base).unwrap();
         let root = std::fs::canonicalize(&base).unwrap();
-        let owned = root.join(format!("aistudio-login-{}", Uuid::new_v4()));
-        std::fs::create_dir(&owned).unwrap();
+        let owned = create_owned_profile(&root).await.unwrap();
         std::fs::write(owned.join("Cookies"), b"stub").unwrap();
+        let concurrent = create_owned_profile(&root).await.unwrap();
+        cleanup_owned_profile(&root, &concurrent).await.unwrap();
+        assert_eq!(std::fs::read(owned.join("Cookies")).unwrap(), b"stub");
 
         assert!(verify_owned_profile_path(&root, &owned).is_ok());
         let foreign = root.join("not-owned-prefix");
         std::fs::create_dir(&foreign).unwrap();
         assert!(verify_owned_profile_path(&root, &foreign).is_err());
+        let same_prefix_non_uuid = root.join("aistudio-login-backup");
+        std::fs::create_dir(&same_prefix_non_uuid).unwrap();
+        assert!(verify_owned_profile_path(&root, &same_prefix_non_uuid).is_err());
 
         cleanup_owned_profile(&root, &owned).await.unwrap();
         assert!(!owned.exists());
+        assert!(same_prefix_non_uuid.exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 

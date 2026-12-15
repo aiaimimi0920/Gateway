@@ -59,6 +59,7 @@ pub(super) async fn normalize(
         UpstreamStreamingResponse::NativeEvents(stream)
             if attempt.effective_payload.canonical_adapter()
                 == "chatgpt_web_reverse_compatible"
+                || crate::protocol::workbuddy::region(&attempt.effective_payload).is_some()
                 || crate::protocol::opencode::runtime::free_selected(
                     &attempt.effective_payload,
                     ctx.canonical_req.endpoint_kind,
@@ -110,114 +111,99 @@ pub(super) async fn normalize(
                     Box<dyn futures::Stream<Item = Result<bytes::Bytes, rquest::Error>> + Send>,
                 >;
 
+            let fail_preflight = |error: GatewayError,
+                                  permit: crate::concurrency::aimd::ConcurrencyPermit,
+                                  reason: &'static str| {
+                attempt.provider_attempt_gate.observe_error(&error);
+                if should_record_provider_failure(&error) {
+                    controller.on_failure(classify_failure_kind(&error));
+                    observe_provider_result_metric(
+                        global_gateway_metrics().as_ref(),
+                        &candidate.provider_account_id,
+                        model,
+                        &Err::<(), _>(error.clone()),
+                        stream_started_at.elapsed().as_millis() as u64,
+                    );
+                    spawn_record_provider_failure(
+                        ctx.started_at,
+                        Arc::clone(state),
+                        candidate.provider_account_id.clone(),
+                        candidate.provider_credential_id.clone(),
+                        route_policy_config.clone(),
+                        error.message.clone(),
+                    );
+                }
+                drop(permit);
+                if should_try_next_candidate(&error) {
+                    warn!(
+                        req_id = %ctx.req_id,
+                        provider = %candidate.provider_account_id,
+                        error = %error,
+                        "{reason}; trying next"
+                    );
+                    AttemptError::Next(error)
+                } else {
+                    AttemptError::Stop(error)
+                }
+            };
+
             let first = upstream.next().await;
             let first_chunk = match first {
                 Some(Ok(chunk)) => chunk,
                 Some(Err(err)) => {
                     let error =
                         crate::error::classify_network_error(&err, Some(&candidate.adapter));
-                    attempt.provider_attempt_gate.observe_error(&error);
-                    let failure_kind = classify_failure_kind(&error);
-                    controller.on_failure(failure_kind);
-                    observe_provider_failure_metric(
-                        global_gateway_metrics().as_ref(),
-                        &candidate.provider_account_id,
-                        &model,
-                        stream_started_at.elapsed().as_millis() as u64,
-                        &error.message,
-                    );
-                    spawn_record_provider_failure(
-                        ctx.started_at,
-                        Arc::clone(state),
-                        candidate.provider_account_id.clone(),
-                        candidate.provider_credential_id.clone(),
-                        route_policy_config.clone(),
-                        error.message.clone(),
-                    );
-                    drop(attempt.permit);
-
-                    if should_try_next_candidate(&error) {
-                        warn!(
-                            req_id = %ctx.req_id,
-                            provider = %candidate.provider_account_id,
-                            error = %error,
-                            "candidate failed during generic tool-stream preflight; trying next"
-                        );
-                        return Err(AttemptError::Next(error));
-                    } else {
-                        return Err(AttemptError::Stop(error));
-                    }
+                    return Err(fail_preflight(
+                        error,
+                        attempt.permit,
+                        "candidate failed during generic tool-stream preflight",
+                    ));
                 }
                 None => {
                     let error = GatewayError::server_error(
                         "Streaming adapter ended before any events were received",
                     )
                     .with_provider(candidate.adapter.as_str());
-                    attempt.provider_attempt_gate.observe_error(&error);
-                    let failure_kind = classify_failure_kind(&error);
-                    controller.on_failure(failure_kind);
-                    observe_provider_failure_metric(
-                        global_gateway_metrics().as_ref(),
-                        &candidate.provider_account_id,
-                        &model,
-                        stream_started_at.elapsed().as_millis() as u64,
-                        &error.message,
-                    );
-                    spawn_record_provider_failure(
-                        ctx.started_at,
-                        Arc::clone(state),
-                        candidate.provider_account_id.clone(),
-                        candidate.provider_credential_id.clone(),
-                        route_policy_config.clone(),
-                        error.message.clone(),
-                    );
-                    drop(attempt.permit);
-
-                    if should_try_next_candidate(&error) {
-                        warn!(
-                            req_id = %ctx.req_id,
-                            provider = %candidate.provider_account_id,
-                            error = %error,
-                            "candidate returned an empty tool stream; trying next"
-                        );
-                        return Err(AttemptError::Next(error));
-                    } else {
-                        return Err(AttemptError::Stop(error));
-                    }
+                    return Err(fail_preflight(
+                        error,
+                        attempt.permit,
+                        "candidate returned an empty tool stream",
+                    ));
                 }
             };
 
-            if let Some(error) = accio::detect_accio_provider_error(first_chunk.as_ref()) {
-                attempt.provider_attempt_gate.observe_error(&error);
-                let failure_kind = classify_failure_kind(&error);
-                controller.on_failure(failure_kind);
-                observe_provider_failure_metric(
-                    global_gateway_metrics().as_ref(),
-                    &candidate.provider_account_id,
-                    &model,
-                    stream_started_at.elapsed().as_millis() as u64,
-                    &error.message,
-                );
-                spawn_record_provider_failure(
-                    ctx.started_at,
-                    Arc::clone(state),
-                    candidate.provider_account_id.clone(),
-                    candidate.provider_credential_id.clone(),
-                    route_policy_config.clone(),
-                    error.message.clone(),
-                );
-                drop(attempt.permit);
-
-                if should_try_next_candidate(&error) {
-                    warn!(
-                        req_id = %ctx.req_id,
-                        provider = %candidate.provider_account_id,
-                        error = %error,
-                        "streaming tool-adapter preflight failed; trying next"
-                    );
-                    return Err(AttemptError::Next(error));
-                } else {
-                    return Err(AttemptError::Stop(error));
+            let mut first_chunk = first_chunk;
+            if candidate.adapter == "accio_compatible" {
+                let has_event_end = |b: &[u8]| {
+                    b.windows(2).any(|w| w == b"\n\n") || b.windows(4).any(|w| w == b"\r\n\r\n")
+                };
+                if !has_event_end(first_chunk.as_ref()) && first_chunk.len() < 16 * 1024 {
+                    let mut acc = first_chunk.to_vec();
+                    while !has_event_end(&acc) && acc.len() < 16 * 1024 {
+                        match upstream.next().await {
+                            Some(Ok(more)) => acc.extend_from_slice(&more),
+                            Some(Err(err)) => {
+                                let error = crate::error::classify_network_error(
+                                    &err,
+                                    Some(&candidate.adapter),
+                                );
+                                return Err(fail_preflight(
+                                    error,
+                                    attempt.permit,
+                                    "candidate failed during generic tool-stream preflight",
+                                ));
+                            }
+                            None => break,
+                        }
+                    }
+                    first_chunk = bytes::Bytes::from(acc);
+                }
+                if let Some(error) = accio::detect_accio_provider_error(first_chunk.as_ref()) {
+                    return Err(fail_preflight(
+                        error,
+                        attempt.permit,
+                        "streaming tool-adapter preflight failed",
+                    ));
                 }
             }
 
@@ -332,12 +318,12 @@ pub(super) async fn normalize(
                 attempt.provider_attempt_gate.observe_error(&error);
                 if should_record_provider_failure(&error) {
                     controller.on_failure(classify_failure_kind(&error));
-                    observe_provider_failure_metric(
+                    observe_provider_result_metric(
                         global_gateway_metrics().as_ref(),
                         &candidate.provider_account_id,
                         model,
+                        &Err::<(), _>(error.clone()),
                         stream_started_at.elapsed().as_millis() as u64,
-                        &error.message,
                     );
                     spawn_record_provider_failure(
                         ctx.started_at,

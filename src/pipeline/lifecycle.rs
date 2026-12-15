@@ -104,6 +104,7 @@ pub(crate) async fn run_availability_probe(
     }))?;
     let mut ctx = PipelineContext::new(request, None);
     ctx.availability_probe = Some(evidence);
+    ctx.pre_model_mapping_checked = true;
     ctx.session = Some(crate::auth::session::AuthenticatedSession {
         project_id: "gateway-model-availability".into(),
         tenant_id: "gateway-internal".into(),

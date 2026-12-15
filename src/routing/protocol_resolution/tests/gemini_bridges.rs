@@ -6,7 +6,7 @@ fn gemini_image_edits_respect_target_model_origin_and_family_policy() {
     let model = "gemini-nano-banana-3";
     let mut request = make_request(ProtocolFamily::OpenAi, EndpointKind::ImagesEdits);
     request.requested_model = Some(model.into());
-    request.raw_body = json!({"model":model, "image_operation":"edit"});
+    request.raw_body = json!({"model":model});
     let mut candidate = make_candidate(GEMINI_GENERATE_CONTENT_FAMILY);
     candidate.payload.adapter = "gemini_api_modular_compatible".into();
     candidate.adapter = candidate.payload.adapter.clone();
@@ -55,14 +55,13 @@ fn gemini_image_edits_respect_target_model_origin_and_family_policy() {
     let mut legacy = candidate.clone();
     legacy.adapter = "gemini_web_reverse_modular_compatible".into();
     legacy.payload.adapter = legacy.adapter.clone();
+    for key in ["mask", "background", "image_size", "aspect_ratio"] {
+        request.raw_body[key] = json!("control");
+        assert!(finalize_candidate_protocol_family(&mut legacy, &request).is_none());
+        request.raw_body.as_object_mut().unwrap().remove(key);
+    }
     request.raw_body["model"] = json!("legacy");
     request.requested_model = Some("legacy".into());
-    assert!(finalize_candidate_protocol_family(&mut legacy, &request).is_none());
-    request
-        .raw_body
-        .as_object_mut()
-        .unwrap()
-        .remove("image_operation");
     assert_eq!(
         finalize_candidate_protocol_family(&mut legacy, &request),
         Some(false)

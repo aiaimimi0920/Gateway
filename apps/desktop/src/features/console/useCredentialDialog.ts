@@ -3,6 +3,7 @@ import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { useDiscoverySubmission } from "./useDiscoverySubmission";
 import { visibleChatgptModels } from "./chatgptModelCatalog";
 import { officialCatalogBase } from "./officialModelCatalog";
+import { isWorkBuddy, workBuddySession } from "./workbuddyCatalog";
 import { bedrockMaterialDraft, validateBedrockMaterial, withoutBedrockSecrets } from "./bedrockMaterial";
 import { dialogModelSelection, editModelSources, selectedModels, withModelEditors } from "./credentialModelSelection";
 import { modelIdPolicy, modelIdLimit } from "./providerModelId";
@@ -267,6 +268,13 @@ export function useCredentialDialog({
       return;
     }
     const catalogKind = sap || bedrock || qwen || vertex || lumaAgents ? undefined : catalogProviderKind?.(providerId);
+    if (isWorkBuddy(catalogKind) && (mode === "add" || value.apiKeyOperation !== "keep")) {
+      const session = workBuddySession(catalogKind, submission.apiKeyValue);
+      if (!session || value.apiKeyOperation !== "replace") {
+        setValidationError(t("请填写对应地区的 WorkBuddy 个人会话 JSON。", "Enter personal WorkBuddy session JSON for this region.")); return;
+      }
+      submission.apiKeyValue = session;
+    }
     if (catalogKind && value.apiKeyOperation !== "clear") {
       if (catalogKind !== "mistral" && !value.modelCatalog && !submission.supportedModelsText && mode === "add") {
         if (submission.baseUrl && !officialCatalogBase(catalogKind, submission.baseUrl)) { setValidationError("模型目录仅支持官方 API 地址。"); return; }
@@ -325,6 +333,15 @@ export function useCredentialDialog({
       return;
     }
     const stored = mode === "edit" && value.apiKeyOperation === "keep";
+    if (isWorkBuddy(catalogKind) && !stored) {
+      const apiKey = workBuddySession(catalogKind, value.apiKeyValue);
+      if (!apiKey || !onDiscoverProviderModels) {
+        setValidationError(t("请填写对应地区的 WorkBuddy 个人会话 JSON。", "Enter personal WorkBuddy session JSON for this region.")); return;
+      }
+      void official.run({ providerId: value.providerId, apiKey },
+        (modelCatalog) => setValue((current) => editModelSources({ ...current, modelCatalog }, modelCatalog.models.join("\n"), current.manualModelsText ?? "")));
+      return;
+    }
     if (!stored && !value.apiKeyValue.trim()) { setValidationError(t("请填写 API Key。", "Enter an API key.")); return; }
     if (customTarget && onDiscoverAccountModels) {
       const addressChanged = value.baseUrl.trim() !== (initialValue?.baseUrl ?? "").trim();

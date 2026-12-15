@@ -81,11 +81,18 @@ async fn transaction(
     }
     // Bound complete response bodies and decodes, not just individual network chunks.
     let _permit = REQUESTS.clone().try_acquire_owned().map_err(|_| {
-        dots::stop(GatewayError::service_unavailable(
-            "Dots image requests are busy.",
-        ))
+        dots::stop(
+            GatewayError::service_unavailable("Dots image requests are busy.")
+                .with_code("dots_image_workers_busy"),
+        )
     })?;
     super::dots_input_images::validate_images(prepared.images).await?;
+    let payload_bytes = serde_json::to_vec(&prepared.body).map_err(|_| dots::unsupported())?;
+    let len = payload_bytes.len();
+    let one_shot =
+        futures::stream::once(
+            async move { Ok::<_, std::io::Error>(bytes::Bytes::from(payload_bytes)) },
+        );
     let mut builder = http
         .post(format!("{origin}{}", prepared.path))
         .default_headers(false)
@@ -96,7 +103,9 @@ async fn transaction(
         .header("originator", "Codex Desktop")
         .header("User-Agent", "neuro-gateway-dots/1")
         .header("Accept", "application/json")
-        .json(&prepared.body);
+        .header("Content-Type", "application/json")
+        .header("Content-Length", len.to_string())
+        .body(rquest::Body::wrap_stream(one_shot));
     if let Some((_, account)) = payload
         .headers
         .iter()

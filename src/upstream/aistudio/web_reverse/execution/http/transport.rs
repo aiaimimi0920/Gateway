@@ -69,15 +69,27 @@ fn status_failure(status: u16) -> Fail {
     })
 }
 
+static SHARED_CLIENT: std::sync::LazyLock<Option<rquest::Client>> =
+    std::sync::LazyLock::new(|| {
+        crate::http_client::builder()
+            .emulation(rquest_util::Emulation::Firefox151)
+            .redirect(rquest::redirect::Policy::none())
+            .build()
+            .ok()
+    });
+
 impl Transport {
     pub(super) fn new(timeout: Duration) -> Result<Self, Fail> {
         let timeout = timeout.clamp(Duration::from_secs(1), Duration::from_secs(180));
         // Firefox TLS/H2 emulation matches the Firefox user agent and the proof profile.
-        let client = crate::http_client::builder()
-            .emulation(rquest_util::Emulation::Firefox151)
-            .redirect(rquest::redirect::Policy::none())
-            .build()
-            .map_err(|_| Fail("aistudio_http_worker_failed"))?;
+        let client = match SHARED_CLIENT.as_ref() {
+            Some(client) => client.clone(),
+            None => crate::http_client::builder()
+                .emulation(rquest_util::Emulation::Firefox151)
+                .redirect(rquest::redirect::Policy::none())
+                .build()
+                .map_err(|_| Fail("aistudio_http_worker_failed"))?,
+        };
         Ok(Self {
             client,
             deadline: Instant::now() + timeout,

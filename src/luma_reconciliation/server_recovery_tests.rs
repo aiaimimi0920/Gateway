@@ -299,7 +299,10 @@ async fn server_state(root: &Path, origin: &str, phase: &str, model: &str) -> Ar
         .await
         .unwrap();
     assert!(state.local_runtime.is_none() && state.pg_pool.is_some());
-    Arc::get_mut(&mut state).unwrap().upstream_client.http = loopback_client(origin);
+    let http = loopback_client(origin);
+    let upstream = &mut Arc::get_mut(&mut state).unwrap().upstream_client;
+    assert!(upstream.wait_http.set(http.clone()).is_ok());
+    upstream.http = http;
     state
 }
 

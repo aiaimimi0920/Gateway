@@ -55,6 +55,7 @@ pub struct GatewayLifecycleState {
     pub(crate) luma_oauth: Arc<crate::console::luma_oauth::Registry>,
     pub(crate) nous_oauth: Arc<crate::console::nous_oauth::Registry>,
     pub(crate) lobsterai_oauth: Arc<crate::console::lobsterai_oauth::Registry>,
+    pub(crate) workbuddy_login: crate::console::workbuddy_login::Registry,
     pub(crate) quick_oauth: Arc<crate::console::quick_oauth::Registry>,
     pub(crate) freebuff_login: Arc<crate::console::freebuff_login::Registry>,
     pub(crate) freebuff_purchases: Arc<crate::console::freebuff_purchase::Registry>,

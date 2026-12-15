@@ -129,6 +129,7 @@ pub(crate) mod vercel_free;
 pub mod vertex_express;
 pub mod vertex_oauth;
 pub mod vertex_turn;
+pub mod workbuddy;
 pub mod workbuddy_wire;
 pub mod xfyun_websocket;
 

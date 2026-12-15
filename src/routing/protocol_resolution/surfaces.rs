@@ -89,6 +89,7 @@ pub(crate) fn payload_supported_wire_protocol_families(
     }
     if crate::protocol::commandcode::owns_payload(payload)
         || crate::protocol::zenmux::owns_payload(payload)
+        || crate::protocol::workbuddy::region(payload).is_some()
     {
         return vec![OPENAI_CHAT_FAMILY.to_string()];
     }

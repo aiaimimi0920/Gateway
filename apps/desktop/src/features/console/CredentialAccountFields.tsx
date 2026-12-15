@@ -8,6 +8,7 @@ import {
   CredentialProviderTopFields,
 } from "./CredentialProviderSpecificFields";
 import { CredentialSecretField } from "./CredentialSecretField";
+import { isWorkBuddy } from "./workbuddyCatalog";
 import { DotsCredentialFields } from "./DotsCredentialFields";
 import { cloudflareEndpoint } from "./cloudflareWorkersAi";
 import { isAutoCredentialIdForProvider, nextAutoCredentialId } from "./credentialAutoId";
@@ -64,6 +65,7 @@ export function CredentialAccountFields({
     ensureAutoCredentialId,
   } = model;
   const cloudflare = props.catalogProviderKind?.(value.providerId) === "cloudflare-workers-ai";
+  const buddy = isWorkBuddy(props.catalogProviderKind?.(value.providerId));
   const cloudflareId =
     value.cloudflareAccountId ?? cloudflareEndpoint(value.baseUrl)?.accountId ?? "";
   const billingNode =
@@ -73,7 +75,7 @@ export function CredentialAccountFields({
   const hasRoutingGroup = Boolean(props.routingGroupOptions);
   const hasOauthModeToggle = Boolean(oauth && (supportsBasispoints?.(value.providerId) || manual));
   const showProtocols = Boolean(
-    !model.dots && !bedrock && !qwen && props.discoveryProvider?.(value.providerId) && props.onDiscover,
+    !buddy && !model.dots && !bedrock && !qwen && props.discoveryProvider?.(value.providerId) && props.onDiscover,
   );
 
   return (
@@ -144,7 +146,7 @@ export function CredentialAccountFields({
                   title={manual?.oauthLabel ?? t("ChatGPT 登录", "ChatGPT sign-in")}
                   onClick={() => switchAuthMode("oauth")}
                 >
-                  OAuth
+                  {buddy ? t("网页登录", "Browser") : "OAuth"}
                 </button>
                 <button
                   type="button"
@@ -153,7 +155,7 @@ export function CredentialAccountFields({
                   title={manual?.manualLabel ?? t("现有 Access Token", "Existing access token")}
                   onClick={() => switchAuthMode("token")}
                 >
-                  Token
+                  {buddy ? "JSON" : "Token"}
                 </button>
                 <select
                   className="nt-visually-hidden"
@@ -252,7 +254,7 @@ export function CredentialAccountFields({
                 <CredentialSecretField
                   key={`${value.providerId}:${value.credentialId}:${cloudflare ? cloudflareId : ""}`}
                   label={
-                    cloudflare
+                    buddy ? "WorkBuddy JSON" : cloudflare
                       ? "API Token"
                       : model.sap
                         ? "Service Key JSON"
@@ -284,6 +286,10 @@ export function CredentialAccountFields({
                 />
               )}
 
+            {buddy && <small>{t(
+              "粘贴本人个人会话 JSON（realm、uid、accessToken）或含 auth 和 account 的导出对象。仅保存这三个字段。留空模型时读取账号目录，不发起推理。",
+              "Paste personal session JSON (realm, uid, accessToken) or an auth/account export. Only these three fields are saved. Leave models blank for a catalog-only lookup.",
+            )}</small>}
             <CredentialProviderMaterialFields {...props} model={model} />
 
             <div className="nt-credential-meta-grid">

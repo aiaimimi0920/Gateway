@@ -141,6 +141,7 @@ pub(super) fn use_text_only_tool_bridge(
         && !crate::protocol::agnes::owns_payload(payload)
         && !crate::protocol::together::owns_payload(payload)
         && !crate::protocol::zenmux::owns_payload(payload)
+        && crate::protocol::workbuddy::region(payload).is_none()
         && !crate::protocol::amd_radeon::owns_payload(payload)
         && !crate::protocol::opencode::owns_payload(payload)
         && !crate::protocol::luma_inference::owns_payload(payload)

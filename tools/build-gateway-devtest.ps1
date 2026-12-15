@@ -71,9 +71,14 @@ if ($DryRun) {
     "artifacts=$($layout.ArtifactRelativePaths -join ',')"
     return
 }
+$hasRtk = $null -ne (Get-Command rtk -ErrorAction SilentlyContinue)
 function Invoke-Step([string]$Command, [string[]]$Arguments) {
     Write-Host "[gateway-devtest] $Command $($Arguments -join ' ')"
-    & rtk proxy $Command @Arguments
+    if ($hasRtk) {
+        & rtk proxy $Command @Arguments
+    } else {
+        & $Command @Arguments
+    }
     if ($LASTEXITCODE -ne 0) { throw "devtest command failed ($LASTEXITCODE): $Command" }
 }
 $settings = @{

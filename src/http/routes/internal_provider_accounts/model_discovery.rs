@@ -12,8 +12,19 @@ use crate::error::GatewayError;
 use crate::routing::candidate::ProviderAccountPayload;
 use crate::state::AppState;
 use crate::upstream::headers::build_upstream_headers;
+use futures::StreamExt;
 use serde_json::Value;
+use std::sync::LazyLock;
 use std::time::Duration;
+
+const MAX_DISCOVERY_BODY_BYTES: usize = 8 * 1024 * 1024;
+
+static DISCOVERY_HTTP_CLIENT: LazyLock<Option<rquest::Client>> = LazyLock::new(|| {
+    crate::http_client::builder()
+        .redirect(rquest::redirect::Policy::none())
+        .build()
+        .ok()
+});
 
 pub(crate) fn make_provider_payload_serde_compatible(
     provider_account: &db::GatewayProviderAccountView,
@@ -130,14 +141,23 @@ async fn fetch_provider_models_from_upstream(
         return Ok(Vec::new());
     };
 
-    let client = crate::http_client::builder()
-        .timeout(Duration::from_secs(state.config.upstream_timeout_secs))
-        .build()
-        .map_err(|error| {
-            GatewayError::server_error(format!("build provider models client: {error}"))
-        })?;
+    let fallback_client;
+    let client = match DISCOVERY_HTTP_CLIENT.as_ref() {
+        Some(shared) => shared,
+        None => {
+            fallback_client = crate::http_client::builder()
+                .redirect(rquest::redirect::Policy::none())
+                .build()
+                .map_err(|error| {
+                    GatewayError::server_error(format!("build provider models client: {error}"))
+                })?;
+            &fallback_client
+        }
+    };
     let response = client
         .get(url)
+        .timeout(Duration::from_secs(state.config.upstream_timeout_secs))
+        .redirect(rquest::redirect::Policy::none())
         .headers(build_upstream_headers(payload))
         .send()
         .await
@@ -147,7 +167,28 @@ async fn fetch_provider_models_from_upstream(
     if !response.status().is_success() {
         return Ok(Vec::new());
     }
-    let body = response.json::<Value>().await.map_err(|error| {
+    if response
+        .content_length()
+        .is_some_and(|len| len > MAX_DISCOVERY_BODY_BYTES as u64)
+    {
+        return Err(GatewayError::service_unavailable(
+            "provider models response exceeded size limit",
+        ));
+    }
+    let mut stream = response.bytes_stream();
+    let mut raw = Vec::new();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|error| {
+            GatewayError::service_unavailable(format!("read provider models failed: {error}"))
+        })?;
+        if raw.len().saturating_add(chunk.len()) > MAX_DISCOVERY_BODY_BYTES {
+            return Err(GatewayError::service_unavailable(
+                "provider models response exceeded size limit",
+            ));
+        }
+        raw.extend_from_slice(&chunk);
+    }
+    let body = serde_json::from_slice::<Value>(&raw).map_err(|error| {
         GatewayError::service_unavailable(format!("decode provider models failed: {error}"))
     })?;
     Ok(extract_model_names_from_value(&body))
@@ -163,6 +204,9 @@ fn generic_models_url(
     }
     crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
     crate::protocol::luma_mcp::boundary::reject_generic(payload)?;
+    if crate::protocol::workbuddy::region(payload).is_some() {
+        return Err(crate::protocol::workbuddy::invalid());
+    }
     if crate::protocol::commandcode::owns_payload(payload) {
         return Err(crate::protocol::commandcode::invalid());
     }
@@ -196,7 +240,12 @@ fn generic_models_url(
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
     let path = configured_path.or_else(|| match payload.canonical_adapter() {
-        "openai_compatible" | "anthropic_compatible" => Some("/models".to_string()),
+        "openai_compatible" => Some("/models".to_string()),
+        "anthropic_compatible" => Some(if base_url.ends_with("/v1") {
+            "/models".to_string()
+        } else {
+            "/v1/models".to_string()
+        }),
         "chatgpt_web_reverse_compatible" => {
             Some(crate::protocol::chatgpt::web_reverse::CHATGPT_WEB_DEFAULT_MODELS_PATH.to_string())
         }

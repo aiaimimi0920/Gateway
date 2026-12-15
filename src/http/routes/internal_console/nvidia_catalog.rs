@@ -220,6 +220,42 @@ pub async fn read_together_model_catalog(
     .await
 }
 
+pub async fn read_workbuddy_cn_catalog(
+    State(state): State<Arc<AppState>>,
+    connect_info: Option<ConnectInfo<SocketAddr>>,
+    OptionalBearerToken(token): OptionalBearerToken,
+    headers: HeaderMap,
+    Json(body): Json<CatalogRequest>,
+) -> Result<Response, GatewayError> {
+    read_catalog(
+        CatalogProvider::WorkBuddy(crate::protocol::workbuddy::Region::Cn),
+        state,
+        connect_info,
+        token,
+        headers,
+        body,
+    )
+    .await
+}
+
+pub async fn read_workbuddy_global_catalog(
+    State(state): State<Arc<AppState>>,
+    connect_info: Option<ConnectInfo<SocketAddr>>,
+    OptionalBearerToken(token): OptionalBearerToken,
+    headers: HeaderMap,
+    Json(body): Json<CatalogRequest>,
+) -> Result<Response, GatewayError> {
+    read_catalog(
+        CatalogProvider::WorkBuddy(crate::protocol::workbuddy::Region::Global),
+        state,
+        connect_info,
+        token,
+        headers,
+        body,
+    )
+    .await
+}
+
 pub async fn read_zenmux_model_catalog(
     State(state): State<Arc<AppState>>,
     connect_info: Option<ConnectInfo<SocketAddr>>,
@@ -313,10 +349,10 @@ pub(super) async fn read_catalog(
     body: CatalogRequest,
 ) -> Result<Response, GatewayError> {
     let request = console_request_context(&headers, connect_info.as_ref());
-    let actor = state.console_auth.authenticate_management_token(
-        &request,
-        required_console_management_token(token.as_deref(), &headers)?,
-    )?;
+    let management_token = required_console_management_token(token.as_deref(), &headers)?;
+    let actor = state
+        .console_auth
+        .authenticate_management_token(&request, management_token)?;
     let grant = headers
         .get("x-secret-grant")
         .and_then(|v| v.to_str().ok())
@@ -346,7 +382,9 @@ pub(super) async fn read_catalog(
             .iter()
             .find(|p| {
                 p.id == target.provider_id
-                    && p.credentials.iter().any(|c| c.id.as_deref() == Some(&id))
+                    && p.credentials.iter().enumerate().any(|(idx, c)| {
+                        crate::routing::config::effective_credential_id(&p.id, idx, c) == id
+                    })
             })
             .ok_or_else(invalid)?;
         if !kind.accepts(provider.preset.as_deref(), &target.payload.base_url) {
@@ -365,7 +403,11 @@ pub(super) async fn read_catalog(
         }
         (body.api_key.unwrap_or_default(), provider.preset.as_deref())
     };
-    if key.is_empty() || key.len() > 16384 || !key.bytes().all(|b| b.is_ascii_graphic()) {
+    if (!matches!(kind, CatalogProvider::CommandCode) && key.is_empty())
+        || key.len() > 16384
+        || (!matches!(kind, CatalogProvider::WorkBuddy(_))
+            && !key.bytes().all(|b| b.is_ascii_graphic()))
+    {
         return Err(GatewayError::bad_request("Invalid catalog API key"));
     }
     let kind = if matches!(kind, CatalogProvider::Mistral { .. }) {
@@ -381,9 +423,12 @@ pub(super) async fn read_catalog(
         }
         _ => model_catalog::fetch_catalog(kind, &key).await?,
     };
-    state
+    let actor = state
         .console_auth
-        .verify_secret_grant(&request, &actor, grant)?;
+        .authenticate_management_token(&request, management_token)?;
+    if !actor.secret_access_granted() {
+        return Err(crate::console::auth::console_secret_access_required_error());
+    }
     Ok(json_with_no_store(
         serde_json::json!({"revision":snapshot.revision().id(), "catalog":catalog}),
     ))

@@ -47,6 +47,7 @@ pub(super) fn compile_provider(
     crate::protocol::luma_inference::config::validate(&cfg)?;
     crate::protocol::sensenova::validate_declaration(&cfg)?;
     crate::protocol::commandcode::validate_declaration(&cfg)?;
+    crate::protocol::workbuddy::validate_declaration(&cfg)?;
     crate::protocol::sap_aicore::validate_declaration(&cfg)?;
     crate::protocol::minimax::validate_declaration(&cfg)?;
     crate::protocol::kilo_free::validate_declaration(&cfg)?;
@@ -104,6 +105,7 @@ pub(super) fn compile_provider(
     crate::protocol::together::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::zenmux::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::mimo::validate(cfg.preset.as_deref(), &payload)?;
+    crate::protocol::workbuddy::validate(cfg.preset.as_deref(), &payload)?;
     crate::protocol::luma_inference::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::sensenova::validate(&payload, payload.canonical_adapter())?;
     crate::protocol::commandcode::validate(&payload, payload.canonical_adapter())?;
@@ -232,6 +234,7 @@ pub(super) fn compile_provider(
                 crate::protocol::together::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::zenmux::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::mimo::validate(cfg.preset.as_deref(), &cred_payload)?;
+                crate::protocol::workbuddy::validate(cfg.preset.as_deref(), &cred_payload)?;
                 crate::protocol::luma_inference::validate(
                     &cred_payload,
                     cred_payload.canonical_adapter(),

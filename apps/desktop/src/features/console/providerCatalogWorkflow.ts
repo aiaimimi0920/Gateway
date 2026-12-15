@@ -58,7 +58,7 @@ export function defaultCatalogWorkflow(template: ProviderCatalogTemplate): Catal
     testPolicy.models = [];
   }
   applySessionCatalogTestPolicy(template.id, testPolicy);
-  if (template.id === "mimo-api" || template.id === "mimo-token-plan") {
+  if (["mimo-api", "mimo-token-plan", "workbuddy-cn", "workbuddy-global"].includes(template.id)) {
     testPolicy.automaticEnabled = false; testPolicy.models = [];
   }
   // These directories are not free-call grants; keep automatic tests off and invent no model.

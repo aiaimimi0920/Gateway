@@ -55,6 +55,7 @@ export function dotsAccountFields(value: CredentialDialogValue): Record<string, 
   const normalized = normalizeDotsCredential(value);
   return {
     auth_mode: "dots_access_token",
+    ...(normalized.apiKeyOperation !== "keep" ? { expires_at: undefined } : {}),
     ...(normalized.chatgptAccountId !== undefined ? {
       headers: normalized.chatgptAccountId ? { "ChatGPT-Account-ID": normalized.chatgptAccountId } : {},
     } : {}),

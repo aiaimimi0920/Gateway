@@ -70,3 +70,25 @@ pub(crate) fn native_tools_unsupported() -> GatewayError {
         "Dots compatibility is disabled. `additional_tools`, namespace and custom tools require native Codex Responses or the Dots compatibility mode.",
     )
 }
+
+/// Client request mistakes and local Gateway concurrency/continuation guards
+/// must not penalize upstream credential health, circuit breakers or rate-limit cooldowns.
+pub(crate) fn local_neutral(error: &GatewayError) -> bool {
+    error.code.as_deref().is_some_and(|code| {
+        matches!(
+            code,
+            "dots_unsupported_request"
+                | "dots_capacity"
+                | "dots_caller_scope_required"
+                | "dots_turn_limit"
+                | "dots_tool_image_history_unbound"
+                | "dots_required_search_unavailable"
+                | "dots_image_workers_busy"
+                | "dots_image_decode_busy"
+                | "invalid_gemini_image_edit"
+                | "gemini_image_workers_busy"
+        ) || code.starts_with("dots_continuation_")
+            || code.starts_with("dots_history_")
+            || code.starts_with("dots_tool_results_")
+    })
+}

@@ -36,6 +36,9 @@ impl UpstreamClient {
         crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
+        if let Some(region) = crate::protocol::workbuddy::region(payload) {
+            return crate::protocol::workbuddy::plan(region, payload, req, model);
+        }
         if crate::protocol::commandcode::owns_payload(payload) {
             return crate::protocol::commandcode::runtime::plan(payload, req, model, stream);
         }

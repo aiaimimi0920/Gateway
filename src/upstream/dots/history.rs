@@ -53,20 +53,29 @@ pub(super) fn reasoning_pin(
     request: &crate::protocol::canonical::CanonicalRelayRequest,
 ) -> Result<Option<[u8; 32]>, GatewayError> {
     let mut latest = None;
-    for receipt in request.raw_body["input"]
+    let mut before_agent_fork = false;
+    for item in request.raw_body["input"]
         .as_array()
         .into_iter()
         .flatten()
         .rev()
-        .filter(|item| crate::protocol::dots::reasoning::claims_receipt(item))
     {
-        if !crate::protocol::dots::reasoning::is_receipt(receipt) {
+        if item["type"] == "agent_message" {
+            before_agent_fork = true;
+            continue;
+        }
+        if !crate::protocol::dots::reasoning::claims_receipt(item) {
+            continue;
+        }
+        if !crate::protocol::dots::reasoning::is_receipt(item) {
             return Err(super::invalid(
                 "dots_unsupported_request",
                 "Invalid or oversized Dots reasoning replay.",
             ));
         }
-        latest.get_or_insert(receipt);
+        if !before_agent_fork {
+            latest.get_or_insert(item);
+        }
     }
     latest
         .map(|receipt| digest(&crate::protocol::dots::reasoning::marker(receipt)))

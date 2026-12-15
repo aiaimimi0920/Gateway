@@ -6,6 +6,10 @@ const families = identities.families.map((pattern) => new RegExp(pattern));
 const versions = identities.versions.map(([pattern, value]) => [new RegExp(pattern), value] as const);
 const utf8 = new TextEncoder();
 
+export function isValidPoolModelStructure(id: string): boolean {
+  return id.length > 0 && id.trim() === id && !/[*?\p{Cc}]/u.test(id) && utf8.encode(id).length <= 2048;
+}
+
 // Same allowlist as the snapshot compiler. Never take an arbitrary path basename.
 export function automaticPoolId(raw: string): string {
   if (raw.length > 256 || utf8.encode(raw).length > 256) return raw;
@@ -55,10 +59,14 @@ export function compilePoolIds(
   const cache = new Map<string, string>();
   return (raw: string): string => {
     const cached = cache.get(raw);
-    if (cached) return cached;
-    let id = members.get(raw) ?? (fixed.has(raw) ? raw : revisions.get(raw) ?? automaticPoolId(raw));
-    if (Object.hasOwn(aliases ?? {}, id) ||
-      wildcards.some(({ pattern }) => matches(pattern, raw) && !matches(pattern, id))) {
+    if (cached !== undefined) return cached;
+    const manual = members.get(raw);
+    let id = manual ?? (fixed.has(raw) ? raw : revisions.get(raw) ?? automaticPoolId(raw));
+    if (
+      Object.hasOwn(aliases ?? {}, id) ||
+      (manual === undefined &&
+        wildcards.some(({ pattern }) => matches(pattern, raw) && !matches(pattern, id)))
+    ) {
       id = raw;
     }
     cache.set(raw, id);

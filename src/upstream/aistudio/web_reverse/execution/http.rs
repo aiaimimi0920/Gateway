@@ -151,10 +151,6 @@ impl UpstreamClient {
         admit_origin(&payload.base_url)?;
         let timeout = self.timeout.min(Duration::from_secs(180));
         tokio::time::timeout(timeout, async {
-            let _permit = PROOF_SLOTS
-                .acquire()
-                .await
-                .map_err(|_| failure("aistudio_http_capacity_unavailable"))?;
             let key = payload
                 .runtime_state_object_key
                 .as_deref()

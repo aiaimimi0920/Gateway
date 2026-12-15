@@ -52,7 +52,10 @@ impl Record {
     }
 
     pub fn due(&self, now: i64) -> bool {
-        self.last_at.is_none() || self.next_at.is_some_and(|at| at <= now)
+        match self.next_at {
+            Some(at) => at <= now,
+            None => self.last_at.is_none(),
+        }
     }
 }
 

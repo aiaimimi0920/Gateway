@@ -267,13 +267,17 @@ impl Runtime {
     fn snapshot_with(&self, deadline: Instant, digest: Value) -> Result<String, VmError> {
         let (tx, rx) = mpsc::sync_channel::<Result<String, VmError>>(1);
         let once = Arc::new(AtomicBool::new(false));
+        let once_for_cancel = once.clone();
         let finish = move |res: Result<String, VmError>| {
             if !once.swap(true, Ordering::SeqCst) {
                 let _ = tx.send(res);
             }
         };
+        let key_slot = Arc::new(Mutex::new(None::<u64>));
+        let key_for_job = key_slot.clone();
+        let once_for_job = once_for_cancel.clone();
         let posted = self.event_loop.post(Box::new(move || {
-            if Instant::now() >= deadline {
+            if once_for_job.load(Ordering::SeqCst) || Instant::now() >= deadline {
                 finish(Err(VmError::TimedOut));
                 return;
             }
@@ -281,44 +285,44 @@ impl Runtime {
                 let id = vm.next_result.get() + 1.0;
                 vm.next_result.set(id);
                 let key = id.to_bits();
+                *key_for_job.lock().unwrap_or_else(|p| p.into_inner()) = Some(key);
                 let finish_ok = finish.clone();
                 vm.results
                     .borrow_mut()
                     .insert(key, Box::new(move |value| finish_ok(Ok(value))));
 
+                let invoke_checked =
+                    |fn_handle, args: &[Value]| match vm.agent.invoke(fn_handle, 0, args) {
+                        Ok(val) => Ok(val),
+                        Err(err) => {
+                            let msg = err.to_string();
+                            vm.agent.release_err(&err);
+                            Err(JsError::msg(msg))
+                        }
+                    };
                 let step = (|| -> Result<(), JsError> {
                     let cx = &vm.agent.cx;
                     let bound = OwnedHandle::new(
                         cx,
-                        handle_of(vm.agent.invoke(
+                        handle_of(invoke_checked(
                             vm.bind.get(),
-                            0,
                             &[Value::Object(vm.deliver.get()), Value::Number(id)],
                         )?)?,
                     );
                     let opts = OwnedHandle::new(
                         cx,
-                        handle_of(vm.agent.invoke(
+                        handle_of(invoke_checked(
                             vm.options.get(),
-                            0,
                             std::slice::from_ref(&digest),
                         )?)?,
                     );
-                    let res = vm.agent.invoke(
+                    let val = invoke_checked(
                         vm.snapshot.get(),
-                        0,
                         &[Value::Object(bound.get()), Value::Object(opts.get())],
-                    );
-                    match res {
-                        Ok(val) => {
-                            cx.release_value(&val);
-                            Ok(())
-                        }
-                        Err(err) => {
-                            vm.agent.release_err(&err);
-                            Err(JsError::msg(format!("执行 WAA snapshot: {err}")))
-                        }
-                    }
+                    )
+                    .map_err(|err| JsError::msg(format!("执行 WAA snapshot: {err}")))?;
+                    cx.release_value(&val);
+                    Ok(())
                 })();
                 if let Err(err) = step {
                     vm.results.borrow_mut().remove(&key);
@@ -332,7 +336,22 @@ impl Runtime {
         if !posted {
             return Err(VmError::Failed("WAA runtime 已关闭".into()));
         }
-        recv_until(&rx, deadline)?
+        match recv_until(&rx, deadline) {
+            Ok(res) => res,
+            Err(err) => {
+                once_for_cancel.store(true, Ordering::SeqCst);
+                // Always enqueue cleanup onto the FIFO event loop so any key registered
+                // right after a deadline check is deterministically evicted in order.
+                let _ = self.event_loop.post(Box::new(move || {
+                    if let Some(key) = key_slot.lock().unwrap_or_else(|p| p.into_inner()).take() {
+                        with_vm(|vm| {
+                            vm.results.borrow_mut().remove(&key);
+                        });
+                    }
+                }));
+                Err(err)
+            }
+        }
     }
 
     /// Invokes BotGuard's shutdown hook, closes the event loop and interrupts
@@ -345,6 +364,7 @@ impl Runtime {
             loader.close();
         }
         let (done_tx, done_rx) = mpsc::sync_channel::<()>(1);
+        let mut shutdown_stalled = false;
         if self.event_loop.post(Box::new(move || {
             with_vm(|vm| {
                 let shutdown = vm.shutdown.get();
@@ -357,19 +377,23 @@ impl Runtime {
             });
             let _ = done_tx.send(());
         })) {
-            let _ = done_rx.recv_timeout(Duration::from_secs(1));
+            shutdown_stalled = done_rx.recv_timeout(Duration::from_secs(1)).is_err();
         }
         self.event_loop.close();
-        if !self.event_loop.wait_exited(Duration::from_secs(1)) {
-            if let Some(interrupt) = self
+        if shutdown_stalled || !self.event_loop.wait_exited(Duration::from_secs(1)) {
+            let interrupt = self
                 .interrupt
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
-                .as_ref()
-            {
-                interrupt.request();
+                .clone();
+            for _ in 0..40 {
+                if let Some(interrupt) = &interrupt {
+                    interrupt.request();
+                }
+                if self.event_loop.wait_exited(Duration::from_millis(25)) {
+                    break;
+                }
             }
-            let _ = self.event_loop.wait_exited(Duration::from_secs(1));
         }
     }
 }

@@ -87,21 +87,7 @@ pub async fn handle_image_edits(
         (body, false)
     };
 
-    let canonical = if body.get("image_operation").is_some() {
-        #[cfg(feature = "line-aistudio-official")]
-        {
-            crate::protocol::gemini::api::image_edits::normalize(body)?
-        }
-        #[cfg(not(feature = "line-aistudio-official"))]
-        return Err(
-            GatewayError::bad_request("Image operations are not enabled.")
-                .with_code("unsupported_image_operation"),
-        );
-    } else if body.get("source").is_some_and(|value| !value.is_null()) {
-        crate::protocol::luma_agents::normalize_source_edit(body)?
-    } else {
-        normalize_image_edits(body)?
-    };
+    let canonical = normalize_edit(body)?;
     let mut ctx = PipelineContext::new(canonical, token);
     apply_common_headers(
         &mut ctx,
@@ -140,6 +126,24 @@ pub async fn handle_image_edits(
     }
 }
 
+fn normalize_edit(
+    body: Value,
+) -> Result<crate::protocol::canonical::CanonicalRelayRequest, GatewayError> {
+    if body.get("image_operation").is_some() {
+        return Err(unsupported_operation());
+    }
+    if body.get("source").is_some_and(|v| !v.is_null()) {
+        crate::protocol::luma_agents::normalize_source_edit(body)
+    } else {
+        normalize_image_edits(body)
+    }
+}
+
+fn unsupported_operation() -> GatewayError {
+    GatewayError::bad_request("The image_operation field is not supported.")
+        .with_code("unsupported_image_operation")
+}
+
 fn request_uses_multipart(headers: &HeaderMap) -> bool {
     headers
         .get(CONTENT_TYPE)
@@ -170,17 +174,11 @@ async fn parse_image_edit_multipart_body(
         .map_err(|e| GatewayError::bad_request(format!("Invalid multipart image edit body: {e}")))?
     {
         let name = field.name().unwrap_or_default().to_string();
-        if name != "image" && !seen.insert(name.clone()) {
+        if !matches!(name.as_str(), "image" | "image[]") && !seen.insert(name.clone()) {
             lossy = true;
         }
         match name.as_str() {
-            "image_operation" => {
-                // Discarding this control could turn a masked edit into an ordinary upload.
-                return Err(
-                    GatewayError::bad_request("Image operations require a JSON request.")
-                        .with_code("unsupported_image_operation"),
-                );
-            }
+            "image_operation" => return Err(unsupported_operation()),
             "prompt" => {
                 prompt = Some(field.text().await.map_err(|e| {
                     GatewayError::bad_request(format!("Invalid prompt field: {e}"))
@@ -225,7 +223,7 @@ async fn parse_image_edit_multipart_body(
                         GatewayError::bad_request(format!("Invalid style field: {e}"))
                     })?);
             }
-            "image" | "mask" => {
+            "image" | "image[]" | "mask" => {
                 let mime_type = field
                     .content_type()
                     .map(str::to_string)
@@ -244,7 +242,7 @@ async fn parse_image_edit_multipart_body(
                     images.push(upload);
                 }
             }
-            "background" | "output_format" => {
+            "background" | "image_size" | "aspect_ratio" | "output_format" => {
                 let value = field
                     .text()
                     .await
@@ -323,6 +321,17 @@ mod tests {
     use crate::http::request_headers::TestConsoleAuthFixture;
     use crate::protocol::producer;
 
+    #[test]
+    fn image_edits_reject_legacy_json_before_source_dispatch() {
+        for value in [Value::Null, json!("edit")] {
+            let err = normalize_edit(json!({"source":"a","image_operation":value}))
+                .err()
+                .unwrap();
+            assert_eq!(err.http_status, Some(400));
+            assert_eq!(err.code.as_deref(), Some("unsupported_image_operation"));
+        }
+    }
+
     #[tokio::test]
     async fn gemini_image_edits_reject_multipart_instead_of_losing_the_operation() {
         let body = "--example\r\nContent-Disposition: form-data; name=\"image_operation\"\r\n\r\nmask\r\n--example--\r\n";
@@ -336,6 +345,27 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.http_status, Some(400));
         assert_eq!(error.code.as_deref(), Some("unsupported_image_operation"));
+    }
+
+    #[tokio::test]
+    async fn image_edits_preserve_mixed_array_uploads_without_loss() {
+        let mut body = String::new();
+        for (name, data) in [("image[]", "a"), ("image", "b"), ("image[]", "c")] {
+            body.push_str(&format!(
+                "--test\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"a.png\"\r\nContent-Type: image/png\r\n\r\n{data}\r\n"
+            ));
+        }
+        body.push_str("--test--\r\n");
+        let req = Request::builder()
+            .header(CONTENT_TYPE, "multipart/form-data; boundary=test")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        let multipart = Multipart::from_request(req, &()).await.unwrap();
+        let (parsed, lossy) = parse_image_edit_multipart_body(multipart).await.unwrap();
+        assert!(!lossy);
+        let uploads =
+            ["YQ==", "Yg==", "Yw=="].map(|data| json!({"mime_type":"image/png","base64":data}));
+        assert_eq!(parsed, json!({"images": uploads}));
     }
 
     fn make_config() -> Config {

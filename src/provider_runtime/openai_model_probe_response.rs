@@ -5,6 +5,63 @@ use futures::StreamExt;
 use serde_json::Value;
 use std::time::Duration;
 
+pub(super) async fn workbuddy(
+    state: &AppState,
+    target: &CredentialProbeTarget,
+    model: &str,
+    prompt: &str,
+    region: crate::protocol::workbuddy::Region,
+) -> ModelProbeResult {
+    if state
+        .route_config
+        .snapshot()
+        .model_probe_identity(target, model)
+        .is_none()
+    {
+        return failed(None, "WorkBuddy credential binding changed; call not sent.");
+    }
+    let Ok(request) = crate::protocol::openai::normalize_chat_completions(serde_json::json!({
+        "model":model,"messages":[{"role":"user","content":prompt}],"max_tokens":256
+    })) else {
+        return failed(None, "Invalid WorkBuddy test request.");
+    };
+    let result = crate::protocol::workbuddy::execute(
+        &state.upstream_client,
+        region,
+        &target.payload,
+        &request,
+        model,
+    )
+    .await;
+    let reply = match result {
+        Ok(r) => r,
+        Err(e) => {
+            return failed(
+                e.http_status,
+                "WorkBuddy model test failed; check session and model availability.",
+            )
+        }
+    };
+    if reply.text.trim().is_empty()
+        || !reply.tool_calls.is_empty()
+        || reply.finish_reason.as_deref() != Some("stop")
+    {
+        return failed(Some(200), "WorkBuddy did not return a complete text reply.");
+    }
+    let text =
+        crate::protocol::workbuddy::safe_preview(region, &target.payload.api_key, &reply.text);
+    ModelProbeResult {
+        status: Some(200),
+        usage: reply.usage.map_or(Value::Null, |u| {
+            serde_json::json!({
+                "prompt_tokens":u.prompt_tokens,"completion_tokens":u.completion_tokens,
+                "total_tokens":u.total_tokens,"cache_read_input_tokens":u.cache_read_input_tokens
+            })
+        }),
+        reply: Ok(text),
+    }
+}
+
 pub(super) async fn generate(
     state: &AppState,
     target: &CredentialProbeTarget,
@@ -18,7 +75,10 @@ pub(super) async fn generate(
     );
     let response = match request.send().await {
         Ok(response) => response,
-        Err(_) => return failed(None, "Cannot reach the NVIDIA model endpoint."),
+        Err(error) if error.is_timeout() => {
+            return failed(None, "Model call timed out after 60 seconds.")
+        }
+        Err(_) => return failed(None, "Cannot reach the configured model endpoint."),
     };
     let status = response.status().as_u16();
     if !response.status().is_success() {

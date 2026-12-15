@@ -28,6 +28,8 @@ mod product_call_flow;
 mod refresh;
 mod rules;
 mod search_tools;
+#[cfg(feature = "family-openai-compatible-official-api")]
+mod workbuddy;
 
 fn make_store_from_yaml(yaml: &str) -> RouteConfigStore {
     let config: RouteConfigYaml = serde_yaml::from_str(yaml).expect("parse yaml");

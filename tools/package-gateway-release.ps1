@@ -433,8 +433,8 @@ try {
     Copy-FilteredTree `
         -Source $toolsSource `
         -Destination (Join-Path $staging "tools") `
-        -ExcludedRootDirectories @("line-evidence", "cursor_sdk_operator") `
-        -ExcludedFileNames @("run-gateway-line-evidence.ps1", "run-python-tests-fast.py", "probe-cursor-sdk-account.py")
+        -ExcludedRootDirectories @("line-evidence", "cursor_sdk_operator", "remote-build") `
+        -ExcludedFileNames @("run-gateway-line-evidence.ps1", "run-python-tests-fast.py", "probe-cursor-sdk-account.py", "workspace-scratch.mjs")
     $toolFiles = @(Get-ChildItem -LiteralPath (Join-Path $staging "tools") -Recurse -File | Sort-Object FullName)
     foreach ($toolFile in $toolFiles) {
         $supportRecords.Add((New-ArtifactRecord -PackageRoot $staging -Path $toolFile.FullName -Kind "tool"))

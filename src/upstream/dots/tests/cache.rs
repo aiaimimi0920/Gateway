@@ -263,6 +263,76 @@ async fn dots_agent_handoff_does_not_claim_completed_parent_with_matching_prefix
     );
 }
 
+#[tokio::test]
+async fn dots_agent_handoff_with_inherited_reasoning_receipts_starts_child_and_continues_cleanly() {
+    use super::reasoning_replay::{body, summary};
+    let server = Server::start(
+        vec![
+            vec![summary("parent thought"), delta("parent answer"), done()],
+            vec![summary("child thought"), tool("c_child")],
+            vec![delta("child final"), done()],
+        ],
+        false,
+    )
+    .await;
+    let runtime = Runtime::default();
+    let parent_req = crate::protocol::responses::normalize_responses(body(false)).unwrap();
+    let parent = run_json(&runtime, &server, &parent_req).await.unwrap();
+    let parent_receipt = parent["output"][0].clone();
+    assert_eq!(parent_receipt["type"], "reasoning");
+
+    let handoff = json!({
+        "type":"agent_message","id":"amsg_00000000-0000-4000-8000-000000000099",
+        "author":"/root","recipient":"/root/worker","content":[
+            {"type":"input_text","text":"Message Type: NEW_TASK\nTask name: /root/worker\nSender: /root\nPayload:\n"},
+            {"type":"encrypted_content","encrypted_content":"Run child tool."}
+        ]
+    });
+    let child_turn_1 = crate::protocol::responses::normalize_responses(json!({
+        "model":"fixture-model","reasoning":{"summary":"auto"},
+        "tools":[{"type":"function","name":"read","parameters":{"type":"object"}}],
+        "input":[
+            {"role":"developer","content":"fixture instructions"},
+            {"role":"user","content":"hello"},
+            parent_receipt.clone(),
+            {"role":"assistant","content":"parent answer"},
+            handoff.clone()
+        ]
+    }))
+    .unwrap();
+    assert_eq!(
+        runtime.continuation_pin(&child_turn_1, CALLER).unwrap(),
+        None
+    );
+    let child_1 = run_json(&runtime, &server, &child_turn_1).await.unwrap();
+    let child_receipt = child_1["output"][0].clone();
+    let child_call = child_1["output"][1].clone();
+    assert_eq!(child_receipt["type"], "reasoning");
+    assert_eq!(child_call["type"], "function_call");
+
+    let child_turn_2 = crate::protocol::responses::normalize_responses(json!({
+        "model":"fixture-model","reasoning":{"summary":"auto"},
+        "tools":[{"type":"function","name":"read","parameters":{"type":"object"}}],
+        "input":[
+            {"role":"developer","content":"fixture instructions"},
+            {"role":"user","content":"hello"},
+            parent_receipt,
+            {"role":"assistant","content":"parent answer"},
+            handoff,
+            child_receipt,
+            child_call.clone(),
+            {"type":"function_call_output","call_id":child_call["call_id"],"output":"ok"}
+        ]
+    }))
+    .unwrap();
+    assert!(runtime
+        .continuation_pin(&child_turn_2, CALLER)
+        .unwrap()
+        .is_some());
+    let child_2 = run_json(&runtime, &server, &child_turn_2).await.unwrap();
+    assert_eq!(child_2["output"][0]["content"][0]["text"], "child final");
+}
+
 #[test]
 fn dots_history_fingerprints_normalize_only_function_wire_copies() {
     let mut chat = json!({"role":"assistant","content":[],"tool_calls":[{

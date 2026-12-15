@@ -5,6 +5,7 @@ import { isRecord } from "./routeDocument";
 export type ProviderConnectionDraft = { label: string; baseUrl: string };
 // These products bind authentication to an official endpoint or a typed account target.
 const MANAGED_TARGETS = new Set([
+  "workbuddy-cn", "workbuddy-global",
   "qwen-official-api", "bedrock-converse", "agnes-api", "amd-radeon-api", "opencode-api", "opencode-go-api", "opencode-free-api", "sensenova-token-plan",
   "commandcode-api", "minimax-m-plan", "minimax-m-plan-cn", "kiro-api-key",
   "vertex-express-api", "cloudflare-workers-ai", "kilo-free", "vercel-ai-gateway",

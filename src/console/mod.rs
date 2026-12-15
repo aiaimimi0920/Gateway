@@ -31,6 +31,7 @@ pub mod revision;
 pub mod runtime;
 pub mod secrets;
 pub mod vertex_oauth;
+pub(crate) mod workbuddy_login;
 
 pub use auth::{
     AuthenticatedConsoleActor, ConsoleAuthRuntime, ConsoleBootstrapStatus, ConsoleRequestContext,

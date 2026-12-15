@@ -6,7 +6,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-use super::Fail;
+use super::{Fail, PROOF_SLOTS};
+use crate::upstream::producer_browser_worker_tree::ProcessTreeGuard;
 
 const INPUT_LIMIT: usize = 12 * 1024 * 1024;
 const OUTPUT_LIMIT: u64 = 128 * 1024;
@@ -52,6 +53,10 @@ fn decode(status: Option<i32>, timed_out: bool, stdout: &[u8]) -> Result<String,
 }
 
 pub(super) async fn proof(input: &Value) -> Result<String, Fail> {
+    let _permit = PROOF_SLOTS
+        .acquire()
+        .await
+        .map_err(|_| Fail("aistudio_http_capacity_unavailable"))?;
     let encoded = serde_json::to_vec(input).map_err(|_| Fail("aistudio_http_input_invalid"))?;
     if encoded.len() > INPUT_LIMIT {
         return Err(Fail("aistudio_http_waa_input_limit"));
@@ -72,7 +77,13 @@ pub(super) async fn proof(input: &Value) -> Result<String, Fail> {
     }
     #[cfg(windows)]
     command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let mut tree = ProcessTreeGuard::prepare(&mut command).map_err(|_| spawn_failed())?;
     let mut child = command.spawn().map_err(|_| spawn_failed())?;
+    if tree.attach(&child).is_err() {
+        tree.terminate();
+        let _ = child.start_kill();
+        return Err(spawn_failed());
+    }
     let (mut stdin, stdout) = (
         child.stdin.take().ok_or_else(spawn_failed)?,
         child.stdout.take().ok_or_else(spawn_failed)?,
@@ -96,8 +107,12 @@ pub(super) async fn proof(input: &Value) -> Result<String, Fail> {
     };
     match tokio::time::timeout(PROOF_TIMEOUT, run).await {
         Ok((status, out)) => decode(status, false, &out),
-        // Dropping the future drops the child handle, and kill_on_drop terminates it.
-        Err(_) => decode(None, true, b""),
+        Err(_) => {
+            tree.terminate();
+            let _ = child.start_kill();
+            let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+            decode(None, true, b"")
+        }
     }
 }
 

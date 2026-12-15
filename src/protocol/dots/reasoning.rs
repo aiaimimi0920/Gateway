@@ -58,19 +58,24 @@ pub(crate) fn insert_history(
         .len()
         .checked_sub(history.len())
         .ok_or_else(invalid)?;
+    let last_agent_fork = input
+        .iter()
+        .rposition(|item| item["type"] == "agent_message");
     let mut message_index = usize::from(
         request.raw_body["instructions"]
             .as_str()
             .is_some_and(|s| !s.is_empty()),
     );
     let mut receipts = Vec::new();
+    let mut seen_receipts = 0usize;
     let mut bytes = 0;
-    for item in input {
+    for (item_index, item) in input.iter().enumerate() {
         match item["type"].as_str() {
             Some("reasoning") => {
-                if !is_receipt(item) || receipts.len() == MAX_RECEIPTS {
+                if !is_receipt(item) || seen_receipts == MAX_RECEIPTS {
                     return Err(invalid());
                 }
+                seen_receipts += 1;
                 bytes += item["summary"]
                     .as_array()
                     .expect("validated summary")
@@ -79,6 +84,9 @@ pub(crate) fn insert_history(
                     .sum::<usize>();
                 if bytes > MAX_BYTES {
                     return Err(invalid());
+                }
+                if last_agent_fork.is_some_and(|fork_index| item_index < fork_index) {
+                    continue;
                 }
                 let position = message_index.checked_sub(omitted).ok_or_else(invalid)?;
                 receipts.push((position, marker(item)));
@@ -89,6 +97,9 @@ pub(crate) fn insert_history(
     }
     if message_index != request.messages.len() {
         return Err(invalid());
+    }
+    if receipts.is_empty() {
+        return Ok(false);
     }
     for (offset, (position, receipt)) in receipts.into_iter().enumerate() {
         if position + offset > history.len() {

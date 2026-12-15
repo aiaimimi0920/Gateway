@@ -7,7 +7,12 @@ import { automaticPoolId, compilePoolIds } from "./modelPoolIdentity";
 import { buildModelPoolDirectory, modelRouteChainsFromRows } from "./modelPoolViewModel";
 import { modelRouteDraftRowsFromDocument } from "./modelRouteDraft";
 import { editPoolRows, renamePool } from "./modelPoolPolicy";
-import { upsertModelDialogToDocument } from "./modelPoolMutations";
+import {
+  computeDeselectedPoolProviders,
+  projectRenamedAliases,
+  upsertModelDialogToDocument,
+  validateFallbackAssignment,
+} from "./modelPoolMutations";
 import { ModelPoolWorkspace } from "./ModelPoolWorkspace";
 import { buildRouteAccountCatalog } from "./routeDocumentAccountCatalog";
 import { visibleModelCards } from "./poolCardView";
@@ -163,4 +168,75 @@ it("honors manual identity overrides and wildcard boundaries", () => {
   doc.model_routes = [{ pattern: "gpt-5.4", provider_ids: ["relay"], pool: { members: ["custom"] } }];
   doc.providers.push({ id: "other", supported_models: ["custom"] });
   expect(directory(doc).cards[0].chain.some((link) => link.providerId === "other")).toBe(true);
+});
+
+it("avoids synthetic ghost members on round-trip rename, disables unselected providers on add, and honors wildcard order on unpinned pools", () => {
+  const doc = document();
+  const step1 = directory(doc);
+  renamePool(doc, step1.rows, step1.cards[0], "shared");
+  const step2 = directory(doc);
+  const sharedCard = step2.cards.find((card) => card.model === "shared")!;
+  renamePool(doc, step2.rows, sharedCard, "gpt-5.4");
+  const restoredRoute = doc.model_routes[0] as { pool?: { members?: string[] } };
+  expect(restoredRoute.pool?.members ?? []).not.toContain("shared");
+  expect(restoredRoute.pool?.members ?? []).not.toContain("gpt-5.4");
+
+  const addDoc = document();
+  addDoc.model_routes = [];
+  upsertModelDialogToDocument(addDoc, null, "gpt-5.4", ["official"]);
+  const addedCard = directory(addDoc).cards.find((card) => card.model === "gpt-5.4")!;
+  expect(addedCard.chain.filter((link) => !link.disabled).map((link) => link.providerId)).toEqual(["official"]);
+
+  const wildcardDoc = document();
+  wildcardDoc.model_routes = [{ pattern: "gpt-*", provider_ids: ["web", "relay"], priority: 50 }];
+  const unpinnedCard = directory(wildcardDoc).cards.find((card) => card.model === "gpt-5.4")!;
+  expect(unpinnedCard.chain.map((link) => link.providerId)).toEqual(["web", "relay"]);
+});
+
+it("preserves disabled exact chains on toggle, disables unselected newly-merged member providers, drops removed manual members on rename, and catches indirect alias cycles", () => {
+  // P1-03: Disabling an exact route preserves its saved chain so re-enabling keeps exact order.
+  const toggleDoc = document();
+  toggleDoc.model_routes = [{ pattern: "gpt-5.4", provider_ids: ["relay", "official"], enabled: false, pool: {} }];
+  const disabledView = directory(toggleDoc);
+  const disabledCard = disabledView.cards.find((c) => c.model === "gpt-5.4")!;
+  expect(disabledCard.enabled).toBe(false);
+  expect(disabledCard.chain.map((l) => l.providerId)).toEqual(["relay", "official", "web"]);
+  toggleDoc.model_routes = editPoolRows(disabledView.rows, disabledCard, { enabled: true }).map((r) => r.route);
+  const reenabledCard = directory(toggleDoc).cards.find((c) => c.model === "gpt-5.4")!;
+  expect(reenabledCard.enabled).toBe(true);
+  expect(reenabledCard.chain.map((l) => l.providerId)).toEqual(["relay", "official", "web"]);
+
+  // P1-04: Adding a manual member on edit disables unselected providers declaring that member.
+  const editDoc = document();
+  editDoc.providers.push({ id: "extra", supported_models: ["vendor-b"] });
+  const deselected = computeDeselectedPoolProviders(
+    editDoc,
+    "gpt-5.4",
+    ["vendor-b"],
+    ["official"],
+    [],
+  );
+  expect(deselected).toEqual(expect.arrayContaining(["relay", "web", "extra"]));
+  expect(deselected).not.toContain("official");
+
+  // P2-03: Renaming with explicit empty members drops removed manual member; renaming onto raw spelling keeps self-pin.
+  const manualDoc: ConsoleRouteDocument = {
+    providers: [{ id: "p1", supported_models: ["vendor-x"] }, { id: "p2", supported_models: ["openai/gpt-5.4"] }],
+    model_routes: [{ pattern: "custom", provider_ids: ["p1", "p2"], pool: { members: ["vendor-x", "openai/gpt-5.4"] } }],
+    aliases: {},
+  };
+  const mView = directory(manualDoc);
+  renamePool(manualDoc, mView.rows, mView.cards[0], "openai/gpt-5.4", { members: [] });
+  const splitRoute = manualDoc.model_routes[0] as { pool?: { members?: string[] } };
+  expect(splitRoute.pool?.members).toEqual(["openai/gpt-5.4"]);
+
+  // P2-04: Renaming A -> C while aliasX -> A and B.fallback = aliasX detects C -> B -> aliasX -> C cycle.
+  const projected = projectRenamedAliases({ aliasX: "model-a" }, "model-a", "model-c");
+  const cycleCards = [
+    { ...disabledCard, model: "model-c", fallbackModel: null },
+    { ...disabledCard, model: "model-b", fallbackModel: "aliasX" },
+  ];
+  expect(
+    validateFallbackAssignment(cycleCards, "model-c", "model-b", projected, (_zh, en) => en),
+  ).toMatch(/cycle/i);
 });

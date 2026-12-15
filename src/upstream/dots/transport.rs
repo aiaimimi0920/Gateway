@@ -56,6 +56,16 @@ impl Rpc {
         request: Value,
         attach: bool,
     ) -> Result<rquest::Response, GatewayError> {
+        let payload = serde_json::to_vec(&json!({
+            "method":format!("/oaiproto.codex_app_server_backend.{service}/{method}"),
+            "request":request
+        }))
+        .map_err(|_| dots::unsupported())?;
+        let len = payload.len();
+        let one_shot =
+            futures::stream::once(
+                async move { Ok::<_, std::io::Error>(bytes::Bytes::from(payload)) },
+            );
         let mut builder = self
             .http
             .post(&self.endpoint)
@@ -80,10 +90,9 @@ impl Rpc {
                     "application/json"
                 },
             )
-            .json(&json!({
-                "method":format!("/oaiproto.codex_app_server_backend.{service}/{method}"),
-                "request":request
-            }));
+            .header("Content-Type", "application/json")
+            .header("Content-Length", len.to_string())
+            .body(rquest::Body::wrap_stream(one_shot));
         if let Some(account) = &self.account {
             builder = builder.header("ChatGPT-Account-Id", account);
         }

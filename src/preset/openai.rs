@@ -147,6 +147,15 @@ pub(super) fn zenmux_api_preset() -> ProviderPreset {
 }
 
 #[cfg(feature = "family-openai-compatible-official-api")]
+pub(super) fn workbuddy_preset(region: crate::protocol::workbuddy::Region) -> ProviderPreset {
+    ProviderPreset {
+        auth_mode: Some(region.auth().into()),
+        chat_completions_path: Some("/chat/completions".into()),
+        ..generic_openai_compatible_profile_preset(region.id())
+    }
+}
+
+#[cfg(feature = "family-openai-compatible-official-api")]
 pub(super) fn mimo_key_preset(id: &str) -> ProviderPreset {
     ProviderPreset {
         auth_mode: Some("bearer".into()),

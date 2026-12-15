@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { z } from "zod";
 import type { GatewayApiClient } from "../../api/client";
 import { CONSOLE_ROOT } from "../../api/console/roots";
@@ -33,6 +33,29 @@ type Availability = {
 const Context = createContext<Availability | null>(null);
 export const useModelAvailability = () => useContext(Context);
 
+function sameModels(a: Models, b: Models): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.hasOwn(b, key)) return false;
+    const x = a[key];
+    const y = b[key];
+    if (
+      x.lastAt !== y.lastAt ||
+      x.failedSince !== y.failedSince ||
+      x.nextAt !== y.nextAt ||
+      x.viaFallback !== y.viaFallback ||
+      x.hidden !== y.hidden ||
+      x.testing !== y.testing ||
+      x.queued !== y.queued
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function ModelAvailabilityProvider({
   client, managementToken, secretGrant, requestAccess, locked, t, children,
 }: Props) {
@@ -57,7 +80,13 @@ export function ModelAvailabilityProvider({
       let delay = 5000;
       try {
         const { models } = await client.request(path, schema, { managementToken: token, signal });
-        if (!signal.aborted) setSnapshot({ client, token, models });
+        if (!signal.aborted) {
+          setSnapshot((prev) =>
+            prev && prev.client === client && prev.token === token && sameModels(prev.models, models)
+              ? prev
+              : { client, token, models },
+          );
+        }
       } catch (error) {
         if (signal.aborted) return;
         setSnapshot(undefined);
@@ -74,7 +103,7 @@ export function ModelAvailabilityProvider({
     };
   }, [client, managementToken, refresh]);
 
-  async function submit(model: string, action: Action) {
+  const submit = useCallback(async (model: string, action: Action) => {
     const signal = scope.current?.signal;
     if (locked || saving || !managementToken || !signal || signal.aborted) return;
     if (!secretGrant) {
@@ -98,11 +127,17 @@ export function ModelAvailabilityProvider({
     } finally {
       if (!signal.aborted) setSaving(false);
     }
-  }
+  }, [client, locked, managementToken, requestAccess, saving, secretGrant, t]);
 
-  const value = snapshot && snapshot.client === client && snapshot.token === managementToken
-    ? { models: snapshot.models, submit, locked: locked || saving }
-    : null;
+  const effectiveLocked = locked || saving;
+  const activeModels =
+    snapshot && snapshot.client === client && snapshot.token === managementToken
+      ? snapshot.models
+      : null;
+  const value = useMemo(
+    () => (activeModels ? { models: activeModels, submit, locked: effectiveLocked } : null),
+    [activeModels, effectiveLocked, submit],
+  );
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 

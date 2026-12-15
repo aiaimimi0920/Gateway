@@ -136,6 +136,17 @@ impl LocalRuntime {
         routes: &crate::routing::config::RouteConfigStore,
         admit: &(dyn Fn(&str, &str, &str) -> bool + Sync),
     ) -> Result<Vec<crate::routing::config::ModelInfo>, GatewayError> {
+        let snapshot = routes.snapshot();
+        self.local_access_models_admitted_for_snapshot(id, &snapshot, admit)
+            .await
+    }
+
+    pub(crate) async fn local_access_models_admitted_for_snapshot(
+        &self,
+        id: &str,
+        snapshot: &crate::routing::config::RouteConfigSnapshot,
+        admit: &(dyn Fn(&str, &str, &str) -> bool + Sync),
+    ) -> Result<Vec<crate::routing::config::ModelInfo>, GatewayError> {
         let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         ensure_active(&key)?;
@@ -144,30 +155,40 @@ impl LocalRuntime {
             super::super::provider_identity::expand_restrictions(&mut tx, policy.provider_ids)
                 .await?;
         tx.commit().await.map_err(storage_error)?;
-        let snapshot = routes.snapshot();
         let groups = crate::access_key_groups::group_ids(key.metadata.as_ref())?
             .map(|ids| snapshot.access_key_group_constraint(&ids));
-        let mut models = if groups.is_some() {
+        let base_models = if groups.is_some() {
             snapshot.model_inventory_for_admission()
         } else {
             snapshot.list_models()
         };
-        models.retain_mut(|model| {
-            if let Some(allowed) = &policy.models {
-                // Literal model grants must not be silently broadened to a new public ID.
-                let Some(id) = snapshot.permitted_pool_id(&model.id, allowed) else {
-                    return false;
-                };
-                model.id = id;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::with_capacity(base_models.len());
+        for model in base_models {
+            let candidates = match &policy.models {
+                // Literal model grants must not be silently broadened to a new public ID,
+                // while multiple granted native spellings in the same pool must all stay visible.
+                Some(allowed) => snapshot.permitted_pool_ids(&model.id, allowed),
+                None => vec![model.id.clone()],
+            };
+            for candidate_id in candidates {
+                if seen.contains(&candidate_id) {
+                    continue;
+                }
+                if snapshot.has_admitted_candidate(
+                    &candidate_id,
+                    groups.as_ref(),
+                    policy.provider_ids.as_deref(),
+                    admit,
+                ) {
+                    seen.insert(candidate_id.clone());
+                    let mut entry = model.clone();
+                    entry.id = candidate_id;
+                    out.push(entry);
+                }
             }
-            snapshot.has_admitted_candidate(
-                &model.id,
-                groups.as_ref(),
-                policy.provider_ids.as_deref(),
-                admit,
-            )
-        });
-        Ok(models)
+        }
+        Ok(out)
     }
 
     pub async fn authenticate_access_key(

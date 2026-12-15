@@ -123,6 +123,11 @@ pub(super) fn timestamp(value: &Value) -> Option<String> {
 }
 
 pub(super) fn decode(op: FlowRead, text: &str) -> Result<FlowSnapshot, GatewayError> {
+    if op == FlowRead::Models {
+        // Never mix the account tier with a catalog from a different session.
+        let (models, credits) = wire::models_and_credits(text)?;
+        return catalog::parse(&models, &credits);
+    }
     let data = wire::response(op, text)?;
     match op {
         FlowRead::Credits => balance(&data),
@@ -132,8 +137,7 @@ pub(super) fn decode(op: FlowRead, text: &str) -> Result<FlowSnapshot, GatewayEr
             project_id,
             media_id,
         } => videos::parse(&data, project_id, Some(media_id)),
-        // Never mix the account tier with a catalog from a different session.
-        FlowRead::Models => catalog::parse(&data, &wire::response(FlowRead::Credits, text)?),
+        FlowRead::Models => unreachable!(),
     }
 }
 
@@ -144,7 +148,7 @@ pub(super) fn balance(data: &Value) -> Result<FlowSnapshot, GatewayError> {
     })
 }
 
-pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
+fn collect_project_ids(data: &Value) -> Result<(HashSet<Uuid>, Vec<FlowProject>), GatewayError> {
     // Only the project list has this position. Never walk arbitrary nested IDs
     // or surface asset URLs, raw metadata or an entire batchexecute frame.
     let rows = data.get(0).and_then(Value::as_array).ok_or_else(invalid)?;
@@ -153,11 +157,8 @@ pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
     for row in rows {
         let id = row.get(0).and_then(Value::as_str).ok_or_else(invalid)?;
         let uuid = uuid(id).ok_or_else(invalid)?;
-        if !seen.insert(uuid) {
+        if !seen.insert(uuid) || projects.len() == 50 {
             continue;
-        }
-        if projects.len() == 50 {
-            break;
         }
         let title = row
             .get(1)
@@ -175,6 +176,11 @@ pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
             title: title.map(str::to_owned),
         });
     }
+    Ok((seen, projects))
+}
+
+pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
+    let (seen, projects) = collect_project_ids(data)?;
     Ok(FlowSnapshot::Projects {
         truncated: seen.len() > projects.len(),
         projects,
@@ -182,11 +188,10 @@ pub(super) fn projects(data: &Value) -> Result<FlowSnapshot, GatewayError> {
 }
 
 pub(super) fn require_project(text: &str, id: Uuid) -> Result<(), GatewayError> {
-    let expected = id.to_string();
-    if let FlowSnapshot::Projects { projects, .. } = decode(FlowRead::Projects, text)? {
-        if projects.iter().any(|project| project.id == expected) {
-            return Ok(());
-        }
+    let payload = wire::response(FlowRead::Projects, text)?;
+    let (seen, _) = collect_project_ids(&payload)?;
+    if seen.contains(&id) {
+        return Ok(());
     }
     Err(failure(
         "flow_web_project_not_listed",

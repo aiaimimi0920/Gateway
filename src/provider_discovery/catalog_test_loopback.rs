@@ -3,6 +3,9 @@ use super::CatalogProvider;
 
 pub(super) fn test_target(kind: CatalogProvider) -> Option<(rquest::Client, String)> {
     let origin = match kind {
+        CatalogProvider::WorkBuddy(_) => crate::protocol::workbuddy::login::ORIGIN
+            .try_with(Clone::clone)
+            .ok(),
         CatalogProvider::CommandCode => crate::protocol::commandcode::test_support::test_origin(),
         CatalogProvider::SenseNova => crate::protocol::sensenova::test_support::test_origin(),
         CatalogProvider::AmdRadeon => crate::protocol::amd_radeon::test_support::test_origin(),

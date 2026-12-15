@@ -97,6 +97,25 @@ fn allows_only_the_exact_https_authorization_endpoint() {
 }
 
 #[test]
+fn workbuddy_authorization_only_opens_the_bound_regional_login_page() {
+    for (site, platform) in [("cn", "workbuddy"), ("ai", "workbuddy-ai")] {
+        let raw = format!("https://www.workbuddy.{site}/login?state=x%2F1&platform={platform}");
+        assert!(allowed(&Url::parse(&raw).unwrap()));
+        for other in [
+            format!("{raw}&state=y"),
+            format!("{raw}#x"),
+            format!("{raw}&next=https://evil.invalid"),
+            raw.replace("/login", "/other"),
+            raw.replace("/login", ":8080/login"),
+            raw.replace("platform=", "platform=other"),
+            raw.replace("www.", "user@www."),
+        ] {
+            assert!(!allowed(&Url::parse(&other).unwrap()));
+        }
+    }
+}
+
+#[test]
 fn rejects_overlap_and_joins_the_worker_on_exit() {
     let browser = AuthorizationBrowser::default();
     let (sent, received) = std::sync::mpsc::channel();

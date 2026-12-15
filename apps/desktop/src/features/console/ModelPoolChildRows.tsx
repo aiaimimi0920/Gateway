@@ -1,6 +1,6 @@
 import { GripVertical, X } from "lucide-react";
 import { Switch } from "@neuro/ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
   buildFallbackModelOptions,
@@ -44,7 +44,10 @@ export function ModelPoolChildRows({
   const signature = card.chain.map((link) => link.providerId).join("\u0000");
   const canReorder = !editorLocked && card.chain.length > 1;
   const primary = card.chain.findIndex((link) => !link.disabled && link.enabledAccountCount > 0);
-  const fallbackOptions = buildFallbackModelOptions(allModels, card.model, aliases);
+  const fallbackOptions = useMemo(
+    () => buildFallbackModelOptions(allModels, card.model, aliases),
+    [aliases, allModels, card.model],
+  );
   const fallbackTarget = card.fallbackModel
     ? allModels.find((item) => item.model === card.fallbackModel) ?? null
     : null;
@@ -206,7 +209,9 @@ export function ModelPoolChildRows({
                 {link.disabled ? t("已停用", "Disabled") : link.detached
                   ? t("未关联账号", "No accounts")
                   : index === primary
-                    ? t("主路由", "Primary")
+                    ? card.pinned
+                      ? t("主路由", "Primary")
+                      : t("自动优选", "Advisory")
                     : t("顺位备选", "Backup")}
               </span>
               <span className="nt-mp-native-id" title={[link.providerId, ...(link.upstreamIds ?? [])].join(" · ")}>

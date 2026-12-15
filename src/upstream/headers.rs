@@ -98,6 +98,7 @@ pub fn build_upstream_headers_with(
 ) -> HeaderMap {
     // A SAP service key is client-credentials material, never an inference bearer token.
     if crate::protocol::sap_aicore::owns_payload(payload)
+        || crate::protocol::workbuddy::region(payload).is_some()
         || crate::protocol::commandcode::owns_payload(payload)
         || crate::protocol::amd_radeon::owns_payload(payload)
         || crate::protocol::opencode::owns_payload(payload)
