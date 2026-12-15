@@ -88,21 +88,42 @@ fn after_task_runs_after_every_job_and_cleanup_on_close() {
     let event_loop = EventLoop::spawn("waa-test", STACK).unwrap();
     let (log, job) = recorder();
     let hooks_log = log.clone();
-    event_loop.post(Box::new(move || {
+    let (checkpoint, completed) = mpsc::channel();
+    assert!(event_loop.post(Box::new(move || {
         let after_log = hooks_log.clone();
-        set_after_task(move || after_log.lock().unwrap().push("after".into()));
+        set_after_task(move || {
+            after_log.lock().unwrap().push("after".into());
+            checkpoint.send(()).unwrap();
+        });
         set_cleanup(move || hooks_log.lock().unwrap().push("cleanup".into()));
-    }));
-    event_loop.post(job("a"));
-    event_loop.post(job("b"));
-    drain(&event_loop);
+    })));
+    assert!(event_loop.post(job("a")));
+    assert!(event_loop.post(job("b")));
+    // drain() signals from inside a job. Closing then could legitimately
+    // cancel its checkpoint. Wait for the hooks of setup, a and b instead.
+    for _ in 0..3 {
+        completed.recv_timeout(WAIT).unwrap();
+    }
     event_loop.close();
     assert!(event_loop.wait_exited(WAIT));
     let seen = log.lock().unwrap().clone();
-    assert_eq!(
-        seen,
-        ["after", "a", "after", "b", "after", "after", "cleanup"]
-    );
+    assert_eq!(seen, ["after", "a", "after", "b", "after", "cleanup"]);
+}
+
+#[test]
+fn closing_during_a_job_skips_its_checkpoint_but_runs_cleanup() {
+    let event_loop = EventLoop::spawn("waa-test", STACK).unwrap();
+    let (log, job) = recorder();
+    let closing = event_loop.clone();
+    let after_log = log.clone();
+    let cleanup = job("cleanup");
+    assert!(event_loop.post(Box::new(move || {
+        set_after_task(move || after_log.lock().unwrap().push("after".into()));
+        set_cleanup(cleanup);
+        closing.close();
+    })));
+    assert!(event_loop.wait_exited(WAIT));
+    assert_eq!(*log.lock().unwrap(), ["cleanup"]);
 }
 
 #[test]
