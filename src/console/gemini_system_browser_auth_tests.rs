@@ -1,6 +1,9 @@
 use super::*;
 use serde_json::Value;
 
+#[path = "gemini_system_browser_receipt_tests.rs"]
+mod receipts;
+
 fn cookie(name: &str, domain: &str) -> CdpCookie {
     CdpCookie {
         name: name.into(),

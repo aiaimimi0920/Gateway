@@ -68,6 +68,22 @@ impl GeminiAuthSessionManager {
         if session.status != GeminiAuthSessionStatus::WaitingUser {
             return session;
         }
+        self.register_system_browser_session(&session, owner_fingerprint, secret_grant);
+        let manager = Arc::clone(self);
+        let id = session.id.clone();
+        tokio::spawn(async move {
+            let _permit = permit.expect("admitted Gemini login");
+            manager.finish_system_browser_session(&id, capture(input).await);
+        });
+        session
+    }
+
+    fn register_system_browser_session(
+        &self,
+        session: &GeminiAuthSessionView,
+        owner_fingerprint: &str,
+        secret_grant: &str,
+    ) {
         // Bound retained secret-bearing receipts without evicting an in-flight login;
         // evict older Failed entries before Succeeded receipts.
         let mut finished: Vec<_> = self
@@ -99,15 +115,6 @@ impl GeminiAuthSessionManager {
             receipt_owner(owner_fingerprint, secret_grant),
         );
         self.sessions.insert(session.id.clone(), session.clone());
-        if session.status == GeminiAuthSessionStatus::WaitingUser {
-            let manager = Arc::clone(self);
-            let id = session.id.clone();
-            tokio::spawn(async move {
-                let _permit = permit.expect("admitted Gemini login");
-                manager.finish_system_browser_session(&id, capture(input).await);
-            });
-        }
-        session
     }
 
     pub fn system_browser_owned_by(
