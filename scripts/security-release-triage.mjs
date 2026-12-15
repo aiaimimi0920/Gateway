@@ -44,7 +44,7 @@ const reviewExpires = Date.parse("2027-01-05T00:00:00Z");
 const graphInputs = {
   ".cargo/config.toml": "e0d77d59abd51e0a09c6e6cca1a07ce10af4eed1049b4f03d1ab1adf6d693bfe",
   "apps/desktop/src-tauri/Cargo.toml": "703a4f5f3d55438ff460c7a545f422f3c2567622384c063ca3856ef2feb8c70c",
-  [desktopLock]: "47c7bb2a637521ac0df559e911c234a2dd73de4f6a92e591c2cf83c459b8f3f7",
+  [desktopLock]: "61819423e6444ec2561d3258c343938679585ee6eb82790ae9d018d3df314c87",
   "crates/gateway-local-data/Cargo.toml": "072be686e347ccbb224e386a4f0b9114f8e36251278400d94733b1b2ddf23d0c",
 };
 const configRoots = [".", "apps", "apps/desktop", "apps/desktop/src-tauri", "crates", "crates/gateway-local-data"];

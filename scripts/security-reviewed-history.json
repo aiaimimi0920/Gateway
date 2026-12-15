@@ -1,5 +1,19 @@
 [
   {
+    "commit": "3a737c0238d3ec774106ef7d31b14055087bff24",
+    "reason": "Public AI Studio web client WAA identifier ported from the JS bootstrap, not a Gateway account credential (docs/aistudio-web-http.md).",
+    "locations": [["src/upstream/aistudio/web_reverse/execution/http/bootstrap.rs", "gcp-api-key", [16]]]
+  },
+  {
+    "commit": "5e368ac67a9d94e26d8611c3e5c7a03da4f7b68a",
+    "reason": "Public web client WAA identifier and Gemini Canvas page fallback identifiers, including one reused in a redaction test (docs/aistudio-web-http.md and docs/provider-session-material-import.md).",
+    "locations": [
+      ["scripts/aistudio-http/bootstrap.mjs", "gcp-api-key", [63]],
+      ["src/upstream/gemini_canvas_direct_http_contract_helpers.rs", "gcp-api-key", [19, 20, 21, 22, 23, 24]],
+      ["src/upstream/gemini_canvas_direct_http_contract_resolution_tests.rs", "gcp-api-key", [390]]
+    ]
+  },
+  {
     "commit": "8c6fc1a0f5e2c848ba53e8425fa6535af3186c25",
     "reason": "Repository owner confirmed all old routes.yaml values are invalid.",
     "locations": [["routes.yaml", "generic-api-key", [21]]]
