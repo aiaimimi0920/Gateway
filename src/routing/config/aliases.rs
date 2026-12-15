@@ -115,7 +115,14 @@ pub(super) fn resolve_alias_inner(guard: &RouteConfigInner, model: &str) -> Opti
         return None;
     }
     if let Some(target) = guard.aliases.get(model) {
-        return Some(target.clone());
+        return Some(guard.model_pool.public(target).to_owned());
+    }
+    let public = guard.model_pool.public(model);
+    if public != model {
+        return Some(public.to_owned());
+    }
+    if guard.model_pool.variants.contains_key(model) {
+        return None;
     }
 
     if let Some(target) = resolve_legacy_search_route_model_alias(model) {
@@ -125,7 +132,7 @@ pub(super) fn resolve_alias_inner(guard: &RouteConfigInner, model: &str) -> Opti
     let norm_input = NormalizedModelName::new(model);
     let norm_str = norm_input.as_str();
     if let Some(target) = guard.normalized_aliases.get(norm_str) {
-        return Some(target.clone());
+        return Some(guard.model_pool.public(target).to_owned());
     }
 
     if norm_str.len() >= 3 {
@@ -141,7 +148,7 @@ pub(super) fn resolve_alias_inner(guard: &RouteConfigInner, model: &str) -> Opti
             }
         }
         if let Some(target) = best {
-            return Some(target.to_string());
+            return Some(guard.model_pool.public(target).to_owned());
         }
     }
 

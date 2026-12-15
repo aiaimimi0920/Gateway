@@ -39,6 +39,19 @@ pub struct ModelRoute {
     /// route fail or have zero available accounts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback_model: Option<String>,
+    /// Exact model pool policy. Omission preserves legacy route semantics.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pool: Option<ModelPoolPolicy>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelPoolPolicy {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_provider_ids: Vec<String>,
+    /// Explicit upstream spellings; listing the public ID itself freezes its identity.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
 }
 
 /// Model entry returned by `GET /v1/models`.

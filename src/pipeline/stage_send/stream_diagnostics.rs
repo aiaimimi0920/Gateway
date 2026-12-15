@@ -9,7 +9,15 @@ pub(super) struct Failure {
 }
 pub(super) type FailureEvidence = Arc<parking_lot::Mutex<Option<Failure>>>;
 
+#[cfg(test)]
 pub(super) fn observe(stream: super::ByteStream) -> (super::ByteStream, FailureEvidence) {
+    observe_with_text(stream, None)
+}
+
+pub(super) fn observe_with_text(
+    stream: super::ByteStream,
+    text: Option<crate::model_availability::Evidence>,
+) -> (super::ByteStream, FailureEvidence) {
     use crate::upstream::stream::observation::{
         BoundaryRule, ObservationLine, ObservationLines, SseFrameBuffer,
     };
@@ -29,6 +37,9 @@ pub(super) fn observe(stream: super::ByteStream) -> (super::ByteStream, FailureE
                     ObservationLine::Reset => parser.reset(),
                     ObservationLine::Text(line) => {
                         parser.feed_line(line, |event_name, data| {
+                            if let Some(text) = &text {
+                                text.frame(event_name, data);
+                            }
                             if !frame_may_carry_failure(event_name, data) {
                                 return;
                             }

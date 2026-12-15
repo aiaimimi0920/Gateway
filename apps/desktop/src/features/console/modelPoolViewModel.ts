@@ -1,5 +1,8 @@
 import type { RouteAccountCatalog, RouteManagedAccount } from "./accountManagementViewModel";
 import { normalizeFallbackModel } from "./modelFallbackChain";
+import { compilePoolIds } from "./modelPoolIdentity";
+import type { ProviderModelMappingEntry } from "./providerModelMappingDocument";
+import { isRecord } from "./routeDocument";
 import {
   aggregateProviderMetrics,
   type ProviderAggregateMetrics,
@@ -19,6 +22,9 @@ export type ModelRouteRowLike = {
 
 /** A `model_routes` entry reduced to the fields the model pool reasons about. */
 export type ModelRouteChain = {
+  managed?: boolean;
+  disabledProviderIds?: string[];
+  members?: string[];
   rowId: string;
   pattern: string;
   providerIds: string[];
@@ -34,6 +40,8 @@ export type ModelRouteChain = {
 
 /** One link of a model's provider fallback chain. */
 export type ModelPoolProviderLink = {
+  upstreamIds?: string[];
+  disabled?: boolean;
   providerId: string;
   providerLabel: string;
   accountCount: number;
@@ -51,6 +59,9 @@ export type ModelPoolProviderLink = {
 
 /** One model card: every provider that can serve it, in dispatch order. */
 export type ModelPoolCard = {
+  sourceRowIds?: string[];
+  members?: string[];
+  disabledProviderIds?: string[];
   /** The model name doubles as the row id: it is what the route pattern keys on. */
   rowId: string;
   model: string;
@@ -98,6 +109,9 @@ export function modelRouteChainsFromRows(rows: readonly ModelRouteRowLike[]): Mo
     providerIds: readStringArray(row.route.provider_ids),
     priority: modelRoutePriority(row.route),
     enabled: row.route.enabled !== false,
+    managed: isRecord(row.route.pool),
+    disabledProviderIds: isRecord(row.route.pool) ? readStringArray(row.route.pool.disabled_provider_ids) : [],
+    members: isRecord(row.route.pool) ? readStringArray(row.route.pool.members) : [],
     fallbackModel: normalizeFallbackModel(row.route.fallback_model),
   }));
 }
@@ -105,12 +119,14 @@ export function modelRouteChainsFromRows(rows: readonly ModelRouteRowLike[]): Mo
 /**
  * Mirrors `glob_match` in `src/routing/config.rs`: `"*"` matches everything, a
  * trailing `*` is a prefix match, a leading `*` is a suffix match, and anything
- * else is exact. The order matters — `"*foo*"` is a prefix match on `"*foo"`
- * upstream, so it has to be one here too.
+ * else is exact. A single inner literal between stars is a substring.
  */
 export function modelPatternMatches(pattern: string, model: string): boolean {
   if (pattern === "*") {
     return true;
+  }
+  if (pattern.startsWith("*") && pattern.endsWith("*") && !pattern.slice(1, -1).includes("*")) {
+    return model.includes(pattern.slice(1, -1));
   }
   if (pattern.endsWith("*")) {
     return model.startsWith(pattern.slice(0, -1));
@@ -157,6 +173,7 @@ function resolveChainOrder(chains: readonly ModelRouteChain[], model: string): R
 }
 
 type ProviderBucket = {
+  native: Set<string>;
   providerLabel: string;
   accounts: RouteManagedAccount[];
 };
@@ -194,6 +211,7 @@ function buildLink(
   return {
     providerId,
     providerLabel: bucket?.providerLabel ?? providerId,
+    upstreamIds: [...(bucket?.native ?? [])],
     accountCount: accounts.length,
     enabledAccountCount: accounts.filter((account) => account.enabled).length,
     accountIds,
@@ -220,7 +238,12 @@ export function buildModelPoolDirectory(
   metricsByAccountId?: ReadonlyMap<string, ProviderMetricsAccountLike>,
   providerOrder: readonly string[] = [],
   resolver?: ProviderMetricsResolver,
+  mappings?: ReadonlyMap<string, ProviderModelMappingEntry[]>,
+  aliases?: Readonly<Record<string, string>>,
 ): ModelPoolCard[] {
+  const publicId = compilePoolIds(chains, modelPatternMatches, mappings, aliases);
+  const wildcard = chains.filter((c) => c.pattern.includes("*"));
+  const exact = new Map<string, ModelRouteChain[]>();
   const providerRank = new Map(providerOrder.map((providerId, index) => [providerId, index]));
   const compareUnrouted = (
     left: [string, ProviderBucket],
@@ -236,8 +259,10 @@ export function buildModelPoolDirectory(
   for (const account of catalog.accounts) {
     // Dedupe per account: a credential may list the same model twice, which
     // would otherwise double count its accounts and its usage.
-    for (const rawModel of new Set(account.supportedModels)) {
-      const model = rawModel.trim();
+    const accountModels = new Set<string>();
+    for (const rawModel of account.supportedModels) {
+      const raw = rawModel.trim();
+      const model = publicId(raw);
       if (model.length === 0) {
         continue;
       }
@@ -248,13 +273,16 @@ export function buildModelPoolDirectory(
       }
       const bucket = byProvider.get(account.providerId);
       if (bucket) {
-        bucket.accounts.push(account);
+        if (!accountModels.has(model)) bucket.accounts.push(account);
+        bucket.native.add(raw);
       } else {
         byProvider.set(account.providerId, {
           providerLabel: account.providerLabel,
+          native: new Set([raw]),
           accounts: [account],
         });
       }
+      accountModels.add(model);
     }
   }
 
@@ -266,19 +294,24 @@ export function buildModelPoolDirectory(
     if (chain.pattern.length === 0 || chain.pattern.includes("*")) {
       continue;
     }
-    if (!modelIndex.has(chain.pattern)) {
-      modelIndex.set(chain.pattern, new Map<string, ProviderBucket>());
-    }
+    const id = publicId(chain.pattern);
+    if (!modelIndex.has(id)) modelIndex.set(id, new Map());
+    const rows = exact.get(id) ?? [];
+    rows.push(chain);
+    exact.set(id, rows);
   }
 
   return [...modelIndex.entries()]
     .map(([model, byProvider]) => {
-      const order = resolveChainOrder(chains, model);
-      const wildcardOrder = resolveChainOrder(
-        chains.filter((chain) => chain.pattern !== model),
-        model,
-      );
-      const pinnedChain = chains.find((chain) => chain.pattern === model) ?? null;
+      const pinned = (r: ModelRouteChain) => Number(r.managed === true && r.pattern === model);
+      const rows = (exact.get(model) ?? []).sort((a, b) => pinned(b) - pinned(a) || b.priority - a.priority);
+      const wildcardOrder = resolveChainOrder(wildcard, model);
+      const pinnedChain = rows[0];
+      const disabled = new Set(rows.flatMap((r) => r.disabledProviderIds ?? []));
+      const managed = rows.some((r) => r.managed || r.pattern !== model)
+        || [...byProvider.values()].some((bucket) => [...bucket.native].some((raw) => raw !== model));
+      const fallbackOnly = pinnedChain?.fallbackModel && !pinnedChain.providerIds.length;
+      const explicit = new Set(fallbackOnly ? [] : rows.flatMap((r) => r.providerIds));
       const linkContext: LinkContext = { model, metricsByAccountId, resolver };
 
       const inheritedSet = new Set<string>();
@@ -297,27 +330,23 @@ export function buildModelPoolDirectory(
         defaultProviderIds.push(providerId);
       }
 
-      const placed = new Set<string>();
-      const chainLinks: ModelPoolProviderLink[] = [];
-      if (pinnedChain != null) {
-        // Exact-pattern route is authoritative for direct channels (mirrors Rust `candidates.rs`).
-        for (const providerId of pinnedChain.providerIds) {
-          if (placed.has(providerId)) {
-            continue;
-          }
-          placed.add(providerId);
-          chainLinks.push(buildLink(providerId, byProvider.get(providerId), linkContext));
-        }
-      } else {
-        for (const providerId of defaultProviderIds) {
-          const bucket = byProvider.get(providerId);
-          if (!bucket || placed.has(providerId)) {
-            continue;
-          }
-          placed.add(providerId);
-          chainLinks.push(buildLink(providerId, bucket, linkContext));
+      // Never silently enable an omitted member of an existing allow-list.
+      const placed = new Set(explicit);
+      const inherited = managed ? [...byProvider.entries()].sort(compareUnrouted).map(([id]) => id) : defaultProviderIds;
+      if (!pinnedChain || explicit.size > 0) {
+        for (const id of inherited) {
+          if (pinnedChain && !managed && !explicit.has(id)) disabled.add(id);
+          placed.add(id);
         }
       }
+      const chainLinks = [...placed].map((id) => {
+        const link = buildLink(id, byProvider.get(id), linkContext);
+        if (disabled.has(id)) {
+          link.disabled = true;
+          link.enabledAccountCount = 0;
+        }
+        return link;
+      });
 
       const activeBuckets = chainLinks
         .map((link) => byProvider.get(link.providerId))
@@ -356,13 +385,16 @@ export function buildModelPoolDirectory(
         model,
         chain: chainLinks,
         accountCount: accounts.length,
-        enabledAccountCount: accounts.filter((account) => account.enabled).length,
+        enabledAccountCount: chainLinks.reduce((sum, link) => sum + link.enabledAccountCount, 0),
+        sourceRowIds: rows.map((r) => r.rowId),
+        disabledProviderIds: [...disabled],
+        members: rows.flatMap((r) => r.members ?? []),
         pinned: pinnedChain != null,
         customOrder,
         defaultProviderIds,
-        fallbackModel: pinnedChain?.fallbackModel ?? null,
-        enabled: pinnedChain?.enabled ?? true,
-        routedPatterns: order.patterns,
+        fallbackModel: rows.find((r) => r.fallbackModel)?.fallbackModel ?? null,
+        enabled: managed ? rows.every((r) => r.enabled) : pinnedChain?.enabled ?? true,
+        routedPatterns: [...rows.map((r) => r.pattern), ...wildcardOrder.patterns],
         metrics: cardMetrics.length > 0 ? aggregateProviderMetrics(cardMetrics) : null,
       };
     })

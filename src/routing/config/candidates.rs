@@ -129,7 +129,13 @@ pub(super) fn resolve_candidates_filtered_with_rotation(
             let mut matching: Vec<&ModelRoute> = guard
                 .model_routes
                 .iter()
-                .filter(|route| glob_match(&route.pattern, model))
+                .filter(|route| {
+                    if guard.model_pool.managed(model) {
+                        route.pattern == model
+                    } else {
+                        glob_match(&route.pattern, model)
+                    }
+                })
                 .collect();
 
             if matching.is_empty() {
@@ -229,7 +235,8 @@ pub(super) fn resolve_candidates_filtered_with_rotation(
             .is_some_and(|ids| !ids.is_empty())
     {
         for provider in &guard.providers {
-            if !matched.iter().any(|entry| entry.id == provider.id)
+            if resolved.is_none_or(|m| guard.model_pool.allows(m, &provider.id))
+                && !matched.iter().any(|entry| entry.id == provider.id)
                 && mimo::product(&provider.payload).is_none()
                 && opencode::product(&provider.payload).is_none()
                 && resolved

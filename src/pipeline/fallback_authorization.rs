@@ -2,6 +2,12 @@
 use super::PipelineContext;
 
 impl PipelineContext {
+    pub(super) fn fallback_forbidden(&self, provider: &str, hop: u8) -> bool {
+        self.crosses_fallback_boundary(provider)
+            && !self.provider_explicitly_allowed_for_send(provider)
+            && !self.fallback_provider_authorized_in_hop(provider, hop)
+    }
+
     pub(super) fn crosses_fallback_boundary(&self, provider: &str) -> bool {
         self.has_other_provider_attempt(provider)
             || self

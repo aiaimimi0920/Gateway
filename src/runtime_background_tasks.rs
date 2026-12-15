@@ -13,6 +13,7 @@ pub(crate) enum Worker {
     SapResponseRecovery,
     CredentialRefill,
     CredentialProbe,
+    ModelAvailability,
     CredentialCache,
     FolderSync,
     CredentialRefresh,

@@ -9,6 +9,7 @@ import {
 } from "./ConsoleTitlebarSlots";
 import { classifyModelCompany, MODEL_COMPANY_RULES } from "./modelDisplayCatalog";
 import { ModelPoolRowGroup } from "./ModelPoolParentRow";
+import { useModelAvailability } from "./ModelAvailability";
 import { ModelPoolVendorBar } from "./ModelPoolVendorBar";
 import type { ModelPoolCard } from "./modelPoolViewModel";
 import { PagerA } from "./OperationsPaginationBar";
@@ -34,6 +35,7 @@ export type ModelPoolWorkspaceProps = {
   onAddModel?: () => void;
   onMoveProvider: (model: string, providerId: string, direction: "up" | "down" | number) => void;
   onRemoveProvider?: (model: string, providerId: string) => void;
+  onToggleProvider?: (model: string, providerId: string, enabled: boolean) => void;
   onUpdateFallback?: (model: string, fallbackModel: string | null) => void;
   onRenameModel?: (oldModel: string, nextModel: string) => void;
   onResetChain: (model: string) => void;
@@ -54,6 +56,7 @@ export function ModelPoolWorkspace({
   onAddModel,
   onMoveProvider,
   onRemoveProvider,
+  onToggleProvider,
   onUpdateFallback,
   onRenameModel,
   onResetChain,
@@ -62,7 +65,9 @@ export function ModelPoolWorkspace({
   onDeleteModel,
 }: ModelPoolWorkspaceProps) {
   const [localQuery, setLocalQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled" | "hidden">("all");
+  const availability = useModelAvailability()?.models;
+  const hiddenCount = models.filter((card) => availability?.[card.model]?.hidden).length;
   const [vendorFilter, setVendorFilter] = useState<string>("all");
   const [expandedModels, setExpandedModels] = useState<ReadonlySet<string>>(() => new Set());
   const [renamingModel, setRenamingModel] = useState<string | null>(null);
@@ -129,6 +134,7 @@ export function ModelPoolWorkspace({
   const filtered = useMemo(() => {
     const searched = visibleModelCards(models, effectiveView);
     return searched.filter((card) => {
+      if (statusFilter === "hidden" && !availability?.[card.model]?.hidden) return false;
       if (statusFilter === "enabled" && !card.enabled) {
         return false;
       }
@@ -140,7 +146,7 @@ export function ModelPoolWorkspace({
       }
       return true;
     });
-  }, [effectiveView, models, statusFilter, vendorFilter]);
+  }, [availability, effectiveView, models, statusFilter, vendorFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / MODELS_PER_PAGE));
   const clampedPage = Math.min(page, pageCount - 1);
@@ -203,9 +209,12 @@ export function ModelPoolWorkspace({
               { value: "all", label: `${t("全部", "All")} ${models.length}` },
               { value: "enabled", label: `${t("启用", "Enabled")} ${enabledCount}` },
               { value: "disabled", label: `${t("停用", "Disabled")} ${disabledCount}` },
+              ...(hiddenCount || statusFilter === "hidden" ? [
+                { value: "hidden", label: `${t("不公布", "Unlisted")} ${hiddenCount}` },
+              ] : []),
             ]}
             onValueChange={(next) =>
-              setStatusFilter(next as "all" | "enabled" | "disabled")
+              setStatusFilter(next as typeof statusFilter)
             }
           />
         }
@@ -267,7 +276,7 @@ export function ModelPoolWorkspace({
           <thead>
             <tr>
               <th>{t("模型", "Model")}</th>
-              <th>{t("渠道顺序与兜底", "Channel order & fallback")}</th>
+              <th>{t("服务商路由优先级与兜底", "Channel order & fallback")}</th>
               <th>{t("可用号", "Available")}</th>
               <th>{t("操作", "Actions")}</th>
             </tr>
@@ -336,6 +345,7 @@ export function ModelPoolWorkspace({
                     onDeleteModel={() => onDeleteModel(card.model)}
                     onMoveProvider={onMoveProvider}
                     onRemoveProvider={onRemoveProvider}
+                    onToggleProvider={onToggleProvider}
                     onUpdateFallback={onUpdateFallback}
                   />
                 );

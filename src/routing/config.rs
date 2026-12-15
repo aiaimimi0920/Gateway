@@ -62,6 +62,7 @@ mod model_catalog;
 pub(crate) mod model_fallback;
 mod model_identity_validation;
 mod model_mapping;
+mod model_pool;
 mod model_selection;
 mod nous_portal;
 mod payload;
@@ -156,6 +157,8 @@ pub struct CompiledProvider {
     /// E.g., `{"claude-opus-4-6": "opus4.6"}` if this provider uses a different name.
     pub model_map: HashMap<String, String>,
     pub model_map_targets: HashMap<String, Vec<String>>,
+    /// Derived only on snapshot compilation; never persisted as operator mappings.
+    pool_targets: HashMap<String, Vec<String>>,
     pub scheduled_probe_enabled: bool,
     pub scheduled_probe_interval_minutes: u64,
     pub credential_pool_auth_policy: CredentialPoolAuthPolicy,
@@ -245,6 +248,7 @@ pub(crate) struct RouteConfigInner {
     /// O(1) pre-computed group circuit keys (`subject_id -> ["group:<id>", ...]`).
     pub(crate) credential_groups: HashMap<String, Arc<[String]>>,
     model_routes: Vec<ModelRoute>,
+    model_pool: model_pool::ModelPool,
     /// Exact alias map: "opus" → "claude-opus-4-6"
     aliases: HashMap<String, String>,
     /// Pre-computed normalized alias map (built once at load time).
@@ -292,6 +296,7 @@ pub struct RouteConfigSnapshot {
     compiled: Arc<RouteConfigInner>,
     provider_fingerprints: HashMap<String, String>,
     account_group_inventory_cache: OnceLock<RouteAccountGroupInventory>,
+    availability_catalog: OnceLock<std::collections::BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone)]

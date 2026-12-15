@@ -23,6 +23,7 @@ RUN printf '%s\n' "${GATEWAY_AUDIT_NONCE}" >/dev/null \
   && node /tmp/gateway-audit/npm-audit.mjs "$GATEWAY_AUDIT_MODE" /app/apps/desktop /tmp/gateway-desktop-audit.json
 COPY apps/desktop ./apps/desktop
 COPY manifests/luma-mcp-creation-models.json ./manifests/
+COPY src/routing/config/model_pool/identities.json ./src/routing/config/model_pool/
 RUN GATEWAY_WEB_PRUNE_LIVE=1 npm run build:web --prefix apps/desktop
 
 FROM rust:1.98.0-bookworm AS builder

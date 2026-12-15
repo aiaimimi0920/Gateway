@@ -21,6 +21,7 @@ export type ModelPoolModelDialogProviderOption = {
 
 export type ModelPoolModelDialogValue = {
   model: string;
+  members?: string[];
   /** Providers in dispatch order — index 0 is tried first. */
   providerIds: string[];
   /** Optional custom fallback model invoked when all direct channels fail. */
@@ -65,6 +66,7 @@ export function ModelPoolModelDialog({
   const { t } = useUiLocale();
   const [value, setValue] = useState<ModelPoolModelDialogValue>(() => initialValue ?? EMPTY_VALUE);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [memberText, setMemberText] = useState("");
   const [sessionProviderIds, setSessionProviderIds] = useState(initialValue?.providerIds ?? []);
   const nameRef = useRef<HTMLInputElement>(null);
   const formId = useId();
@@ -76,6 +78,7 @@ export function ModelPoolModelDialog({
       return;
     }
     setValue(initialValue ?? EMPTY_VALUE);
+    setMemberText(initialValue?.members?.join(", ") ?? "");
     setSessionProviderIds(initialValue?.providerIds ?? []);
     setValidationError(null);
   }, [initialValue, open]);
@@ -169,11 +172,16 @@ export function ModelPoolModelDialog({
         return;
       }
     }
-    onSubmit(
-      normalizedFallback
-        ? { model, providerIds: value.providerIds, fallbackModel: normalizedFallback }
-        : { model, providerIds: value.providerIds },
-    );
+    const members = [...new Set(memberText.split(/[,，\n]/).map((id) => id.trim()).filter(Boolean))];
+    if (members.length > 256 || members.some((id) => /[*?\p{Cc}]/u.test(id) || new TextEncoder().encode(id).length > 2048 || Object.hasOwn(aliases ?? {}, id))) {
+      setValidationError(t("请填写有效的上游模型 ID，不要使用通配符或别名。", "Use exact upstream IDs, not aliases or wildcards."));
+      return;
+    }
+    onSubmit({
+      model, providerIds: value.providerIds,
+      ...(normalizedFallback ? { fallbackModel: normalizedFallback } : {}),
+      ...(members.length ? { members } : {}),
+    });
     onOpenChange(false);
   };
 
@@ -218,6 +226,15 @@ export function ModelPoolModelDialog({
           />
         </div>
 
+        <details>
+          <summary>{t("手动归组", "Manual grouping")}</summary>
+          <label className="nt-mp-dlg-field">
+            {t("填入要合并的上游 ID，用逗号分隔。要拆分，请添加同名模型并填入它自己的 ID。", "Enter native IDs to merge, separated by commas. To split, add that ID as a model and list itself here.")}
+            <input className="nt-mp-dlg-input" disabled={locked} value={memberText}
+              aria-label={t("归组的上游模型 ID", "Grouped upstream IDs")}
+              onChange={(event) => setMemberText(event.currentTarget.value)} />
+          </label>
+        </details>
         <ModelPoolProviderChainField
           open={open}
           mode={mode}

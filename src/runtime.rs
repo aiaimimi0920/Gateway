@@ -173,7 +173,7 @@ pub async fn build_app_state(config: Config) -> anyhow::Result<Arc<AppState>> {
         )?,
     );
 
-    Ok(Arc::new(AppState {
+    let state = Arc::new(AppState {
         config,
         redis_pool,
         pg_pool,
@@ -193,7 +193,9 @@ pub async fn build_app_state(config: Config) -> anyhow::Result<Arc<AppState>> {
             provider_credential_folder_sync_enabled,
         ),
         credential_pool_automation,
-    }))
+    });
+    crate::model_availability::initialize(&state).await?;
+    Ok(state)
 }
 
 pub fn spawn_background_tasks(app_state: &Arc<AppState>) {
@@ -259,6 +261,14 @@ pub fn spawn_background_tasks(app_state: &Arc<AppState>) {
         ),
     );
     if app_state.local_runtime.is_some() {
+        tasks.spawn(
+            Worker::ModelAvailability,
+            &app_state.shutdown,
+            crate::model_availability::worker(
+                Arc::downgrade(app_state),
+                app_state.shutdown.clone(),
+            ),
+        );
         return;
     }
     crate::provider_credential_refresh::accio::spawn(app_state);

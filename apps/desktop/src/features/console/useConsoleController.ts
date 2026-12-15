@@ -258,6 +258,7 @@ export function useConsoleController(
     modelMappingCountByProvider,
     providerModelMappingTarget,
   } = useConsoleModelSelectors({
+    aliases: draftDocumentState.document?.aliases,
     consoleTelemetry,
     displayedAccountCatalog,
     accountCardMetricsById,

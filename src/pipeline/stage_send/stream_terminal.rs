@@ -108,10 +108,18 @@ pub(in super::super) fn track(
     let budget_for_cb = ctx.request_budget.clone();
     let latency_key =
         crate::routing::latency::LatencyKey::for_request(candidate, &ctx.canonical_req);
+    let availability = if native_cursor_bedrock {
+        None
+    } else {
+        crate::model_availability::Observation::new(state, ctx)
+    };
     let (byte_stream, failure_evidence) = if native_cursor_bedrock {
         (byte_stream, Arc::new(parking_lot::Mutex::new(None)))
     } else {
-        diagnostics::observe(byte_stream)
+        diagnostics::observe_with_text(
+            byte_stream,
+            availability.as_ref().map(|o| o.evidence.clone()),
+        )
     };
     // SSE taps/archive precede encoding; native EOF validation must precede the sole success owner.
     let (byte_stream, stream_usage_handle): (ByteStream, _) = if ctx.canonical_req.protocol_family
@@ -206,6 +214,9 @@ pub(in super::super) fn track(
                 });
             }
             if success {
+                if let Some(obs) = &availability {
+                    obs.complete();
+                }
                 terminal_gate.finish_success();
                 state_for_cb.lifecycle.smart_routing.outcome(
                     &provider_id,
@@ -236,6 +247,9 @@ pub(in super::super) fn track(
                     let _finalizer = finalizer;
                     let _timer =
                         crate::pipeline::perf::span(crate::pipeline::perf::Stage::Finalize);
+                    if let Some(obs) = availability {
+                        obs.publish(&state_for_audit).await;
+                    }
                     crate::pipeline::stage_finalize::run_stream_success(
                         audit_snapshot,
                         usage,
@@ -343,6 +357,18 @@ pub(in super::super) fn track(
                     let _finalizer = finalizer;
                     let _timer =
                         crate::pipeline::perf::span(crate::pipeline::perf::Stage::Finalize);
+                    use crate::pipeline::stage_finalize::StreamFailureCause;
+                    if matches!(
+                        cause,
+                        StreamFailureCause::Upstream | StreamFailureCause::Deadline
+                    ) && classified
+                        .as_ref()
+                        .is_none_or(|e| crate::model_availability::observation::relevant(e, true))
+                    {
+                        if let Some(obs) = availability {
+                            obs.publish(&state_for_finalize).await;
+                        }
+                    }
                     crate::pipeline::stage_finalize::run_stream_failure(
                         failure_finalize_snapshot,
                         &state_for_finalize,

@@ -172,13 +172,7 @@ async fn run_candidates(
             rejected_by_policy = true;
             continue;
         }
-        if ctx.crosses_fallback_boundary(&candidate.provider_account_id)
-            && !ctx.provider_explicitly_allowed_for_send(&candidate.provider_account_id)
-            && !ctx.fallback_provider_authorized_in_hop(
-                &candidate.provider_account_id,
-                candidate.model_fallback_hop,
-            )
-        {
+        if ctx.fallback_forbidden(&candidate.provider_account_id, candidate.model_fallback_hop) {
             rejected_fallback = true;
             continue;
         }
@@ -218,6 +212,10 @@ async fn run_candidates(
                     return Err(error);
                 }
             };
+        if ctx.availability_probe.is_some() && !crate::model_availability::text_model(&model) {
+            continue;
+        }
+        ctx.availability_fallback = candidate.model_fallback_hop > 0;
         let route_policy_config = ctx.route_policy_config.clone();
         let provider_attempt_gate = super::stage_rate_limit::provider_attempt_gate(
             ctx,

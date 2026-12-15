@@ -119,14 +119,22 @@ fn vercel_catalog_applies_the_actual_account_tier_and_mapped_target() {
             "{model}"
         );
     }
-    for model in [credit, "credit-single"] {
-        assert!(listed.contains(model), "{model}");
+    // Only the public spelling and the explicit operator mapping are advertised.
+    // Legacy callers still resolve the wire ID with exactly the same tier checks.
+    assert!(!listed.contains(credit));
+    assert!(listed.contains("qwen3-14b"));
+    assert!(listed.contains("credit-single"));
+    for model in [credit, "qwen3-14b", "credit-single"] {
         assert!(
             !snapshot.has_admitted_candidate(model, Some(&free_only), None, &allow),
             "{model}"
         );
         let resolved = snapshot.resolve_candidates_admitted(Some(model), &all, &allow, false);
         assert_eq!(resolved.candidates.len(), 1);
+        assert_eq!(
+            resolved.candidates[0].upstream_model.as_deref(),
+            Some(credit)
+        );
         assert_eq!(
             resolved.candidates[0].payload.credential_id.as_deref(),
             Some("credit")

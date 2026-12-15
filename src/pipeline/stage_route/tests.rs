@@ -21,6 +21,7 @@ mod dots_custom;
 mod egress;
 mod identity_wait;
 mod latency;
+mod model_pool;
 mod resolution;
 mod session_accounts;
 

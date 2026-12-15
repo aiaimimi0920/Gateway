@@ -164,10 +164,19 @@ fn model_keys_for<'a>(
         return Vec::new();
     };
     *alias_slot = resolve_alias_inner(guard, raw);
-    match alias_slot.as_deref() {
+    let mut keys = match alias_slot.as_deref() {
         Some(resolved) if resolved != raw => vec![raw, resolved],
         _ => vec![raw],
+    };
+    // A deny on a legacy spelling must also narrow requests for the pooled ID.
+    if let Some(variants) = guard
+        .model_pool
+        .variants
+        .get(alias_slot.as_deref().unwrap_or(raw))
+    {
+        keys.extend(variants.iter().map(String::as_str));
     }
+    keys
 }
 
 pub(super) fn build_account_group_constraint(

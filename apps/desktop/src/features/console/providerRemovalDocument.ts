@@ -23,6 +23,7 @@ export function removeProviderDocument(document: ConsoleRouteDocument, providerI
   next.providers = next.providers.filter((entry) => !isRecord(entry) || entry.id !== providerId);
   next.model_routes = next.model_routes.filter((route) => {
     if (!isRecord(route) || !Array.isArray(route.provider_ids)) return true;
+    if (isRecord(route.pool)) pruneStringArrayField(route.pool, "disabled_provider_ids", providerSet);
     if (!route.provider_ids.includes(providerId)) return true;
     const remaining = route.provider_ids.filter((id) => id !== providerId);
     route.provider_ids = remaining;

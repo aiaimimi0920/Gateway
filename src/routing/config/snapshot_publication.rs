@@ -42,7 +42,10 @@ fn reuse_unchanged_providers(
             .iter()
             .find(|candidate| candidate.id == id)
             .expect("unique provider count checked above");
+        // Pool membership depends on other providers and route edits, not this fingerprint.
+        let pool_targets = std::mem::take(&mut provider.pool_targets);
         *provider = old_provider.clone();
+        provider.pool_targets = pool_targets;
         reused.insert(id);
     }
     reused

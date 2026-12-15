@@ -209,7 +209,11 @@ pub(super) async fn apply(
     let sticky = runtime.sticky(scope.as_deref(), model);
     let account = runtime.sticky_account(scope.as_deref(), model);
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let snapshot = state.route_config.snapshot();
+    let snapshot = ctx
+        .cash_route_snapshot
+        .clone()
+        .unwrap_or_else(|| state.route_config.snapshot());
+    let mut pool_orders = std::collections::HashMap::new();
     let mut pricing_cache: std::collections::HashMap<String, Option<serde_json::Value>> =
         std::collections::HashMap::new();
     let mut cooldown_cache: std::collections::HashMap<String, bool> =
@@ -277,6 +281,12 @@ pub(super) async fn apply(
                 cooldown_cache.insert(expiry.to_owned(), in_cooldown);
                 in_cooldown
             });
+        let rank = pool_orders
+            .entry(candidate.model_fallback_hop)
+            .or_insert_with(|| snapshot.pool_order(model, candidate.model_fallback_hop))
+            .and_then(|order| order.get(&candidate.provider_account_id))
+            .copied()
+            .unwrap_or(usize::MAX);
         scored.push((
             index,
             blocked,
@@ -300,6 +310,7 @@ pub(super) async fn apply(
             tier(intelligence),
             price,
             candidate.model_fallback_hop,
+            rank,
         ));
     }
     scored.sort_by(|a, b| {
@@ -310,6 +321,9 @@ pub(super) async fn apply(
         let eligible = a.1.cmp(&b.1);
         if !eligible.is_eq() {
             return eligible;
+        }
+        if a.7 != b.7 {
+            return a.7.cmp(&b.7);
         }
         if !a.1 && a.2 != b.2 {
             return b.2.cmp(&a.2);

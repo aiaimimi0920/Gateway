@@ -1,0 +1,38 @@
+{
+  "families": [
+    "^(?:openai[/-]|@cf/openai/)?(gpt-[0-9].*|gpt-oss-[0-9].*|gpt-image-[0-9].*|gpt-audio(?:-.*)?|o[1-9](?:-.*)?|text-embedding-[0-9].*|dall-e-[0-9].*|whisper-[0-9].*)$",
+    "^(?:(?:anthropic|claude)[/-])?(claude-(?:opus|sonnet|haiku|fable|[0-9])[-.0-9a-z]*)$",
+    "^(?:(?:google|@cf/google|models|publishers/google/models)/|google-)?((?:gemini|gemma|imagen|veo|lyria)-[0-9].*|gemini-nano-banana-[0-9].*|veo-v[0-9].*)$",
+    "^(?:(?:x-ai|xai)/)?(grok-[0-9].*)$",
+    "^(?:(?:deepseek-ai|deepseek|深度求索|@cf/deepseek-ai)/)?(deepseek-(?:v[0-9]|r[0-9]|chat|reasoner|coder).*)$",
+    "^(ds-v[0-9]+[.][0-9]+-(?:flash|pro)-[0-9]{4})$",
+    "^(?:(?:qwen|alibaba|通义千问|千问|@cf/qwen)/)?(qwen-?[0-9].*|qwen-(?:plus|turbo|max|flash|vl|coder|long|image).*)$",
+    "^(?:(?:moonshotai|moonshot|月之暗面)/)?(kimi-k[0-9].*)$",
+    "^(?:(?:z-ai|z[.]ai|zai|zai-org|zhipu|zhipuai|thudm|智谱|智谱清言|智谱ai|@cf/zai-org)/|zai-)?(glm-[0-9].*)$",
+    "^(?:minimax/|minimaxai[/-])?(minimax-m[0-9].*)$",
+    "^(?:(?:meta-llama|meta|@cf/meta)/)?(llama-(?:guard-)?[0-9].*|muse-spark-.+)$",
+    "^(?:(?:mistralai|mistral|@cf/mistralai|@cf/mistral)/)?((?:mistral|codestral|devstral|ministral|mixtral|magistral)-.+)$",
+    "^(?:bytedance-seed/)?(seed-[0-9].*)$",
+    "^(?:stepfun(?:-ai)?/)?(step-[0-9].*)$",
+    "^(?:(?:@cf/)?ibm-granite/)?(granite-[0-9].*)$",
+    "^(?:liquid/)?(lfm-?[0-9].*)$",
+    "^(?:tencent/)?(hy[0-9]+(?:-preview)?)$",
+    "^(?:(?:@cf/)?thinkingmachines/)?(inkling(?:-.*)?)$",
+    "^nvidia/(nemotron-(?:3-nano|nano-3)-30b-a3b)$",
+    "^amazon/(nova-(?:micro|lite|pro)-v1|nova-2-lite-v1)$",
+    "^perplexity/(sonar|sonar-pro|sonar-reasoning-pro)$",
+    "^(?:cohere/)?(command-[a-z0-9].*)$"
+  ],
+  "versions": [
+    ["^(claude-(?:opus|sonnet|haiku|fable)-[0-9]+)[.]([0-9]+)(.*)$", "$1-$2$3"],
+    ["^((?:gpt|gemini|glm|deepseek-v|minimax-m|seed|muse-spark|mistral-medium)-?)([0-9]+)-([0-9])(-[a-z].*|)$", "$1$2.$3$4"],
+    ["^ds-(v[0-9]+[.][0-9]+-(?:flash|pro)-[0-9]{4})$", "deepseek-$1"],
+    ["^(qwen|lfm)-([0-9].*)$", "$1$2"],
+    ["^veo-v([0-9].*)$", "veo-$1"],
+    ["^nemotron-nano-3-30b-a3b$", "nemotron-3-nano-30b-a3b"],
+    ["^nova-2-lite-v1$", "nova-lite-2"],
+    ["^(nova-(?:micro|lite|pro))-v1$", "$1-1.0"],
+    ["^sonar-reasoning-pro$", "perplexity-sonar-rsn-pro"],
+    ["^(sonar|sonar-pro)$", "perplexity-$1"]
+  ]
+}

@@ -34,6 +34,7 @@ mod cursor_remote_identity;
 mod dots_hosted_search;
 mod fallback_authorization;
 mod lifecycle;
+pub(crate) use lifecycle::run_availability_probe;
 pub(crate) mod perf;
 pub(crate) mod pre_model_mapping;
 pub mod request_budget;
@@ -81,6 +82,8 @@ pub struct PipelineContext {
     pub admitted_access_balance_mode: Option<String>,
     /// Unique identifier for this request (used in logs and reports).
     pub req_id: Uuid,
+    pub(crate) availability_probe: Option<crate::model_availability::Evidence>,
+    pub(crate) availability_fallback: bool,
     /// The parsed, normalized canonical request.
     pub canonical_req: CanonicalRelayRequest,
     /// Dev-only route constraint; never serialized into an upstream request.
@@ -263,6 +266,8 @@ impl PipelineContext {
             cash_charge: None,
             admitted_access_balance_mode: None,
             req_id: Uuid::new_v4(),
+            availability_probe: None,
+            availability_fallback: false,
             canonical_req,
             forced_upstream_protocol: None,
             stream,

@@ -11,7 +11,10 @@ pub(super) fn is_model_disabled_by_route(guard: &RouteConfigInner, resolved_mode
         .iter()
         .filter(|route| {
             let pattern = route.pattern.trim();
-            !pattern.is_empty() && glob_match(pattern, resolved_model)
+            !pattern.is_empty()
+                && (pattern == resolved_model
+                    || (!guard.model_pool.managed(resolved_model)
+                        && glob_match(pattern, resolved_model)))
         })
         .collect();
     if matching.is_empty() {
@@ -51,7 +54,10 @@ pub(super) fn next_fallback_model<'a>(
         .iter()
         .filter(|route| {
             let pattern = route.pattern.trim();
-            !pattern.is_empty() && glob_match(pattern, resolved_model)
+            !pattern.is_empty()
+                && (pattern == resolved_model
+                    || (!guard.model_pool.managed(resolved_model)
+                        && glob_match(pattern, resolved_model)))
         })
         .collect();
     if matching.is_empty() {

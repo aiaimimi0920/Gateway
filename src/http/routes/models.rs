@@ -82,6 +82,7 @@ pub async fn handle_models(
             });
         }
     }
+    crate::model_availability::filter_published(&state, &route, &mut models).await?;
     Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
         object: "list",
         data: models.into_iter().map(PublicModel::from).collect(),

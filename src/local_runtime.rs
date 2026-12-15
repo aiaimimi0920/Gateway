@@ -108,6 +108,9 @@ impl LocalRuntime {
             .await?;
         audit_rollups::initialize(&mut tx).await?;
         sqlx::raw_sql(access_keys::SCHEMA).execute(&mut *tx).await?;
+        sqlx::raw_sql(crate::model_availability::SCHEMA)
+            .execute(&mut *tx)
+            .await?;
         sqlx::raw_sql(freebuff_devices::SCHEMA)
             .execute(&mut *tx)
             .await?;

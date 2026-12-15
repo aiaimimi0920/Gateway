@@ -152,17 +152,20 @@ impl LocalRuntime {
         } else {
             snapshot.list_models()
         };
-        models.retain(|model| {
-            policy
-                .models
-                .as_ref()
-                .is_none_or(|allowed| allowed.contains(&model.id))
-                && snapshot.has_admitted_candidate(
-                    &model.id,
-                    groups.as_ref(),
-                    policy.provider_ids.as_deref(),
-                    admit,
-                )
+        models.retain_mut(|model| {
+            if let Some(allowed) = &policy.models {
+                // Literal model grants must not be silently broadened to a new public ID.
+                let Some(id) = snapshot.permitted_pool_id(&model.id, allowed) else {
+                    return false;
+                };
+                model.id = id;
+            }
+            snapshot.has_admitted_candidate(
+                &model.id,
+                groups.as_ref(),
+                policy.provider_ids.as_deref(),
+                admit,
+            )
         });
         Ok(models)
     }

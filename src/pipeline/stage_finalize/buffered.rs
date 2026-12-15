@@ -37,6 +37,7 @@ pub async fn run_non_json_success(ctx: &PipelineContext, state: &Arc<AppState>) 
 }
 
 async fn finalize_json(body: &Value, ctx: &PipelineContext, state: &Arc<AppState>) {
+    crate::model_availability::buffered(state, ctx, body).await;
     let session = match &ctx.session {
         Some(s) => s,
         None => {

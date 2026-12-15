@@ -187,6 +187,7 @@ pub(crate) fn merge(
                 priority: 10,
                 enabled: true,
                 fallback_model: None,
+                pool: Some(Default::default()),
             });
         }
     }

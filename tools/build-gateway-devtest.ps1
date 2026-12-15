@@ -32,6 +32,8 @@ function Get-DesktopFrontendDigest([string]$DesktopRoot, [string]$IsolatedFlag) 
     try {
         $sb = [System.Text.StringBuilder]::new()
         [void]$sb.AppendLine("isolated=$IsolatedFlag")
+        $poolIdentities = Join-Path $DesktopRoot "../../src/routing/config/model_pool/identities.json"
+        [void]$sb.AppendLine("pool-identities|$(Get-FastFileSha256Hex -LiteralPath $poolIdentities)")
         foreach ($rel in @("package.json", "package-lock.json", "rsbuild.config.ts", "tsconfig.json")) {
             $fp = Join-Path $DesktopRoot $rel
             if (Test-Path -LiteralPath $fp) {

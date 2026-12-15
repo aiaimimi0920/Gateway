@@ -183,6 +183,11 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
             get(internal_console::get_route_config).post(internal_console::commit_route_config),
         )
         .route(
+            "/v1/internal/gateway/console/model-availability",
+            get(internal_console::get_model_availability)
+                .post(internal_console::manage_model_availability),
+        )
+        .route(
             "/v1/internal/gateway/console/route-config",
             get(internal_console::get_route_config).put(internal_console::commit_route_config),
         )

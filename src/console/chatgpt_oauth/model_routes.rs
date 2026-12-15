@@ -19,6 +19,7 @@ pub(super) fn register(document: &mut RouteConfigYaml, provider: &str, models: &
                 priority: 10,
                 enabled: true,
                 fallback_model: None,
+                pool: Some(Default::default()),
             });
         }
     }

@@ -57,30 +57,34 @@ pub(super) fn provider_to_candidate(
     {
         return None;
     }
-    let (upstream_model, mut selected_payload) =
-        if let Some(model) = model.filter(|m| p.model_map_targets.contains_key(*m)) {
-            let (mapped, payload) = model_mapping::select_mapped_payload_filtered(
+    let (upstream_model, mut selected_payload) = if let Some(model) =
+        model.filter(|m| p.pool_targets.contains_key(*m))
+    {
+        let (mapped, payload) = p.pool_payload(model, allowed_account_ids, admission, rotate)?;
+        (Some(mapped), payload)
+    } else if let Some(model) = model.filter(|m| p.model_map_targets.contains_key(*m)) {
+        let (mapped, payload) = model_mapping::select_mapped_payload_filtered(
+            p,
+            model,
+            allowed_account_ids,
+            admission,
+            rotate,
+        )?;
+        (Some(mapped), payload)
+    } else {
+        let translated = model.and_then(|m| p.model_map.get(m).map(String::as_str));
+        (
+            model.map(|m| translated.unwrap_or(m).to_string()),
+            select_credential_filtered(
                 p,
                 model,
+                translated,
                 allowed_account_ids,
                 admission,
                 rotate,
-            )?;
-            (Some(mapped), payload)
-        } else {
-            let translated = model.and_then(|m| p.model_map.get(m).map(String::as_str));
-            (
-                model.map(|m| translated.unwrap_or(m).to_string()),
-                select_credential_filtered(
-                    p,
-                    model,
-                    translated,
-                    allowed_account_ids,
-                    admission,
-                    rotate,
-                )?,
-            )
-        };
+            )?,
+        )
+    };
     let dim_family = if crate::protocol::dim_oauth::business::owns_payload(&selected_payload) {
         let catalog = p
             .credential_pool

@@ -38,7 +38,12 @@ pub(super) fn collect(
     let translated = model
         .and_then(|m| provider.model_map.get(m))
         .map(String::as_str);
-    let targets = model.and_then(|m| provider.model_map_targets.get(m));
+    let targets = model.and_then(|m| {
+        provider
+            .model_map_targets
+            .get(m)
+            .or_else(|| provider.pool_targets.get(m))
+    });
     let mut record = |id: &str, reason: &str| {
         if out.len() < MAX_REJECTIONS {
             out.push(RejectedCandidate {

@@ -44,6 +44,7 @@ export function rewriteModelReferences(
   document: ConsoleRouteDocument,
   model: string,
   nextModel: string | null,
+  preserveNativeIds = false,
 ): void {
   for (const group of Array.isArray(document.account_groups) ? document.account_groups : []) {
     if (!isRecord(group)) continue;
@@ -78,6 +79,15 @@ export function rewriteModelReferences(
     });
   }
   const rewriteSupportedModels = (owner: Record<string, unknown>) => {
+    if (preserveNativeIds) return;
+    if (!nextModel && isRecord(owner.model_selection)) {
+      const selection = owner.model_selection;
+      for (const field of ["manual", "fetched"]) {
+        if (Array.isArray(selection[field])) {
+          selection[field] = selection[field].filter((id) => id !== model);
+        }
+      }
+    }
     const list = owner.supported_models;
     if (!Array.isArray(list)) {
       return;

@@ -524,7 +524,8 @@ async fn run_inner(
         return Err(GatewayError::bad_request(format!(
             "No providers configured for model '{}'. {}",
             model_str, rejected_summary
-        )));
+        ))
+        .with_code("no_route_candidates"));
     }
 
     // Build an ordered queue using the priority_weighted strategy.

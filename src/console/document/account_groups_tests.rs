@@ -199,6 +199,7 @@ fn account_groups_accept_explicit_and_provider_default_account_members() {
             priority: 100,
             enabled: true,
             fallback_model: None,
+            pool: None,
         }],
         aliases: HashMap::new(),
         account_groups: vec![crate::routing::config::AccountGroupYaml {

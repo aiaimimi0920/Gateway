@@ -39,7 +39,7 @@ it("commits an arbitrary reorder once and preserves disabled state and unknown r
   }));
   act(() => result.current.reorderModelPoolChain("sample", "gamma", 0));
   expect(replace).toHaveBeenCalledTimes(1);
-  expect(replace.mock.calls[0][0].model_routes[0]).toEqual({ ...route, provider_ids: ["gamma", "alpha", "beta"] });
+  expect(replace.mock.calls[0][0].model_routes[0]).toEqual({ ...route, provider_ids: ["gamma", "alpha", "beta"], pool: {} });
   act(() => result.current.reorderModelPoolChain("sample", "gamma", -1));
   act(() => result.current.reorderModelPoolChain("sample", "unknown", 0));
   act(() => result.current.reorderModelPoolChain("sample", "gamma", 2));

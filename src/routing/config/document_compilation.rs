@@ -77,6 +77,8 @@ pub(super) fn compile_yaml_with_fingerprints(
     }
 
     let aliases = config.aliases;
+    let mut model_routes = config.model_routes;
+    let model_pool = model_pool::compile(&mut providers, &mut model_routes, &aliases)?;
 
     // Pre-compute normalized alias maps at load time (zero per-request allocation).
     // Ambiguous normalized keys are rejected instead of depending on HashMap order.
@@ -89,7 +91,8 @@ pub(super) fn compile_yaml_with_fingerprints(
             providers,
             provider_index,
             credential_groups,
-            model_routes: config.model_routes,
+            model_routes,
+            model_pool,
             aliases,
             normalized_aliases,
             sorted_normalized_keys,

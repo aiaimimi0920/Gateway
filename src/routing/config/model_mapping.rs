@@ -23,7 +23,8 @@ pub(super) fn deserialize_targets<'de, D: serde::Deserializer<'de>>(
 
 pub(super) fn provider_supports_model(provider: &CompiledProvider, model: &str) -> bool {
     let targets = provider.model_map_targets.get(model);
-    provider.supports_exact_model(model)
+    provider.pool_targets.contains_key(model)
+        || provider.supports_exact_model(model)
         || provider
             .model_map
             .get(model)
@@ -176,6 +177,13 @@ pub(crate) fn model_for_probe(
     credential_id: &str,
     model: &str,
 ) -> Option<String> {
+    if provider.pool_targets.contains_key(model) {
+        let cred = provider
+            .credential_pool
+            .iter()
+            .find(|c| c.id == credential_id);
+        return provider.native_spelling(model, cred).map(str::to_owned);
+    }
     if provider.model_map_targets.contains_key(model) {
         let allowed = HashSet::from([credential_id.to_string()]);
         let targets: Vec<_> = provider

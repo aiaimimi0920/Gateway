@@ -9,6 +9,7 @@ import { isRecord } from "./routeDocument";
 import type { ProviderPoolView } from "./providerPoolView";
 import type { useConsoleController } from "./useConsoleController";
 import { ConsoleModelWorkspace } from "./ConsoleModelWorkspace";
+import { ModelAvailabilityProvider } from "./ModelAvailability";
 import {
   AccountsLedgerWorkspace,
   type AccountsLedgerPilotAccount,
@@ -407,7 +408,7 @@ export function ConsoleRouteWorkspace({
     );
   }
 
-  return (
+  const workspace = (
     <ConsoleModelWorkspace
       t={t}
       draftStructureNotice={draftStructureNotice}
@@ -424,6 +425,7 @@ export function ConsoleRouteWorkspace({
       entitlementAccountCardBridge={entitlementAccountCardBridge}
       reorderModelPoolChain={reorderModelPoolChain}
       removeModelPoolProvider={removeModelPoolProvider}
+      toggleModelPoolProvider={controller.toggleModelPoolProvider}
       updateModelPoolFallback={updateModelPoolFallback}
       renameModelPoolModel={renameModelPoolModel}
       resetModelPoolChain={resetModelPoolChain}
@@ -439,5 +441,17 @@ export function ConsoleRouteWorkspace({
       deleteModelPoolModel={deleteModelPoolModel}
       groupAccountRemovalDialog={groupAccountRemovalDialog}
     />
+  );
+  return (
+    <ModelAvailabilityProvider
+      client={controller.client}
+      managementToken={controller.session.managementToken}
+      secretGrant={controller.session.secretGrant?.grant}
+      requestAccess={() => controller.setSecretDialogOpen(true)}
+      locked={editorLocked || draftDirty || autosavePending}
+      t={t}
+    >
+      {workspace}
+    </ModelAvailabilityProvider>
   );
 }

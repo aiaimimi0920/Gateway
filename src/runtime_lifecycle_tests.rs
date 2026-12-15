@@ -85,6 +85,7 @@ async fn normal_background_bootstrap_is_deduplicated_and_binding_failure_joins_e
             Worker::SapResponseRecovery,
             Worker::CredentialRefill,
             Worker::CredentialProbe,
+            Worker::ModelAvailability,
         ]
     );
     let error = tokio::time::timeout(

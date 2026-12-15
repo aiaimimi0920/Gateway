@@ -23,6 +23,7 @@ type ConsoleModelWorkspaceProps = {
   entitlementAccountCardBridge: ModelWorkspaceProps["accountCards"];
   reorderModelPoolChain: ModelWorkspaceProps["onMoveProvider"];
   removeModelPoolProvider?: ModelWorkspaceProps["onRemoveProvider"];
+  toggleModelPoolProvider?: ModelWorkspaceProps["onToggleProvider"];
   updateModelPoolFallback?: ModelWorkspaceProps["onUpdateFallback"];
   renameModelPoolModel?: ModelWorkspaceProps["onRenameModel"];
   resetModelPoolChain: ModelWorkspaceProps["onResetChain"];
@@ -55,6 +56,7 @@ export function ConsoleModelWorkspace({
   entitlementAccountCardBridge,
   reorderModelPoolChain,
   removeModelPoolProvider,
+  toggleModelPoolProvider,
   updateModelPoolFallback,
   renameModelPoolModel,
   resetModelPoolChain,
@@ -99,6 +101,7 @@ export function ConsoleModelWorkspace({
           accountCards={entitlementAccountCardBridge}
           onMoveProvider={reorderModelPoolChain}
           onRemoveProvider={removeModelPoolProvider}
+          onToggleProvider={toggleModelPoolProvider}
           onUpdateFallback={updateModelPoolFallback}
           onRenameModel={renameModelPoolModel}
           onResetChain={resetModelPoolChain}

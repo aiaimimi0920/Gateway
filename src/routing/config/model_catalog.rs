@@ -24,8 +24,19 @@ pub(super) fn list_model_inventory_inner(guard: &RouteConfigInner) -> Vec<ModelI
     for p in &guard.providers {
         model_ids.extend(p.model_map.keys().cloned());
         model_ids.extend(p.model_map_targets.keys().cloned());
+        // A credential can name private wire targets outside the published catalogue.
+        // Explicit selections and fetched catalogues already feed the provider summary.
         for m in &p.supported_models {
-            model_ids.insert(m.clone());
+            model_ids.insert(guard.model_pool.public(m).to_owned());
+        }
+        if p.supported_models.is_empty()
+            && p.model_map.is_empty()
+            && p.model_map_targets.is_empty()
+            && p.credential_pool_auth_policy.is_any()
+        {
+            for m in p.credential_pool.iter().flat_map(|c| &c.supported_models) {
+                model_ids.insert(guard.model_pool.public(m).to_owned());
+            }
         }
     }
 
@@ -106,8 +117,12 @@ fn single_hop_has_available_candidate(
     available_provider_ids: &HashSet<&str>,
 ) -> bool {
     let available = |id: &str| {
-        available_provider_ids.contains(id)
+        guard.model_pool.allows(resolved_model, id)
+            && available_provider_ids.contains(id)
             && guard.provider(id).is_some_and(|provider| {
+                if provider.pool_targets.contains_key(resolved_model) {
+                    return provider.pool_available(resolved_model, None, None);
+                }
                 if crate::protocol::vercel_free::owns_payload(&provider.payload) {
                     return admission::provider_available(provider, resolved_model, None, None);
                 }
@@ -176,6 +191,7 @@ pub(super) fn single_hop_has_available_candidate_for_admission(
 ) -> bool {
     single_hop_has_available_candidate(guard, resolved_model, available_provider_ids)
         || (has_account_group_scope
+            && !guard.model_pool.managed(resolved_model)
             && guard.model_routes.iter().any(|r| {
                 r.enabled && glob_match(&r.pattern, resolved_model) && !r.provider_ids.is_empty()
             })

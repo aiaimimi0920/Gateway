@@ -1,4 +1,5 @@
 import { GripVertical, X } from "lucide-react";
+import { Switch } from "@neuro/ui";
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
@@ -15,6 +16,7 @@ export type ModelPoolChildRowsProps = {
   t: (zh: string, en: string) => string;
   onMoveProvider: (model: string, providerId: string, direction: "up" | "down" | number) => void;
   onRemoveProvider?: (model: string, providerId: string) => void;
+  onToggleProvider?: (model: string, providerId: string, enabled: boolean) => void;
   onUpdateFallback?: (model: string, fallbackModel: string | null) => void;
 };
 
@@ -26,6 +28,7 @@ export function ModelPoolChildRows({
   t,
   onMoveProvider,
   onRemoveProvider,
+  onToggleProvider,
   onUpdateFallback,
 }: ModelPoolChildRowsProps) {
   const dragRef = useRef<{
@@ -40,6 +43,7 @@ export function ModelPoolChildRows({
 
   const signature = card.chain.map((link) => link.providerId).join("\u0000");
   const canReorder = !editorLocked && card.chain.length > 1;
+  const primary = card.chain.findIndex((link) => !link.disabled && link.enabledAccountCount > 0);
   const fallbackOptions = buildFallbackModelOptions(allModels, card.model, aliases);
   const fallbackTarget = card.fallbackModel
     ? allModels.find((item) => item.model === card.fallbackModel) ?? null
@@ -199,18 +203,30 @@ export function ModelPoolChildRows({
             </td>
             <td className={childDim}>
               <span className="n-muted">
-                {link.detached
+                {link.disabled ? t("已停用", "Disabled") : link.detached
                   ? t("未关联账号", "No accounts")
-                  : index === 0
+                  : index === primary
                     ? t("主路由", "Primary")
                     : t("顺位备选", "Backup")}
+              </span>
+              <span className="nt-mp-native-id" title={[link.providerId, ...(link.upstreamIds ?? [])].join(" · ")}>
+                {link.providerId !== link.providerLabel ? link.providerId : ""}
+                {link.upstreamIds?.some((id) => id !== card.model) ? " → " + link.upstreamIds.join(", ") : ""}
               </span>
             </td>
             <td className={`nt-directory-cell-num ${childDim}`.trim()}>
               {link.enabledAccountCount} / {link.accountCount}
             </td>
             <td>
-              {canRemoveChannel ? (
+              {onToggleProvider && (
+                <Switch
+                  checked={!link.disabled}
+                  disabled={editorLocked}
+                  aria-label={t(`启用 ${card.model} 的 ${link.providerLabel}`, `Enable ${link.providerLabel} for ${card.model}`)}
+                  onChange={(event) => onToggleProvider(card.model, link.providerId, event.currentTarget.checked)}
+                />
+              )}
+              {canRemoveChannel && (!onToggleProvider || link.detached) ? (
                 <button
                   type="button"
                   className="u-row-btn u-row-btn--danger"

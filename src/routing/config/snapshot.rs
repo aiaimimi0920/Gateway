@@ -33,6 +33,7 @@ impl RouteConfigSnapshot {
             compiled: Arc::new(compiled),
             provider_fingerprints,
             account_group_inventory_cache: OnceLock::new(),
+            availability_catalog: OnceLock::new(),
         }
     }
 

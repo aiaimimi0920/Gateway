@@ -89,6 +89,47 @@ async fn run_with_admission(
         stage_finalize::run_failure(&error, &ctx, state).await;
         return Err(error);
     }
+    run_authenticated(ctx, state, limit).await
+}
+
+// Only an internal fixed question can enter here. No HTTP header selects this identity.
+pub(crate) async fn run_availability_probe(
+    state: &Arc<AppState>,
+    model: &str,
+    evidence: crate::model_availability::Evidence,
+) -> Result<PipelineOutput, GatewayError> {
+    let request = crate::protocol::responses::normalize_responses(serde_json::json!({
+        "model": model, "stream": true, "store": false,
+        "input": [{"role":"user","content":[{"type":"input_text","text":"法国的首都在哪里"}]}]
+    }))?;
+    let mut ctx = PipelineContext::new(request, None);
+    ctx.availability_probe = Some(evidence);
+    ctx.session = Some(crate::auth::session::AuthenticatedSession {
+        project_id: "gateway-model-availability".into(),
+        tenant_id: "gateway-internal".into(),
+        user_id: None,
+        credential_ref: None,
+        scopes: Vec::new(),
+        api_key_id: None,
+        user_credential_id: None,
+        access_key_id: None,
+        access_key_kind: None,
+    });
+    run_authenticated(
+        ctx,
+        state,
+        ADMISSION
+            .get_or_init(|| Arc::new(Semaphore::new(LIFECYCLE_SLOTS)))
+            .clone(),
+    )
+    .await
+}
+
+async fn run_authenticated(
+    ctx: PipelineContext,
+    state: &Arc<AppState>,
+    limit: Arc<Semaphore>,
+) -> Result<PipelineOutput, GatewayError> {
     let mut owner = Owner::begin(ctx, state, limit).await?;
     const ADMISSION_STAGES: &[Stage] = &[
         Stage::Audit,

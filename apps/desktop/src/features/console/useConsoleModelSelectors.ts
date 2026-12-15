@@ -9,6 +9,7 @@ import { rankedMappingModels } from "./providerModelMappingDocument";
 import type { ConsoleTelemetrySnapshot } from "./telemetry";
 
 type ConsoleModelSelectorsOptions = {
+  aliases?: Readonly<Record<string, string>>;
   displayedAccountCatalog: Parameters<typeof buildModelPoolDirectory>[0];
   accountCardMetricsById: Parameters<typeof buildModelPoolDirectory>[2];
   providerMetricsResolver: Parameters<typeof buildModelPoolDirectory>[4];
@@ -21,6 +22,7 @@ type ConsoleModelSelectorsOptions = {
 };
 
 export function useConsoleModelSelectors({
+  aliases,
   displayedAccountCatalog,
   accountCardMetricsById,
   providerMetricsResolver,
@@ -49,6 +51,8 @@ export function useConsoleModelSelectors({
         accountCardMetricsById,
         modelPoolProviderOrder,
         providerMetricsResolver,
+        providerModelMapEntries,
+        aliases,
       ),
     [
       accountCardMetricsById,
@@ -56,6 +60,8 @@ export function useConsoleModelSelectors({
       modelPoolChains,
       modelPoolProviderOrder,
       providerMetricsResolver,
+      providerModelMapEntries,
+      aliases,
     ],
   );
 

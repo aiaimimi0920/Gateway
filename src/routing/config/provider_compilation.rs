@@ -336,6 +336,7 @@ pub(super) fn compile_provider(
         supported_model_set,
         model_map: cfg.model_map,
         model_map_targets: cfg.model_map_targets,
+        pool_targets: HashMap::new(),
         scheduled_probe_enabled: cfg.scheduled_probe_enabled,
         scheduled_probe_interval_minutes: cfg
             .scheduled_probe_interval_minutes

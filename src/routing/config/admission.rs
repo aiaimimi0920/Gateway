@@ -78,7 +78,8 @@ impl RouteConfigSnapshot {
                 .providers
                 .iter()
                 .filter(|p| {
-                    providers.is_none_or(|ids| ids.contains(&p.id))
+                    guard.model_pool.allows(model, &p.id)
+                        && providers.is_none_or(|ids| ids.contains(&p.id))
                         && provider_available(p, model, accounts, Some(admit))
                 })
                 .map(|p| p.id.as_str())
@@ -115,6 +116,21 @@ fn single_hop_authorized(
     let allowed_cow = constraint.allowed_accounts_for_model(guard, requested);
     let allowed = allowed_cow.as_deref();
     guard.providers.iter().any(|p| {
+        if model.is_some_and(|m| !guard.model_pool.allows(m, &p.id)) {
+            return false;
+        }
+        if let Some(m) = model.filter(|m| p.pool_targets.contains_key(*m)) {
+            return if p.uses_provider_default_account() {
+                allowed.is_none_or(|ids| ids.contains(&provider_default_account_id(&p.id)))
+                    && p.native_spelling(m, None).is_some()
+            } else {
+                p.credential_pool.iter().any(|c| {
+                    allowed.is_none_or(|ids| ids.contains(&c.id))
+                        && p.credential_pool_auth_policy.allows(c)
+                        && p.native_spelling(m, Some(c)).is_some()
+                })
+            };
+        }
         let translated = model.and_then(|m| p.model_map.get(m).map(String::as_str));
         if p.uses_provider_default_account() {
             return allowed.is_none_or(|ids| ids.contains(&provider_default_account_id(&p.id)))
@@ -144,6 +160,9 @@ pub(super) fn provider_available(
     accounts: Option<&HashSet<String>>,
     admit: candidates::Admission<'_>,
 ) -> bool {
+    if p.pool_targets.contains_key(model) {
+        return p.pool_available(model, accounts, admit);
+    }
     if let Some(targets) = p.model_map_targets.get(model) {
         return targets.iter().any(|target| {
             model_mapping::eligible_credentials(p, model, target, accounts, admit).is_some()

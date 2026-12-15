@@ -36,7 +36,7 @@ export function visibleModelCards(cards: readonly ModelPoolCard[], view: Provide
     name: card.model,
     search: [
       card.model,
-      ...card.chain.flatMap((link) => [link.providerId, link.providerLabel]),
+      ...card.chain.flatMap((link) => [link.providerId, link.providerLabel, ...(link.upstreamIds ?? [])]),
       ...(card.fallbackModel ? [card.fallbackModel] : []),
     ],
     count: card.enabledAccountCount, requests: card.metrics?.requests ?? null, success: card.metrics?.successRate ?? null,

@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Copy } from "lucide-react";
 import type { RefObject } from "react";
 
 import { ModelPoolChildRows } from "./ModelPoolChildRows";
+import { ModelAvailabilityRow } from "./ModelAvailability";
 import type { ModelPoolCard } from "./modelPoolViewModel";
 
 export type ModelPoolRowGroupProps = {
@@ -33,6 +34,7 @@ export type ModelPoolRowGroupProps = {
   onDeleteModel: () => void;
   onMoveProvider: (model: string, providerId: string, direction: "up" | "down" | number) => void;
   onRemoveProvider?: (model: string, providerId: string) => void;
+  onToggleProvider?: (model: string, providerId: string, enabled: boolean) => void;
   onUpdateFallback?: (model: string, fallbackModel: string | null) => void;
 };
 
@@ -64,6 +66,7 @@ export function ModelPoolRowGroup({
   onDeleteModel,
   onMoveProvider,
   onRemoveProvider,
+  onToggleProvider,
   onUpdateFallback,
 }: ModelPoolRowGroupProps) {
   const { accountCount, enabledAccountCount } = card;
@@ -126,6 +129,7 @@ export function ModelPoolRowGroup({
               </>
             )}
           </div>
+          <ModelAvailabilityRow model={card.model} t={t} />
         </td>
         <td className={dimClass}>
           <div className="nt-mp-chain-cell">
@@ -138,7 +142,7 @@ export function ModelPoolRowGroup({
                 <>
                   {shownLinks.map((link, index) => {
                     const linkClass =
-                      index === 0 && link.enabledAccountCount > 0
+                      index === shownLinks.findIndex((item) => item.enabledAccountCount > 0)
                         ? "nt-mp-chain-primary"
                         : link.enabledAccountCount === 0
                           ? "nt-mp-chain-off"
@@ -239,6 +243,7 @@ export function ModelPoolRowGroup({
           t={t}
           onMoveProvider={onMoveProvider}
           onRemoveProvider={onRemoveProvider}
+          onToggleProvider={onToggleProvider}
           onUpdateFallback={onUpdateFallback}
         />
       ) : null}
