@@ -7,7 +7,7 @@
 | 要做什么 | 相关文档 |
 | --- | --- |
 | **连接客户端、选择模型接口** | [发送第一条消息](../README.zh-CN.md#3-发出第一条消息)、[API 一览](../ARCHITECTURE.md#public--internal-http-surface)、[网页搜索与抓取](search-fetch-tools.md)、[服务商与渠道支持情况](providers/roadmap.md) |
-| **部署、升级和排查故障** | [版本选择](release-editions.md)、[Docker 部署与迁移](../deploy/README.md)、[运维手册](operations-manual.md)、[SLI / SLO](sli-slo.md) |
+| **部署、升级和排查故障** | [版本选择](release-editions.md)、[Docker 部署与迁移](../deploy/README.md)、[公网 VPS 与 Nginx](../deploy/vps-nginx.md)、[运维手册](operations-manual.md)、[SLI / SLO](sli-slo.md) |
 | **配置凭据池、发现、分组与访问密钥** | [凭据池与容量管理](credential-pool-capacity.md)、[账号发现、模型选择与默认分组](account-discovery.md)、[网页会话材料导入](provider-session-material-import.md)、[服务商池云存储](provider-pool-cloud-storage.md)、[本地数据目录](local-data-storage.md)、[本地访问密钥](local-access-keys.md)、[现金计费密钥](key-cash-billing.md) |
 | **调整路由、重试、预算与站点健康** | [服务商调用流程](provider-call-flow.md)、[智能路由与延迟加权](smart-routing.md)、[重试与恢复等待策略](retry-wait-policy.md)、[请求预算](request-budget.md)、[网络与模型健康恢复](gateway-network-recovery.md)、[官方站点健康](official-site-health.md)、[Basispoints 与站点健康](basispoints-and-site-health.md)、[上游客户端参数配置](request-client-profiles.md)、[Codex 与 OAuth 网络保真](codex-wire-fidelity.md) |
 | **调整控制台设置、管理密钥与备份** | [控制台设置与局域网/更新](settings.md)、[Neuro UI 组件集成](neuro-ui.md)、[管理密钥双槽](management-key-slots.md)、[出站代理策略](http-client-proxy-policy.md)、[同步与备份](sync-backup.md)、[凭证测试策略](credential-test-policies.md) |

@@ -6,7 +6,7 @@
 
 **自托管 AI 网关，让聊天客户端、编程工具和应用服务共用一个入口。**
 
-[下载 Windows 版](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker 部署](deploy/README.md#quick-start) · [快速开始](#快速开始) · [文档导航](docs/README.md) · [English](README.md)
+[下载 Windows 版](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker 部署](deploy/README.md#quick-start) · [公网 VPS 部署](deploy/vps-nginx.md) · [快速开始](#快速开始) · [文档导航](docs/README.md) · [English](README.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
@@ -39,7 +39,7 @@
 
 首次在本机安装且未配置管理员时，用测试管理密钥 `11011101` 登录。对外开放前请更换它。**不要把管理密钥填进聊天或编程客户端。**
 
-**服务器：** 使用 [Docker Compose](deploy/README.md#quick-start) 部署 Gateway、PostgreSQL 和 Redis。启动前请检查监听地址并更换示例密钥和密码。升级已有实例时，先看[数据库迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)。
+**服务器：** 使用 [Docker Compose](deploy/README.md#quick-start) 部署 Gateway、PostgreSQL 和 Redis。启动前请检查监听地址并更换示例密钥和密码。升级已有实例时，先看[数据库迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)。公网 VPS 发布、重载和回滚都需通过 [Nginx 大请求验收](deploy/vps-nginx.md#large-requests-fail-at-nginx-while-small-requests-work)。
 
 ### 2. 接入账号，给应用发一把密钥
 

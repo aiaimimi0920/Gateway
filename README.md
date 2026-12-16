@@ -6,7 +6,7 @@
 
 **One self-hosted AI gateway for your chat apps, coding tools, and services.**
 
-[Download for Windows](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker Compose](deploy/README.md#quick-start) · [Quick start](#quick-start) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
+[Download for Windows](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker Compose](deploy/README.md#quick-start) · [Public VPS](deploy/vps-nginx.md) · [Quick start](#quick-start) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)
@@ -39,7 +39,7 @@ You’ll need a provider account with access to a chat model. Gateway forwards r
 
 On a fresh local install with no administrator configured, sign in with the test management token `11011101`. Replace it before sharing the service. **Never use the management token as an app’s API key.**
 
-**Server:** Use the [Docker Compose guide](deploy/README.md#quick-start) to set up Gateway, PostgreSQL, and Redis. Review the bind address and replace the example secrets before starting the stack. For an existing installation, [review migrations first](deploy/README.md#postgresql-and-the-gateway-schema).
+**Server:** Use the [Docker Compose guide](deploy/README.md#quick-start) to set up Gateway, PostgreSQL, and Redis. Review the bind address and replace the example secrets before starting the stack. For an existing installation, [review migrations first](deploy/README.md#postgresql-and-the-gateway-schema). Public VPS updates also require the [Nginx large-request check](deploy/vps-nginx.md#large-requests-fail-at-nginx-while-small-requests-work).
 
 ### 2. Connect a provider and issue a key
 
