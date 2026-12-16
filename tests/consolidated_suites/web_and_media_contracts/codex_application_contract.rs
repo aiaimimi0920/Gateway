@@ -47,10 +47,40 @@ async fn flow() {
     assert!(tokio_tungstenite::connect_async(unauthorized)
         .await
         .is_err());
+    for endpoint in [url.clone(), url.replace("/v1/", "/v1/new-api/")] {
+        for (first, second, value) in [
+            ("session_id", "session-id", "different"),
+            ("session_id", "session_id", "same"),
+            ("session-id", "session-id", "same"),
+        ] {
+            let mut bad = endpoint.clone().into_client_request().unwrap();
+            let headers = bad.headers_mut();
+            headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+            headers.append(first, "same".parse().unwrap());
+            headers.append(second, value.parse().unwrap());
+            assert!(
+                matches!(tokio_tungstenite::connect_async(bad).await,
+                    Err(tokio_tungstenite::tungstenite::Error::Http(response))
+                        if response.status().as_u16() == 400
+                ),
+                "{endpoint} {first} {second}"
+            );
+        }
+    }
     let mut request = url.into_client_request().unwrap();
+    // Tungstenite swap-removes handshake controls before writing application
+    // headers. Put them last so the fixture really sends the asserted order.
+    let controls = std::mem::take(request.headers_mut());
     request
         .headers_mut()
         .insert("authorization", format!("Bearer {token}").parse().unwrap());
+    request
+        .headers_mut()
+        .insert("session_id", "codex-cli-underscore".parse().unwrap());
+    request
+        .headers_mut()
+        .insert("thread-id", "thread-fixture".parse().unwrap());
+    request.headers_mut().extend(controls);
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     for turn in 0..2 {
         let body = json!({"type":"response.create","model":"gpt-fixture","input":[],"stream":true,
@@ -76,6 +106,17 @@ async fn flow() {
     for headers in &fixture.capture.lock().unwrap().ws_headers {
         assert!(!headers.contains_key("content-type"));
         assert!(!headers.contains_key("accept"));
+        assert!(!headers.contains_key("session_id"));
+        assert!(!headers.contains_key("x-request-id"));
+        assert_eq!(headers.get_all("session-id").iter().count(), 1);
+        assert_eq!(headers["session-id"], "codex-cli-underscore");
+        let names: Vec<_> = headers.keys().map(|name| name.as_str()).collect();
+        let position = |name| names.iter().position(|key| *key == name).unwrap();
+        assert!(
+            position("authorization") < position("session-id"),
+            "{names:?}"
+        );
+        assert!(position("session-id") < position("thread-id"), "{names:?}");
     }
     assert!(fixture
         .capture
@@ -99,6 +140,50 @@ async fn flow() {
         "error"
     );
     assert_eq!(fixture.capture.lock().unwrap().frames.len(), 2);
+    socket.close(None).await.unwrap();
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn new_api_websocket_preserves_equal_aliases_and_client_trace() {
+    let fixture = Fixture::start().await;
+    let (_, token) = fixture.key(2).await;
+    let url = fixture.base.replacen("http", "ws", 1) + "/v1/new-api/responses";
+    let mut request = url.into_client_request().unwrap();
+    let headers = request.headers_mut();
+    let controls = std::mem::take(headers);
+    headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+    headers.insert("session_id", "equal".parse().unwrap());
+    headers.insert("thread-id", "thread".parse().unwrap());
+    headers.insert("session-id", "equal".parse().unwrap());
+    headers.insert("x-request-id", "fixture-trace".parse().unwrap());
+    headers.extend(controls);
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let body = json!({"type":"response.create","model":"gpt-fixture","input":[]});
+    socket.send(Message::Text(body.to_string())).await.unwrap();
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(reply.to_text().unwrap()).unwrap()["type"],
+        "response.completed"
+    );
+    {
+        let capture = fixture.capture.lock().unwrap();
+        let headers = &capture.ws_headers[0];
+        assert_eq!(headers["x-request-id"], "fixture-trace");
+        assert!(!headers.contains_key("session_id"));
+        assert_eq!(headers["session-id"], "equal");
+        assert_eq!(headers.get_all("session-id").iter().count(), 1);
+        let names: Vec<_> = headers
+            .keys()
+            .map(|name| name.as_str())
+            .filter(|name| matches!(*name, "session-id" | "thread-id" | "x-request-id"))
+            .collect();
+        assert_eq!(names, ["session-id", "thread-id", "x-request-id"]);
+    }
     socket.close(None).await.unwrap();
     fixture.stop().await;
 }

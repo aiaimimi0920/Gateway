@@ -1,131 +1,159 @@
-# Deploy Gateway on a public VPS
+# Deploy Gateway on a public VPS behind Nginx
 
-This runbook covers a Linux VPS with Gateway behind Nginx. Use the
-[official Docker Compose guide](README.md#quick-start) to start the runtime.
-The proxy example is based on Gateway **V0.1.6**. Before applying it to a
-different release, compare the [inference router](../src/http/router/inference.rs)
-and [request-header handling](../src/http/request_headers.rs) with the example.
-This is a reference deployment, not permission to change a live VPS.
+This runbook covers a Linux VPS deployment where Gateway runs on loopback and
+Nginx terminates public TLS. Use the [official Docker Compose guide](README.md#quick-start)
+to start the runtime first. Before applying the proxy template to a new release,
+compare [src/http/router/inference.rs](../src/http/router/inference.rs),
+[src/http/request_headers.rs](../src/http/request_headers.rs), and
+[src/protocol/codex_wire.rs](../src/protocol/codex_wire.rs) against the allowlisted
+routes and headers in [`deploy/nginx/`](nginx/).
 
 ## 1. Start the private runtime
 
-- Use an official versioned release image, preferably pinned by digest in a
-  local Compose override. Review the resolved image with `docker compose config --images`;
-  do not rely on `latest` or build a moving branch for production. A private
-  registry should use a pull-only credential from the host's secret store.
-- In the official Compose `.env`, set `IMAGE_TAG` to the reviewed release,
-  `GATEWAY_BIND_HOST=127.0.0.1`, `GATEWAY_PORT=4200`, and
-  `GATEWAY_CONSOLE_REMOTE_ACCESS=false`. Set a non-default management secret,
-  provision public API keys through Gateway, and set matching database credentials.
-  Keep the database, Redis, and management interface off the public network.
-- For a fresh install, follow the Compose initialization steps. For migration,
-  use the documented backup/import for the actual storage mode. Do not copy
-  a live SQLite database without a consistent snapshot or apply a fresh
-  PostgreSQL baseline to existing data. Verify credentials and key visibility
-  without printing secrets, and retain a tested rollback backup.
-- From the VPS, check `http://127.0.0.1:4200/healthz` and confirm only Nginx serves
-  the public API port. Manage the console over an authenticated private connection,
-  such as SSH/IAP or a VPN. If a containerized console requires its own loopback
-  origin, use a private relay to that loopback; do not turn on remote console access.
+- Pin an official tagged release image (preferably by digest in a local Compose
+  override) rather than `latest` or an unreviewed development build. Verify the
+  resolved image with `docker compose config --images`.
+- In `deploy/.env`, set `GATEWAY_BIND_HOST=127.0.0.1`, `GATEWAY_PORT=4200`, and
+  `GATEWAY_CONSOLE_REMOTE_ACCESS=false`. Configure a strong management token,
+  issue per-application Gateway API keys, and keep PostgreSQL, Redis, and `/ui/`
+  off the public network.
+- Verify `http://127.0.0.1:4200/healthz` locally on the VPS and access `/ui/`
+  exclusively over an authenticated SSH or IAP tunnel (for example
+  `ssh -N -L 127.0.0.1:18420:127.0.0.1:4200 gateway.example.com` -> `http://127.0.0.1:18420/ui/`).
 
-## 2. Install the Nginx edge
+## 2. Install the hardened Nginx edge
 
-The [Nginx example](nginx/) uses Nginx with `http_auth_request` and the njs HTTP
-module loaded (for example `libnginx-mod-http-js` on Debian 12). njs reads
-unmerged headers for the privacy check. Check the installed module and config
-before enabling this site. The three sample files contain no deployment secrets.
+The [Nginx template](nginx/) uses `http_auth_request` and the `njs` HTTP module
+(for example `libnginx-mod-http-js` on Debian 12) so unmerged inbound headers can
+be validated before proxying.
 
-1. Provision DNS and a trusted TLS certificate for your API hostname; configure
-   renewal with your usual ACME method. Replace `gateway.example.com`, the TLS
-   certificate paths and, if needed, the private upstream port in
-   [gateway-vps.conf](nginx/gateway-vps.conf).
-2. On Debian-style deployments, install [gateway-api-headers.conf](nginx/gateway-api-headers.conf)
-   and [gateway-commandcode-zdr.js](nginx/gateway-commandcode-zdr.js) under
-   `/etc/nginx/snippets/`, using their exact filenames. Install the site file
-   under `sites-available/` and enable it using the distribution's normal include.
-   Other installations can use equivalent include paths. Keep one copy of the
-   maps and rate-limit zones in the Nginx `http` context.
-3. Validate the example with `python3 deploy/nginx/check-example.py` from the checkout. Back up the current edge configuration, run `nginx -t` on the intended live config, then reload Nginx.
-   Roll back the site and both snippets together if public checks fail. Do not
-   restart Gateway or re-enable a paused key to validate a proxy-only change.
-   If a CDN sits in front, run the same checks through the public hostname and
-   ensure that it forwards WebSockets, does not cache API responses, and does
-   not log credentials or request bodies.
+1. Before editing the example, use a non-root account and a trusted Nginx
+   installation (1.19.5+ for `-e stderr`), OpenSSL and a matching dynamic HTTP
+   njs module. Run `node deploy/nginx/check-headers.mjs` for offline header checks
+   and `python3 deploy/nginx/check-example.py` for an isolated `nginx -t`.
+   The checker uses `nginx -V` to locate modules and identify omitted temp-path
+   modules. Override with `--nginx /absolute/path/to/nginx` and
+   `--njs-module /absolute/path/to/ngx_http_js_module.so` if needed. It checks
+   the shipped example, not your active configuration, certificates or traffic.
+2. Provision DNS and TLS certificates for your API hostname, then replace
+   `gateway.example.com`, the TLS certificate paths, and (if customized) the
+   loopback port `127.0.0.1:4200` in [gateway-vps.conf](nginx/gateway-vps.conf).
+3. Install [gateway-api-headers.conf](nginx/gateway-api-headers.conf) and
+   [gateway-commandcode-zdr.js](nginx/gateway-commandcode-zdr.js) under
+   `/etc/nginx/snippets/`, and enable [gateway-vps.conf](nginx/gateway-vps.conf)
+   from the Nginx `http` context (`sites-enabled/` or `conf.d/`). Keep one copy
+   of the `map`, `js_import`, `limit_req_zone`, and `underscores_in_headers on;`
+   directives in `http {}`.
+   Review other virtual hosts first: the underscore setting affects them too.
+   Include the header snippet **inside** each applicable location. Nginx
+   [inherits proxy_set_header](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_set_header)
+   only when the child defines none. The Gemini and realtime locations use
+   their own complete sets; do not add a second `Connection` or `X-Api-Key`.
+4. Back up the active Nginx configuration, verify the staged config with
+   isolated temp directories, then reload Nginx. Check worker permissions and
+   the listener's default server, including its large header buffers.
 
-## 3. Preserve the protocol, not client-supplied identity
+## 3. Diagnosing lower prompt-cache hit rates behind a proxy
 
-| Client / operation | Public path and required behavior |
+Compare equivalent requests before and after the proxy. The following settings
+preserve session signals; they do not guarantee cache placement, TTL or hit rate.
+
+1. **Underscore `session_id` + multi-vhost `default_server` trap:**
+   Codex clients may send `session_id` instead of Gateway's canonical `session-id`.
+   With [Nginx defaults](https://nginx.org/en/docs/http/ngx_http_core_module.html#underscores_in_headers)
+   the underscore form is marked invalid and ignored. On shared listeners the
+   default server's setting can apply before virtual host selection.
+   - **Fix in [gateway-vps.conf](nginx/gateway-vps.conf) and [gateway-commandcode-zdr.js](nginx/gateway-commandcode-zdr.js):**
+     Set `underscores_in_headers on;` in `http {}`, keep
+     `proxy_pass_request_headers off;` and inspect `r.rawHeadersIn`. Nginx
+     `$http_*` variables conflate hyphens and underscores; the template rejects
+     underscore spellings that would collide with allowlisted protocol headers
+     (such as `X_Api_Key`, `Thread_Id`, or `X_Cmd_Zdr`), while letting
+     `proxy_pass_request_headers off;` silently drop unrelated third-party
+     underscore headers. Each session spelling may
+     occur once; values must be identical if both occur (1–1024 printable ASCII
+     bytes). Invalid sessions yield `400` on the two exact Responses locations;
+     elsewhere the session is omitted, not merged. These are untrusted hints,
+     not credentials. Gateway's separate session-hint capture has a 256-byte
+     trimmed limit; the Codex wire validator is not that hint store.
+2. **Responses WebSockets, affinity headers, and `>= 360s` stream timeouts:**
+   Allow HTTP/1.1 WebSocket upgrades on `GET /v1/responses`, forward the
+   reviewed Codex session and routing headers (`session-id`, `thread-id`,
+   `x-codex-turn-state`, `x-codex-routing-hint`, `x-codex-window-id`,
+   `x-codex-turn-metadata`, `x-codex-parent-thread-id`, `originator`,
+   `user-agent`), keep `proxy_buffering off;` and `proxy_hide_header Set-Cookie;`,
+   and set `proxy_read_timeout 360s; proxy_send_timeout 360s;`. These are
+   inactivity intervals, not a total deadline. Gateway waits 300s for the
+   next idle Responses WS frame. The edge requires HTTP/1.1, a numeric WebSocket
+   version, a bounded Base64-token `Sec-WebSocket-Key`, and an `Upgrade`
+   connection token (leaving strict RFC 6455 key validation to Gateway so
+   malformed handshake probes receive a clear `400` rather than `405`). It sends
+   `Connection: close` for ordinary requests. The template's 32 KiB header buffers accommodate the 16 KiB
+   `x-codex-turn-metadata` value plus framing. Nginx rebuilds headers in
+   template order; Gateway can preserve only the order it receives.
+3. **No shared Nginx HTTP `upstream { keepalive ...; }` pool across callers:**
+   Gateway scopes `NativeCodexConnection` upstream transport pools per downstream
+   TCP connection, which here is a connection from Nginx, not necessarily
+   the original caller. Use 1:1 `/v1/responses` WebSockets plus canonical
+   `session-id` forwarding instead of shared reverse-proxy HTTP keepalive pools.
+4. **Protocol-faithful payload and header allowlisting:**
+   Keep JSON bodies and supported query strings intact (`prompt_cache_key`,
+   `previous_response_id`, Claude `cache_control`, Gemini `cachedContent`,
+   `?beta=`, `?alt=sse`). Never forward browser `Cookie`, `Set-Cookie`,
+   `x-internal-api-key`, `x-management-token`, `x-neuro-account-group`, or
+   `x-gateway-routing-order` from public callers.
+5. **Native tool discovery for self-hosted `openai_compatible` engines:**
+   When routing through Gateway to self-hosted vLLM, SGLang, or `llama-server`
+   backends, save the [protocol discovery](../docs/account-discovery.md)
+   results for the account. A selected matching native endpoint can bypass XML
+   injection. Otherwise the fallback looks at adapter policy and the last
+   model ID component (e.g. `org/Qwen3.5-32B`, not `org/Qwen2.5-32B`).
+   Discovery does not test the model's tool parser. Check `toolStrategy`
+   (`native` vs `xml_fallback`) on a tool-bearing request, then verify the
+   actual function call, arguments and result round trip.
+
+## 4. Supported public routes in the template
+
+This is a subset of the router. No trailing slash aliases, `/v1/new-api/*`,
+stored response ID operations or experimental native session routes are
+published. Unlisted paths normally return `404`; server-level header checks
+can reject malformed requests first. Never send secrets in query strings.
+
+| Client / operation | Public path and edge behavior |
 | --- | --- |
-| Codex / OpenAI Responses | `POST /v1/responses` for JSON/SSE; only a valid WebSocket GET upgrade on that path. Preserve the reviewed session, thread, window, turn-state and routing-hint headers, vendor beta negotiation and the corresponding safe response headers. |
-| Codex remote compaction | `POST /v1/responses/compact`, not streaming or a WebSocket. Preserve the body and cache key. Requires a native Codex Responses upstream; routing a generic chat model is not a fallback for compaction. |
-| Chat Completions, legacy Completions, Claude Messages | `POST /v1/chat/completions`, `/v1/completions`, `/v1/messages`. Preserve the route-scoped client and session headers; Messages includes `Anthropic-Version`, `Anthropic-Beta`, the Claude Code session ID and `?beta=` when sent. |
-| Gemini API-key generation | `POST /v1/models/{model}:generateContent` or `:streamGenerateContent`, also under `/v1beta`. Accept the SDK's `X-Goog-Api-Key` as a Gateway credential and map it to `X-Api-Key`, not an upstream provider credential. Accept no query or `alt=sse`; reject URL keys. The V0.1.6 tracker for native model discovery and Gemini/Claude token counts is [#60](https://github.com/aiaimimi0920/Gateway/issues/60). |
-| CommandCode | `POST /v1/systemone` preserves the structured payload and project header. On System One and `POST /v1/responses`, a single exact `X-Cmd-Zdr: 1` is forwarded; empty, malformed, duplicate or unsupported requests fail closed. Transport validation does not certify upstream retention. |
-| Realtime and Gemini Live | `GET /v1/realtime` and the exact `v1alpha` / `v1beta` `BidiGenerateContent` WebSocket paths in the sample. In V0.1.6 these handlers can accept the socket before an inference turn is authenticated. The edge must verify a Gateway key on the internal authorization subrequest before sending HTTP 101; the app still authorizes inference. Use headers, not URL credentials. |
-| Other common API paths | Model catalog, embeddings, image generation/edits, audio transcription/speech are listed explicitly. Ordinary GET on a POST path is not a WebSocket upgrade. Unlisted routes, stored-response operations, health internals and management stay private. |
-
-- Keep the payload and supported query fields intact; don't strip
-  `prompt_cache_key`, `previous_response_id`, Claude `cache_control`,
-  or Gemini `cachedContent`. Disable proxy buffering on streaming routes,
-  so the client receives incremental events rather than only the final payload.
-- Keep a route-specific allowlist. Do not forward arbitrary `Cookie`,
-  browser `Set-Cookie`, operator identity, management credentials, provider
-  overrides, or `X-Gateway-Routing-Order` from the internet. Gateway can maintain
-  its own authenticated upstream session cookies. Stable account selection is
-  configured server-side; a client-supplied ordering header is not a prompt-cache
-  key.
-- When adding a client, review the actual tagged source plus a redacted request
-  or synthetic fixture. Add approved protocol headers by path, and fail closed
-  when a requested security control is unsupported. Do not enable underscores
-  on all inbound headers to solve one client's legacy alias.
-
-## 4. Acceptance before handoff
-
-| Check | Expected result |
-| --- | --- |
-| Unauthenticated `GET /v1/models` and well-formed inference POST | `401`, no upstream call |
-| Bad key on any realtime upgrade | No HTTP 101; `401` (or an explicit denial) |
-| Plain GET on Responses, wrong methods, public console or unlisted endpoints | `405` where method is invalid; public management and unlisted paths `404` |
-| CommandCode malformed/duplicate privacy header | `400`; compatible valid request reaches Gateway with one header |
-| Synthetic proxy regression | Gateway-facing JSON bytes and supported queries match; SSE chunks and end event survive; successful WebSocket fixture exchanges two messages on one connection; cookies and internal headers do not arrive |
-| Authorized live checks | With a scoped test credential, verify one representative response per required protocol; for Codex, run two turns on one WebSocket and continue after one compaction. A mock HTTP 101, `/v1/models` 200 or an anonymous 401 does not prove upstream inference. |
-
-For a cache comparison, keep the same session, model and credential; exclude
-the first warm-up request and canceled requests. Report both the proportion
-of successful requests with any cache hit and cached input tokens divided
-by all input tokens. Separate mid-session account switches from same-account
-misses. Do not publish tokens, histories, production paths, or raw logs in
-a deployment receipt.
+| Codex / OpenAI Responses | `POST /v1/responses` (JSON/SSE) and HTTP/1.1 WebSocket upgrade on `GET /v1/responses`. Canonicalizes `session_id` / `session-id` -> `session-id`, rejects alias conflicts with `400`, and forwards reviewed Codex affinity headers. |
+| Codex remote compaction | `POST /v1/responses/compact` (buffered JSON, omit `stream`). The proxy preserves the body; Gateway only reuses original bytes when the planned JSON is semantically unchanged. |
+| Chat Completions, Completions, Claude Messages | `POST /v1/chat/completions`, `/v1/completions`, `/v1/messages`. Preserves route-scoped session/client headers (`Anthropic-Version`, `Anthropic-Beta`, `x-claude-code-session-id`, and `?beta=` on Messages). |
+| Gemini API-key generation | `POST /v1/models/{model}:generateContent` and `:streamGenerateContent` (also `/v1beta`). Maps `X-Goog-Api-Key` to `X-Api-Key` as a Gateway credential, allows empty query or `alt=sse`, and rejects URL API keys. |
+| CommandCode | `POST /v1/systemone` (and `X-Cmd-Zdr: 1` on `/v1/systemone` or `POST /v1/responses`). Malformed, repeated, or unsupported `X-Cmd-Zdr` headers fail closed with `400`. |
+| Realtime and Gemini Live | `GET /v1/realtime` and `v1alpha` / `v1beta` `BidiGenerateContent` WebSocket paths. `auth_request` verifies a valid Gateway key via `/v1/models` before returning HTTP `101`. |
+| Catalog, embeddings, images, audio | Explicit locations for `/v1/models`, `/v1/embeddings`, `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/transcriptions`, and `/v1/audio/speech`. `/ui/`, `/healthz`, and internal routes return `404`. |
 
 ## Large requests fail at Nginx while small requests work
 
-A real failure mode is `500 text/html` for JSON bodies large enough to spill to
-disk, with small API requests still working and no audit row in Gateway. Check
-the Nginx error log for `open() ... Permission denied` on its request-body
-temporary directory. This is an edge failure, not a model failure.
+A common Nginx failure after root-run syntax tests is `500 text/html` on prompts
+large enough to spill to disk (depending on `client_body_buffer_size`), while tiny requests still succeed
+and no audit row reaches Gateway (`open() "/var/lib/nginx/body/..." failed (13: Permission denied)`).
 
-- Check the **effective** temporary paths and running Nginx worker identity on
-  that host. Restore the configured directory's owner and group to the worker's
-  intended values, with restrictive permissions (typically `0700` for a dedicated
-  spool). On Debian this may be `/var/lib/nginx/body` and `www-data`; do not
-  assume them elsewhere. Verify the parent path is traversable by the worker.
-  Do not recursively chown Nginx state or make the directories world-writable.
-- Do not let isolated Nginx runs use the service's temp directories. A custom
-  `-p`, loopback listener or `nginx -t` alone does not isolate compiled-in
-  absolute paths. Use [the isolated example checker](nginx/check-example.py), or
-  explicitly set `client_body_temp_path`, `proxy_temp_path`,
-  `fastcgi_temp_path`, `scgi_temp_path` and `uwsgi_temp_path` to separate paths
-  in a private scratch directory. Do not repair ownership by increasing limits
-  or disabling request buffering as a workaround.
-- Every deployment, reload and rollback must include large-body acceptance:
-  send synthetic JSON at **32 KiB and 256 KiB** over the normal HTTPS endpoint
-  without a key; expect Gateway's JSON **401**, not Nginx HTML 500.
-  Then, when an authorized test key is available, verify a benign 32 KiB stream
-  returns **200** and its terminal event. Treat this as a deployment gate, not a
-  substitute for the existing small-request, auth and protocol tests.
+- Never run `sudo nginx -t` against a scratch config unless all enabled temp paths
+  (`client_body_temp_path`, `proxy_temp_path`, `fastcgi_temp_path`,
+  `scgi_temp_path`, `uwsgi_temp_path`) point to a dedicated scratch directory,
+  as implemented in [check-example.py](nginx/check-example.py).
+- Verify ownership of `/var/lib/nginx/*` matches the running worker user (for
+  example `www-data:www-data` with `0700` on Debian); do not `chown -R` broadly
+  or make temp directories world-writable.
+
+Run these acceptance checks after every edge change:
+
+1. **Boundary & large-body gate (anonymous):**
+   - `GET /ui/` -> `404`
+   - Unauthenticated `GET /v1/models` -> Gateway JSON `401`
+   - Conflicting `session_id: a` + `session-id: b` on `POST /v1/responses` or
+     `GET /v1/responses` WebSocket -> `400`
+   - Unauthenticated `32 KiB` and `256 KiB` `POST /v1/chat/completions` ->
+     Gateway JSON `401` (never Nginx HTML `500`):
 
 ```bash
-# No credentials or real prompts. Replace the example hostname first.
 python3 - <<'PY'
 import json
 from urllib.error import HTTPError
@@ -148,6 +176,10 @@ for size in (32 * 1024, 256 * 1024):
 PY
 ```
 
-Only move the stable deployment to another tagged release after a snapshot,
-a scoped smoke test, and confirmation that rollback still works. Record the
-image digest, enabled protocol paths, checks passed, and anything not tested.
+2. **Prompt-cache affinity gate (authorized):**
+   - With a scoped test key and approval for potential usage charges, send 4–5
+     consecutive `/v1/responses` turns with stable `session_id` and
+     `prompt_cache_key` and the same sufficiently long cacheable prefix. Compare
+     the selected account in **Operations → Request log** and upstream
+     `cached_tokens` (when reported) against direct requests. Record account
+     changes and missing usage separately; neither proves a cache miss.

@@ -102,7 +102,9 @@ async fn native_json_preserves_outer_streaming_limit_status() {
 #[tokio::test]
 async fn native_json_retains_optional_codex_metadata_header_order() {
     let request = HttpRequest::post("/")
+        .header("Session_Id", "codex-cli-underscore")
         .header("x-openai-subagent", "collab_spawn")
+        .header("SESSION-ID", "codex-cli-underscore")
         .header("x-openai-internal-codex-residency", "us")
         .header("x-codex-parent-thread-id", "fixture-parent")
         .header("x-codex-routing-hint", "fixture-route")
@@ -110,12 +112,16 @@ async fn native_json_retains_optional_codex_metadata_header_order() {
         .header("content-type", "application/json")
         .header("cookie", "must-not-forward")
         .header("x-internal-api-key", "must-not-forward")
+        .header("x-request-id", "generated-locally")
+        .extension(ClientRequestId(false))
         .body(Body::from("{}"))
         .unwrap();
     let native = NativeJson::from_request(request, &()).await.unwrap();
+    assert!(!native.wire.client_request_id);
     assert_eq!(
         native.wire.header_order,
         [
+            "session-id",
             "x-openai-subagent",
             "x-openai-internal-codex-residency",
             "x-codex-parent-thread-id",
@@ -123,5 +129,23 @@ async fn native_json_retains_optional_codex_metadata_header_order() {
             "x-openai-memgen-request",
             "content-type"
         ]
+    );
+}
+
+#[test]
+fn native_header_order_retains_only_the_first_session_slot_and_client_trace() {
+    let request = HttpRequest::get("/")
+        .header("Thread-Id", "a")
+        .header("Session-Id", "s")
+        .header("Sec-WebSocket-Key", "handshake-only")
+        .header("ChatGPT-Account-Id", "not-authoritative")
+        .header("X-Request-Id", "client")
+        .header("Session_Id", "s")
+        .header("Authorization", "fixture")
+        .body(())
+        .unwrap();
+    assert_eq!(
+        native_header_order(request.headers(), true),
+        ["thread-id", "session-id", "x-request-id", "authorization"]
     );
 }

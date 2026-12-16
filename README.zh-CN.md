@@ -81,10 +81,21 @@ $reply.choices[0].message.content
 
 </details>
 
+## VPS 与反向代理部署要点（避免缓存命中率暴跌）
+
+如果本机直连时多轮编程代理的提示词缓存命中率能到 ~99%，但搬上 VPS（经默认 Nginx 反代）后跌到 20%–30%，或出现大请求报 HTML `500`、自建模型吞工具调用，请重点排查以下五项（完整脱敏模板与验收脚本见 [VPS 与 Nginx 部署指南](deploy/vps-nginx.md)；对比时需固定模型、账号和共享前缀，会话亲和用于保留缓存路由信号而非承诺命中率）：
+
+- **保留 Codex CLI 的下划线 `session_id`（警惕多站点 `default_server` 陷阱）。** Codex CLI 发送的是下划线 `session_id`，Nginx 默认 `underscores_in_headers off;` 会直接静默丢弃它；且在多站点共用 `:443` 时，Nginx 仅识别 `http {}` 或该端口 `default_server` 上的 `underscores_in_headers on;`（开启前先核查同机其他站点）。模板结合 `proxy_pass_request_headers off;` 与 `njs`，将合法会话头归一化为单一 `session-id`，在 Responses 与 compact 路由拒绝重复/冲突会话头，并拦截与白名单 `$http_*` 变量发生折算碰撞的下划线头（无关第三方下划线头则静默丢弃）。
+- **透传流式响应与 `/v1/responses` WebSocket（`360s` 读写空闲超时）。** 为 `GET /v1/responses` 开启 HTTP/1.1 升级，保留 Codex 亲和头白名单并配置 `large_client_header_buffers 4 32k;`（容纳最高 16 KiB 的 `x-codex-turn-metadata`），关闭响应缓冲并隐藏 `Set-Cookie`。`360s` 超时限制相邻帧读写的空闲间隔（高于网关 300s 的 Responses WS 空闲窗口），并非上游缓存 TTL。
+- **不要跨客户端共享反代 `upstream { keepalive ...; }` 连接池。** Gateway 按接入的下游 TCP 连接隔离 `NativeCodexConnection`（反代架构下看到的是 Nginx 的连接）；模板对普通 HTTP 请求显式发送 `Connection: close`，配合 1:1 `/v1/responses` WebSocket 避免跨客户端串用上游会话状态。
+- **严禁公网暴露 `/ui/`，隔离 `nginx -t` 临时目录（防 >32 KiB 大请求报 `500`）。** 仅在 `127.0.0.1` 发布网关端口（`GATEWAY_CONSOLE_REMOTE_ACCESS=false`），通过 SSH / IAP 隧道访问 `/ui/`。切勿在不隔离五类 `*_temp_path` 的情况下用 `sudo nginx -t` 测试配置，否则 `root` 误改 `/var/lib/nginx/body` 属主会导致落盘大请求直接报 Nginx HTML `500`；日常用普通用户执行 `python3 deploy/nginx/check-example.py` 即可安全校验。
+- **自建推理后端保存协议发现并实测原生工具往返。** 接入开启了 `--tool-call-parser` 的 vLLM / SGLang / `llama-server` 时，先执行并保存[协议发现](docs/account-discovery.md)以避免兼容端点回退到 `xml_fallback` 与后端解析器冲突；由于协议发现只识别端点兼容性，上线前再用带 `tools` 的真实请求核对 `toolStrategy: "native"` 及工具参数/结果回传。
+
 ## 下一步
 
 | 我想做什么 | 相关文档 |
 | --- | --- |
+| 在公网 VPS 上部署 Nginx 并排查缓存命中率下降 | [VPS 与 Nginx 反向代理调优](deploy/vps-nginx.md) · [Docker Compose 部署](deploy/README.md) |
 | 找到缺失的模型，或限制应用权限 | [模型发现与账号分组](docs/account-discovery.md) · [本地密钥与额度](docs/local-access-keys.md) |
 | 调整线路，排查请求重试 | [智能路由与会话黏性](docs/smart-routing.md) · [重试策略](docs/retry-wait-policy.md) · [运维手册](docs/operations-manual.md) |
 | 迁移或升级已有实例 | [本地数据目录](docs/local-data-storage.md) · [备份与恢复](docs/sync-backup.md) · [版本选择](docs/release-editions.md) |

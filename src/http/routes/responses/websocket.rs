@@ -10,6 +10,11 @@ use futures::{SinkExt, StreamExt};
 use serde_json::json;
 use std::time::Duration;
 
+struct Handshake {
+    headers: HeaderMap,
+    header_order: Vec<String>,
+}
+
 pub(crate) async fn handle_websocket(
     State(state): State<Arc<AppState>>,
     OptionalBearerToken(token): OptionalBearerToken,
@@ -19,12 +24,17 @@ pub(crate) async fn handle_websocket(
     client_request_id: Option<axum::Extension<crate::http::native_json::ClientRequestId>>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, GatewayError> {
-    if client_request_id.is_some_and(|id| !id.0 .0) {
-        headers.remove("x-request-id");
-    }
     if uri.query().is_some_and(|q| q.len() > 8192) {
         return Err(GatewayError::bad_request("Request query too large"));
     }
+    let from_client = client_request_id
+        .map(|axum::Extension(id)| id.0)
+        .unwrap_or_else(|| headers.contains_key("x-request-id"));
+    let header_order = crate::http::native_json::native_header_order(&headers, from_client);
+    if !from_client {
+        headers.remove("x-request-id");
+    }
+    crate::http::native_session::normalize_headers(&mut headers)?;
     // Authenticate before upgrade, then authenticate again on every create so a
     // long-lived socket is not a permanent authorization grant.
     let mut ctx = prepare_context(
@@ -40,7 +50,11 @@ pub(crate) async fn handle_websocket(
         .max_message_size(limit)
         .max_frame_size(limit)
         .on_upgrade(move |socket| async move {
-            let _ = serve(socket, state, token, query, uri, headers).await;
+            let handshake = Handshake {
+                headers,
+                header_order,
+            };
+            let _ = serve(socket, state, token, query, uri, handshake).await;
         })
         .into_response())
 }
@@ -51,7 +65,7 @@ async fn serve(
     token: Option<String>,
     query: HashMap<String, String>,
     uri: Uri,
-    headers: HeaderMap,
+    handshake: Handshake,
 ) -> Result<(), ()> {
     let (mut writer, mut reader) = socket.split();
     let upstream = NativeResponsesSocket::default();
@@ -75,7 +89,7 @@ async fn serve(
             token.clone(),
             query.clone(),
             &uri,
-            &headers,
+            &handshake,
             upstream.clone(),
         );
         let mut ctx = match ctx {
@@ -131,7 +145,7 @@ fn prepare_turn(
     token: Option<String>,
     query: HashMap<String, String>,
     uri: &Uri,
-    headers: &HeaderMap,
+    handshake: &Handshake,
     upstream: NativeResponsesSocket,
 ) -> Result<PipelineContext, GatewayError> {
     let mut body = crate::http::native_json_decode::decode(text.as_bytes())
@@ -145,7 +159,7 @@ fn prepare_turn(
         ));
     }
     super::cursor_websocket::project_body(&mut body);
-    let mut ctx = prepare_context(body, token, query, headers, state)?;
+    let mut ctx = prepare_context(body, token, query, &handshake.headers, state)?;
     ctx.stream = true;
     ctx.canonical_req.stream = true;
     ctx.native_wire = Some(Arc::new(NativeRequestWire {
@@ -155,11 +169,8 @@ fn prepare_turn(
         connection: None,
         body: bytes::Bytes::copy_from_slice(text.as_bytes()),
         query: uri.query().map(str::to_owned),
-        client_request_id: headers.contains_key("x-request-id"),
-        header_order: headers
-            .keys()
-            .map(|name| name.as_str().to_owned())
-            .collect(),
+        client_request_id: handshake.headers.contains_key("x-request-id"),
+        header_order: handshake.header_order.clone(),
     }));
     Ok(ctx)
 }

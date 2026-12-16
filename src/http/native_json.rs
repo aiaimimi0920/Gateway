@@ -15,6 +15,43 @@ pub struct NativeJson {
     pub wire: NativeRequestWire,
 }
 
+/// Snapshot names before removing aliases: HeaderMap::remove can move another
+/// entry. Only the two session spellings can collide in HeaderMap::keys().
+pub(crate) fn native_header_order(
+    headers: &axum::http::HeaderMap,
+    client_request_id: bool,
+) -> Vec<String> {
+    let mut session_seen = false;
+    headers
+        .keys()
+        .filter_map(|raw| {
+            let name = match raw.as_str() {
+                "session_id" | "session-id" if session_seen => return None,
+                "session_id" | "session-id" => {
+                    session_seen = true;
+                    "session-id"
+                }
+                "x-request-id" if !client_request_id => return None,
+                name => name,
+            };
+            (crate::protocol::codex_wire::FORWARDED_HEADERS.contains(&name)
+                || crate::protocol::claude_wire::HEADERS.contains(&name)
+                || matches!(
+                    name,
+                    "authorization"
+                        | "content-type"
+                        | "x-api-key"
+                        | "api-key"
+                        | "x-goog-api-key"
+                        | "traceparent"
+                        | "tracestate"
+                        | "x-request-id"
+                ))
+            .then(|| name.to_owned())
+        })
+        .collect()
+}
+
 #[async_trait]
 impl<S: Send + Sync> FromRequest<S> for NativeJson {
     type Rejection = GatewayError;
@@ -46,26 +83,7 @@ impl<S: Send + Sync> FromRequest<S> for NativeJson {
             .get::<ClientRequestId>()
             .map(|v| v.0)
             .unwrap_or_else(|| req.headers().contains_key("x-request-id"));
-        let header_order = req
-            .headers()
-            .keys()
-            .filter(|name| {
-                crate::protocol::codex_wire::FORWARDED_HEADERS.contains(&name.as_str())
-                    || crate::protocol::claude_wire::HEADERS.contains(&name.as_str())
-                    || matches!(
-                        name.as_str(),
-                        "authorization"
-                            | "content-type"
-                            | "x-api-key"
-                            | "api-key"
-                            | "x-goog-api-key"
-                            | "traceparent"
-                            | "tracestate"
-                            | "x-request-id"
-                    )
-            })
-            .map(|name| name.as_str().to_owned())
-            .collect();
+        let header_order = native_header_order(req.headers(), client_request_id);
         let connection = req
             .extensions()
             .get::<crate::http_client::NativeCodexConnection>()

@@ -99,24 +99,8 @@ pub fn inject_tools(req: &mut CanonicalRelayRequest) {
 // Part 4: Model detection
 // ---------------------------------------------------------------------------
 
-/// Check if a model needs XML tool injection (doesn't support native tool calling).
-///
-/// Models that DO support native tools (no injection needed):
-/// - `gpt-*` (OpenAI)
-/// - `claude-*` (Anthropic)
-/// - `o1-*`, `o3-*`, `o4-*` (OpenAI reasoning)
-/// - Any model accessed via adapters with native tool support:
-///   - `anthropic_compatible`
-///   - `kiro_compatible`
-///   - `gemini_api_compatible`
-///   - `aistudio_web_reverse_compatible`
-///   - `gemini_canvas_compatible`
-///   - `bedrock_converse_compatible`
-///   - `cohere_compatible`
-///
-/// Models that NEED injection:
-/// - `deepseek-*`
-/// - Any model not in the native-tools list
+/// Fallback heuristic, not a capability probe. The send stage checks discovered
+/// native routes first; explicit adapter policy here takes priority over names.
 pub fn needs_tool_injection(model: &str, adapter: &str) -> bool {
     if adapter == "chatgpt_web_reverse_compatible" {
         return true;
@@ -141,28 +125,27 @@ pub fn needs_tool_injection(model: &str, adapter: &str) -> bool {
         return false;
     }
 
-    let model_lower = model.to_lowercase();
-
-    // Models with native tool support — no injection needed.
-    let native_prefixes = ["gpt-", "o1-", "o3-", "o4-", "claude-"];
-
-    // Exact matches for short model names.
-    let native_exact = ["o1", "o3", "o4"];
-
-    for exact in &native_exact {
-        if model_lower == *exact {
-            return false;
-        }
+    // Only the final component is a model. A trailing slash must not turn a
+    // namespace such as "gpt-team/" into a native model.
+    let bare = model
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if matches!(bare.as_str(), "o1" | "o3" | "o4")
+        || ["gpt-", "o1-", "o3-", "o4-", "claude-", "gemini-"]
+            .iter()
+            .any(|prefix| bare.starts_with(prefix))
+    {
+        return false;
     }
 
-    for prefix in &native_prefixes {
-        if model_lower.starts_with(prefix) {
-            return false;
-        }
-    }
-
-    // Everything else needs injection.
-    true
+    // Require a family boundary: qwen3.5 and qwen3:8b, but not qwen30.
+    !["qwen3", "qwen-3", "qwen4", "qwen-4"].iter().any(|family| {
+        bare.strip_prefix(family)
+            .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with(['-', '.', '_', ':']))
+    })
 }
 
 #[cfg(test)]

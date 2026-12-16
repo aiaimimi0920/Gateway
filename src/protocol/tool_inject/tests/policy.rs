@@ -80,4 +80,56 @@ fn unknown_model_needs_injection() {
     assert!(needs_tool_injection("my-custom-model", "openai_compatible"));
     assert!(needs_tool_injection("llama-3-70b", "openai_compatible"));
     assert!(needs_tool_injection("qwen-72b", "openai_compatible"));
+    assert!(needs_tool_injection(
+        "deepseek/deepseek-chat",
+        "openai_compatible"
+    ));
+    assert!(needs_tool_injection(
+        "meta-llama/llama-3-70b",
+        "openai_compatible"
+    ));
+}
+
+#[test]
+fn namespaced_and_modern_qwen_or_gemini_models_keep_native_tools() {
+    for model in [
+        "openai/gpt-4o",
+        "openai/o3-mini",
+        "anthropic/claude-sonnet-4-6",
+        "gemini-2.5-flash",
+        "google/gemini-2.5-flash",
+        "OpenUncensored/Qwen4-35B-A3B-Uncensored",
+        "Qwen/Qwen3-235B-A22B",
+        "Qwen3.5-32B",
+        "alibaba/qwen-3-30b",
+        " registry/Team/ QwEn-4.1-32B  ",
+        "QWEN3:8b",
+        "qwen4_instruct",
+        "vendor/qwen-3",
+        " team/a/GeMiNi-2.5-flash ",
+        "a/b/O4",
+    ] {
+        assert!(!needs_tool_injection(model, "openai_compatible"), "{model}");
+    }
+}
+
+#[test]
+fn namespace_and_similar_version_numbers_do_not_grant_native_tools() {
+    for model in [
+        "Qwen/Qwen2.5-72B",
+        "qwen-2.5",
+        "qwen30-7b",
+        "qwen-40-7b",
+        "qwen3rd-party",
+        "gpt-team/custom",
+        "gpt-team/",
+        "org/  ",
+        "",
+    ] {
+        assert!(needs_tool_injection(model, "openai_compatible"), "{model}");
+    }
+    assert!(needs_tool_injection(
+        "org/qwen3",
+        "chatgpt_web_reverse_compatible"
+    ));
 }

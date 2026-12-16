@@ -81,10 +81,21 @@ $reply.choices[0].message.content
 
 </details>
 
+## Deploying on a VPS behind a reverse proxy
+
+If local requests reach ~99% prompt-cache hit rates on multi-turn coding agents but drop to ~20%–30% behind a default Nginx reverse proxy—or if >32 KiB prompts return HTML `500` or self-hosted models drop tool calls—check these five settings (full templates and checks in the [VPS Nginx runbook](deploy/vps-nginx.md); compare the same model, account, and shared prefix, since affinity preserves cache signals rather than guaranteeing hits):
+
+- **Preserve Codex CLI's underscore `session_id` (and watch the `default_server` trap).** Codex CLI sends `session_id` (underscore), which Nginx drops by default (`underscores_in_headers off;`). On shared `:443` listeners, Nginx only honors `underscores_in_headers on;` in `http {}` or that port's `default_server` (review sibling virtual hosts first). The template keeps `proxy_pass_request_headers off;` and uses `njs` to forward one canonical `session-id`, reject duplicate/conflicting session aliases on Responses and compact, and block underscore headers that would collide with allowlisted `$http_*` variables.
+- **Forward streaming and WebSocket traffic (`360s` inactivity timeouts).** Allow HTTP/1.1 upgrades on `GET /v1/responses`, keep the Codex affinity header allowlist (`session-id`, `thread-id`, `x-codex-turn-state`, `x-codex-routing-hint`, etc.) with `large_client_header_buffers 4 32k;`, disable response buffering, and hide `Set-Cookie`. The `360s` read/send timeouts cover idle gaps between frames (above Gateway's 300s Responses WS idle window), not the upstream cache TTL.
+- **Avoid shared proxy `upstream { keepalive ...; }` pools.** Gateway scopes `NativeCodexConnection` to each accepted TCP connection (which behind Nginx belongs to the proxy); the template uses 1:1 Responses WebSockets and `Connection: close` on ordinary HTTP requests so session state never bleeds across callers.
+- **Keep `/ui/` private and isolate `nginx -t` temp paths (prevents >32 KiB `500`s).** Bind Gateway to `127.0.0.1` (`GATEWAY_CONSOLE_REMOTE_ACCESS=false`) and tunnel to `/ui/`. Never run `sudo nginx -t` without isolating all five `*_temp_path` directories—if `root` takes ownership of `/var/lib/nginx/body`, disk-spilled prompts return Nginx HTML `500`. Validate as a normal user with `python3 deploy/nginx/check-example.py`.
+- **Save protocol discovery and verify native tools on self-hosted engines.** For vLLM / SGLang / `llama-server` backends running `--tool-call-parser`, run [protocol discovery](docs/account-discovery.md) so compatible `chat_completions` routes avoid `xml_fallback` prompt collisions, then send a real tool-bearing request to confirm `toolStrategy: "native"` and function-call round-tripping.
+
 ## Where to go next
 
 | I want to… | Read |
 | --- | --- |
+| Expose Gateway on a VPS behind Nginx | [VPS Nginx reverse proxy & cache tuning](deploy/vps-nginx.md) · [Docker Compose deployment](deploy/README.md) |
 | Find a missing model or limit access | [Model discovery and groups](docs/account-discovery.md) · [Local API keys and quotas](docs/local-access-keys.md) |
 | Tune routing or investigate retries | [Routing and session affinity](docs/smart-routing.md) · [Retry policy](docs/retry-wait-policy.md) · [Operations](docs/operations-manual.md) |
 | Move or upgrade an installation | [Local data directory](docs/local-data-storage.md) · [Backup and restore](docs/sync-backup.md) · [Release editions](docs/release-editions.md) |
