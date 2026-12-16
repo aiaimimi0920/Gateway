@@ -45,7 +45,7 @@ before enabling this site. The three sample files contain no deployment secrets.
    under `sites-available/` and enable it using the distribution's normal include.
    Other installations can use equivalent include paths. Keep one copy of the
    maps and rate-limit zones in the Nginx `http` context.
-3. Back up the current edge configuration. Run `nginx -t`, then reload Nginx.
+3. Validate the example with `python3 deploy/nginx/check-example.py` from the checkout. Back up the current edge configuration, run `nginx -t` on the intended live config, then reload Nginx.
    Roll back the site and both snippets together if public checks fail. Do not
    restart Gateway or re-enable a paused key to validate a proxy-only change.
    If a CDN sits in front, run the same checks through the public hostname and
@@ -96,6 +96,57 @@ of successful requests with any cache hit and cached input tokens divided
 by all input tokens. Separate mid-session account switches from same-account
 misses. Do not publish tokens, histories, production paths, or raw logs in
 a deployment receipt.
+
+## Large requests fail at Nginx while small requests work
+
+A real failure mode is `500 text/html` for JSON bodies large enough to spill to
+disk, with small API requests still working and no audit row in Gateway. Check
+the Nginx error log for `open() ... Permission denied` on its request-body
+temporary directory. This is an edge failure, not a model failure.
+
+- Check the **effective** temporary paths and running Nginx worker identity on
+  that host. Restore the configured directory's owner and group to the worker's
+  intended values, with restrictive permissions (typically `0700` for a dedicated
+  spool). On Debian this may be `/var/lib/nginx/body` and `www-data`; do not
+  assume them elsewhere. Verify the parent path is traversable by the worker.
+  Do not recursively chown Nginx state or make the directories world-writable.
+- Do not let isolated Nginx runs use the service's temp directories. A custom
+  `-p`, loopback listener or `nginx -t` alone does not isolate compiled-in
+  absolute paths. Use [the isolated example checker](nginx/check-example.py), or
+  explicitly set `client_body_temp_path`, `proxy_temp_path`,
+  `fastcgi_temp_path`, `scgi_temp_path` and `uwsgi_temp_path` to separate paths
+  in a private scratch directory. Do not repair ownership by increasing limits
+  or disabling request buffering as a workaround.
+- Every deployment, reload and rollback must include large-body acceptance:
+  send synthetic JSON at **32 KiB and 256 KiB** over the normal HTTPS endpoint
+  without a key; expect Gateway's JSON **401**, not Nginx HTML 500.
+  Then, when an authorized test key is available, verify a benign 32 KiB stream
+  returns **200** and its terminal event. Treat this as a deployment gate, not a
+  substitute for the existing small-request, auth and protocol tests.
+
+```bash
+# No credentials or real prompts. Replace the example hostname first.
+python3 - <<'PY'
+import json
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+url = "https://gateway.example.com/v1/chat/completions"
+for size in (32 * 1024, 256 * 1024):
+    body = json.dumps({
+        "model": "synthetic",
+        "messages": [{"role": "user", "content": "x" * size}],
+    }).encode()
+    try:
+        with urlopen(Request(url, body, {"Content-Type": "application/json"}), timeout=15):
+            raise SystemExit("FAIL: anonymous request was accepted")
+    except HTTPError as error:
+        content_type = error.headers.get_content_type()
+        if (error.code, content_type) != (401, "application/json"):
+            raise SystemExit(f"FAIL: {size} bytes -> {error.code} {content_type}")
+        print(f"PASS: {size} bytes -> Gateway 401")
+PY
+```
 
 Only move the stable deployment to another tagged release after a snapshot,
 a scoped smoke test, and confirmation that rollback still works. Record the

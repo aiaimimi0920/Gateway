@@ -39,7 +39,7 @@
 
 首次在本机安装且未配置管理员时，用测试管理密钥 `11011101` 登录。对外开放前请更换它。**不要把管理密钥填进聊天或编程客户端。**
 
-**服务器：** 使用 [Docker Compose](deploy/README.md#quick-start) 部署 Gateway、PostgreSQL 和 Redis。启动前请检查监听地址并更换示例密钥和密码。升级已有实例时，先看[数据库迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)。
+**服务器：** 使用 [Docker Compose](deploy/README.md#quick-start) 部署 Gateway、PostgreSQL 和 Redis。启动前请检查监听地址并更换示例密钥和密码。升级已有实例时，先看[数据库迁移说明](deploy/README.md#postgresql-and-the-gateway-schema)。公网 VPS 发布、重载和回滚都需通过 [Nginx 大请求验收](deploy/vps-nginx.md#large-requests-fail-at-nginx-while-small-requests-work)。
 
 ### 2. 接入账号，给应用发一把密钥
 
