@@ -173,17 +173,18 @@ export function rewriteModelReferences(
   });
 }
 
-/**
- * Declares the model on the providers its chain names so `/v1/models` lists it,
- * but only where the list already exists — an absent `supported_models` means
- * the provider inherits every model, and materialising one would narrow it.
- */
+/** Extend explicit selections without narrowing unrestricted providers or accounts. */
 export function declareModelOnProviders(
   document: ConsoleRouteDocument,
   model: string,
   providerIds: readonly string[],
 ): void {
   const wanted = new Set(providerIds);
+  const includes = (list: unknown[]) =>
+    list.some((entry) => typeof entry === "string" && entry.trim() === model);
+  const extend = (owner: Record<string, unknown>, list: unknown[]) => {
+    if (!includes(list)) owner.supported_models = [...list, model];
+  };
   for (const provider of document.providers) {
     if (!isRecord(provider)) {
       continue;
@@ -192,12 +193,28 @@ export function declareModelOnProviders(
     if (!wanted.has(providerId)) {
       continue;
     }
+    // Mapped routes check the upstream ID, never the public name on each account.
+    if ([provider.model_map, provider.model_map_targets].some(map => isRecord(map) && Object.hasOwn(map, model))) continue;
     const list = provider.supported_models;
-    if (!Array.isArray(list) || list.length === 0) {
-      continue;
-    }
-    if (!list.some((entry) => typeof entry === "string" && entry.trim() === model)) {
-      provider.supported_models = [...list, model];
+    if (Array.isArray(list) && list.length) extend(provider, list);
+    if (!Array.isArray(provider.credentials)) continue;
+    for (const credential of provider.credentials) {
+      if (!isRecord(credential)) continue;
+      const { model_selection: selection, supported_models: supported, discovery } = credential;
+      if (isRecord(selection)) {
+        const manual = Array.isArray(selection.manual) ? selection.manual : [];
+        const fetched = Array.isArray(selection.fetched) ? selection.fetched : [];
+        if (includes(manual) || includes(fetched)) continue;
+        selection.manual = [...manual, model];
+        if (Array.isArray(supported)) extend(credential, supported);
+      } else if (Array.isArray(supported) && supported.length) {
+        extend(credential, supported);
+      } else if (isRecord(discovery) && Array.isArray(discovery.models)) {
+        credential.model_selection = {
+          fetched: [...discovery.models],
+          manual: includes(discovery.models) ? [] : [model],
+        };
+      }
     }
   }
 }

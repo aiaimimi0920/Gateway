@@ -122,12 +122,6 @@ export function CredentialPoolParentRow(props: CredentialPoolParentRowProps) {
     !availZero && (snapshot.poolSegments.rateLimited > 0 || snapshot.poolSegments.invalid > 0);
   const availDotState =
     allDisabled || totalAccounts === 0 ? "off" : availZero ? "err" : availWarn ? "warn" : "ok";
-  const availDotColors = {
-    off: "var(--u-muted, var(--n-muted, #64748b))",
-    err: "var(--u-danger, var(--n-danger, #ef4444))",
-    warn: "var(--u-warn, var(--n-warning, #f59e0b))",
-    ok: "var(--u-ok, var(--n-success, #22c55e))",
-  } as const;
   const renderDotBtn = (
     active: boolean, label: string, ariaLabel: string, title: string | undefined, onClick: () => void,
   ) => (
@@ -266,14 +260,8 @@ export function CredentialPoolParentRow(props: CredentialPoolParentRowProps) {
               className="nt-cp-avail-count"
               data-zero={availZero ? "true" : undefined}
               data-warn={availWarn ? "true" : undefined}
-              style={{ display: "inline-flex", alignItems: "center", gap: 5 }}
             >
-              <span
-                className="nt-cp-avail-dot"
-                data-state={availDotState}
-                aria-hidden="true"
-                style={{ width: 6, height: 6, borderRadius: 999, flexShrink: 0, background: availDotColors[availDotState] }}
-              />
+              <span className="nt-cp-avail-dot" data-state={availDotState} aria-hidden="true" />
               <span>
                 {t(
                   `${snapshot.availablePoolCount}/${totalAccounts} 可用`,
@@ -335,17 +323,12 @@ export function CredentialPoolParentRow(props: CredentialPoolParentRowProps) {
             ) : (
               <span>{totalModels}</span>
             )}
-            <span aria-hidden="true" style={{ marginLeft: 3, opacity: 0.72 }}>
-              ›
-            </span>
+            <span className="nt-ep-model-jump__chevron" aria-hidden="true">›</span>
           </button>
         </td>
 
         <td>
-          <div
-            className="nt-cp-parent-actions"
-            style={{ gridTemplateColumns: "32px 44px 52px 52px 44px 44px" }}
-          >
+          <div className="nt-cp-parent-actions">
             <Checkbox
               aria-label={t(
                 `${section.providerLabel} 服务商调度`,

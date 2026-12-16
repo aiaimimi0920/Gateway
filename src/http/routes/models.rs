@@ -82,10 +82,19 @@ pub async fn handle_models(
         }
     }
     crate::model_availability::filter_published(&state, &route, &mut models).await?;
+    sort_public_models(&mut models);
     Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
         object: "list",
         data: models.into_iter().map(PublicModel::from).collect(),
     }))
+}
+
+fn sort_public_models(models: &mut [ModelInfo]) {
+    models.sort_by(|a, b| {
+        a.id.to_ascii_lowercase()
+            .cmp(&b.id.to_ascii_lowercase())
+            .then_with(|| a.id.cmp(&b.id))
+    });
 }
 
 #[derive(Serialize)]
@@ -228,3 +237,19 @@ const GPT_5_REASONING_LEVELS: &[ReasoningLevel] = &[
     HIGH,
     XHIGH,
 ];
+
+#[test]
+fn public_models_sort_ascii_case_insensitively_then_by_original_id() {
+    let mut models =
+        ["OpenUncensored/Qwen4", "openai/a", "z", "OpenAI/A", "alpha"].map(|id| ModelInfo {
+            id: id.into(),
+            object: "model".into(),
+            created: 0,
+            owned_by: "test".into(),
+        });
+    sort_public_models(&mut models);
+    assert_eq!(
+        models.map(|model| model.id),
+        ["alpha", "OpenAI/A", "openai/a", "OpenUncensored/Qwen4", "z"]
+    );
+}

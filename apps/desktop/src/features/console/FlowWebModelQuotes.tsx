@@ -1,4 +1,4 @@
-import { Button, Field, Notice, Select } from "@neuro/ui";
+import { Badge, Button, Field, Notice, Select } from "@neuro/ui";
 import { useState } from "react";
 import type { FlowModelCatalog, FlowVideoSpec } from "../../api/contracts/credentials";
 
@@ -48,7 +48,7 @@ function VideoFilters({ specs, filter, change, t }: {
         {options.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
       </Select>
     </Field>;
-  return <div className="nt-test-inline">
+  return <div className="nt-flow-filter-grid">
     {field("mode", t("模式", "Mode"), modes.map(m => [m, modeLabel(m, t)]))}
     {durations.length ? field("seconds", t("时长", "Duration"),
       durations.map(s => [String(s), s + t(" 秒", " s")])) : null}
@@ -57,63 +57,63 @@ function VideoFilters({ specs, filter, change, t }: {
   </div>;
 }
 
+function specLabel(spec: FlowVideoSpec, t: Translate) {
+  return [
+    modeLabel(spec.mode, t),
+    spec.durationSeconds && spec.durationSeconds + t(" 秒", " s"),
+    spec.resolution,
+    spec.orientations.map(o => orientationLabel(o, t)).join(" / "),
+  ].filter(Boolean).join(" · ");
+}
+
 export function FlowWebModelQuotes({ data, t }: { data: FlowModelCatalog; t: Translate }) {
   const [familyIndex, setFamilyIndex] = useState(0);
-  const [variantIndex, setVariantIndex] = useState(0);
-  const [filter, setFilter] = useState(empty);
+  const [filter, change] = useState(empty);
   const family = data.families[familyIndex];
-  const specs = family.variants.flatMap(v => v.videoSpec ? [v.videoSpec] : []);
+  const specs = family.kind === "video" ? family.variants.flatMap(v => v.videoSpec ? [v.videoSpec] : []) : [];
   const variants = family.variants.filter(v => matches(v.videoSpec, filter));
-  const variant = variants[variantIndex];
-  const spec = variant?.videoSpec;
-  const change = (next: Filters) => {
-    setFilter(next);
-    setVariantIndex(0);
-  };
-  const price = (credits?: number) => credits ?? t("未提供", "Not listed");
+  const label = t("模型系列", "Model family");
   return <>
-    <h3>{t("模型目录", "Model catalog")} · {data.families.length}</h3>
-    <Field label={t("模型系列", "Model family")}>
-      <Select compact value={String(familyIndex)} onChange={event => {
-        setFamilyIndex(Number(event.target.value));
-        change(empty);
-      }}>
-        {data.families.map((row, i) => <option key={i} value={String(i)}>
-          {row.kind === "image" ? t("图片", "Image") : t("视频", "Video")} · {row.title}
-        </option>)}
-      </Select>
-    </Field>
-    {specs.length ? <>
-      <VideoFilters specs={specs} filter={filter} change={change} t={t} />
-      <div className="nt-test-case-heading">
-        <small>{t("匹配规格", "Matching variants")} · {variants.length} / {family.variants.length}</small>
-        <Button compact disabled={!Object.values(filter).some(Boolean)} onClick={() => change(empty)}>
-          {t("清空筛选", "Clear filters")}
-        </Button>
-      </div>
-    </> : null}
-    {!variant ? <Notice>{t("没有完全匹配的规格，请调整筛选条件。", "No exact match. Adjust the filters.")}</Notice> : <>
-      <Field label={t("规格", "Variant")}>
-        <Select compact value={String(variantIndex)} disabled={variants.length === 1}
-          onChange={event => setVariantIndex(Number(event.target.value))}>
-          {variants.map((item, i) => <option key={item.id} value={String(i)}>
-            {item.id}{specs.length ? " · " + price(item.credits) : ""}
+    <div className="nt-flow-quotes-head">
+      <Field label={label}>
+        <Select compact aria-label={label} value={String(familyIndex)} onChange={event => {
+          setFamilyIndex(Number(event.target.value));
+          change(empty);
+        }}>
+          {data.families.map((row, i) => <option key={i} value={String(i)}>
+            {row.kind === "image" ? t("图片", "Image") : t("视频", "Video")} · {row.title}
           </option>)}
         </Select>
       </Field>
-      {spec ? <small>{[
-        modeLabel(spec.mode, t),
-        spec.durationSeconds && spec.durationSeconds + t(" 秒", " s"),
-        spec.resolution,
-        spec.orientations.map(o => orientationLabel(o, t)).join(" / "),
-      ].filter(Boolean).join(" · ")}</small> : family.kind === "video"
-        ? <small>{t("此规格没有可确认的视频参数。", "Video parameters unavailable for this variant.")}</small> : null}
-      <p>{t("目录报价", "Quoted credits")} · {price(variant.credits)}
-        {" · "}{t("可用积分", "Available credits")} · {data.available}</p>
-    </>}
+      <Badge>{t("可用积分", "Available credits")} · {data.available}</Badge>
+    </div>
     {family.enabled !== true ? <Notice>{family.enabled === false
       ? t("官网目录标记为未启用。", "Disabled in the catalog.")
       : t("官网未标明是否启用。", "Availability not specified.")}</Notice> : null}
-    <p>{t("仅供估算，不代表可调用，也不会添加路由。", "Estimates only. This does not enable generation or add routes.")}</p>
+    {specs.length ? <VideoFilters specs={specs} filter={filter} change={change} t={t} /> : null}
+    <div className="nt-flow-quote-table">
+      <div className="nt-test-case-heading">
+        <strong>{specs.length
+          ? `${t("匹配规格", "Matching variants")} · ${variants.length} / ${family.variants.length}`
+          : `${t("包含规格", "Variants")} · ${family.variants.length}`}</strong>
+        {specs.length && Object.values(filter).some(Boolean) ? (
+          <Button compact variant="quiet" onClick={() => change(empty)}>{t("清空筛选", "Clear filters")}</Button>
+        ) : null}
+        <small>{t("目录估算报价", "Catalog estimates")}</small>
+      </div>
+      {!variants.length ? <Notice>{t("没有完全匹配的规格，请调整筛选条件。", "No exact match. Adjust the filters.")}</Notice> : null}
+      {variants.map(variant => (
+        <div key={variant.id} className="nt-flow-quote-row">
+          <div>
+            <strong style={{ fontFamily: "var(--nt-font-mono)" }}>{variant.id}</strong>
+            {variant.videoSpec ? <small>{specLabel(variant.videoSpec, t)}</small> : family.kind === "video"
+              ? <small>{t("此规格没有可确认的视频参数。", "Video parameters unavailable for this variant.")}</small> : null}
+          </div>
+          <span className="nt-flow-quote-badge" data-missing={variant.credits === undefined}>
+            {variant.credits !== undefined ? `${variant.credits} ${t("积分", "credits")}` : t("未提供", "Not listed")}
+          </span>
+        </div>
+      ))}
+    </div>
   </>;
 }

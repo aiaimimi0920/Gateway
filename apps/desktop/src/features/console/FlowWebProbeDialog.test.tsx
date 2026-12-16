@@ -1,4 +1,4 @@
-import { fireEvent, render as renderBase, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderBase, screen } from "@testing-library/react";
 import { NeuroProvider } from "@neuro/ui";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -37,6 +37,12 @@ function props(): ComponentProps<typeof FlowWebProbeDialog> {
     onClose: vi.fn(), locked: false, draftReady: true, error: null };
 }
 
+const tab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+const button = (name: string) => screen.getByRole("button", { name });
+const choose = (id: string) => fireEvent.change(screen.getByRole("combobox", { name: "账号" }), {
+  target: { value: JSON.stringify([providerId, id]) },
+});
+
 describe("Google Flow read-only control plane", () => {
   it("uses the adapter or preset, not the pool name or a Music session", () => {
     expect(isFlowWebPool(route, providerId)).toBe(true);
@@ -51,6 +57,83 @@ describe("Google Flow read-only control plane", () => {
     ] })).toThrow();
   });
 
+  it("keeps all three snapshots across tabs but not across account, draft or authorization changes", async () => {
+    const user = userEvent.setup();
+    const credits = response({ kind: "credits", available: "42", resetAt: "2026-12-23T12:00:00Z" });
+    const onProbe = vi.fn().mockResolvedValueOnce(credits)
+      .mockResolvedValueOnce(response({ kind: "models", available: "42", families: [
+        { kind: "image", title: "Test", variants: [{ id: "image-a" }] },
+      ] }))
+      .mockResolvedValueOnce(response({ kind: "projects", projects: [], truncated: false }))
+      .mockResolvedValueOnce(credits).mockRejectedValueOnce(new Error("network error"));
+    const bound = { ...props(), onProbe };
+    const view = render(<FlowWebProbeDialog {...bound} />);
+    expect(screen.getByRole("tab", { name: "积分" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tablist").parentElement).toBe(screen.getByRole("dialog"));
+    choose("one");
+    tab("报价");
+    tab("任务");
+    tab("积分");
+    expect(onProbe).not.toHaveBeenCalled();
+    await user.click(button("验证登录并查积分"));
+    expect(await screen.findByText("重置时间")).toBeVisible();
+    tab("报价");
+    expect(screen.getByText("尚未读取")).toBeVisible();
+    await user.click(button("读取模型报价"));
+    expect(await screen.findByText("image-a")).toBeVisible();
+    tab("任务");
+    await user.click(button("读取项目"));
+    expect(await screen.findByText("暂无项目")).toBeVisible();
+    tab("积分");
+    expect(screen.getByText("42")).toBeVisible();
+    tab("报价");
+    expect(button("刷新模型报价")).toBeEnabled();
+    expect(screen.getByText("image-a")).toBeVisible();
+    tab("任务");
+    expect(screen.getByText("暂无项目")).toBeVisible();
+    choose("two");
+    choose("one");
+    for (const name of ["任务", "报价", "积分"]) {
+      tab(name);
+      expect(screen.getByText("尚未读取")).toBeVisible();
+    }
+    expect(onProbe).toHaveBeenCalledTimes(3);
+    await user.click(button("验证登录并查积分"));
+    expect(await screen.findByText("42")).toBeVisible();
+    view.rerender(<FlowWebProbeDialog {...bound} draftReady={false} />);
+    view.rerender(<FlowWebProbeDialog {...bound} />);
+    expect(screen.queryByText("42")).toBeNull();
+    await user.click(button("验证登录并查积分"));
+    expect(await screen.findByText("network error")).toBeVisible();
+    view.rerender(<FlowWebProbeDialog {...bound} authorizationContext="changed" />);
+    expect(screen.queryByText("network error")).toBeNull();
+    expect(onProbe).toHaveBeenCalledTimes(5);
+  });
+
+  it("ignores late responses after authorization changes and rejects the wrong kind or provider", async () => {
+    const user = userEvent.setup();
+    let resolve!: (value: ReturnType<typeof response>) => void;
+    const late = new Promise<ReturnType<typeof response>>(done => { resolve = done; });
+    const old = response({ kind: "credits", available: "456" });
+    const onProbe = vi.fn().mockReturnValueOnce(late)
+      .mockResolvedValueOnce(response({ kind: "projects", projects: [], truncated: false }))
+      .mockResolvedValueOnce({ result: { ...old.result, providerId: "foreign" } });
+    const bound = { ...props(), onProbe, accountId: "one" };
+    const view = render(<FlowWebProbeDialog {...bound} />);
+    await user.click(button("验证登录并查积分"));
+    tab("报价");
+    expect(button("读取模型报价")).toBeDisabled();
+    view.rerender(<FlowWebProbeDialog {...bound} authorizationContext="new" />);
+    await act(async () => resolve(old));
+    tab("积分");
+    expect(screen.queryByText("456")).toBeNull();
+    for (let i = 0; i < 2; i++) {
+      await user.click(button("验证登录并查积分"));
+      expect(await screen.findByText(/查询结果与请求不符/)).toBeVisible();
+      expect(screen.queryByText("456")).toBeNull();
+    }
+  });
+
   it("uses only the selected account's estimate and distinguishes zero from an absent quote", async () => {
     const user = userEvent.setup();
     const onProbe = vi.fn().mockResolvedValue(response({
@@ -60,15 +143,19 @@ describe("Google Flow read-only control plane", () => {
       ],
     }));
     render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
-    await user.click(screen.getByRole("button", { name: "模型报价" }));
-    expect(await screen.findByText("目录报价 · 0 · 可用积分 · 1050")).toBeVisible();
-    const [, family, variant] = screen.getAllByRole("combobox");
+    tab("报价");
+    await user.click(button("读取模型报价"));
+    expect(await screen.findByText("可用积分 · 1050")).toBeVisible();
+    expect(screen.getByText("0 积分")).toHaveAttribute("data-missing", "false");
+    expect(screen.getAllByRole("combobox")).toHaveLength(2);
+    const family = screen.getByRole("combobox", { name: "模型系列" });
     fireEvent.change(family, { target: { value: "1" } });
-    expect(screen.getByText("目录报价 · 未提供 · 可用积分 · 1050")).toBeVisible();
-    fireEvent.change(variant, { target: { value: "1" } });
-    expect(screen.getByText("目录报价 · 18 · 可用积分 · 1050")).toBeVisible();
+    expect(screen.getByText("未提供")).toHaveAttribute("data-missing", "true");
+    expect(screen.getByText("clip_4s").closest(".nt-flow-quote-row")).toHaveTextContent("未提供");
+    expect(screen.getByText("clip_6s").closest(".nt-flow-quote-row")).toHaveTextContent("18 积分");
+    expect(screen.getByText("官网未标明是否启用。")).toBeVisible();
     fireEvent.change(family, { target: { value: "0" } });
-    expect(screen.getByText("目录报价 · 0 · 可用积分 · 1050")).toBeVisible();
+    expect(screen.getByText("0 积分")).toBeVisible();
     expect(onProbe).toHaveBeenCalledExactlyOnceWith({ flowRead: "models", credentialIds: ["one"] }, providerId);
   });
 
@@ -101,7 +188,8 @@ describe("Google Flow read-only control plane", () => {
       ],
     }));
     render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
-    await user.click(screen.getByRole("button", { name: "模型报价" }));
+    tab("报价");
+    await user.click(button("读取模型报价"));
     expect(await screen.findByText("匹配规格 · 3 / 3")).toBeVisible();
     expect(screen.getByText("官网目录标记为未启用。")).toBeVisible();
     const set = (name: string, value: string) =>
@@ -111,20 +199,24 @@ describe("Google Flow read-only control plane", () => {
     set("分辨率", "360p");
     set("方向", "portrait");
     expect(screen.getByText("匹配规格 · 1 / 3")).toBeVisible();
-    expect(screen.getByText("目录报价 · 0 · 可用积分 · 80")).toBeVisible();
+    expect(screen.getByText("0 积分")).toBeVisible();
+    expect(screen.getByText("可用积分 · 80")).toBeVisible();
     for (const [name, wrong, right] of [
       ["方向", "landscape", "portrait"], ["分辨率", "720p", "360p"],
       ["时长", "6", "4"], ["模式", "text", "first_frame"],
     ]) {
       set(name, wrong);
       expect(screen.getByText(/没有完全匹配/)).toBeVisible();
-      expect(screen.queryByText(/目录报价/)).toBeNull();
+      expect(document.querySelector(".nt-flow-quote-row")).toBeNull();
       set(name, right);
     }
-    fireEvent.change(screen.getAllByRole("combobox")[1], { target: { value: "1" } });
-    expect(screen.getByText("目录报价 · 7 · 可用积分 · 80")).toBeVisible();
+    await user.click(button("清空筛选"));
+    expect(screen.getByText("匹配规格 · 3 / 3")).toBeVisible();
+    set("模式", "first_frame");
+    set("模型系列", "1");
+    expect(screen.getByText("7 积分")).toBeVisible();
     expect(screen.queryByRole("combobox", { name: "模式" })).toBeNull();
-    fireEvent.change(screen.getAllByRole("combobox")[1], { target: { value: "0" } });
+    set("模型系列", "0");
     expect(screen.getByText("匹配规格 · 3 / 3")).toBeVisible();
     expect(onProbe).toHaveBeenCalledTimes(1);
   });
@@ -133,21 +225,21 @@ describe("Google Flow read-only control plane", () => {
     const user = userEvent.setup();
     const onProbe = vi.fn().mockResolvedValue(response({ kind: "credits", available: "0" }));
     render(<FlowWebProbeDialog {...props()} onProbe={onProbe} />);
-    const read = screen.getByRole("button", { name: "验证登录并查积分" });
-    expect(read).toBeDisabled();
+    const read = () => button("验证登录并查积分");
+    expect(read()).toBeDisabled();
     expect(screen.queryByText("paused")).not.toBeInTheDocument();
-    const select = screen.getByRole("combobox");
-    const options = screen.getAllByRole("option");
-    fireEvent.change(select, { target: { value: (options[1] as HTMLOptionElement).value } });
+    choose("one");
     expect(onProbe).not.toHaveBeenCalled();
-    await user.click(read);
+    await user.click(read());
     expect(onProbe).toHaveBeenCalledExactlyOnceWith({ flowRead: "credits", credentialIds: ["one"] }, providerId);
-    expect(await screen.findByText("可用积分 · 0")).toBeVisible();
+    expect(await screen.findByText("0")).toBeVisible();
+    expect(screen.getByText("登录有效")).toBeVisible();
     expect(screen.queryByText(/重置时间/)).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: (options[2] as HTMLOptionElement).value } });
-    expect(screen.queryByText("可用积分 · 0")).not.toBeInTheDocument();
-    await user.click(read);
-    expect(screen.queryByText("可用积分 · 0")).not.toBeInTheDocument();
+    choose("two");
+    expect(screen.queryByText("0")).toBeNull();
+    await user.click(read());
+    expect(await screen.findByText(/查询结果与请求不符/)).toBeVisible();
+    expect(screen.queryByText("0")).toBeNull();
   });
 
   it("fetches projects only on demand for the locked account, excluding dirty drafts", async () => {
@@ -158,15 +250,15 @@ describe("Google Flow read-only control plane", () => {
     }, "two"));
     const bound = { ...props(), onProbe, accountId: "two" };
     const view = render(<FlowWebProbeDialog {...bound} draftReady={false} />);
-    const button = screen.getByRole("button", { name: "读取项目" });
-    expect(button).toBeDisabled();
+    tab("任务");
+    expect(button("读取项目")).toBeDisabled();
     view.rerender(<FlowWebProbeDialog {...bound} />);
     expect(screen.getByRole("combobox")).toBeDisabled();
     expect(onProbe).not.toHaveBeenCalled();
-    await user.click(button);
+    await user.click(button("读取项目"));
     expect(onProbe).toHaveBeenCalledExactlyOnceWith({ flowRead: "projects", credentialIds: ["two"] }, providerId);
     expect(await screen.findByText("Test Project")).toBeVisible();
-    expect(screen.getByText(/图片和视频生成需要官网验证/)).toBeVisible();
+    expect(screen.getByText("HTTP 只读 · 不扣积分")).toBeVisible();
   });
 
   it("keeps a single task selected across missing snapshots, without polling or accepting other tasks", async () => {
@@ -181,6 +273,7 @@ describe("Google Flow read-only control plane", () => {
       .mockResolvedValueOnce(response({ ...listing, videos: [{ mediaId: projectId, status: "failed" }] }));
     render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
     const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+    tab("任务");
     await click("读取项目");
     await click("查询视频任务");
     await click("单独查看");
@@ -227,9 +320,11 @@ describe("Google Flow read-only control plane", () => {
       .mockResolvedValueOnce(response({ ...listing, projectId: mediaId }));
     render(<FlowWebProbeDialog {...props()} accountId="one" onProbe={onProbe} />);
     const click = async (name: string) => user.click(await screen.findByRole("button", { name }));
+    tab("任务");
     await click("读取项目");
     await click("查询视频任务");
     expect(await screen.findByText("处理中")).toBeVisible();
+    expect(screen.getByText("项目 › First (1)")).toBeVisible();
     expect(screen.getByText("媒体 ID · " + mediaId)).toBeVisible();
     expect(onProbe).toHaveBeenCalledTimes(2);
     await click("刷新状态");

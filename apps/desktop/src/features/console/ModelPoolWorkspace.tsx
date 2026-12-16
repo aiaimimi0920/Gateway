@@ -21,6 +21,28 @@ import "./PoolDirectory.css";
 
 const MODELS_PER_PAGE = 48;
 
+export function isModelCardCallable(
+  card: ModelPoolCard,
+  modelsById: ReadonlyMap<string, ModelPoolCard>,
+  aliases?: Readonly<Record<string, string>>,
+  hiddenMap?: Readonly<Record<string, { hidden: boolean }>>,
+): boolean {
+  let id = card.model;
+  const seen = new Set<string>();
+  for (let hop = 0; hop <= 4; hop++) {
+    if (seen.has(id) || hiddenMap?.[id]?.hidden) return false;
+    const current = hop === 0 ? card : modelsById.get(id);
+    if (current && !current.enabled) return false;
+    if (current && current.enabledAccountCount > 0) return true;
+    seen.add(id);
+    const alias = aliases && Object.hasOwn(aliases, id) ? aliases[id] : undefined;
+    const next = current?.fallbackModel?.trim() || alias?.trim();
+    if (!next) return false;
+    id = next;
+  }
+  return false;
+}
+
 export type ModelPoolWorkspaceProps = {
   t: (zh: string, en: string) => string;
   notice?: ReactNode;
@@ -65,9 +87,8 @@ export function ModelPoolWorkspace({
   onDeleteModel,
 }: ModelPoolWorkspaceProps) {
   const [localQuery, setLocalQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "disabled" | "hidden">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "enabled" | "unbacked" | "disabled" | "hidden">("all");
   const availability = useModelAvailability()?.models;
-  const hiddenCount = models.filter((card) => availability?.[card.model]?.hidden).length;
   const [vendorFilter, setVendorFilter] = useState<string>("all");
   const [expandedModels, setExpandedModels] = useState<ReadonlySet<string>>(() => new Set());
   const [renamingModel, setRenamingModel] = useState<string | null>(null);
@@ -120,16 +141,30 @@ export function ModelPoolWorkspace({
     return ordered;
   }, [models, t]);
 
-  const enabledCount = useMemo(
-    () => models.filter((card) => card.enabled).length,
-    [models],
-  );
-  const disabledCount = models.length - enabledCount;
-
   const modelsById = useMemo(
     () => new Map(models.map((card) => [card.model, card])),
     [models],
   );
+
+  const groups = useMemo(() => {
+    const buckets = {
+      enabled: new Set<string>(), unbacked: new Set<string>(),
+      disabled: new Set<string>(), hidden: new Set<string>(),
+    };
+    for (const card of models) {
+      if (!card.enabled) buckets.disabled.add(card.model);
+      if (availability?.[card.model]?.hidden) buckets.hidden.add(card.model);
+      else if (card.enabled) {
+        const callable = isModelCardCallable(card, modelsById, aliases, availability);
+        buckets[callable ? "enabled" : "unbacked"].add(card.model);
+      }
+    }
+    return buckets;
+  }, [models, modelsById, aliases, availability]);
+  const callableCount = groups.enabled.size;
+  const unbackedCount = groups.unbacked.size;
+  const disabledCount = groups.disabled.size;
+  const hiddenCount = groups.hidden.size;
 
   const searched = useMemo(
     () => visibleModelCards(models, effectiveView),
@@ -138,19 +173,13 @@ export function ModelPoolWorkspace({
 
   const filtered = useMemo(() => {
     return searched.filter((card) => {
-      if (statusFilter === "hidden" && !availability?.[card.model]?.hidden) return false;
-      if (statusFilter === "enabled" && !card.enabled) {
-        return false;
-      }
-      if (statusFilter === "disabled" && card.enabled) {
-        return false;
-      }
+      if (statusFilter !== "all" && !groups[statusFilter].has(card.model)) return false;
       if (vendorFilter !== "all" && classifyModelCompany(card.model).id !== vendorFilter) {
         return false;
       }
       return true;
     });
-  }, [availability, searched, statusFilter, vendorFilter]);
+  }, [groups, searched, statusFilter, vendorFilter]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / MODELS_PER_PAGE));
   const clampedPage = Math.min(page, pageCount - 1);
@@ -211,7 +240,10 @@ export function ModelPoolWorkspace({
             value={statusFilter}
             options={[
               { value: "all", label: `${t("全部", "All")} ${models.length}` },
-              { value: "enabled", label: `${t("启用", "Enabled")} ${enabledCount}` },
+              { value: "enabled", label: `${t("启用", "Enabled")} ${callableCount}` },
+              ...(unbackedCount || statusFilter === "unbacked" ? [
+                { value: "unbacked", label: `${t("无可用号", "No account")} ${unbackedCount}` },
+              ] : []),
               { value: "disabled", label: `${t("停用", "Disabled")} ${disabledCount}` },
               ...(hiddenCount || statusFilter === "hidden" ? [
                 { value: "hidden", label: `${t("不公布", "Unlisted")} ${hiddenCount}` },

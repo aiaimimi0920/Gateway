@@ -90,15 +90,6 @@
   gap: 10px;
 }
 
-.nt-flow-probe .nt-test-results {
-  grid-template-columns: minmax(0, 1fr);
-  overflow-wrap: anywhere;
-}
-
-.nt-flow-probe .n-dialog-actions {
-  flex-wrap: wrap;
-}
-
 .nt-test-selection,
 .nt-test-temporary {
   display: grid;
@@ -184,26 +175,99 @@
 }
 
 .nt-test-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--n-line);
+  border-radius: 7px;
+  background: var(--n-panel);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-.nt-test-result h4 {
-  margin: 0 0 4px;
-}
-
-.nt-test-result p {
-  font-size: 12px;
+.nt-test-result__head,
+.nt-test-model-result {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .nt-test-model-result {
-  display: grid;
-  gap: 4px;
-  padding: 6px 0;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--u-track);
+}
+
+.nt-test-model-result > strong {
+  font-family: var(--nt-font-mono);
   font-size: 12px;
+  font-weight: 600;
+  color: var(--n-text);
+}
+
+.nt-test-result__title,
+.nt-test-model-result__meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+
+.nt-test-result__dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--u-muted, var(--n-muted));
+}
+
+.nt-test-result__dot[data-status="passed"] {
+  background: var(--u-ok, var(--n-success));
+}
+
+.nt-test-result__dot[data-status="failed"] {
+  background: var(--u-danger, var(--n-danger));
+}
+
+.nt-test-result h4,
+.nt-test-result > p {
+  margin: 0;
+}
+
+.nt-test-result h4 {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--n-text);
+}
+
+.nt-test-result > p {
+  color: var(--n-muted);
+}
+
+.nt-test-result__head small,
+.nt-test-model-result__meta {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--n-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.nt-test-model-result__meta {
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .nt-test-case-result {
   padding: 6px 0;
+  border-top: 1px solid var(--n-line);
+}
+
+.nt-test-case-result:first-child {
+  padding-top: 2px;
+  border-top: 0;
 }
 
 .nt-test-dialog-footer {

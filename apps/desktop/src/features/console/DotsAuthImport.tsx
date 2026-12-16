@@ -1,5 +1,5 @@
-import { Button, Field, Notice, Textarea } from "@neuro/ui";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Button, Notice } from "@neuro/ui";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { DOTS_AUTH_MAX_BYTES, parseDotsAuthImport, type DotsAuthMaterial } from "./dotsAuthMaterial";
 
@@ -15,6 +15,7 @@ type Props = {
 /** User-selected data stays in this transient grant-gated field; no file discovery or refresh. */
 export function DotsAuthImport({ disabled, hasSecretAccess, resetKey, onRequestSecretAccess, onReadingChange, onMaterial }: Props) {
   const { t } = useUiLocale();
+  const inputId = useId();
   const generation = useRef(0);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [source, setSource] = useState("");
@@ -31,8 +32,7 @@ export function DotsAuthImport({ disabled, hasSecretAccess, resetKey, onRequestS
     try { onMaterial(parseDotsAuthImport(text)); setLoaded(true); setError(""); }
     catch {
       setLoaded(false);
-      setError(t("请选择用 ChatGPT 登录 Codex 后的 auth.json，或粘贴含 access_token 的单账号 JSON。仅有 API Key、Refresh Token 或冲突字段的材料无法导入。原凭据未改变。",
-        "Choose auth.json from a Codex ChatGPT sign-in, or paste single-account JSON containing access_token. API-key-only, refresh-token-only and conflicting material cannot be imported. Existing credentials were not changed."));
+      setError(t("Dots 认证材料无效。原凭据未改变。", "Invalid Dots auth material. Existing credentials were not changed."));
     } finally { setSource(""); }
   };
   if (!hasSecretAccess) {
@@ -40,21 +40,20 @@ export function DotsAuthImport({ disabled, hasSecretAccess, resetKey, onRequestS
       {t("授权导入 ChatGPT 账号", "Authorize ChatGPT account import")}
     </Button>;
   }
-  return <section className="nt-credential-auth-card" aria-label={t("Dots 认证材料导入", "Dots auth import")}>
-    <h3>{t("导入已登录的 ChatGPT 账号", "Import a signed-in ChatGPT account")}</h3>
-    <div className="nt-actions">
-      <Button compact disabled={disabled || busy} loading={busy} onClick={() => fileInput.current?.click()}>
-        {t("选择 Codex 认证文件", "Choose Codex auth file")}
-      </Button>
-    </div>
-    <p>{t("用 ChatGPT 登录 Codex 后，文件模式默认在 ", "After signing in to Codex with ChatGPT, file storage defaults to ")}
-      <code>%USERPROFILE%\.codex\auth.json</code>
-      {t("；自定义 CODEX_HOME 时在该目录下。", "; for a custom CODEX_HOME, look there instead.")}</p>
-    <Field label={t("Dots 认证 JSON", "Dots auth JSON")}>
-      <Textarea compact rows={3} value={source} disabled={disabled || busy} autoComplete="off" spellCheck={false}
-        placeholder={t("已有 OAuth JSON？粘贴即可导入", "Already have OAuth JSON? Paste to import")}
+  return <section className="nt-dots-import" aria-label={t("Dots 认证材料导入", "Dots auth import")}>
+    <div className="nt-dots-import-capsule">
+      <label htmlFor={inputId} className="nt-dots-import-capsule__prefix">{t("认证 JSON", "Auth JSON")}</label>
+      <input id={inputId} aria-label={t("Dots 认证 JSON", "Dots auth JSON")} className="nt-dots-import-capsule__input"
+        type="text" value={source} disabled={disabled || busy} autoComplete="off" spellCheck={false}
+        placeholder={t("粘贴 auth.json", "Paste auth.json")}
+        onKeyDown={(event) => {
+          // A single-line input must not implicitly submit the surrounding account form.
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (!disabled && !busy && source.trim()) read(source);
+        }}
         onPaste={(event) => {
-          // Project clipboard content directly instead of inserting secrets into the visible textarea.
+          // Project clipboard content directly without inserting secrets into the input.
           event.preventDefault();
           if (!disabled && !busy) read(event.clipboardData.getData("text/plain"));
         }}
@@ -65,13 +64,15 @@ export function DotsAuthImport({ disabled, hasSecretAccess, resetKey, onRequestS
             setSource(""); setError(t("Dots 认证材料不能超过 128 KiB。", "Dots auth material must not exceed 128 KiB."));
           } else setSource(text);
         }} />
-    </Field>
-    {source.trim() && <div className="nt-actions">
-      <Button compact disabled={disabled || busy}
-        onClick={() => { if (!disabled && !busy) read(source); }}>{t("提取 Dots 凭据", "Extract Dots credentials")}</Button>
-    </div>}
-    <p>{t("只导入 Access Token 和可选 Account ID，不保存原始 JSON，不读取或刷新其他应用的凭据。",
-      "Only the access token and optional account ID are imported. The original JSON is not saved; other apps' credentials are not read automatically or refreshed.")}</p>
+      {source.trim() && <Button compact className="nt-dots-import-capsule__btn" disabled={disabled || busy}
+        onClick={() => { if (!disabled && !busy) read(source); }}>
+        {t("提取 Dots 凭据", "Extract Dots credentials")}
+      </Button>}
+      <Button compact className="nt-dots-import-capsule__btn" disabled={disabled || busy} loading={busy}
+        onClick={() => fileInput.current?.click()}>
+        {t("选择文件", "Choose file")}
+      </Button>
+    </div>
     <input ref={fileInput} hidden aria-label={t("选择 Dots 认证文件", "Select Dots auth file")} type="file"
       accept=".json,application/json" disabled={disabled || busy}
       onChange={async (event) => {
@@ -91,8 +92,8 @@ export function DotsAuthImport({ disabled, hasSecretAccess, resetKey, onRequestS
           if (request === generation.current) { setBusy(false); onReadingChange?.(false); }
         }
       }} />
-    {loaded && <Notice tone="success" role="status">{t("已读取凭据。点击保存以添加或更新账号；尚未验证上游。",
-      "Credentials imported. Save to add or update the account; upstream access is not verified yet.")}</Notice>}
+    {loaded && <Notice tone="success" role="status">{t("已提取凭据（尚未验证上游）",
+      "Credentials extracted (upstream access is not verified yet)")}</Notice>}
     {error && <Notice tone="danger">{error}</Notice>}
   </section>;
 }

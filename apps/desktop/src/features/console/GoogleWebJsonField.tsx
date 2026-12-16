@@ -30,12 +30,14 @@ export function GoogleWebJsonField({ provider, disabled, onImport }: {
   }
   return <section className="n-stack">
     <Field label={t("网页会话 JSON", "Web session JSON")}>
-      <Textarea rows={5} autoComplete="off" spellCheck={false} value={source} disabled={disabled || busy}
+      <Textarea compact rows={3} autoComplete="off" spellCheck={false} value={source} disabled={disabled || busy}
         onChange={event => { generation.current += 1; setSource(event.currentTarget.value); setError(null); }} />
     </Field>
-    <div className="nt-actions">
-      <Button disabled={disabled || busy} loading={busy} onClick={() => fileInput.current?.click()}>{t("选择 JSON 文件", "Choose JSON file")}</Button>
-      <Button variant="primary" disabled={disabled || busy || !source.trim()} onClick={() => {
+    <div className="nt-actions nt-google-json-actions">
+      <Button compact disabled={disabled || busy} loading={busy} onClick={() => fileInput.current?.click()}>
+        {t("选择 JSON 文件", "Choose JSON file")}
+      </Button>
+      <Button compact variant="primary" disabled={disabled || busy || !source.trim()} onClick={() => {
         if (disabled || busy) return;
         try { validate(source); }
         catch (cause) { setError(cause instanceof Error ? cause.message : t("网页会话 JSON 无效。", "Invalid web session JSON.")); return; }

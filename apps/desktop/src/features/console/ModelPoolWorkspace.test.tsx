@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { NeuroProvider } from "@neuro/ui";
 import type { ModelPoolCard } from "./modelPoolViewModel";
-import { ModelPoolWorkspace, type ModelPoolWorkspaceProps } from "./ModelPoolWorkspace";
+import { isModelCardCallable, ModelPoolWorkspace, type ModelPoolWorkspaceProps } from "./ModelPoolWorkspace";
 
 afterEach(cleanup);
 
@@ -67,6 +67,44 @@ function renderWorkspace(overrides: Partial<ModelPoolWorkspaceProps> = {}) {
     user: userEvent.setup(),
   };
 }
+
+it("filters callable models and unbacked routes with the same counts as their labels", async () => {
+  const models = [
+    modelCard("direct"),
+    modelCard("via-backup", { enabledAccountCount: 0, fallbackModel: "direct" }),
+    modelCard("stranded", { enabledAccountCount: 0 }),
+    modelCard("off", { enabled: false }),
+  ];
+  const { user, rerender, props } = renderWorkspace({ models });
+  const select = (name: string) => user.click(screen.getByRole("radio", { name }).closest("label")!);
+  await select("Enabled 2");
+  expect(screen.getByRole("button", { name: "direct" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "via-backup" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "stranded" })).toBeNull();
+  await select("No account 1");
+  expect(screen.getByRole("button", { name: "stranded" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "via-backup" })).toBeNull();
+  rerender(<ModelPoolWorkspace {...props} models={models.filter(card => card.model !== "stranded")} />);
+  expect(screen.getByRole("radio", { name: "No account 0" })).toBeChecked();
+  await select("Disabled 1");
+  expect(screen.getByRole("button", { name: "off" })).toBeVisible();
+  expect(screen.queryByRole("radio", { name: "No account 0" })).toBeNull();
+});
+
+it("bounds fallback and alias walks, rejecting cycles, hidden and disabled intermediates", () => {
+  const via = (id: string, fallbackModel: string) => modelCard(id, { enabledAccountCount: 0, fallbackModel });
+  const cards = [via("start", "a"), via("a", "b"), via("b", "alias"), modelCard("end")];
+  const byId = new Map(cards.map(card => [card.model, card]));
+  const aliases = { alias: "end" };
+  expect(isModelCardCallable(cards[0], byId, aliases)).toBe(true);
+  expect(isModelCardCallable(via("extra", "start"), byId, aliases)).toBe(false);
+  expect(isModelCardCallable(cards[0], byId, { alias: "a" })).toBe(false);
+  for (const id of ["start", "b", "alias", "end"]) {
+    expect(isModelCardCallable(cards[0], byId, aliases, { [id]: { hidden: true } })).toBe(false);
+  }
+  byId.set("b", modelCard("b", { enabled: false }));
+  expect(isModelCardCallable(cards[0], byId, aliases)).toBe(false);
+});
 
 it("bounds directory rows to 48 per page and resets page on search, vendor, or status filter", async () => {
   const models = Array.from({ length: 105 }, (_, index) => modelCard(`gpt-5-${index}`));

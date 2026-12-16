@@ -53,13 +53,35 @@ it.each([
     disabled={false} hasSecretAccess onStart={start} onImportJson={imported}
     onRequestSecretAccess={requestAccess} /></UiLocaleProvider></NeuroProvider>);
   expect(screen.getByLabelText("录入方式")).toHaveValue("browser");
-  expect(screen.getByText(/进入 Gemini 后关闭该浏览器窗口/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "浏览器登录", pressed: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: "会话 JSON", pressed: false })).toBeVisible();
   expect(screen.queryByRole("link", { name: "打开 Gemini 官网" })).not.toBeInTheDocument();
   expect(screen.queryByLabelText("网页会话 JSON")).not.toBeInTheDocument();
   expect(start).not.toHaveBeenCalled();
   expect(imported).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: `${name} 网页登录并导入` }));
   expect(start).toHaveBeenCalledExactlyOnceWith(family, "pool", undefined);
+});
+
+it("keeps the method controls in sync and clears JSON on segment changes", () => {
+  const props = { disabled: false, hasSecretAccess: true, onStart: vi.fn(), onImportJson: vi.fn() };
+  render(<NeuroProvider><UiLocaleProvider><GoogleWebAccountImport {...props}
+    preset="gemini-web-chat" providerId="pool" /></UiLocaleProvider></NeuroProvider>);
+  const method = screen.getByLabelText("录入方式");
+  expect(method).toHaveAttribute("tabindex", "-1");
+  const json = screen.getByRole("button", { name: "会话 JSON" });
+  fireEvent.click(json);
+  expect(method).toHaveValue("json");
+  expect(json).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("网页会话 JSON")).toHaveAttribute("rows", "3");
+  fireEvent.change(screen.getByLabelText("网页会话 JSON"), { target: { value: "private-material" } });
+  fireEvent.click(screen.getByRole("button", { name: "浏览器登录" }));
+  expect(method).toHaveValue("browser");
+  expect(screen.queryByLabelText("网页会话 JSON")).not.toBeInTheDocument();
+  fireEvent.click(json);
+  expect(screen.getByLabelText("网页会话 JSON")).toHaveValue("");
+  expect(props.onStart).not.toHaveBeenCalled();
+  expect(props.onImportJson).not.toHaveBeenCalled();
 });
 
 it("resets the advanced choice and private JSON when switching Gemini pools", () => {

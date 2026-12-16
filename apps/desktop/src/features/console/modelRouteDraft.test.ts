@@ -1,7 +1,53 @@
 import { describe, expect, it } from "vitest";
 import type { ConsoleRouteDocument } from "../../api/contracts";
 import { buildModelFallbackEdges, detectModelFallbackCycle } from "./modelFallbackChain";
-import { rewriteModelReferences } from "./modelRouteDraft";
+import { declareModelOnProviders, rewriteModelReferences } from "./modelRouteDraft";
+
+describe("declareModelOnProviders", () => {
+  it("extends each account's authoritative list once without narrowing inherited support", () => {
+    const credentials = [
+      { model_selection: { fetched: ["a"], manual: ["b"] }, supported_models: [] },
+      { model_selection: { fetched: [" new "] } },
+      { model_selection: { manual: ["new "] } },
+      { supported_models: ["legacy"] },
+      { discovery: { models: ["found"] } },
+      { discovery: { models: ["new"] } },
+      { id: "unrestricted" }, { supported_models: [] },
+    ];
+    const provider = { id: "p", credentials };
+    const document = { providers: [provider], aliases: {}, model_routes: [] };
+    declareModelOnProviders(document, "new", ["p"]);
+    declareModelOnProviders(document, "new", ["p"]);
+    expect(provider).not.toHaveProperty("supported_models");
+    expect(credentials).toEqual([
+      { model_selection: { fetched: ["a"], manual: ["b", "new"] }, supported_models: ["new"] },
+      { model_selection: { fetched: [" new "] } },
+      { model_selection: { manual: ["new "] } },
+      { supported_models: ["legacy", "new"] },
+      { discovery: { models: ["found"] }, model_selection: { fetched: ["found"], manual: ["new"] } },
+      { discovery: { models: ["new"] }, model_selection: { fetched: ["new"], manual: [] } },
+      { id: "unrestricted" }, { supported_models: [] },
+    ]);
+  });
+
+  it("skips mapped and unselected providers, preserving empty and deduplicated lists", () => {
+    const provider = (id: string) => ({ id, supported_models: ["a"], credentials: [{ supported_models: ["a"] }] });
+    const skipped = [
+      { ...provider("single"), model_map: { new: "a" } },
+      { ...provider("multi"), model_map_targets: { new: ["a"] } },
+      provider("other"),
+    ];
+    const before = structuredClone(skipped);
+    const direct = provider("direct");
+    const empty = { ...provider("empty"), supported_models: [] };
+    const document = { providers: [...skipped, direct, empty], aliases: {}, model_routes: [] };
+    for (let i = 0; i < 2; i++) declareModelOnProviders(document, "new", ["direct", "single", "multi", "empty"]);
+    expect(skipped).toEqual(before);
+    expect(direct.supported_models).toEqual(["a", "new"]);
+    expect(empty.supported_models).toEqual([]);
+    expect(empty.credentials[0].supported_models).toEqual(["a", "new"]);
+  });
+});
 
 it("rewrites pre-route mapping targets without renaming caller-facing sources", () => {
   const group = {

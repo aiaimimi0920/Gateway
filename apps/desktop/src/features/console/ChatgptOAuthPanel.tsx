@@ -150,8 +150,6 @@ export function ChatgptOAuthPanel({ kind = "chatgpt", client, managementToken, s
         {kind === "antigravity" ? t("通过 Antigravity 登录", "Sign in with Antigravity") : t("通过 ChatGPT 登录", "Sign in with ChatGPT")}
       </Button>
     </Stack>
-    {kind === "dots" && <Notice>{t("浏览器授权后自动保存到 Dots 账号池，无需查找文件或复制 Token。登录成功不代表 Dots 调用已验证；当前不自动续期。",
-      "Browser authorization automatically saves to the Dots pool. No file or token copying is required. Sign-in does not verify Dots calls; automatic refresh is not enabled.")}</Notice>}
     {disabled && <Notice role="note">{t("请等待当前配置保存完成后登录。", "Wait for the current configuration to finish saving.")}</Notice>}
     {pendingAccess && <Notice>{t("正在恢复保存权限，恢复后会继续保存，无需重新登录。", "Restoring save access; saving will resume without another login.")}</Notice>}
     {session && <Notice tone={session.status === "succeeded" ? "success" : "info"}>{saving ? t("正在保存到凭证池，请稍候…", "Saving to credential pool; please wait…") : session.message}</Notice>}

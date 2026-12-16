@@ -27,9 +27,8 @@ it("adds only a manual access token with an optional account ID and no automatic
   expect(screen.queryByLabelText("录入方式")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("订阅分组")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Codex 调用通道")).not.toBeInTheDocument();
-  const manual = screen.getByText("手动填写 Access Token");
-  expect(manual.closest("details")).not.toHaveAttribute("open");
-  fireEvent.click(manual);
+  expect(screen.getByLabelText("Access Token")).toBeVisible();
+  expect(screen.getByLabelText("ChatGPT Account ID")).toBeVisible();
   expect(screen.getByLabelText("ChatGPT Account ID")).toHaveAttribute("placeholder", "可选；与 Token 所属账号一致");
   expect(screen.getByRole("button", { name: "拉取模型" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "刷新协议" })).not.toBeInTheDocument();
@@ -43,6 +42,16 @@ it("adds only a manual access token with an optional account ID and no automatic
 });
 
 const authJson = '{"tokens":{"access_token":"imported-token","account_id":"imported-account","refresh_token":"never-save"}}';
+
+it("extracts on Enter without submitting the enclosing account form", () => {
+  const { props } = dialog({ mode: "add", initialValue: null, existingCredentialIds: [] });
+  const input = screen.getByLabelText("Dots 认证 JSON");
+  fireEvent.change(input, { target: { value: authJson } });
+  expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(false);
+  expect(input).toHaveValue("");
+  expect(screen.getByLabelText("Access Token")).toHaveValue("imported-token");
+  expect(props.onSubmit).not.toHaveBeenCalled();
+});
 
 it.each(["paste", "file"])("adds a Dots account via %s and saves only on explicit submit", async (method) => {
   const { props } = dialog({ mode: "add", initialValue: null, existingCredentialIds: [] });

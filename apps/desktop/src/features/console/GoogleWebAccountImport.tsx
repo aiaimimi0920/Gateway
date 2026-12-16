@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Field, Input, Select } from "@neuro/ui";
+import { Button, Field, Input } from "@neuro/ui";
 import type { ConsoleGeminiAuthFamily } from "../../api/contracts";
 import { useUiLocale } from "../../i18n/UiLocaleProvider";
 import { GoogleWebJsonField } from "./GoogleWebJsonField";
@@ -36,22 +36,28 @@ export function GoogleWebAccountImport({ preset, providerId, disabled, onStart, 
   const systemBrowser = family === "gemini-web" || family === "gemini-canvas";
   const method = hasJson ? selectedMethod ?? "browser" : "browser";
   const name = family === "stitch-web" ? "Google Stitch" : family === "flow-web" ? "Google Flow" : family === "aistudio-web" ? "AI Studio" : family.startsWith("gemini-canvas") ? "Gemini Canvas" : "Gemini Web";
-  return <section className="n-stack" aria-label={`${name} ${t("账号导入", "account import")}`}>
+  return <section className="n-stack nt-google-web-import" aria-label={`${name} ${t("账号导入", "account import")}`}>
     <Field label={t("账号名称", "Account name")}>
-      <Input autoComplete="off" maxLength={128} value={label} disabled={disabled}
+      <Input compact autoComplete="off" maxLength={128} value={label} disabled={disabled}
         onChange={(event) => setLabel(event.currentTarget.value)} />
     </Field>
-    {hasJson && <Field label={t("录入方式", "Import method")}>
-      <Select disabled={disabled} value={method}
-        onChange={event => setSelectedMethod(event.currentTarget.value === "json" ? "json" : "browser")}>
-        <option value="browser">{systemBrowser ? t("普通浏览器登录并自动导入", "Regular browser sign-in and automatic import") : t("网页登录", "Browser sign-in")}</option>
-        <option value="json">{t("网页会话 JSON（高级）", "Web session JSON (advanced)")}</option>
-      </Select>
-    </Field>}
-    {systemBrowser && method === "browser" && <p className="n-muted">{t(
-      "将在 Gateway 所在电脑打开普通 Chrome/Edge 的独立录入窗口。只登录本次要导入的账号，进入 Gemini 后关闭该浏览器窗口，Gateway 自动检测并导入；无需获取 JSON 或发送提示词，不读取日常浏览器资料。",
-      "A separate regular Chrome/Edge window opens on the Gateway computer. Sign in to only the account you want to import, enter Gemini, then close that browser window. Gateway checks and imports it automatically, without JSON, a prompt, or access to your everyday browser profile.",
-    )}</p>}
+    {hasJson && <div className="nt-credential-inline-bar">
+      <span className="nt-credential-inline-bar__prefix">{t("录入方式", "Import method")}</span>
+      <div className="nt-credential-auth-mode-bar" role="group" aria-label={t("录入方式切换", "Import method options")}>
+        <button type="button" disabled={disabled} aria-pressed={method === "browser"} onClick={() => setSelectedMethod("browser")}>
+          {t("浏览器登录", "Browser")}
+        </button>
+        <button type="button" disabled={disabled} aria-pressed={method === "json"} onClick={() => setSelectedMethod("json")}>
+          {t("会话 JSON", "Session JSON")}
+        </button>
+        <select className="nt-visually-hidden" tabIndex={-1} aria-label={t("录入方式", "Import method")}
+          value={method} disabled={disabled}
+          onChange={event => setSelectedMethod(event.currentTarget.value === "json" ? "json" : "browser")}>
+          <option value="browser">{t("浏览器登录", "Browser")}</option>
+          <option value="json">{t("会话 JSON", "Session JSON")}</option>
+        </select>
+      </div>
+    </div>}
     {method === "json" && onImportJson ? hasSecretAccess
       ? <GoogleWebJsonField key={`${providerId}:${family}`} provider={family} disabled={disabled}
         onImport={source => onImportJson(family, providerId, label.trim() || undefined, source)} />

@@ -63,17 +63,26 @@ export function CredentialTestResults({ response, responses, accounts, busy, err
     {error ? <Notice tone="danger">{error}</Notice> : null}
     {!results.length && !busy ? <EmptyState title={t("暂无结果", "No results")} /> : null}
     {results.length > 0 ? <div className="u-track-list">
-      {results.map(({ result, key }) => <div className="nt-test-result u-track-item" key={JSON.stringify([key, result.assessment?.planId])}>
-        <h4>{names.get(key)}</h4><small>{result.checkedAt} · {result.assessment?.mode === "automatic" ? t("自动", "Auto") : t("手动", "Manual")}</small>
+      {results.map(({ result, key }) => <article className="nt-test-result" key={JSON.stringify([key, result.assessment?.planId])}>
+        <div className="nt-test-result__head">
+          <div className="nt-test-result__title">
+            <span className="nt-test-result__dot" data-status={result.status} aria-hidden="true" />
+            <h4>{names.get(key)}</h4>
+          </div>
+          <small>{result.checkedAt} · {result.assessment?.mode === "automatic" ? t("自动", "Auto") : t("手动", "Manual")}</small>
+        </div>
         <StudioTestIssues result={result} t={t} />
         {result.status !== "passed" ? <p>{result.message}</p> : null}
         <ModelHealthRecoveryNotice outcome={result.healthRecovery} t={t} />
         {result.assessment ? <>
           {result.assessment.models.map((model) => {
             const level = LEVELS[model.capabilityLevel] ?? LEVELS.unrated;
-            return <div className="nt-test-model-result" key={model.model}><strong>{model.model}</strong>
-              <span>{model.callable ? t("可联通调用", "Callable") : t("未证明可调用", "Not proven callable")}</span>
-              <span>{t(...level)} · {model.score == null ? "—" : `${model.score}%`} ({model.correctCount}/{model.gradedCount})</span>
+            return <div className="nt-test-model-result" key={model.model}>
+              <strong>{model.model}</strong>
+              <span className="nt-test-model-result__meta">
+                <span>{model.callable ? t("可联通调用", "Callable") : t("未证明可调用", "Not proven callable")}</span>
+                <span>{t(...level)} · {model.score == null ? "—" : `${model.score}%`} ({model.correctCount}/{model.gradedCount})</span>
+              </span>
             </div>;
           })}
           <Disclosure title={t("答案详情", "Answers")}>
@@ -86,7 +95,7 @@ export function CredentialTestResults({ response, responses, accounts, busy, err
             </div>)}
           </Disclosure>
         </> : <p>{result.probePoint}</p>}
-      </div>)}
+      </article>)}
     </div> : null}
   </section>;
 }

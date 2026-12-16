@@ -24,9 +24,12 @@ it("requires a secret grant and never reads a file automatically", () => {
   expect(props.onMaterial).not.toHaveBeenCalled();
 });
 
-it("projects pasted auth directly without inserting it into the visible textarea", () => {
+it("projects pasted auth directly without inserting it into the single-line input", () => {
   const { props } = setup();
   const input = screen.getByLabelText("Dots 认证 JSON");
+  expect(input).toHaveAttribute("type", "text");
+  expect(screen.getByLabelText("认证 JSON")).toBe(input);
+  expect(screen.queryByRole("button", { name: "提取 Dots 凭据" })).not.toBeInTheDocument();
   expect(fireEvent.paste(input, { clipboardData: { getData: () => source } })).toBe(false);
   expect(props.onMaterial).toHaveBeenCalledOnce();
   expect(props.onMaterial).toHaveBeenCalledWith({ accessToken: "fixture-token", accountId: "fixture-account" });

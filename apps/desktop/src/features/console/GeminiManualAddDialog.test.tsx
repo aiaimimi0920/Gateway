@@ -3,7 +3,7 @@ import { NeuroProvider } from "@neuro/ui";
 import { render as renderUi, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { GeminiManualAddDialog } from "./GeminiManualAddDialog";
 
 const render = (ui: React.ReactNode) => renderUi(ui, { wrapper: NeuroProvider });
@@ -84,7 +84,8 @@ describe("Gemini manual auth keyboard lifecycle", () => {
     expect(screen.queryByText("Starting the web sign-in helper.")).not.toBeInTheDocument();
   });
 
-  it("gives Web sign-in the exact validation prompt instead of a Canvas completion action", () => {
+  it("gives Web sign-in the exact validation prompt instead of a Canvas completion action", async () => {
+    const user = userEvent.setup();
     render(<GeminiManualAddDialog geminiManualAddDialogState={{
       targetFamily: "gemini-web", providerId: "web-pool", busy: false, importMethod: "browser",
       session: {
@@ -95,6 +96,52 @@ describe("Gemini manual auth keyboard lifecycle", () => {
       requestGeminiManualAddCompletion={async () => { }} t={(_zh, en) => en} />);
     expect(screen.getByRole("status")).toHaveTextContent("法国的首都在哪里");
     expect(screen.queryByRole("button", { name: /finished login/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await navigator.clipboard.readText()).toBe("法国的首都在哪里");
+    const write = vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("denied"));
+    try {
+      await user.click(screen.getByRole("button", { name: "Copied" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Copy failed");
+      await user.click(screen.getByRole("button", { name: "Copy failed" }));
+      expect(screen.getByRole("status")).toHaveTextContent("Copied");
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it("offers a single footer action only for a waiting legacy Canvas session", async () => {
+    const user = userEvent.setup();
+    const complete = vi.fn(async () => {});
+    render(<GeminiManualAddDialog geminiManualAddDialogState={{
+      targetFamily: "gemini-canvas", providerId: "canvas-pool", busy: false, importMethod: "browser",
+      session: {
+        id: "legacy", targetFamily: "gemini-canvas", providerId: "canvas-pool", status: "waiting_user",
+        createdAt: "now", updatedAt: "now", generatedDrafts: [], message: "Sign in.",
+      },
+    }} closeGeminiManualAddDialog={() => {}}
+      requestGeminiManualAddCompletion={complete} t={(_zh, en) => en} />);
+    expect(screen.getByText("Waiting")).toBeVisible();
+    expect(screen.queryByText(/waiting_user|gemini-canvas/)).not.toBeInTheDocument();
+    const action = screen.getByRole("button", { name: "I finished login, continue import" });
+    expect(action.closest(".u-modal-footer")?.childElementCount).toBe(1);
+    await user.click(action);
+    expect(complete).toHaveBeenCalledOnce();
+  });
+
+  it.each(["succeeded", "failed"] as const)("shows %s without asserting persistence", (status) => {
+    render(<GeminiManualAddDialog geminiManualAddDialogState={{
+      targetFamily: "gemini-web", providerId: "web-pool", busy: false, importMethod: "system_browser",
+      session: {
+        id: "system", targetFamily: "gemini-web", providerId: "web-pool", status, browserMode: "system",
+        createdAt: "now", updatedAt: "now", generatedDrafts: [], message: "Session ended.",
+      },
+    }} closeGeminiManualAddDialog={() => {}}
+      requestGeminiManualAddCompletion={async () => {}} t={(_zh, en) => en} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Session ended.");
+    expect(screen.getByText(status === "succeeded" ? "Detected" : "Failed")).toBeVisible();
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    if (status === "succeeded") expect(screen.getByRole("note")).toHaveTextContent("Check the save notification.");
+    else expect(screen.queryByRole("note")).not.toBeInTheDocument();
   });
 
   it.each(["gemini-web", "gemini-canvas"] as const)("shows close-window automatic import for %s without old helper actions", (family) => {
