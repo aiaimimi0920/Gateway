@@ -6,7 +6,7 @@
 
 **One self-hosted AI gateway for your chat apps, coding tools, and services.**
 
-[Download for Windows](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker Compose](deploy/README.md#quick-start) · [Quick start](#quick-start) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
+[Download for Windows](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker Compose](deploy/README.md#quick-start) · [Public VPS](deploy/vps-nginx.md) · [Quick start](#quick-start) · [Docs](docs/README.md) · [简体中文](README.zh-CN.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)

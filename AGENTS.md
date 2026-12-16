@@ -7,6 +7,9 @@
 - 服务商开发遵循 [`docs/development-mode.md`](docs/development-mode.md) 和 [`docs/providers/roadmap.md`](docs/providers/roadmap.md)，区分「服务商 → 产品 → 接入渠道 → 能力」，按聊天/编码/专项场景验收。
 - 证据只用 `仅登记 / 已实现未实测 / 真实请求通过 / 已部署并复验 / 资格受阻`，不伪造能力或用量。每个复杂服务商最多一份现行合同，不向 `docs/progress/`、`docs/status/`、`docs/plan/` 追加日常微切片日志。
 
+## VPS 部署
+- 部署或升级公网 VPS 前读 [VPS 与 Nginx 部署手册](deploy/vps-nginx.md)。只开放确认支持的 API 路径，保留会话、缓存和续接信息，验收鉴权、流式与回滚；不要公开管理入口或提交真实环境与凭据。
+
 ## 手测与正式发布
 - 普通“编译、EXE、出包、release 包”默认 devtest；仅明确要求正式发布/最终交付/正式 Release 流程时走正式脚本。本节优先于旧技能中每次变更跑完整发布的要求。
 - 手测用 `tools/package-gateway-devtest.ps1`，仅构建用 `tools/build-gateway-devtest.ps1`；默认 desktop，支持 `-Edition api|web|desktop`。`devtest` profile 为 opt-level 1、无 LTO、增量，默认最多 6 jobs，可用 `-Jobs` 调整，不无故单任务或未经资源评估占满核心。

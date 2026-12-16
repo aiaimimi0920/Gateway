@@ -6,7 +6,7 @@
 
 **自托管 AI 网关，让聊天客户端、编程工具和应用服务共用一个入口。**
 
-[下载 Windows 版](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker 部署](deploy/README.md#quick-start) · [快速开始](#快速开始) · [文档导航](docs/README.md) · [English](README.md)
+[下载 Windows 版](https://github.com/aiaimimi0920/Gateway/releases/latest) · [Docker 部署](deploy/README.md#quick-start) · [公网 VPS 部署](deploy/vps-nginx.md) · [快速开始](#快速开始) · [文档导航](docs/README.md) · [English](README.md)
 
 [![CI](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/ci.yml)
 [![Docker](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml/badge.svg)](https://github.com/aiaimimi0920/Gateway/actions/workflows/docker.yml)

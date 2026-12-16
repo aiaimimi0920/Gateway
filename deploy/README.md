@@ -1,7 +1,8 @@
 # Gateway Docker Deployment
 
 This directory contains the official server-side Docker Compose deployment
-stack for Gateway.
+stack for Gateway. To put the API on a public VPS while keeping management
+private, follow the [VPS and Nginx runbook](vps-nginx.md).
 
 ## Deployment Variants
 
