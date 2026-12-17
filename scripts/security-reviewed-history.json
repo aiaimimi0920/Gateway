@@ -1,5 +1,10 @@
 [
   {
+    "commit": "3fc7a923e4f995006cee0afc0d687f9b365d786a",
+    "reason": "Synthetic test placeholder in gemini_native_models_contract response-isolation test, replaced with non-key fixture string.",
+    "locations": [["tests/consolidated_suites/routing_and_console/gemini_native_models_contract.rs", "gcp-api-key", [20]]]
+  },
+  {
     "commit": "3a737c0238d3ec774106ef7d31b14055087bff24",
     "reason": "Public AI Studio web client WAA identifier ported from the JS bootstrap, not a Gateway account credential (docs/aistudio-web-http.md).",
     "locations": [["src/upstream/aistudio/web_reverse/execution/http/bootstrap.rs", "gcp-api-key", [16]]]

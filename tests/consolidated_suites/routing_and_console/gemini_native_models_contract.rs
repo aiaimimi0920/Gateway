@@ -17,8 +17,8 @@ use tower::ServiceExt;
 #[path = "../../console_contract_support/mod.rs"]
 mod support;
 
-const UPSTREAM_SECRET_GEMINI: &str = "AIzaSy-SUPER-SECRET-UPSTREAM-GEMINI-KEY";
-const UPSTREAM_SECRET_OPENAI: &str = "sk-SUPER-SECRET-UPSTREAM-OPENAI-KEY";
+const UPSTREAM_SECRET_GEMINI: &str = "test-upstream-gemini-credential-fixture";
+const UPSTREAM_SECRET_OPENAI: &str = "test-upstream-openai-credential-fixture";
 
 struct TempRoot(std::path::PathBuf);
 
