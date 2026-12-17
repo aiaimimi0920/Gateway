@@ -55,6 +55,13 @@ be validated before proxying.
 
 ## 3. Diagnosing lower prompt-cache hit rates behind a proxy
 
+For official Gemini chat, first compare the upstream error summary and reported
+usage: an unsupported thinking level is an application/model compatibility
+error, not a proxy cache failure. A blank cache count is unknown, not zero.
+Forward the provider's optional `usageMetadata.cachedContentTokenCount` as
+`usage.prompt_tokens_details.cached_tokens`; never manufacture a hit for an
+identical prompt or add cached tokens to the prompt total a second time.
+
 Compare equivalent requests before and after the proxy. The following settings
 preserve session signals; they do not guarantee cache placement, TTL or hit rate.
 

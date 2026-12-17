@@ -49,6 +49,25 @@ fn base_request() -> CanonicalRelayRequest {
 }
 
 #[test]
+fn floating_flash_explicit_minimal_is_clamped_without_losing_other_config() {
+    let req = normalize_chat_completions(json!({
+        "model":"gemini-flash-latest","messages":[{"role":"user","content":"hello"}],
+        "generationConfig":{"thinkingConfig":{"thinkingLevel":"minimal","includeThoughts":true}}
+    }))
+    .unwrap();
+    for (model, expected) in [
+        ("gemini-flash-latest", "LOW"),
+        ("gemini-3-flash-preview", "MINIMAL"),
+    ] {
+        let body = build_text_request_body(&req, model);
+        assert_eq!(
+            body["generationConfig"]["thinkingConfig"],
+            json!({"thinkingLevel":expected,"includeThoughts":true})
+        );
+    }
+}
+
+#[test]
 fn packs_tools_and_tool_choice() {
     let mut req = base_request();
     req.tools.push(CanonicalTool {
@@ -130,6 +149,8 @@ fn openai_reasoning_effort_maps_to_thinking_level_on_gemini_3_4_and_latest_alias
         ("gemini-flash-lite-latest", "medium", "MEDIUM"),
         ("gemini-flash-lite-latest", "high", "HIGH"),
         ("gemini-flash-latest", "low", "LOW"),
+        ("gemini-flash-latest", "minimal", "LOW"),
+        ("models/gemini-flash-latest", "none", "LOW"),
         ("gemini-3.5-flash-lite", "minimal", "MINIMAL"),
         ("gemini-3-flash-preview", "high", "HIGH"),
         ("gemini-3.1-pro-preview", "minimal", "LOW"),

@@ -9,6 +9,7 @@ mod response;
 mod stream;
 mod thinking;
 mod transport;
+mod usage;
 
 pub use super::shared::{GEMINI_API_MODULAR_ADAPTER, GEMINI_API_MODULAR_PROFILE};
 pub use endpoints::supports_endpoint;

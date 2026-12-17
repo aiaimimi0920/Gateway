@@ -8,9 +8,7 @@ use crate::protocol::canonical::{CanonicalRelayResponse, CanonicalToolCall, Toke
 pub fn parse_response(body: &Value, model: &str) -> Result<CanonicalRelayResponse, GatewayError> {
     let mut text = String::new();
     let mut tool_calls = Vec::new();
-    let mut prompt_tokens = 0u64;
-    let mut completion_tokens = 0u64;
-    let mut total_tokens = 0u64;
+    let mut usage = None;
     let mut reported_model = body
         .get("modelVersion")
         .or_else(|| body.get("model"))
@@ -21,19 +19,8 @@ pub fn parse_response(body: &Value, model: &str) -> Result<CanonicalRelayRespons
         .to_string();
     let mut finish_reason = None;
 
-    if let Some(usage) = body.get("usageMetadata") {
-        prompt_tokens = usage
-            .get("promptTokenCount")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(prompt_tokens);
-        completion_tokens = usage
-            .get("candidatesTokenCount")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(completion_tokens);
-        total_tokens = usage
-            .get("totalTokenCount")
-            .and_then(|value| value.as_u64())
-            .unwrap_or(total_tokens);
+    if let Some(metadata) = body.get("usageMetadata") {
+        super::usage::observe(&mut usage, metadata);
     }
 
     let candidates = body
@@ -91,17 +78,6 @@ pub fn parse_response(body: &Value, model: &str) -> Result<CanonicalRelayRespons
         }
     }
 
-    let usage = if total_tokens > 0 {
-        Some(TokenUsage {
-            prompt_tokens,
-            completion_tokens,
-            total_tokens,
-            cache_creation_input_tokens: None,
-            cache_read_input_tokens: None,
-        })
-    } else {
-        None
-    };
     let resolved_finish_reason = finish_reason.unwrap_or_else(|| {
         if tool_calls.is_empty() {
             "stop".to_string()
@@ -163,11 +139,7 @@ pub(crate) fn build_generate_content_success(
     });
 
     if let Some(usage) = usage {
-        body["usageMetadata"] = json!({
-            "promptTokenCount": usage.prompt_tokens,
-            "candidatesTokenCount": usage.completion_tokens,
-            "totalTokenCount": usage.total_tokens,
-        });
+        body["usageMetadata"] = super::usage::to_metadata(usage);
     }
 
     body

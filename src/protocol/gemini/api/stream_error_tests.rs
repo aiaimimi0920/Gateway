@@ -71,7 +71,8 @@ async fn trailing_usage_is_attached_to_one_terminal_candidate_at_done_or_eof() {
     for done in [false, true] {
         let mut chunks = vec![
             Ok::<_, std::io::Error>(frame(json!({"choices":[{"finish_reason":"length"}],
-                "usage":{"prompt_tokens":7,"completion_tokens":1,"total_tokens":8}}))),
+                "usage":{"prompt_tokens":7,"completion_tokens":1,"total_tokens":8,
+                         "prompt_tokens_details":{"cached_tokens":3}}}))),
             Ok(frame(json!({"choices":[],"usage":null}))),
             Ok(frame(
                 json!({"choices":[],"usage":{"completion_tokens":3,"total_tokens":10}}),
@@ -101,7 +102,8 @@ async fn trailing_usage_is_attached_to_one_terminal_candidate_at_done_or_eof() {
             payload,
             json!({
                 "candidates":[{"index":0,"finishReason":"MAX_TOKENS"}],
-                "usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10}
+                "usageMetadata":{"promptTokenCount":7,"candidatesTokenCount":3,"totalTokenCount":10,
+                                 "cachedContentTokenCount":3}
             })
         );
         if done {

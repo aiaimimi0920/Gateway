@@ -37,9 +37,7 @@ fn accumulate_gemini_stream_buffer(
     let mut parser = SseParseState::new();
     let mut text = String::new();
     let mut tool_calls = Vec::new();
-    let mut prompt_tokens = 0u64;
-    let mut completion_tokens = 0u64;
-    let mut total_tokens = 0u64;
+    let mut usage = None;
     let mut reported_model = model.to_string();
     let mut finish_reason = None;
 
@@ -68,19 +66,8 @@ fn accumulate_gemini_stream_buffer(
                 reported_model = value.to_string();
             }
         }
-        if let Some(usage) = raw.get("usageMetadata") {
-            prompt_tokens = usage
-                .get("promptTokenCount")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(prompt_tokens);
-            completion_tokens = usage
-                .get("candidatesTokenCount")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(completion_tokens);
-            total_tokens = usage
-                .get("totalTokenCount")
-                .and_then(|value| value.as_u64())
-                .unwrap_or(total_tokens);
+        if let Some(metadata) = raw.get("usageMetadata") {
+            super::usage::observe(&mut usage, metadata);
         }
         let candidates = raw
             .get("candidates")
@@ -124,17 +111,6 @@ fn accumulate_gemini_stream_buffer(
         }
     }
 
-    let usage = if total_tokens > 0 {
-        Some(TokenUsage {
-            prompt_tokens,
-            completion_tokens,
-            total_tokens,
-            cache_creation_input_tokens: None,
-            cache_read_input_tokens: None,
-        })
-    } else {
-        None
-    };
     let resolved_finish_reason = finish_reason.unwrap_or_else(|| {
         if tool_calls.is_empty() {
             "stop".to_string()
@@ -320,12 +296,16 @@ impl GeminiStreamState {
             count("completion_tokens"),
             count("total_tokens"),
         );
-        if prompt.is_some() || completion.is_some() || total.is_some() {
+        let cached = usage
+            .pointer("/prompt_tokens_details/cached_tokens")
+            .and_then(Value::as_u64);
+        if prompt.is_some() || completion.is_some() || total.is_some() || cached.is_some() {
             // Partial reports update only the counters actually received; null is not zero.
             let latest = self.latest_usage.get_or_insert_with(TokenUsage::default);
             latest.prompt_tokens = prompt.unwrap_or(latest.prompt_tokens);
             latest.completion_tokens = completion.unwrap_or(latest.completion_tokens);
             latest.total_tokens = total.unwrap_or(latest.total_tokens);
+            latest.cache_read_input_tokens = cached.or(latest.cache_read_input_tokens);
         }
     }
 
@@ -344,11 +324,7 @@ impl GeminiStreamState {
                 }]
             });
             if let Some(usage) = &self.latest_usage {
-                payload["usageMetadata"] = json!({
-                    "promptTokenCount": usage.prompt_tokens,
-                    "candidatesTokenCount": usage.completion_tokens,
-                    "totalTokenCount": usage.total_tokens,
-                });
+                payload["usageMetadata"] = super::usage::to_metadata(usage);
             }
             self.emit_candidate(payload);
         }

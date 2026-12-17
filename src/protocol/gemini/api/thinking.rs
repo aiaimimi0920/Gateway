@@ -37,7 +37,23 @@ pub(super) fn apply_thinking_and_google_extensions(
     body: &mut Value,
 ) {
     apply_google_extra_body_top_level(req, body);
+    apply_thinking(req, model, body);
+    // This floating Flash alias rejects MINIMAL. Do not change pinned models or
+    // Flash Lite: they have different capabilities. Keep other config fields.
+    if model
+        .trim()
+        .trim_start_matches("models/")
+        .eq_ignore_ascii_case("gemini-flash-latest")
+    {
+        if let Some(level) = body.pointer_mut("/generationConfig/thinkingConfig/thinkingLevel") {
+            if level.as_str() == Some("MINIMAL") {
+                *level = json!("LOW");
+            }
+        }
+    }
+}
 
+fn apply_thinking(req: &CanonicalRelayRequest, model: &str, body: &mut Value) {
     if normalize_existing_generation_thinking_config(body) {
         return;
     }
