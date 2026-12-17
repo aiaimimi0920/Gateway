@@ -36,7 +36,7 @@ mod providers;
 pub use aliases::{delete_model_alias, list_model_aliases, save_model_alias};
 pub use candidates::{resolve_route_candidates, resolve_route_candidates_allowing_empty};
 pub use catalog::list_models_for_project;
-pub(crate) use catalog::list_models_for_project_admitted;
+pub(crate) use catalog::{list_models_for_project_admitted, load_gemini_model_capabilities_for_pg};
 pub use normalization::normalize_route_policy_config;
 pub use policies::{
     find_active_route_policy_for_rate_limits, list_route_policies, save_route_policy,

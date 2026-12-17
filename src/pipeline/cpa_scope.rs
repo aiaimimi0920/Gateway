@@ -7,6 +7,27 @@ pub(super) async fn send(
     ctx: &mut PipelineContext,
     state: &Arc<AppState>,
 ) -> Result<PipelineOutput, GatewayError> {
+    let identity = build_identity(ctx);
+    #[cfg(feature = "line-dots-cloud-session-api")]
+    if let Some(executor) = super::dots_hosted_search::executor(ctx, state) {
+        return crate::upstream::dots::search::EXECUTOR
+            .scope(
+                executor,
+                context::within(identity, super::stage_send::run(ctx, state)),
+            )
+            .await;
+    }
+    context::within(identity, super::stage_send::run(ctx, state)).await
+}
+
+pub(super) async fn within_identity<T>(
+    ctx: &PipelineContext,
+    fut: impl std::future::Future<Output = T>,
+) -> T {
+    context::within(build_identity(ctx), fut).await
+}
+
+fn build_identity(ctx: &PipelineContext) -> Context {
     let mut identity = Context::default();
     if ctx.session.is_some() {
         identity.requested_betas = ctx
@@ -64,16 +85,7 @@ pub(super) async fn send(
             }
         }
     }
-    #[cfg(feature = "line-dots-cloud-session-api")]
-    if let Some(executor) = super::dots_hosted_search::executor(ctx, state) {
-        return crate::upstream::dots::search::EXECUTOR
-            .scope(
-                executor,
-                context::within(identity, super::stage_send::run(ctx, state)),
-            )
-            .await;
-    }
-    context::within(identity, super::stage_send::run(ctx, state)).await
+    identity
 }
 
 pub(super) fn caller_scope(ctx: &PipelineContext) -> String {

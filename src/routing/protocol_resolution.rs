@@ -12,6 +12,7 @@ pub use surfaces::{requested_wire_protocol_family, surface_supported_wire_protoc
 
 pub use model_policy::resolve_supported_wire_protocol_families_for_model;
 pub(crate) use model_policy::resolve_supported_wire_protocol_families_on_surface;
+pub(crate) use request_compatibility::payload_supports_gemini_generation;
 
 use crate::protocol::canonical::CanonicalRelayRequest;
 use crate::protocol::registry::{

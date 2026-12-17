@@ -124,6 +124,8 @@ pub fn validate_plan(
         .ok_or_else(invalid)?;
     let (model, stream) = if let Some(m) = resource.strip_suffix(":streamGenerateContent") {
         (m, true)
+    } else if let Some(m) = resource.strip_suffix(":countTokens") {
+        (m, false)
     } else {
         (
             resource

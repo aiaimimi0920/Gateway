@@ -116,6 +116,7 @@ pub fn video_aspect_ratio_from_request(req: &CanonicalRelayRequest) -> String {
 
 pub fn build_text_request_body(req: &CanonicalRelayRequest, model: &str) -> Value {
     let mut body = pack_request(req, model, false);
+    rewrite_data_url_file_parts_to_inline_data(&mut body);
     strip_common_generation_fields(&mut body);
     body
 }

@@ -87,7 +87,7 @@ pub use access::{
     ResolvedAccessKeyRouteContext, UpsertAccessBundleInput, UpsertAccessKeyInput,
     UpsertPlatformAccessInput, UpsertProviderCapabilityInput,
 };
-pub(crate) use routing::list_models_for_project_admitted;
+pub(crate) use routing::{list_models_for_project_admitted, load_gemini_model_capabilities_for_pg};
 
 pub use crate::provider_quota::{GatewayProviderQuotaView, GatewayProviderQuotaWindowView};
 pub use analysis_exports::{

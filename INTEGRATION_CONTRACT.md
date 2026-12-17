@@ -56,10 +56,13 @@ The public serving API is mounted by `src/http/router.rs`. It includes:
 
 - OpenAI-compatible chat/completions/responses/messages/model endpoints:
   `/v1/chat/completions`, `/v1/completions`, `/v1/responses`,
-  `/v1/messages`, `/v1/models`.
+  `/v1/messages`, `/v1/messages/count_tokens`, `/v1/models`.
 - New API compatibility aliases under `/v1/new-api/**`.
-- Gemini-compatible model actions under `/v1/models/*action` and
-  `/v1beta/models/*action`.
+- Gemini-compatible native model discovery under `GET /v1beta/models` and
+  `GET /v1beta/models/*action` (single-model lookup; `GET /v1/models` remains
+  the OpenAI `object: "list"` catalog), plus model actions
+  (`:generateContent`, `:streamGenerateContent`, `:countTokens`) under both
+  `POST /v1/models/*action` and `POST /v1beta/models/*action`.
 - Bedrock Converse routes under `/model/:model/converse` and
   `/model/:model/converse-stream`.
 - Cohere chat under `/v2/chat`.

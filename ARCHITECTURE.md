@@ -118,8 +118,8 @@ Provider execution is composed by `protocol::call_flow::prepare` ([docs/provider
 
 | Endpoint Group | Representative Paths | Owner / Notes |
 | --- | --- | --- |
-| Text & Coding | `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1/completions`, `GET /v1/models` | OpenAI / Anthropic compatible + Responses WebSocket |
-| Native Model APIs | `/v1beta/models/*action`, `/model/:model/converse[-stream]`, `/v2/chat`, `/api/v1/services/aigc/*` | Gemini, AWS Bedrock, Cohere v2, DashScope |
+| Text & Coding | `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1/messages/count_tokens`, `/v1/completions`, `GET /v1/models` | OpenAI / Anthropic compatible + native Claude token counting + Responses WebSocket |
+| Native Model APIs | `GET /v1beta/models`, `GET /v1beta/models/{model}`, `POST /v1(beta)/models/*action`, `/model/:model/converse[-stream]`, `/v2/chat`, `/api/v1/services/aigc/*` | Gemini (`generateContent`, `streamGenerateContent`, `countTokens`, discovery), AWS Bedrock, Cohere v2, DashScope |
 | Multimodal & Tools | `POST /v1/embeddings`, `/v1/images/*`, `/v1/audio/*`, `/v1/music/generations`, `/v1/videos/generations`, `/v1/search`, `/v1/fetch` | Explicit ingress & outbound modality families |
 | Health & Metrics | `GET /healthz`, `/readyz`, `/metrics` | Liveness, dependency readiness, Prometheus histograms |
 | Management & Console | `/v1/internal/gateway/**` | Protected by management key slots ([docs/management-key-slots.md](docs/management-key-slots.md)) and `x-secret-grant` |

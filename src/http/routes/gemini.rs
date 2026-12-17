@@ -12,8 +12,12 @@ use crate::error::GatewayError;
 use crate::http::extractors::{JsonBody, OptionalBearerToken};
 use crate::http::request_headers::apply_public_request_headers;
 use crate::http::sse::into_sse_response;
-use crate::pipeline::{run_pipeline, PipelineContext, PipelineOutput};
-use crate::protocol::{gemini_api, openai};
+use crate::pipeline::{
+    run_pipeline,
+    token_counting::{self as pipeline_token_counting, TokenCountProtocol},
+    PipelineContext, PipelineOutput,
+};
+use crate::protocol::{gemini_api, openai, token_counting};
 use crate::state::AppState;
 use crate::upstream::stream::TrackedStream;
 
@@ -47,7 +51,27 @@ async fn handle_model_action(
     headers: HeaderMap,
     body: serde_json::Value,
 ) -> Result<Response, GatewayError> {
-    let (model, stream) = parse_model_action(action.as_str())?;
+    let (model, action_kind) = parse_model_action(action.as_str())?;
+    if action_kind == GeminiModelAction::CountTokens {
+        if !query_params.is_empty() {
+            return Err(GatewayError::bad_request(
+                "Unsupported query parameter on Gemini countTokens endpoint",
+            ));
+        }
+        let canonical = token_counting::gemini::normalize_count_tokens(body, model)?;
+        let mut ctx = PipelineContext::new(canonical, token);
+        apply_public_request_headers(
+            &mut ctx,
+            &headers,
+            &state.config,
+            state.console_auth.as_ref(),
+            &["x-goog-api-key"],
+        )?;
+        let value = pipeline_token_counting::run(ctx, TokenCountProtocol::Gemini, &state).await?;
+        return Ok(Json(value).into_response());
+    }
+
+    let stream = action_kind == GeminiModelAction::StreamGenerateContent;
     let canonical = gemini_api::normalize_generate_content(body, Some(model.clone()), stream)?;
     let mut ctx = PipelineContext::new(canonical, token);
     apply_public_request_headers(
@@ -124,23 +148,32 @@ fn model_for_stream_header(model: &str) -> String {
 #[path = "gemini_stream_error_tests.rs"]
 mod stream_error_tests;
 
-fn parse_model_action(action: &str) -> Result<(String, bool), GatewayError> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GeminiModelAction {
+    GenerateContent,
+    StreamGenerateContent,
+    CountTokens,
+}
+
+fn parse_model_action(action: &str) -> Result<(String, GeminiModelAction), GatewayError> {
     let normalized = action.trim_start_matches('/');
-    if let Some(model) = normalized.strip_suffix(":generateContent") {
-        if model.is_empty() {
-            return Err(GatewayError::bad_request(
-                "Gemini model path is missing the model name",
-            ));
+    for (suffix, kind) in [
+        (":generateContent", GeminiModelAction::GenerateContent),
+        (
+            ":streamGenerateContent",
+            GeminiModelAction::StreamGenerateContent,
+        ),
+        (":countTokens", GeminiModelAction::CountTokens),
+    ] {
+        if let Some(raw_model) = normalized.strip_suffix(suffix) {
+            let model = raw_model.strip_prefix("models/").unwrap_or(raw_model);
+            if model.is_empty() {
+                return Err(GatewayError::bad_request(
+                    "Gemini model path is missing the model name",
+                ));
+            }
+            return Ok((model.to_string(), kind));
         }
-        return Ok((model.to_string(), false));
-    }
-    if let Some(model) = normalized.strip_suffix(":streamGenerateContent") {
-        if model.is_empty() {
-            return Err(GatewayError::bad_request(
-                "Gemini model path is missing the model name",
-            ));
-        }
-        return Ok((model.to_string(), true));
     }
     Err(GatewayError::not_found(format!(
         "unsupported Gemini model action path: {normalized}"

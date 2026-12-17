@@ -147,6 +147,25 @@ impl LocalRuntime {
         snapshot: &crate::routing::config::RouteConfigSnapshot,
         admit: &(dyn Fn(&str, &str, &str) -> bool + Sync),
     ) -> Result<Vec<crate::routing::config::ModelInfo>, GatewayError> {
+        let (models, _, _) = self
+            .local_access_models_and_scope_for_snapshot(id, snapshot, admit)
+            .await?;
+        Ok(models)
+    }
+
+    pub(crate) async fn local_access_models_and_scope_for_snapshot(
+        &self,
+        id: &str,
+        snapshot: &crate::routing::config::RouteConfigSnapshot,
+        admit: &(dyn Fn(&str, &str, &str) -> bool + Sync),
+    ) -> Result<
+        (
+            Vec<crate::routing::config::ModelInfo>,
+            Option<crate::routing::config::RouteAccountGroupConstraint>,
+            Option<Vec<String>>,
+        ),
+        GatewayError,
+    > {
         let mut tx = self.read_pool.begin().await.map_err(storage_error)?;
         let key = read(&mut tx, id).await?;
         ensure_active(&key)?;
@@ -188,7 +207,7 @@ impl LocalRuntime {
                 }
             }
         }
-        Ok(out)
+        Ok((out, groups, policy.provider_ids))
     }
 
     pub async fn authenticate_access_key(

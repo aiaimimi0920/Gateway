@@ -10,6 +10,7 @@ mod dashscope_error;
 pub mod embeddings;
 pub mod gemini;
 pub mod gemini_live;
+pub mod gemini_models;
 pub mod health;
 pub mod images;
 pub mod internal_access;

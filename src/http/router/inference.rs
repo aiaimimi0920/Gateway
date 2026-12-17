@@ -2,8 +2,8 @@
 
 use crate::http::middleware::body_limit_layer;
 use crate::http::routes::{
-    audio, bedrock, cohere, completions, embeddings, gemini, gemini_live, images, messages, models,
-    music, realtime, responses, search, systemone, videos,
+    audio, bedrock, cohere, completions, embeddings, gemini, gemini_live, gemini_models, images,
+    messages, models, music, realtime, responses, search, systemone, videos,
 };
 use crate::state::AppState;
 use axum::{
@@ -45,6 +45,10 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
 
     let messages_routes = Router::new()
         .route("/v1/messages", post(messages::handle_messages))
+        .route(
+            "/v1/messages/count_tokens",
+            post(messages::handle_count_tokens),
+        )
         .layer(body_limit_layer(state.config.max_body_messages_bytes));
 
     let responses_routes = Router::new()
@@ -68,7 +72,7 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
         .route("/v1/models/*action", post(gemini::handle_v1_model_action))
         .route(
             "/v1beta/models/*action",
-            post(gemini::handle_v1beta_model_action),
+            post(gemini::handle_v1beta_model_action).get(gemini_models::handle_get_model),
         )
         .layer(body_limit_layer(
             state.config.max_body_chat_completions_bytes,
@@ -173,6 +177,10 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
 
     let new_api_messages_routes = Router::new()
         .route("/v1/new-api/messages", post(messages::handle_messages))
+        .route(
+            "/v1/new-api/messages/count_tokens",
+            post(messages::handle_count_tokens),
+        )
         .layer(body_limit_layer(state.config.max_body_messages_bytes));
 
     let new_api_responses_routes = Router::new()
@@ -300,6 +308,7 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
         )
         .route("/v1/models", get(models::handle_models))
         .route("/v1/new-api/models", get(models::handle_models))
+        .route("/v1beta/models", get(gemini_models::handle_list_models))
         .route("/v1/realtime", get(realtime::handle_realtime))
         .route(
             "/ws/google.ai.generativelanguage.v1alpha.GenerativeService/BidiGenerateContent",

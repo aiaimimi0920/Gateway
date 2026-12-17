@@ -118,3 +118,100 @@ pub(crate) async fn list_models_for_project_admitted(
         })
         .collect())
 }
+
+pub(crate) struct PgGeminiModelCapabilities {
+    by_model: HashMap<String, (bool, bool)>,
+    wildcard_generate: bool,
+    wildcard_count_tokens: bool,
+}
+
+impl PgGeminiModelCapabilities {
+    pub(crate) fn methods_for(&self, model_id: &str) -> Vec<&'static str> {
+        let (can_generate, can_count) = self
+            .by_model
+            .get(model_id)
+            .copied()
+            .unwrap_or((self.wildcard_generate, self.wildcard_count_tokens));
+        let mut out = Vec::new();
+        if can_generate {
+            out.push("generateContent");
+            out.push("streamGenerateContent");
+        }
+        if can_count {
+            out.push("countTokens");
+        }
+        out
+    }
+}
+
+pub(crate) async fn load_gemini_model_capabilities_for_pg(
+    pool: &PgPool,
+) -> Result<PgGeminiModelCapabilities, GatewayError> {
+    let provider_rows = fetch_active_provider_rows(pool).await?;
+    let mut provider_caps = HashMap::new();
+    let mut wildcard_generate = false;
+    let mut wildcard_count_tokens = false;
+
+    for row in &provider_rows {
+        let Some(account_payload) = provider_payload_value_from_row(row).await? else {
+            continue;
+        };
+        let Some(payload) = provider_payload_from_value(row, account_payload)? else {
+            continue;
+        };
+        let can_gen = crate::routing::protocol_resolution::payload_supports_gemini_generation(
+            &payload,
+            &row.protocol_family,
+        );
+        let can_count = crate::protocol::token_counting::gemini::supports_candidate(&payload);
+        if payload.default_model.is_none() {
+            wildcard_generate |= can_gen;
+            wildcard_count_tokens |= can_count;
+        }
+        if let Some(default_model) = payload.default_model.as_deref() {
+            provider_caps.insert(
+                row.id.clone(),
+                (can_gen, can_count, Some(default_model.to_string())),
+            );
+        } else {
+            provider_caps.insert(row.id.clone(), (can_gen, can_count, None));
+        }
+    }
+
+    let mut by_model: HashMap<String, (bool, bool)> = HashMap::new();
+    for (can_gen, can_count, default_model) in provider_caps.values() {
+        if let Some(model) = default_model {
+            let entry = by_model.entry(model.clone()).or_insert((false, false));
+            entry.0 |= *can_gen;
+            entry.1 |= *can_count;
+        }
+    }
+
+    let ids: Vec<String> = provider_caps.keys().cloned().collect();
+    if !ids.is_empty() {
+        let rows = sqlx::query_as::<_, ProviderCapabilityModelRow>(
+            r#"
+            select provider_account_id, model_code, upstream_model
+            from gateway_provider_capability_catalog
+            where enabled = true and provider_account_id = any($1)
+            "#,
+        )
+        .bind(&ids)
+        .fetch_all(pool)
+        .await
+        .map_err(map_db_error)?;
+        for cap_row in rows {
+            if let Some((can_gen, can_count, _)) = provider_caps.get(&cap_row.provider_account_id) {
+                let entry = by_model.entry(cap_row.model_code).or_insert((false, false));
+                entry.0 |= *can_gen;
+                entry.1 |= *can_count;
+            }
+        }
+    }
+
+    Ok(PgGeminiModelCapabilities {
+        by_model,
+        wildcard_generate,
+        wildcard_count_tokens,
+    })
+}

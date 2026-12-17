@@ -33,6 +33,21 @@ use crate::protocol::registry::UDIO_MUSIC_FAMILY;
 use crate::protocol::registry::UDIO_VIDEOS_FAMILY;
 use crate::routing::candidate::ProviderAccountPayload;
 
+pub(crate) fn payload_supports_gemini_generation(
+    payload: &ProviderAccountPayload,
+    fallback_protocol_family: &str,
+) -> bool {
+    if crate::routing::candidate::is_search_api_adapter_name(&payload.adapter) {
+        return false;
+    }
+    !request_compatible_wire_protocol_families(
+        payload,
+        EndpointKind::ChatCompletions,
+        fallback_protocol_family,
+    )
+    .is_empty()
+}
+
 pub(super) fn request_compatible_wire_protocol_families(
     payload: &ProviderAccountPayload,
     endpoint_kind: EndpointKind,

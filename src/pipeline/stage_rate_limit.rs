@@ -53,6 +53,10 @@ impl ProviderAttemptGate {
         self
     }
 
+    pub(super) fn clear_sticky_scope(&mut self) {
+        self.sticky_scope = None;
+    }
+
     pub(crate) fn with_audit_candidate(
         mut self,
         candidate: &crate::routing::candidate::RouteCandidate,

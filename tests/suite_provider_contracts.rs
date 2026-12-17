@@ -32,6 +32,8 @@ mod cpa_profile_contract;
 mod cpa_wire_contract;
 #[path = "consolidated_suites/provider_contracts/default_account_group_contract.rs"]
 mod default_account_group_contract;
+#[path = "consolidated_suites/provider_contracts/gemini_chat_bridge_reasoning_contract.rs"]
+mod gemini_chat_bridge_reasoning_contract;
 #[path = "consolidated_suites/provider_contracts/grok_web_typed_contract.rs"]
 mod grok_web_typed_contract;
 #[path = "consolidated_suites/provider_contracts/html_upstream_rejection.rs"]
@@ -144,6 +146,10 @@ mod site_health_revision_compatibility;
 mod site_health_secrets_contract;
 #[path = "consolidated_suites/provider_contracts/stream_observation_contract.rs"]
 mod stream_observation_contract;
+#[path = "consolidated_suites/provider_contracts/token_counting_contract.rs"]
+mod token_counting_contract;
+#[path = "consolidated_suites/provider_contracts/token_counting_security_and_billing_contract.rs"]
+mod token_counting_security_and_billing_contract;
 #[path = "consolidated_suites/provider_contracts/upstream_model_pricing_contract.rs"]
 mod upstream_model_pricing_contract;
 #[path = "consolidated_suites/provider_contracts/workbuddy_codex_context_contract.rs"]

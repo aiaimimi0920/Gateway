@@ -1,4 +1,5 @@
 mod endpoints;
+mod generation_config;
 #[cfg(feature = "line-aistudio-official")]
 pub(crate) mod image_edits;
 mod media;
@@ -6,6 +7,7 @@ mod normalize;
 mod request;
 mod response;
 mod stream;
+mod thinking;
 mod transport;
 
 pub use super::shared::{GEMINI_API_MODULAR_ADAPTER, GEMINI_API_MODULAR_PROFILE};

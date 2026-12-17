@@ -442,6 +442,8 @@ mod request_plan_part_1;
 mod request_plan_part_2;
 #[path = "client/streaming.rs"]
 mod streaming;
+#[path = "client/token_counting.rs"]
+mod token_counting;
 
 #[cfg(all(test, feature = "line-qwen-official-api"))]
 #[path = "client/qwen_pipeline_test_support.rs"]

@@ -48,6 +48,7 @@ pub mod stage_route;
 mod stage_route_health;
 pub mod stage_send;
 pub(crate) mod stored_responses;
+pub mod token_counting;
 
 // ---------------------------------------------------------------------------
 // CredentialSource

@@ -4,6 +4,10 @@ use super::*;
 mod tests;
 
 impl RouteConfigSnapshot {
+    pub(crate) fn has_configured_providers(&self) -> bool {
+        !self.compiled().providers.is_empty()
+    }
+
     pub(crate) fn model_inventory_for_admission(&self) -> Vec<ModelInfo> {
         model_catalog::list_model_inventory_inner(self.compiled())
     }
@@ -103,6 +107,191 @@ impl RouteConfigSnapshot {
             current = next;
         }
         false
+    }
+
+    pub(crate) fn gemini_methods_for_admitted_model(
+        &self,
+        requested: &str,
+        constraint: Option<&RouteAccountGroupConstraint>,
+        providers: Option<&[String]>,
+        admit: &dyn Fn(&str, &str, &str) -> bool,
+    ) -> Vec<&'static str> {
+        let guard = self.compiled();
+        let mut current = requested.trim();
+        let mut visited = HashSet::<String>::new();
+        let mut can_generate = false;
+        let mut can_count_tokens = false;
+
+        for hop in 0..=model_fallback::MAX_MODEL_FALLBACK_HOPS {
+            let alias = resolve_alias_inner(guard, current);
+            let model = alias.as_deref().unwrap_or(current);
+            if visited.contains(current) || visited.contains(model) {
+                break;
+            }
+            visited.insert(current.to_owned());
+            visited.insert(model.to_owned());
+            if constraint.is_some_and(|c| c.is_model_disabled(guard, Some(current)))
+                || model_fallback::is_model_disabled_by_route(guard, model)
+            {
+                break;
+            }
+            let accounts_cow =
+                constraint.and_then(|c| c.allowed_accounts_for_model(guard, Some(current)));
+            let accounts = accounts_cow.as_deref();
+            let available: HashSet<&str> = guard
+                .providers
+                .iter()
+                .filter(|p| {
+                    guard.model_pool.allows(model, &p.id)
+                        && providers.is_none_or(|ids| ids.contains(&p.id))
+                        && provider_available(p, model, accounts, Some(admit))
+                })
+                .map(|p| p.id.as_str())
+                .collect();
+
+            let active_providers =
+                active_providers_at_hop(guard, model, &available, accounts.is_some());
+            for provider in active_providers {
+                inspect_provider_gemini_capabilities(
+                    provider,
+                    model,
+                    accounts,
+                    admit,
+                    hop == 0,
+                    &mut can_generate,
+                    &mut can_count_tokens,
+                );
+            }
+
+            if hop == model_fallback::MAX_MODEL_FALLBACK_HOPS {
+                break;
+            }
+            let Some(next) = model_fallback::next_fallback_model(guard, model) else {
+                break;
+            };
+            current = next;
+        }
+
+        let mut methods = Vec::new();
+        if can_generate {
+            methods.push("generateContent");
+            methods.push("streamGenerateContent");
+        }
+        if can_count_tokens {
+            methods.push("countTokens");
+        }
+        methods
+    }
+}
+
+fn active_providers_at_hop<'a>(
+    guard: &'a RouteConfigInner,
+    resolved_model: &str,
+    available: &HashSet<&str>,
+    has_account_group_scope: bool,
+) -> Vec<&'a CompiledProvider> {
+    let mut matched_route = false;
+    let mut routed_ids = HashSet::new();
+    for route in guard
+        .model_routes
+        .iter()
+        .filter(|route| glob_match(&route.pattern, resolved_model))
+    {
+        matched_route = true;
+        if !route.enabled {
+            continue;
+        }
+        for id in &route.provider_ids {
+            if available.contains(id.as_str()) {
+                routed_ids.insert(id.as_str());
+            }
+        }
+    }
+    if matched_route {
+        if routed_ids.is_empty()
+            && has_account_group_scope
+            && !guard.model_pool.managed(resolved_model)
+        {
+            return guard
+                .providers
+                .iter()
+                .filter(|p| {
+                    available.contains(p.id.as_str())
+                        && model_mapping::provider_supports_model(p, resolved_model)
+                })
+                .collect();
+        }
+        return guard
+            .providers
+            .iter()
+            .filter(|p| routed_ids.contains(p.id.as_str()))
+            .collect();
+    }
+
+    let explicit: Vec<&CompiledProvider> = guard
+        .providers
+        .iter()
+        .filter(|p| model_mapping::provider_supports_model(p, resolved_model))
+        .collect();
+    if !explicit.is_empty() {
+        return explicit
+            .into_iter()
+            .filter(|p| available.contains(p.id.as_str()))
+            .collect();
+    }
+
+    guard
+        .providers
+        .iter()
+        .filter(|p| available.contains(p.id.as_str()))
+        .collect()
+}
+
+fn inspect_provider_gemini_capabilities(
+    p: &CompiledProvider,
+    model: &str,
+    accounts: Option<&HashSet<String>>,
+    admit: &dyn Fn(&str, &str, &str) -> bool,
+    allow_count_tokens: bool,
+    can_generate: &mut bool,
+    can_count_tokens: &mut bool,
+) {
+    let mut check_payload = |payload: &ProviderAccountPayload| {
+        if crate::routing::protocol_resolution::payload_supports_gemini_generation(
+            payload,
+            &p.protocol_family,
+        ) {
+            *can_generate = true;
+        }
+        if allow_count_tokens
+            && crate::protocol::token_counting::gemini::supports_candidate(payload)
+        {
+            *can_count_tokens = true;
+        }
+    };
+
+    let upstream = p.model_map.get(model).map(String::as_str).unwrap_or(model);
+    if p.uses_provider_default_account() {
+        let id = provider_default_account_id(&p.id);
+        if accounts.is_none_or(|ids| ids.contains(&id))
+            && candidates::admits(Some(admit), &p.id, &id, Some(upstream))
+        {
+            check_payload(&p.payload);
+        }
+        return;
+    }
+
+    for c in &p.credential_pool {
+        if !c.enabled
+            || c.discovery_required
+            || !accounts.is_none_or(|ids| ids.contains(&c.id))
+            || !p.credential_pool_auth_policy.allows(c)
+        {
+            continue;
+        }
+        if candidates::admits(Some(admit), &p.id, &c.id, Some(upstream)) {
+            check_payload(&c.payload);
+        }
     }
 }
 

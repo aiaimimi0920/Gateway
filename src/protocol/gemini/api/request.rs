@@ -30,66 +30,14 @@ pub fn pack_request(req: &CanonicalRelayRequest, model: &str, stream: bool) -> V
         });
     }
 
-    if let Some(reasoning) = &req.reasoning {
-        body["thinkingConfig"] = reasoning.clone();
-    }
-
     if stream {
         body["stream"] = json!(true);
     }
 
-    for (key, value) in &req.extra {
-        if try_pack_generation_config_field(&mut body, key, value) {
-            continue;
-        }
-        body[key] = value.clone();
-    }
+    super::generation_config::apply_generation_and_extra_fields(req, &mut body);
+    super::thinking::apply_thinking_and_google_extensions(req, model, &mut body);
 
     body
-}
-
-fn try_pack_generation_config_field(body: &mut Value, key: &str, value: &Value) -> bool {
-    let normalized = key.trim().to_ascii_lowercase();
-    let Some(config) = body
-        .as_object_mut()
-        .map(|map| map.entry("generationConfig").or_insert_with(|| json!({})))
-        .and_then(Value::as_object_mut)
-    else {
-        return false;
-    };
-
-    match normalized.as_str() {
-        "temperature" => {
-            config.insert("temperature".to_string(), value.clone());
-            true
-        }
-        "top_p" | "topp" => {
-            config.insert("topP".to_string(), value.clone());
-            true
-        }
-        "top_k" | "topk" => {
-            config.insert("topK".to_string(), value.clone());
-            true
-        }
-        "max_tokens" | "max_completion_tokens" | "max_output_tokens" | "maxoutputtokens" => {
-            config.insert("maxOutputTokens".to_string(), value.clone());
-            true
-        }
-        "stop" | "stop_sequences" | "stopsequences" => {
-            let stop_sequences = match value {
-                Value::String(text) => json!([text]),
-                Value::Array(items) => Value::Array(items.clone()),
-                _ => value.clone(),
-            };
-            config.insert("stopSequences".to_string(), stop_sequences);
-            true
-        }
-        "n" | "candidate_count" | "candidatecount" => {
-            config.insert("candidateCount".to_string(), value.clone());
-            true
-        }
-        _ => false,
-    }
 }
 
 fn build_contents(req: &CanonicalRelayRequest) -> Vec<Value> {
@@ -240,118 +188,5 @@ fn guess_image_mime(image_url: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::protocol::canonical::{CanonicalMessage, EndpointKind, ProtocolFamily};
-    use std::collections::HashMap;
-
-    fn base_request() -> CanonicalRelayRequest {
-        CanonicalRelayRequest {
-            protocol_family: ProtocolFamily::OpenAi,
-            endpoint_kind: EndpointKind::ChatCompletions,
-            requested_model: Some("gemini-2.5-pro".to_string()),
-            stream: false,
-            messages: vec![
-                CanonicalMessage {
-                    role: MessageRole::System,
-                    content: vec![ContentPart::Text {
-                        text: "Be helpful.".to_string(),
-                    }],
-                    name: None,
-                    tool_call_id: None,
-                    tool_calls: vec![],
-                },
-                CanonicalMessage {
-                    role: MessageRole::User,
-                    content: vec![ContentPart::Text {
-                        text: "hi".to_string(),
-                    }],
-                    name: None,
-                    tool_call_id: None,
-                    tool_calls: vec![],
-                },
-            ],
-            tools: vec![],
-            tool_choice: None,
-            reasoning: None,
-            metadata: None,
-            raw_body: json!({}),
-            previous_response_id: None,
-            explicit_session_key: None,
-            extra: HashMap::new(),
-        }
-    }
-
-    #[test]
-    fn packs_tools_and_tool_choice() {
-        let mut req = base_request();
-        req.tools.push(CanonicalTool {
-            tool_type: "function".to_string(),
-            name: Some("weather".to_string()),
-            description: Some("Get weather".to_string()),
-            input_schema: Some(json!({"type":"object"})),
-            raw: HashMap::new(),
-        });
-        req.tool_choice = Some(json!("required"));
-        let body = pack_request(&req, "gemini-2.5-pro", false);
-        assert_eq!(
-            body["tools"][0]["functionDeclarations"][0]["name"],
-            "weather"
-        );
-        assert_eq!(body["toolConfig"]["functionCallingConfig"]["mode"], "ANY");
-    }
-
-    #[test]
-    fn packs_tool_result_using_function_response() {
-        let mut req = base_request();
-        req.messages.push(CanonicalMessage {
-            role: MessageRole::Assistant,
-            content: vec![],
-            name: None,
-            tool_call_id: None,
-            tool_calls: vec![CanonicalToolCall {
-                id: Some("call_1".to_string()),
-                call_type: "function".to_string(),
-                name: Some("weather".to_string()),
-                arguments: Some("{\"city\":\"Hangzhou\"}".to_string()),
-                raw: HashMap::new(),
-            }],
-        });
-        req.messages.push(CanonicalMessage {
-            role: MessageRole::Tool,
-            content: vec![ContentPart::Text {
-                text: "{\"ok\":true}".to_string(),
-            }],
-            name: None,
-            tool_call_id: Some("call_1".to_string()),
-            tool_calls: vec![],
-        });
-        let body = pack_request(&req, "gemini-2.5-pro", false);
-        assert_eq!(
-            body["contents"][2]["parts"][0]["functionResponse"]["name"],
-            "weather"
-        );
-    }
-
-    #[test]
-    fn packs_common_generation_fields_into_generation_config() {
-        let mut req = base_request();
-        req.extra.insert("temperature".to_string(), json!(0));
-        req.extra.insert("top_p".to_string(), json!(0.5));
-        req.extra.insert("max_tokens".to_string(), json!(128));
-        req.extra
-            .insert("stop".to_string(), json!(["done", "halt"]));
-        let body = pack_request(&req, "gemini-2.5-pro", false);
-        assert_eq!(body["generationConfig"]["temperature"], json!(0));
-        assert_eq!(body["generationConfig"]["topP"], json!(0.5));
-        assert_eq!(body["generationConfig"]["maxOutputTokens"], json!(128));
-        assert_eq!(
-            body["generationConfig"]["stopSequences"],
-            json!(["done", "halt"])
-        );
-        assert!(body.get("temperature").is_none());
-        assert!(body.get("top_p").is_none());
-        assert!(body.get("max_tokens").is_none());
-        assert!(body.get("stop").is_none());
-    }
-}
+#[path = "request_tests.rs"]
+mod tests;

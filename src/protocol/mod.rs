@@ -116,6 +116,7 @@ pub mod suno;
 #[path = "suno_disabled.rs"]
 pub mod suno;
 pub mod together;
+pub mod token_counting;
 pub mod tool_choice;
 pub mod tool_inject;
 #[cfg(feature = "line-udio-web-reverse-api")]

@@ -13,8 +13,15 @@ use serde::Serialize;
 use crate::http::extractors::OptionalBearerToken;
 use crate::http::request_headers::build_public_auth_request;
 use crate::provider_runtime;
-use crate::routing::config::ModelInfo;
+use crate::routing::config::{ModelInfo, RouteAccountGroupConstraint, RouteConfigSnapshot};
 use crate::state::AppState;
+
+pub(crate) struct ResolvedVisibleModels {
+    pub models: Vec<ModelInfo>,
+    pub route: Arc<RouteConfigSnapshot>,
+    pub group_constraint: Option<RouteAccountGroupConstraint>,
+    pub provider_restriction: Option<Vec<String>>,
+}
 
 /// GET /v1/models — list available models.
 ///
@@ -25,15 +32,21 @@ pub async fn handle_models(
     OptionalBearerToken(token): OptionalBearerToken,
     headers: HeaderMap,
 ) -> impl IntoResponse {
+    let resolved = resolve_visible_models(&state, token.as_deref(), &headers).await?;
+    Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
+        object: "list",
+        data: resolved.models.into_iter().map(PublicModel::from).collect(),
+    }))
+}
+
+pub(crate) async fn resolve_visible_models(
+    state: &Arc<AppState>,
+    token: Option<&str>,
+    headers: &HeaderMap,
+) -> Result<ResolvedVisibleModels, crate::error::GatewayError> {
     let session = crate::auth::authenticate_request(
         state.as_ref(),
-        &build_public_auth_request(
-            &state.config,
-            token.as_deref(),
-            &headers,
-            "/v1/models",
-            "GET",
-        ),
+        &build_public_auth_request(&state.config, token, headers, "/v1/models", "GET"),
         headers
             .get("x-credential-ref")
             .and_then(|value| value.to_str().ok())
@@ -41,28 +54,33 @@ pub async fn handle_models(
     )
     .await?;
 
-    let local_id = crate::local_runtime::access_keys::local_key_id(&state, Some(&session));
+    let local_id = crate::local_runtime::access_keys::local_key_id(state, Some(&session));
     let route = state.route_config.snapshot();
     let admit = |p: &str, c: &str, m: &str| {
-        crate::routing::admission::subject_allowed(&state, &route, p, Some(c), m)
+        crate::routing::admission::subject_allowed(state, &route, p, Some(c), m)
     };
+    let mut group_constraint = None;
+    let mut provider_restriction = None;
     let mut models = if let (Some(local), Some(id)) = (&state.local_runtime, local_id) {
-        local
-            .local_access_models_admitted_for_snapshot(id, &route, &admit)
-            .await?
+        let (list, groups, providers) = local
+            .local_access_models_and_scope_for_snapshot(id, &route, &admit)
+            .await?;
+        group_constraint = groups;
+        provider_restriction = providers;
+        list
     } else if let Some(pg_pool) = &state.pg_pool {
-        provider_runtime::sweep_cooling_provider_accounts_best_effort(&state, 10).await;
+        provider_runtime::sweep_cooling_provider_accounts_best_effort(state, 10).await;
         if let Some(access_key_id) = session.access_key_id.as_deref() {
             crate::db::list_models_for_access_key_admitted(
                 pg_pool,
                 &state.redis_pool,
                 access_key_id,
-                &|p, c, m| crate::routing::admission::subject_allowed(&state, &route, p, c, m),
+                &|p, c, m| crate::routing::admission::subject_allowed(state, &route, p, c, m),
             )
             .await?
         } else {
             crate::db::list_models_for_project_admitted(pg_pool, &session.project_id, &|p, c, m| {
-                crate::routing::admission::subject_allowed(&state, &route, p, c, m)
+                crate::routing::admission::subject_allowed(state, &route, p, c, m)
             })
             .await?
         }
@@ -73,20 +91,35 @@ pub async fn handle_models(
     };
     if local_id.is_none() {
         if let Some(groups) =
-            crate::access_key_groups::session_constraint(&state, Some(&session), &route).await?
+            crate::access_key_groups::session_constraint(state, Some(&session), &route).await?
         {
             // Group restrictions narrow server entitlements; they never grant a missing bundle right.
             models.retain(|model| {
                 route.has_admitted_candidate(&model.id, Some(&groups), None, &admit)
             });
+            group_constraint = Some(groups);
         }
     }
-    crate::model_availability::filter_published(&state, &route, &mut models).await?;
+    crate::model_availability::filter_published(state, &route, &mut models).await?;
     sort_public_models(&mut models);
-    Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
-        object: "list",
-        data: models.into_iter().map(PublicModel::from).collect(),
-    }))
+    Ok(ResolvedVisibleModels {
+        models,
+        route,
+        group_constraint,
+        provider_restriction,
+    })
+}
+
+pub(crate) fn model_has_gemini_thinking(id: &str) -> bool {
+    matches!(
+        ReasoningMetadata::for_model(id),
+        Some(ReasoningMetadata::Native {
+            native_reasoning: NativeReasoning {
+                protocol: "gemini_generate_content",
+                ..
+            }
+        })
+    )
 }
 
 fn sort_public_models(models: &mut [ModelInfo]) {

@@ -43,6 +43,47 @@ pub(in crate::pipeline) async fn finish_stored_response_audit(
     .await;
 }
 
+pub(in crate::pipeline) async fn finish_token_count_audit(
+    ctx: &PipelineContext,
+    result: &Result<Value, crate::error::GatewayError>,
+    operation: &str,
+    state: &Arc<AppState>,
+) {
+    let error = result.as_ref().err();
+    let mut trace = build_route_trace_from_ctx(ctx, error);
+    trace["tokenCountOperation"] = json!(operation);
+    if let Ok(body) = result {
+        if let Some(count) = body
+            .get("totalTokens")
+            .or_else(|| body.get("input_tokens"))
+            .and_then(Value::as_u64)
+        {
+            trace["countedTokens"] = json!(count);
+        }
+    }
+    let upstream_status = if ctx.route_attempt_count() > 0 {
+        ctx.observed_upstream_status
+            .unwrap_or_else(|| result.is_ok().then_some(200))
+    } else {
+        None
+    };
+    finalize_request_audit(
+        ctx,
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+        upstream_status,
+        None,
+        error.map(|err| err.message.clone()),
+        Some(trace),
+        None,
+        state,
+    )
+    .await;
+}
+
 pub(super) async fn finalize_request_audit_success(
     ctx: &PipelineContext,
     body: &Value,

@@ -57,7 +57,7 @@ mod timestamps;
 pub use audit_begin::{
     begin_request_audit, snapshot_request_audit, snapshot_request_audit_without_payload,
 };
-pub(super) use audit_persistence::finish_stored_response_audit;
+pub(super) use audit_persistence::{finish_stored_response_audit, finish_token_count_audit};
 pub use buffered::{run, run_non_json_success};
 pub(super) use cancelled::run_cancelled;
 pub use failure::{run_failure, run_stream_failure};
