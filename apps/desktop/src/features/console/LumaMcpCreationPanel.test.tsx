@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { GatewayApiClient, GatewayApiRequestOptions } from "../../api/client";
+import { renderNeuro } from "../../test/renderNeuro";
 import type { LumaOAuthProps } from "./useLumaOAuth";
 import { LumaMcpCreationPanel } from "./LumaMcpCreationPanel";
 import { OperationsRequestTable } from "./OperationsRequestTable";
@@ -68,7 +69,7 @@ it("fences late account results and does not replay after consent", async () => 
 });
 it("recovers the task ID and unknown costs from the normal operations ledger", () => {
   const row = { ...operationsRequestFixture(), status: "pending", routeTrace: { lumaMcpCreation: task } };
-  render(<OperationsRequestTable rows={[row]} t={zh => zh} />);
+  renderNeuro(<OperationsRequestTable rows={[row]} t={zh => zh} />);
   fireEvent.click(screen.getByRole("button", { name: `请求详情: ${row.id}` }));
   expect(screen.getByRole("button", { name: "复制 MCP 任务 ID" })).toBeInTheDocument();
   expect(screen.getByText(task.id)).toBeInTheDocument();

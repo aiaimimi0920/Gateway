@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import { renderNeuro as render } from "../../test/renderNeuro";
 import { OperationsRequestTable } from "./OperationsRequestTable";
 import { operationsRequestFixture } from "./OperationsWorkspace.fixtures";
 vi.mock("../../i18n/UiLocaleProvider", () => ({ useUiLocale: () => ({ t: (zh: string) => zh }) }));
