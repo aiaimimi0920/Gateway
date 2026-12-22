@@ -3,8 +3,44 @@ use crate::{auth::session::AuthenticatedSession, pipeline::PipelineContext};
 use axum::http::HeaderMap;
 use bytes::Bytes;
 
+pub(crate) fn test_root() -> PathBuf {
+    let temp = std::env::temp_dir();
+    #[cfg(windows)]
+    let temp = windows_test_base(temp, std::env::var_os("LOCALAPPDATA").map(PathBuf::from));
+    let root = temp.join(uuid::Uuid::new_v4().to_string());
+    assert!(
+        disk::valid_root(&root),
+        "no eligible local Debug test directory"
+    );
+    root
+}
+
+// Windows Actions sets TEMP to D:\a\_temp. Use the runner user's local C: profile
+// for the recorder only; never relax the production path checks or mutate TEMP.
+#[cfg(windows)]
+fn windows_test_base(temp: PathBuf, local: Option<PathBuf>) -> PathBuf {
+    if disk::valid_root(&temp.join("debug-test")) {
+        return temp;
+    }
+    local
+        .expect("LOCALAPPDATA required when TEMP is outside C:")
+        .join("Temp")
+}
+
+#[cfg(windows)]
+#[test]
+fn debug_audit_windows_runner_uses_local_profile_for_non_c_temp() {
+    let runner = PathBuf::from(r"D:\a\_temp\gateway-release-temp");
+    let profile = PathBuf::from(r"C:\Users\runner\AppData\Local");
+    assert!(!disk::valid_root(&runner));
+    let base = windows_test_base(runner, Some(profile.clone()));
+    assert_eq!(base, profile.join("Temp"));
+    assert!(disk::valid_root(&base));
+    assert_eq!(windows_test_base(base.clone(), None), base);
+}
+
 async fn recorder() -> Arc<Hub> {
-    let hub = Hub::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+    let hub = Hub::new(test_root());
     hub.configure(Settings {
         enabled: true,
         ..Default::default()
@@ -54,7 +90,7 @@ async fn drain(hub: &Arc<Hub>) -> Value {
 
 #[tokio::test]
 async fn default_off_clear_and_reopen() {
-    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let dir = test_root();
     let hub = Hub::new(dir.clone());
     assert!(!dir.exists());
     let status = hub.status().await.unwrap();

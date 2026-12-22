@@ -6,6 +6,8 @@ mod evidence;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::test_root;
 mod transport;
 use crate::{error::GatewayError, state::AppState};
 use axum::{

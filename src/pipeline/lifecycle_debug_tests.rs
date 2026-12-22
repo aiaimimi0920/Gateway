@@ -53,7 +53,7 @@ impl Lab {
             1000000,
         )
         .await;
-        let hub = Hub::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let hub = Hub::new(crate::debug_audit::test_root());
         let router =
             crate::http::router::build_with_audit(fixture.console.state.clone(), hub.clone());
         Self {

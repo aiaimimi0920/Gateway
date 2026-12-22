@@ -93,7 +93,7 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
   This informational unmaintained-package advisory has no patched version.
   The all-feature, all-target graph was rechecked after the `serde 1.0.230`
   and Windows dependency resolution update, and again for the `gateway-ui` 0.1.11
-  version-only manifest and lock change; `chrono` still has no active reverse dependency.
+  and 0.1.12 version-only manifest and lock changes; `chrono` still has no active reverse dependency.
   The release review is valid only for the exact advisory revision and reviewed
   Cargo inputs, until 2027-01-05 00:00 UTC. Changed inputs, advisory revisions
   or expired review re-block release. Keep full lockfile coverage; remove the
