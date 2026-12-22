@@ -6,8 +6,6 @@ pub async fn run_stream_success(
     mut snapshot: RequestAuditFinalizeSnapshot,
     usage: Option<TokenUsage>,
     canonical_completion_semantics: Option<String>,
-    raw_response_text: Option<String>,
-    response_already_truncated: bool,
     state: &Arc<AppState>,
 ) {
     apply_stream_completion_semantics(&mut snapshot, canonical_completion_semantics);
@@ -66,14 +64,6 @@ pub async fn run_stream_success(
         None,
         Some(build_route_trace_from_snapshot(&snapshot, None)),
         false,
-        state,
-    )
-    .await;
-    persist_stream_conversation_archive_success(
-        &snapshot,
-        usage.clone(),
-        raw_response_text,
-        response_already_truncated,
         state,
     )
     .await;

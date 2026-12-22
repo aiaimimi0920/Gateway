@@ -258,6 +258,7 @@ async fn dispatch_candidates(
             continue;
         }
         gate.begin_attempt()?;
+        crate::debug_audit::candidate(&candidate, &upstream_model);
 
         let wire = ctx.native_wire.clone();
         let req = ctx.canonical_req.clone();

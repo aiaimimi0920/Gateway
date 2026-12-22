@@ -49,6 +49,7 @@ pub(super) async fn send(
         map.remove("stream");
     }
     map.insert("type".into(), Value::String("response.create".into()));
+    crate::debug_audit::plan(Some(&body));
     let text = match wire.unchanged_body(&body) {
         Some(raw) => String::from_utf8(raw.to_vec())
             .map_err(|_| GatewayError::bad_request("Invalid WS UTF-8"))?,
@@ -90,6 +91,7 @@ pub(super) async fn send(
             "WebSocket route or credentials changed; reconnect before continuing",
         ));
     }
+    let reused = slot.is_some();
     let connection = match slot.take() {
         Some(connection) => connection,
         None => Connection {
@@ -97,7 +99,7 @@ pub(super) async fn send(
             socket: connect(builder, &payload.adapter).await?,
         },
     };
-    let stream = events::stream(connection, slot, text);
+    let stream = events::stream(connection, slot, text, request.headers(), reused);
     Ok(UpstreamStreamingResponse::NativeEvents(Box::pin(stream)))
 }
 

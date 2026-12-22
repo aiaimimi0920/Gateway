@@ -114,14 +114,11 @@ fn start_owned(
     tokio::sync::oneshot::Receiver<Result<Value, GatewayError>>,
 ) {
     let owned = state.clone();
+    let trace = crate::debug_audit::current();
     let work = move |waiter| {
-        Box::pin(run_owned(
-            ctx,
-            request,
-            owned,
-            waiter,
-            caller_admitted,
-            publisher,
+        Box::pin(crate::debug_audit::scope(
+            trace,
+            run_owned(ctx, request, owned, waiter, caller_admitted, publisher),
         ))
     };
     #[cfg(test)]
@@ -271,6 +268,17 @@ async fn dispatch(
         return Err(error);
     }
     ctx.source_access_key_id = Some(selected.source_key.clone());
+    if let Some(trace) = crate::debug_audit::current() {
+        trace.provider(&selected.provider, "sap_aicore");
+        trace.event(
+            "route",
+            serde_json::json!({
+                "provider":selected.provider, "adapter":"sap_aicore", "mode":"stored_responses",
+                "model":selected.upstream_model, "account":trace.tag(selected.credential.as_bytes())
+            }),
+            bytes::Bytes::new(),
+        );
+    }
     ctx.selected_platform_access_id = selected.platform_access.clone();
     let gate = stage_rate_limit::provider_attempt_gate(ctx, state, &selected.provider)?
         .with_pinned(

@@ -208,6 +208,7 @@ impl UpstreamClient {
             builder
         };
         let rust = crate::upstream::cpa_transport::rust_enabled(payload)?;
+        crate::debug_audit::plan(plan.body.as_ref());
         crate::upstream::profiled_request::Pending::new(
             builder,
             &payload.adapter,

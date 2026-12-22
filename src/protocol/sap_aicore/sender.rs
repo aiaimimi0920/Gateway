@@ -17,6 +17,7 @@ impl Prepared {
         stream: bool,
     ) -> Result<Self, GatewayError> {
         let plan = runtime::plan(payload, req, model, stream)?;
+        crate::debug_audit::plan(plan.body.as_ref());
         let http = client.sap_aicore.stored_http()?.clone();
         let token = client.sap_aicore.get(client.client(), payload).await?;
         #[cfg(test)]
@@ -51,10 +52,12 @@ impl Prepared {
     }
 
     pub(crate) async fn send(self) -> Result<(rquest::Response, String), GatewayError> {
+        crate::debug_audit::prepared(&self.request);
         let response = self
             .http
             .execute(self.request)
             .await
+            .map(crate::debug_audit::response)
             .map_err(|_| failure("sap_aicore_transport_failed"))?;
         if !response.status().is_success() {
             return Err(errors::http_rejected(&response, false));

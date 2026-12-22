@@ -11,6 +11,11 @@ use std::sync::Arc;
 pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
     router
         .route(
+            "/v1/internal/gateway/console/debug-audit",
+            post(crate::http::routes::internal_console::debug_operation)
+                .layer(axum::extract::DefaultBodyLimit::max(16 * 1024)),
+        )
+        .route(
             "/v1/internal/gateway/pressure",
             get(internal_requests::get_runtime_pressure),
         )

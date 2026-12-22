@@ -74,9 +74,12 @@ impl Pending {
             None => None,
         };
         crate::pipeline::stage_rate_limit::quota_send::after_quota().await?;
+        crate::debug_audit::profiled(&self.builder);
         #[cfg(feature = "cpa-rust-transport")]
         if self.rust {
-            return send_rust(self.builder, &self.provider, self.timeout).await;
+            return send_rust(self.builder, &self.provider, self.timeout)
+                .await
+                .map(crate::debug_audit::response);
         }
         #[cfg(not(feature = "cpa-rust-transport"))]
         let _ = (self.rust, self.timeout);
@@ -84,6 +87,7 @@ impl Pending {
             .builder
             .send()
             .await
+            .map(crate::debug_audit::response)
             .map_err(|e| classify_network_error(&e, Some(&self.provider)))?;
         if let Some(permit) = metered.filter(|_| response.status().as_u16() == 402) {
             return Err(super::vercel_credit_guard::payment_error(

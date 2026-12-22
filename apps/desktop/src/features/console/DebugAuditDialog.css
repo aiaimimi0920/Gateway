@@ -1,0 +1,11 @@
+.neuro-root .n-dialog.nt-debug-drawer > .n-dialog-title { padding-right: 42px; }
+.nt-debug-audit, .nt-debug-audit fieldset { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.nt-debug-audit fieldset { margin: 0; padding: 0; border: 0; }
+.nt-debug-audit p { margin: 0; color: var(--n-muted); }
+.nt-debug-audit :is(pre, .nt-debug-summary) { background: var(--n-panel); border: 1px solid var(--n-line); border-radius: 8px; padding: 10px; margin: 0; }
+.nt-debug-audit pre { white-space: pre-wrap; max-height: 38dvh; overflow: auto; user-select: text; }
+.nt-debug-audit summary { cursor: pointer; padding-block: 6px; }
+.nt-debug-audit .nt-debug-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.nt-debug-summary, .nt-debug-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; }
+.nt-debug-summary code { grid-column: 1 / -1; color: var(--n-muted); }
+.nt-debug-audit :is(form, details, pre, code, .n-input) { min-width: 0; max-width: 100%; }

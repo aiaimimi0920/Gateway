@@ -4,6 +4,8 @@
 
 ## 使用与运维
 
+排查零缓存、协议转换或断流：[完整上下文 Debug 审计](debug-audit.md)（默认关闭，仅本机管理连接）。
+
 | 要做什么 | 相关文档 |
 | --- | --- |
 | **连接客户端、选择模型接口** | [发送第一条消息](../README.zh-CN.md#3-发出第一条消息)、[API 一览](../ARCHITECTURE.md#public--internal-http-surface)、[网页搜索与抓取](search-fetch-tools.md)、[服务商与渠道支持情况](providers/roadmap.md) |

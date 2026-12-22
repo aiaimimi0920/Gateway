@@ -178,6 +178,7 @@ impl UpstreamClient {
             .filter(|w| w.websocket.is_none())
             .and_then(|w| w.connection.as_ref());
         let (builder, generation) = self.native_request(payload, req, model, extra, wire, &plan)?;
+        crate::debug_audit::plan(plan.body.as_ref());
         let response = async {
             if let Some(scope) = wire.and_then(|w| w.native_session) {
                 let connection = wire.and_then(|w| w.connection.as_ref()).ok_or_else(|| {
@@ -188,6 +189,7 @@ impl UpstreamClient {
                     .await?;
                 self.send_native_session(builder, payload, scope).await
             } else {
+                crate::debug_audit::native(&builder);
                 crate::http_client::send_native_codex(builder, &payload.adapter).await
             }
         }

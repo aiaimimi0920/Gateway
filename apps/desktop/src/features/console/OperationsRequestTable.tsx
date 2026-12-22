@@ -28,6 +28,7 @@ import {
 } from "./OperationsModelTimeCells";
 import { requestOrigin, rejectionReason } from "./operationsRequestOrigin";
 import { OperationsLumaTask } from "./OperationsLumaTask";
+import { DebugAuditDialog } from "./DebugAuditDialog";
 export { REQUEST_PAGE_SIZE } from "./OperationsPaginationBar";
 export { compactFailureSummary, requestOrigin } from "./operationsRequestOrigin";
 
@@ -376,6 +377,7 @@ export function OperationsRequestTable({
                               </div>
                             )}
                             <div className="nt-request-inline-id">
+                              <DebugAuditDialog t={t} id={row.id} />
                               <span className="n-muted">
                                 {t("请求 ID", "Request ID")}
                               </span>

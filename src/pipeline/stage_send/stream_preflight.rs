@@ -80,8 +80,7 @@ pub(super) async fn normalize(
         }
         UpstreamStreamingResponse::Native(response) => {
             let stream = crate::upstream::stream::tap_model_declaration(
-                response
-                    .bytes_stream()
+                crate::debug_audit::native_stream(response)
                     .map_err(|e| StreamError::NativeTransport(e.without_url())),
                 model_observation::metadata(ctx, candidate, &observed_model),
                 Arc::clone(global_gateway_metrics()),

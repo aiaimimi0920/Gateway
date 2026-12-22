@@ -18,10 +18,7 @@ use std::time::Instant;
 use serde_json::{json, Value};
 use tracing::{debug, warn};
 
-use crate::conversation_archive::{
-    archive_user_id, is_conversation_archive_endpoint, persist_conversation_archive,
-    PersistConversationArchiveInput,
-};
+use crate::conversation_archive::archive_user_id;
 use crate::db;
 use crate::protocol::registry::{
     ANTHROPIC_MESSAGES_FAMILY, OPENAI_AUDIO_SPEECH_FAMILY, OPENAI_AUDIO_TRANSCRIPTIONS_FAMILY,
@@ -64,11 +61,7 @@ pub use failure::{run_failure, run_stream_failure};
 pub use stream_failure::StreamFailureCause;
 pub use streaming::run_stream_success;
 
-use archive::{
-    build_archive_request_payload_from_ctx, persist_conversation_archive_failure,
-    persist_conversation_archive_success, persist_stream_conversation_archive_failure,
-    persist_stream_conversation_archive_success,
-};
+use archive::build_archive_request_payload_from_ctx;
 use audit_persistence::{
     finalize_request_audit, finalize_request_audit_failure,
     finalize_request_audit_failure_snapshot, finalize_request_audit_from_snapshot,

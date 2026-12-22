@@ -51,6 +51,13 @@ async fn finalize_json(body: &Value, ctx: &PipelineContext, state: &Arc<AppState
     let usage = ctx.observed_usage.clone().unwrap_or_else(|| {
         extract_endpoint_usage(body, &ctx.selected_adapter, ctx.canonical_req.endpoint_kind)
     });
+    if let Some(trace) = crate::debug_audit::current() {
+        trace.event(
+            "settlement_usage",
+            serde_json::json!(usage),
+            bytes::Bytes::new(),
+        );
+    }
     crate::cash_billing::finalization::success(ctx, usage.clone(), state).await;
     let prompt_tokens = usage.as_ref().map(|value| value.prompt_tokens).unwrap_or(0);
     let completion_tokens = usage
@@ -117,7 +124,6 @@ async fn finalize_json(body: &Value, ctx: &PipelineContext, state: &Arc<AppState
     }
 
     finalize_request_audit_success(ctx, body, usage.clone(), state).await;
-    persist_conversation_archive_success(ctx, body, usage.clone(), state).await;
     record_credential_model_success(ctx, state).await;
     if let Some(provider) = ctx.selected_provider_id.as_deref() {
         state.lifecycle.smart_routing.outcome(

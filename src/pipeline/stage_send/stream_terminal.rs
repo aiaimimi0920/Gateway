@@ -72,18 +72,6 @@ pub(in super::super) fn track(
     // lossy public status (e.g. both length and content_filter become Responses incomplete).
     let stream_completion_semantics_handle =
         native_semantics.or(stream_completion_semantics_handle);
-    let (byte_stream, stream_archive_handle) = if !native_cursor_bedrock
-        && state.pg_pool.is_some()
-        && is_conversation_endpoint(ctx.canonical_req.endpoint_kind)
-    {
-        let (tapped_stream, archive_handle) = tap_stream_archive_with_error(
-            byte_stream,
-            crate::conversation_archive::CONVERSATION_ARCHIVE_MAX_RESPONSE_BYTES,
-        );
-        (Box::pin(tapped_stream) as ByteStream, Some(archive_handle))
-    } else {
-        (byte_stream, None)
-    };
 
     // Clone the controller Arc so the callback can notify on
     // stream completion.
@@ -92,11 +80,8 @@ pub(in super::super) fn track(
     let state_for_cb = Arc::clone(state);
     let route_policy_for_cb = route_policy_config.clone();
     let resolved_model_for_cb = model.clone();
-    let audit_snapshot = Arc::new(if state.pg_pool.is_some() {
-        crate::pipeline::stage_finalize::snapshot_request_audit(ctx)
-    } else {
-        crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx)
-    });
+    let audit_snapshot =
+        Arc::new(crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx));
     let failure_user_id = ctx.neuro_user_id.clone().or_else(|| {
         ctx.session
             .as_ref()
@@ -121,7 +106,7 @@ pub(in super::super) fn track(
             availability.as_ref().map(|o| o.evidence.clone()),
         )
     };
-    // SSE taps/archive precede encoding; native EOF validation must precede the sole success owner.
+    // SSE taps precede encoding; native EOF validation must precede the sole success owner.
     let (byte_stream, stream_usage_handle): (ByteStream, _) = if ctx.canonical_req.protocol_family
         == crate::protocol::canonical::ProtocolFamily::BedrockConverse
         && !native_cursor_bedrock
@@ -174,6 +159,7 @@ pub(in super::super) fn track(
         budgeted
     };
     let observed_stream = diagnostics::observe_errors(budgeted, Arc::clone(&failure_evidence));
+    let debug = crate::debug_audit::current();
     let mut tracked = TrackedStream::new_with_started_at_and_error(
         observed_stream,
         stream_started_at,
@@ -185,6 +171,13 @@ pub(in super::super) fn track(
             let failure = failure_evidence.lock().clone();
             let evidenced_failure = failure.is_some();
             let success = success && !evidenced_failure;
+            if let Some(trace) = &debug {
+                trace.event("stream_terminal", serde_json::json!({
+                    "termination": format!("{:?}", metrics.termination),
+                    "success": success, "bytes": metrics.total_bytes, "chunks": metrics.chunk_count,
+                    "firstTokenMs": metrics.first_token_latency_ms,
+                }), bytes::Bytes::new());
+            }
             if success
                 && metrics.termination
                     == Some(crate::upstream::stream::StreamTermination::Completed)
@@ -235,10 +228,16 @@ pub(in super::super) fn track(
                 let state_for_audit = Arc::clone(&state_for_cb);
                 let audit_snapshot = Arc::unwrap_or_clone(audit_snapshot);
                 let usage = stream_usage_handle.as_ref().and_then(snapshot_tapped_usage);
+                if let Some(trace) = &debug {
+                    trace.event(
+                        "settlement_usage",
+                        serde_json::json!(usage),
+                        bytes::Bytes::new(),
+                    );
+                }
                 let canonical_completion_semantics = stream_completion_semantics_handle
                     .as_ref()
                     .and_then(snapshot_tapped_completion_semantics);
-                let archive_snapshot = stream_archive_handle.as_ref().map(snapshot_tapped_archive);
                 let finalizer = state_for_audit
                     .local_runtime
                     .as_ref()
@@ -254,13 +253,6 @@ pub(in super::super) fn track(
                         audit_snapshot,
                         usage,
                         canonical_completion_semantics,
-                        archive_snapshot
-                            .as_ref()
-                            .map(|snapshot| snapshot.text.clone()),
-                        archive_snapshot
-                            .as_ref()
-                            .map(|snapshot| snapshot.truncated)
-                            .unwrap_or(false),
                         &state_for_audit,
                     )
                     .await;
@@ -277,6 +269,14 @@ pub(in super::super) fn track(
                 let classified = failure
                     .as_ref()
                     .and_then(|failure| failure.classified.as_ref());
+                if let Some(trace) = &debug {
+                    trace.issue("stream_interrupted");
+                    trace.event(
+                        "interruption",
+                        serde_json::json!({"cause":cause.label()}),
+                        bytes::Bytes::new(),
+                    );
+                }
                 let sap_indeterminate =
                     sap && classified.is_none_or(crate::protocol::sap_aicore::errors::neutral);
                 let failure_message = if sap_indeterminate {

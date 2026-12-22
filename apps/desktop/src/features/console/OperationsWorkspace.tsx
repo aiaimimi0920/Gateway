@@ -6,6 +6,7 @@ import {
   type OperationsRequestFilterDraft,
 } from "./operations-contracts";
 import { OperationsRequestPanels } from "./OperationsRequestPanels";
+import { DebugAuditDialog } from "./DebugAuditDialog";
 import { OperationsAnomalyPanels } from "./OperationsAnomalyPanels";
 import {
   OperationsLoadDialog,
@@ -171,6 +172,7 @@ export function OperationsWorkspace({
           }
           toolbarTrailing={
             <>
+              <DebugAuditDialog t={t} locked={editorLocked} />
               <OperationsLoadDialog
                 t={t}
                 pressure={pressure}

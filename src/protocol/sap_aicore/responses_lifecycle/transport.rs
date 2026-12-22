@@ -82,6 +82,7 @@ impl Prepared {
             .header("AI-Resource-Group", &payload.headers["AI-Resource-Group"])
             .header("accept", accept);
         if let Some(body) = plan.body {
+            crate::debug_audit::plan(Some(&body));
             builder = builder.json(&body);
         }
         let request = builder
@@ -108,10 +109,12 @@ impl Prepared {
         self,
         observed_status: &mut Option<u16>,
     ) -> Result<rquest::Response, Evidence> {
+        crate::debug_audit::prepared(&self.request);
         let response = self
             .http
             .execute(self.request)
             .await
+            .map(crate::debug_audit::response)
             .map_err(|_| Evidence::failed(failure("sap_aicore_transport_failed"), None))?;
         let status = response.status().as_u16();
         *observed_status = Some(status);

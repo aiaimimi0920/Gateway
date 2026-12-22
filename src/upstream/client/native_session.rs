@@ -51,6 +51,9 @@ impl UpstreamClient {
                 builder = builder.header("cookie", cookie);
             }
         }
+        if request.method() == reqwest::Method::POST {
+            crate::debug_audit::native(&builder);
+        }
         let response = builder
             .send()
             .await

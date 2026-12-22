@@ -34,6 +34,16 @@ impl ProviderAttemptGate {
     }
 
     fn record_attempt(&self) {
+        if let Some(trace) = crate::debug_audit::current() {
+            trace.event(
+                "send_start",
+                serde_json::json!({
+                    "provider": self.provider_account_id,
+                    "account": self.provider_credential_ref.as_ref().map(|id| trace.tag(id.as_bytes())),
+                }),
+                bytes::Bytes::new(),
+            );
+        }
         self.attempt_audit.record();
         self.smart_routing.begin_account_request(
             self.sticky_scope.as_deref(),
@@ -189,6 +199,19 @@ impl ProviderAttemptGate {
                     .is_some_and(|scope| !scope.started.load(Ordering::Relaxed))
                 {
                     return;
+                }
+                if let Some(trace) = crate::debug_audit::current() {
+                    trace.event(
+                        "attempt_result",
+                        serde_json::json!({
+                            "retry": observation.is_retry, "success": observation.succeeded,
+                            "latencyMs": observation.latency_ms,
+                            "errorKind": observation.error.map(|e| format!("{:?}", e.kind)),
+                            "httpStatus": observation.error.and_then(|e| e.http_status),
+                            "retryable": observation.error.map(|e| e.retryable),
+                        }),
+                        bytes::Bytes::new(),
+                    );
                 }
                 if let Some(error) = observation.error {
                     // Synthetic cancellation belongs to metrics, not the last real failure.

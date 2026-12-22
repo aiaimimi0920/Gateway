@@ -60,6 +60,8 @@ pub(super) async fn relay(
                         None => true,
                     };
                     if forward {
+                        let captured =
+                            crate::debug_audit::current().map(|t| (t, frame.data.clone()));
                         // Await every write: slow clients backpressure upstream.
                         tokio::time::timeout(
                             Duration::from_secs(30),
@@ -68,6 +70,9 @@ pub(super) async fn relay(
                         .await
                         .map_err(|_| ())?
                         .map_err(|_| ())?;
+                        if let Some((t, text)) = captured {
+                            t.data("client", text.into());
+                        }
                     }
                 }
                 DecodeStep::NeedInput => break,
@@ -80,6 +85,7 @@ pub(super) async fn relay(
             return Err(());
         }
         let mut ready = turn.prepare()?;
+        let captured = crate::debug_audit::current().map(|t| (t, ready.data.clone()));
         tokio::time::timeout(
             Duration::from_secs(30),
             writer.send(Message::Text(std::mem::take(&mut ready.data))),
@@ -87,6 +93,9 @@ pub(super) async fn relay(
         .await
         .map_err(|_| ())?
         .map_err(|_| ())?;
+        if let Some((t, text)) = captured {
+            t.data("client", text.into());
+        }
         cursor_connection.finish(ready)?;
     }
     Ok(())

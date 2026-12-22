@@ -39,37 +39,63 @@ pub(super) async fn connect(
         &mut request,
         &tungstenite_native::handshake::client::generate_key(),
     )?;
-    let operation = async {
-        let uri = request
-            .url()
-            .as_str()
-            .parse::<http::Uri>()
-            .map_err(|_| invalid())?;
-        let io = dial(&uri).await?;
-        let mut url = request.url().clone();
-        let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
-        url.set_scheme(scheme).map_err(|_| invalid())?;
-        let mut handshake = http::Request::builder()
-            .uri(url.as_str())
-            .body(())
-            .map_err(|_| invalid())?;
-        *handshake.headers_mut() = request.headers().clone();
-        let tls = crate::http_client::native_codex_websocket_tls().map_err(|_| invalid())?;
-        client_async_tls_with_config(
-            handshake,
-            io,
-            Some(super::deflate::config()),
-            Some(Connector::Rustls(Arc::new(tls))),
-        )
-        .await
-        .map(|(socket, _)| socket)
-    };
+    let operation =
+        async {
+            let uri = request
+                .url()
+                .as_str()
+                .parse::<http::Uri>()
+                .map_err(|_| invalid())?;
+            let io = dial(&uri).await?;
+            let mut url = request.url().clone();
+            let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
+            url.set_scheme(scheme).map_err(|_| invalid())?;
+            let mut handshake = http::Request::builder()
+                .uri(url.as_str())
+                .body(())
+                .map_err(|_| invalid())?;
+            *handshake.headers_mut() = request.headers().clone();
+            if let Some(t) = crate::debug_audit::current() {
+                t.event(
+                    "ws_handshake",
+                    serde_json::json!({"headers":t.headers(handshake.headers())}),
+                    bytes::Bytes::new(),
+                );
+            }
+            let tls = crate::http_client::native_codex_websocket_tls().map_err(|_| invalid())?;
+            client_async_tls_with_config(
+                handshake,
+                io,
+                Some(super::deflate::config()),
+                Some(Connector::Rustls(Arc::new(tls))),
+            )
+            .await
+            .map(|(socket, response)| {
+                if let Some(t) = crate::debug_audit::current() {
+                    t.event("ws_upgrade", serde_json::json!({
+                    "code": response.status().as_u16(), "headers": t.headers(response.headers())
+                }), bytes::Bytes::new());
+                }
+                socket
+            })
+        };
     match tokio::time::timeout(timeout, operation).await {
         Ok(Ok(socket)) => Ok(socket),
         Err(_) => Err(classify_native_transport_failure(true, provider)),
         Ok(Err(Error::Http(response))) => {
             let delay = retry_after_from_headers(response.headers(), SystemTime::now());
             let body = response.body().as_deref().unwrap_or_default();
+            if let Some(t) = crate::debug_audit::current() {
+                t.issue("websocket_upgrade_rejected");
+                t.event(
+                    "ws_upgrade",
+                    serde_json::json!({
+                        "code": response.status().as_u16(), "headers": t.headers(response.headers())
+                    }),
+                    bytes::Bytes::new(),
+                );
+                t.data("upstream", bytes::Bytes::copy_from_slice(body));
+            }
             Err(classify_upstream_error(
                 response.status().as_u16(),
                 &String::from_utf8_lossy(body),

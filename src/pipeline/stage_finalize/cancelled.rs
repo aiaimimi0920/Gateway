@@ -33,8 +33,6 @@ pub async fn run_cancelled(ctx: &PipelineContext, state: &Arc<AppState>) {
         state,
     )
     .await;
-    let snapshot = snapshot_request_audit(ctx);
-    persist_stream_conversation_archive_failure(&snapshot, None, None, Some(reason), state).await;
     let error =
         crate::error::GatewayError::service_unavailable(reason).with_code("request_cancelled");
     failure::report_failure(&error, ctx, state).await;

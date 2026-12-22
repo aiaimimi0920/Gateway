@@ -50,6 +50,7 @@ pub async fn begin_request_audit(ctx: &mut PipelineContext, state: &Arc<AppState
     match crate::local_runtime::audits::create(state, input).await {
         Ok(request_audit_id) => {
             ctx.request_audit_id = Some(request_audit_id);
+            crate::debug_audit::bind(ctx);
         }
         Err(error) => {
             warn!(

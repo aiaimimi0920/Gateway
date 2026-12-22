@@ -34,6 +34,7 @@ pub mod credential_store;
 pub mod credential_test_plan;
 pub mod credential_test_policy;
 pub mod db;
+mod debug_audit;
 pub use gateway_core::error;
 pub use gateway_core::filter;
 pub use gateway_core::gateway_api_key;

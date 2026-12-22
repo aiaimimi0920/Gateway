@@ -133,7 +133,6 @@ pub(super) async fn finalize_request_audit_failure(
         state,
     )
     .await;
-    persist_conversation_archive_failure(ctx, error, upstream_status, state).await;
     record_credential_model_failure(ctx, error, upstream_status, state).await;
 }
 
@@ -186,14 +185,6 @@ pub(super) async fn finalize_request_audit_failure_snapshot(
         error_summary.map(str::to_string),
         Some(trace),
         cause == StreamFailureCause::ClientDisconnected,
-        state,
-    )
-    .await;
-    persist_stream_conversation_archive_failure(
-        &snapshot.request_audit,
-        provider_failure.then(|| classification.class_name().to_string()),
-        provider_failure.then(|| classification.scope_name().to_string()),
-        error_summary,
         state,
     )
     .await;

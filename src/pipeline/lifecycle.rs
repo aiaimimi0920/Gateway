@@ -265,24 +265,27 @@ impl Owner {
         let _waiter_guard = WaiterGuard(Arc::clone(&waiter_dropped));
         // Run all admission stages in a single spawned task instead of N sequential
         // tokio::spawn hops while still retaining ownership if the caller drops mid-SQL.
-        tokio::spawn(async move {
-            for &stage in stages {
-                if waiter_dropped.load(Ordering::Acquire) {
-                    return (
-                        self,
-                        Err(GatewayError::server_error("Request admission cancelled")),
-                    );
+        tokio::spawn(crate::debug_audit::scope(
+            crate::debug_audit::current(),
+            async move {
+                for &stage in stages {
+                    if waiter_dropped.load(Ordering::Acquire) {
+                        return (
+                            self,
+                            Err(GatewayError::server_error("Request admission cancelled")),
+                        );
+                    }
+                    if let Err(error) = self.check() {
+                        return (self, Err(error));
+                    }
+                    let result = self.run_stage_catching_unwind(stage).await;
+                    if let Err(error) = result {
+                        return (self, Err(error));
+                    }
                 }
-                if let Err(error) = self.check() {
-                    return (self, Err(error));
-                }
-                let result = self.run_stage_catching_unwind(stage).await;
-                if let Err(error) = result {
-                    return (self, Err(error));
-                }
-            }
-            (self, Ok(()))
-        })
+                (self, Ok(()))
+            },
+        ))
         .await
         .map_err(|_| GatewayError::server_error("Request admission task failed"))
     }
@@ -291,12 +294,15 @@ impl Owner {
         stage: Stage,
     ) -> Result<(Self, Result<(), GatewayError>), GatewayError> {
         // Return the armed guard itself. A completed but unclaimed output still owns cancellation.
-        tokio::spawn(async move {
-            let result = self.run_stage_catching_unwind(stage).await;
-            #[cfg(test)]
-            self.hooks.returning();
-            (self, result)
-        })
+        tokio::spawn(crate::debug_audit::scope(
+            crate::debug_audit::current(),
+            async move {
+                let result = self.run_stage_catching_unwind(stage).await;
+                #[cfg(test)]
+                self.hooks.returning();
+                (self, result)
+            },
+        ))
         .await
         .map_err(|_| GatewayError::server_error("Request admission task failed"))
     }
@@ -305,6 +311,20 @@ impl Owner {
         result: Result<PipelineOutput, GatewayError>,
     ) -> Result<PipelineOutput, GatewayError> {
         let ctx = self.ctx.take().unwrap();
+        if let Some(trace) = crate::debug_audit::current() {
+            trace.event(
+                "pipeline",
+                serde_json::json!({
+                    "mappedFrom": ctx.pre_mapped_from_model,
+                    "clientCacheControl": ctx.client_has_cache_control,
+                    "automaticCacheControl": ctx.auto_cache_applied,
+                    "routeAttempts": ctx.route_attempt_count(),
+                    "mode": ctx.selected_execution_mode,
+                    "ok": result.is_ok(),
+                }),
+                bytes::Bytes::new(),
+            );
+        }
         if matches!(&result, Ok(PipelineOutput::Sse(_))) {
             // TrackedStream already owns audit/quota/cash snapshots. Never create a second finalizer.
             drop(ctx);
@@ -312,6 +332,7 @@ impl Owner {
         }
         let state = self.state.clone();
         let lifetime = self.lifetime.take();
+        let debug = crate::debug_audit::current();
         #[cfg(test)]
         let hooks = self.hooks.clone();
         // Normal terminal submission consumes cancellation responsibility before the first await.
@@ -321,7 +342,11 @@ impl Owner {
             let _timer = super::perf::span(super::perf::Stage::Finalize);
             let result = match result {
                 Ok(PipelineOutput::Json(body)) => {
-                    stage_finalize::run(Some(&body), &ctx, &state).await;
+                    crate::debug_audit::scope(
+                        debug,
+                        stage_finalize::run(Some(&body), &ctx, &state),
+                    )
+                    .await;
                     Ok(PipelineOutput::Json(body))
                 }
                 Ok(PipelineOutput::Binary(body)) => {
@@ -378,6 +403,9 @@ mod cash_tests;
 #[cfg(test)]
 #[path = "lifecycle_handoff_tests.rs"]
 mod handoff_tests;
+#[cfg(test)]
+#[path = "lifecycle_debug_tests.rs"]
+mod lifecycle_debug;
 #[cfg(test)]
 #[path = "lifecycle_native_stream_tests.rs"]
 mod native_stream_tests;

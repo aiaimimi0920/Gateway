@@ -58,8 +58,10 @@ impl UpstreamClient {
             builder = builder.json(body);
         }
 
+        crate::debug_audit::plan(plan.body.as_ref());
+        crate::debug_audit::profiled(&builder);
         let response = match builder.send().await {
-            Ok(resp) => resp,
+            Ok(resp) => crate::debug_audit::response(resp),
             Err(err) => return (None, Err(classify_network_error(&err, Some(&adapter)))),
         };
         let status = response.status().as_u16();
@@ -209,8 +211,10 @@ impl UpstreamClient {
             };
         }
 
+        crate::debug_audit::plan(plan.body.as_ref());
+        crate::debug_audit::profiled(&builder);
         let response = match builder.send().await {
-            Ok(resp) => resp,
+            Ok(resp) => crate::debug_audit::response(resp),
             Err(err) => return (None, Err(classify_network_error(&err, Some(&adapter)))),
         };
         let status = response.status().as_u16();

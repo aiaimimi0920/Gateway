@@ -56,9 +56,8 @@ use crate::retry::{RetryAttemptObservation, RetryPolicy};
 use crate::state::AppState;
 use crate::upstream::response_types::UpstreamStreamingResponse;
 use crate::upstream::stream::{
-    snapshot_tapped_archive, snapshot_tapped_completion_semantics, snapshot_tapped_usage,
-    tap_sse_completion_semantics_with_error, tap_sse_usage_with_error,
-    tap_stream_archive_with_error, TrackedStream,
+    snapshot_tapped_completion_semantics, snapshot_tapped_usage,
+    tap_sse_completion_semantics_with_error, tap_sse_usage_with_error, TrackedStream,
 };
 use crate::upstream::upstream_model_helpers;
 

@@ -128,8 +128,9 @@ pub(super) async fn record_running(
     payload: &crate::routing::candidate::ProviderAccountPayload,
     model: &str,
 ) {
-    // OAuth and quota preparation may still reject. Publish the exact identity
+    crate::debug_audit::candidate(candidate, model);
     let _timer = crate::pipeline::perf::span(crate::pipeline::perf::Stage::Audit);
+    // OAuth and quota preparation may still reject. Publish the exact identity
     // through actual-attempt finalization, not a persistent zero-send attribution.
     if crate::protocol::sap_aicore::owns_payload(payload)
         || stage_rate_limit::quota_send::guarded(payload)

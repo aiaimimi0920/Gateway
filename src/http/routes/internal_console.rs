@@ -27,6 +27,8 @@ pub use qwen_catalog::read_qwen_model_catalog;
 mod accio_oauth;
 mod antigravity_oauth;
 mod chatgpt_oauth;
+mod debug_audit;
+pub(crate) use debug_audit::operate as debug_operation;
 mod cursor_import;
 pub(crate) use cursor_import::mount as mount_cursor_import;
 mod dim_oauth;

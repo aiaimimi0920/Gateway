@@ -29,6 +29,14 @@ mod request_audits;
 ///      `X-Request-Id`.
 ///   3. Request body size limit — reject oversized payloads before handlers.
 pub fn build_router(state: Arc<AppState>) -> Router {
+    let debug = crate::debug_audit::runtime(&state);
+    build_with_audit(state, debug)
+}
+
+pub(crate) fn build_with_audit(
+    state: Arc<AppState>,
+    debug: Arc<crate::debug_audit::Hub>,
+) -> Router {
     let lan_sharing = Arc::new(super::lan_sharing::Runtime::new(&state.config.console));
     crate::site_health::runtime::schedule(&state);
     if crate::provider_discovery::job::requested(state.route_config.snapshot().document()) {
@@ -43,6 +51,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         super::management_ui::mount(Router::new(), state.config.console.management_ui_enabled);
     let router = inference::mount(router, &state);
     let router = super::native_session::mount(router, &state);
+    let router = router.layer(axum_mw::from_fn_with_state(
+        debug.clone(),
+        crate::debug_audit::observe,
+    ));
     let router = management_access::mount(router);
     let router = management_config::mount(router);
     let router = diagnostics::mount(router);
@@ -65,6 +77,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .merge(super::routes::internal_console::mount_luma_files(
             Router::new(),
         ))
+        .layer(axum::Extension(debug))
         .layer(axum::Extension(Arc::clone(&lan_sharing)))
         .layer(axum_mw::from_fn_with_state(
             lan_sharing,

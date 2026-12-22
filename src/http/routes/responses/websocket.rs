@@ -11,6 +11,7 @@ use serde_json::json;
 use std::time::Duration;
 
 struct Handshake {
+    debug: Option<Arc<crate::debug_audit::Hub>>,
     headers: HeaderMap,
     header_order: Vec<String>,
 }
@@ -22,6 +23,7 @@ pub(crate) async fn handle_websocket(
     uri: Uri,
     mut headers: HeaderMap,
     client_request_id: Option<axum::Extension<crate::http::native_json::ClientRequestId>>,
+    debug: Option<axum::Extension<Arc<crate::debug_audit::Hub>>>,
     ws: WebSocketUpgrade,
 ) -> Result<Response, GatewayError> {
     if uri.query().is_some_and(|q| q.len() > 8192) {
@@ -51,6 +53,7 @@ pub(crate) async fn handle_websocket(
         .max_frame_size(limit)
         .on_upgrade(move |socket| async move {
             let handshake = Handshake {
+                debug: debug.map(|v| v.0),
                 headers,
                 header_order,
             };
@@ -83,59 +86,74 @@ async fn serve(
             }
             _ => return Ok(()),
         };
-        let ctx = prepare_turn(
-            &text,
-            &state,
-            token.clone(),
-            query.clone(),
-            &uri,
-            &handshake,
-            upstream.clone(),
-        );
-        let mut ctx = match ctx {
-            Ok(ctx) => ctx,
-            Err(error) => {
-                send_error(&mut writer, &error.message).await?;
-                continue;
-            }
-        };
-        let cursor_turn = cursor_connection.begin(&mut ctx);
-        // Signal cancellation inside the pipeline and await failure settlement;
-        // dropping an admission future here could strand a token reservation.
-        let (cancel, cancelled) = tokio::sync::watch::channel(false);
-        let pipeline = crate::pipeline::run_pipeline_cancellable(ctx, &state, cancelled);
-        tokio::pin!(pipeline);
-        let output = loop {
-            tokio::select! {
-                output = &mut pipeline => break output,
-                message = reader.next() => {
-                    if !control(&mut writer, message).await {
-                        let _ = cancel.send(true);
-                        let _ = pipeline.await;
-                        return Ok(());
+        let trace = handshake
+            .debug
+            .as_ref()
+            .and_then(|hub| crate::debug_audit::Trace::start(hub, &handshake.headers, &uri, "WS"));
+        let outcome = crate::debug_audit::scope(trace.clone(), async {
+            crate::debug_audit::ws_frame("entry", &text);
+            let ctx = prepare_turn(
+                &text,
+                &state,
+                token.clone(),
+                query.clone(),
+                &uri,
+                &handshake,
+                upstream.clone(),
+            );
+            let mut ctx = match ctx {
+                Ok(ctx) => ctx,
+                Err(error) => {
+                    send_error(&mut writer, &error.message).await?;
+                    return Ok(true);
+                }
+            };
+            let cursor_turn = cursor_connection.begin(&mut ctx);
+            // Signal cancellation inside the pipeline and await failure settlement;
+            // dropping an admission future here could strand a token reservation.
+            let (cancel, cancelled) = tokio::sync::watch::channel(false);
+            let pipeline = crate::pipeline::run_pipeline_cancellable(ctx, &state, cancelled);
+            tokio::pin!(pipeline);
+            let output = loop {
+                tokio::select! {
+                    output = &mut pipeline => break output,
+                    message = reader.next() => {
+                        if !control(&mut writer, message).await {
+                            let _ = cancel.send(true);
+                            let _ = pipeline.await;
+                            return Ok(false);
+                        }
                     }
                 }
+            };
+            let stream = match output {
+                Ok(PipelineOutput::Sse(stream)) => stream,
+                Ok(_) => {
+                    send_error(&mut writer, "Expected Responses event stream").await?;
+                    return Ok(true);
+                }
+                Err(error) => {
+                    send_error(&mut writer, &error.message).await?;
+                    return Ok(true);
+                }
+            };
+            super::websocket_delivery::relay(
+                &mut writer,
+                &mut reader,
+                stream,
+                cursor_turn,
+                &mut cursor_connection,
+            )
+            .await?;
+            Ok::<_, ()>(true)
+        })
+        .await;
+        if outcome != Ok(true) {
+            if let Some(t) = trace {
+                t.issue("websocket_interrupted");
             }
-        };
-        let stream = match output {
-            Ok(PipelineOutput::Sse(stream)) => stream,
-            Ok(_) => {
-                send_error(&mut writer, "Expected Responses event stream").await?;
-                continue;
-            }
-            Err(error) => {
-                send_error(&mut writer, &error.message).await?;
-                continue;
-            }
-        };
-        super::websocket_delivery::relay(
-            &mut writer,
-            &mut reader,
-            stream,
-            cursor_turn,
-            &mut cursor_connection,
-        )
-        .await?;
+            return outcome.map(|_| ());
+        }
     }
 }
 
@@ -196,8 +214,13 @@ pub(super) async fn send_error(
 ) -> Result<(), ()> {
     let text = json!({"type":"error", "error":{"type":"invalid_request_error", "message":message}})
         .to_string();
+    let captured = crate::debug_audit::current().map(|t| (t, text.clone()));
     tokio::time::timeout(Duration::from_secs(30), writer.send(Message::Text(text)))
         .await
         .map_err(|_| ())?
-        .map_err(|_| ())
+        .map_err(|_| ())?;
+    if let Some((t, text)) = captured {
+        t.data("client", text.into());
+    }
+    Ok(())
 }

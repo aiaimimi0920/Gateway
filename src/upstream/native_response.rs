@@ -23,7 +23,7 @@ pub(super) async fn read(
     {
         return Err(too_large());
     }
-    let mut stream = response.bytes_stream();
+    let mut stream = crate::debug_audit::native_stream(response);
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.map_err(|e| classify_native_network_error(e, provider))?;
