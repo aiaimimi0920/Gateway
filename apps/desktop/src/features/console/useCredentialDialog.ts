@@ -110,7 +110,13 @@ export function useCredentialDialog({
   const authentication = reauthorizing ? reauthentication : manualCodex || manual && authenticationMode === "token" ? null : oauth;
   useEffect(() => { setReauthorizing(false); }, [open, mode, value.providerId, value.credentialId]);
   useEffect(() => { setAuthenticationMode("oauth"); }, [open, value.providerId]);
-  useEffect(() => { setCatalogRead(false); }, [open, value.providerId, value.apiKeyOperation, value.apiKeyValue]);
+  useEffect(() => {
+    // The in-flight fence cannot invalidate an already staged directory on an identity change.
+    if (catalogRead && (manualCodex || value.codexCatalog)) {
+      setValue((current) => editModelSources({ ...current, codexCatalog: undefined }, "", current.manualModelsText ?? ""));
+    }
+    setCatalogRead(false);
+  }, [open, value.providerId, value.chatgptAccountId, value.apiKeyOperation, value.apiKeyValue]);
 
   useEffect(() => {
     if (!open) {
@@ -262,7 +268,7 @@ export function useCredentialDialog({
     if (manualCodex && !submission.supportedModelsText && !catalogRead) {
       if (!onDiscoverChatgptModels) { setValidationError("模型目录服务不可用，请重新连接后重试。"); return; }
       void catalog.run({ accessToken: submission.apiKeyValue, accountId: submission.chatgptAccountId! }, (result) => {
-        onSubmit(editModelSources(submission, visibleChatgptModels(result).join("\n"), submission.manualModelsText ?? ""));
+        onSubmit(editModelSources({ ...submission, codexCatalog: result.capabilities }, visibleChatgptModels(result).join("\n"), submission.manualModelsText ?? ""));
         onOpenChange(false);
       });
       return;
@@ -353,7 +359,7 @@ export function useCredentialDialog({
       if (!stored && !value.chatgptAccountId?.trim()) { setValidationError("请填写 ChatGPT Account ID。"); return; }
       void catalog.run(stored ? { credentialId: value.credentialId }
         : { accessToken: value.apiKeyValue.trim(), accountId: value.chatgptAccountId!.trim() },
-        (result) => { setCatalogRead(true); setValue((current) => editModelSources(current, visibleChatgptModels(result).join("\n"), current.manualModelsText ?? "")); });
+        (result) => { setCatalogRead(true); setValue((current) => editModelSources({ ...current, codexCatalog: result.capabilities }, visibleChatgptModels(result).join("\n"), current.manualModelsText ?? "")); });
     } else if (catalogKind && onDiscoverProviderModels) {
       if (qwen) {
         try {

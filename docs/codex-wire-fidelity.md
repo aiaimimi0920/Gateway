@@ -15,6 +15,11 @@
 - 新增账号可切换为「现有 Access Token」，填写唯一账号 ID、`ChatGPT Account ID` 与 Access Token；保存前经 `POST /v1/internal/gateway/console/chatgpt-model-catalog` 校验并拉取公开可用模型目录（隐藏或 `supported_in_api=false` 条目不自动加入）。手工导入仅含短期 Access Token，无自动续期；已有账号可在编辑弹窗仅凭 `credentialId` 安全刷新目录。
 - **目录拉取例外**：每次拉取先无凭据查询 `https://registry.npmjs.org/@openai/codex/latest` 中官方包的最新稳定版本，动态用于目录请求的 `client_version` 与专用 UA，并在回执中返回实际 `clientVersion`。版本发现有 10 秒及 64 KiB 上限、禁止重定向；失败则保留旧目录并明确报错，不回退固定版本。此规则也用于 OAuth 导入/账号模型发现，不升级本机 CLI、不修改推理指纹 `0.155.1`，不更换默认模型；目录可见不代表旧版客户端符合模型最低版本或已通过生成验收。
 
+### 模型发现能力快照
+- OAuth 导入、现有 Access Token 拉取和已存账号刷新复用同一原生目录。只有 `visibility=list` 且 `supported_in_api` 缺省或为 `true` 的精确 ID 才提取能力。账号的可选 `codex_catalog` 只保留白名单字段和账号匹配摘要，不存原生提示词和工具执行配置，也不参与可路由模型集合计算。摘要不能证明目录来源或时效，管理配置仍属于受信任输入。
+- 旧配置无需迁移。已有账号要启用动态字段，请在 Gateway 控制台拉取模型并保存；只读预览、失败或未提交的刷新不会替换生效快照。重新登录不替换操作员已有的 `model_selection`；要更新已选模型请显式刷新、核对并保存。后台令牌续期不等于目录刷新。
+- `GET /v1/models` 在现有可见性过滤之后，仅按符合账号组、服务商及健康准入的官方 Codex 首跳账号合并能力，不查询外部目录。未绑定账号的 PostgreSQL 投影只返回内置提示。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
+
 ### OAuth 后台自动续期
 - Local SQLite 与 Server 模式后台任务启动即检查、此后每 60 秒扫描启用且含 `refresh_token` 的账号，在距离绝对 `expires_at` 不足 5 分钟时向 OAuth token endpoint 发起 single-flight 刷新（不调用模型），通过修订 CAS 持久化新 `access_token` 与轮换后的 `refresh_token`。瞬态错误按 1/2/4/8 分钟指数退避（上限 1 小时），`invalid_grant` 停止自动重试并提示重新授权。
 

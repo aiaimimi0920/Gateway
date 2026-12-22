@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import type { AccountDiscovery, DiscoverAccount, DiscoverAccountModels } from "./accountDiscovery";
 import type { CardModelTraffic } from "./cardModelTraffic";
-import type { DiscoverChatgptModels } from "./chatgptModelCatalog";
+import type { ChatgptCatalog, DiscoverChatgptModels } from "./chatgptModelCatalog";
 import type { DiscoverProviderModels, OfficialModelCatalog, CatalogProviderKind } from "./officialModelCatalog";
 import type { BedrockMaterial } from "./bedrockMaterial";
 import type { ChatgptWebMaterial } from "./chatgptWebMaterial";
@@ -18,6 +18,7 @@ export type CredentialDialogMode = "add" | "edit";
 export type CredentialApiKeyOperation = "keep" | "replace" | "clear";
 
 export type CredentialDialogValue = {
+  codexCatalog?: ChatgptCatalog["capabilities"];
   dimCatalog?: DimModelCatalog;
   lobsteraiCatalog?: LobsterAiModelCatalog;
   freebuffBusiness?: FreebuffBusinessTarget;

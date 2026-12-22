@@ -10,6 +10,47 @@ use std::sync::{
     Arc,
 };
 
+#[test]
+fn catalog_projection_is_bounded_exact_and_does_not_retain_native_prompts() {
+    use serde_json::json;
+    let body = json!({"models":[
+        {"slug":"new", "visibility":"list", "input_modalities":["text"], "context_window":1000,
+         "base_instructions":"private", "model_messages":"private", "support_verbosity":false,
+         "supported_reasoning_levels":[{"effort":"low","description":"private"}],"default_reasoning_level":"low"},
+        {"slug":"new", "visibility":"list", "input_modalities":["text","image"]},
+        {"slug":"hidden", "visibility":"hide", "context_window":100},
+        {"slug":"blocked", "visibility":"list", "supported_in_api":false,"context_window":100},
+        {"slug":"gpt-6-astra", "visibility":"list", "input_modalities":["text","audio"]},
+        {"slug":"bad", "visibility":"list", "input_modalities":["text","private"],"max_output_tokens":-1,
+         "context_window":100000001, "max_context_window":"100", "support_verbosity":"true",
+         "supported_reasoning_levels":[{"effort":"private"}], "default_reasoning_level":"private"},
+        {"slug":"inconsistent", "visibility":"list", "context_window":200,"max_context_window":100,
+         "input_modalities":["text","text"],"supported_reasoning_levels":[{"effort":"low"},{"effort":"low"}]},
+        {"slug":"partial", "visibility":"list", "input_modalities":["image"],"supports_parallel_tool_calls":false,
+         "supported_reasoning_levels":[]},
+    ]});
+    let snapshot =
+        || serde_json::to_value(parse(&body, "private", "v".into()).unwrap().capabilities).unwrap();
+    let first = snapshot();
+    assert_eq!(first, snapshot());
+    assert!(!first.to_string().contains("private"));
+    assert_eq!(
+        first["models"],
+        json!({
+            "new":{"details":{"input_modalities":["text"],"context_window":1000,"support_verbosity":false},
+                "efforts":["low"],"default_effort":"low"},
+            "gpt-6-astra":{"details":{"input_modalities":["text"]}},
+            "partial":{"details":{"supports_parallel_tool_calls":false},"efforts":[]}
+        })
+    );
+    assert!(parse(
+        &json!({"models":vec![json!({"slug":"x"});2049]}),
+        "private",
+        "v".into()
+    )
+    .is_err());
+}
+
 #[tokio::test]
 async fn latest_version_drives_catalog_only_and_preserves_metadata() {
     let app = Router::new()
@@ -68,7 +109,8 @@ async fn latest_version_drives_catalog_only_and_preserves_metadata() {
         .unwrap();
         assert_eq!(version, expected);
         assert_eq!(body["requested_version"], expected);
-        let models = serde_json::to_value(parse(&body).unwrap()).unwrap();
+        let models =
+            serde_json::to_value(parse(&body, "fixture-account", version).unwrap().models).unwrap();
         assert_eq!(models.as_array().unwrap().len(), 2);
         assert_eq!(models[1]["visibility"], "hide");
         assert_eq!(models[1]["supported_in_api"], false);

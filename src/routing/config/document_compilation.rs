@@ -61,7 +61,12 @@ pub(super) fn compile_yaml_with_fingerprints(
     let mut providers = Vec::with_capacity(config.providers.len());
     let mut provider_index = HashMap::with_capacity(config.providers.len());
     let mut fingerprints = HashMap::with_capacity(config.providers.len());
-    for provider in config.providers {
+    for mut provider in config.providers {
+        // Discovery reads the original snapshot document. A metadata-only refresh
+        // must not replace live round-robin counters or token refresh state.
+        for credential in &mut provider.credentials {
+            credential.codex_catalog = None;
+        }
         let substituted = subst_provider(provider);
         let fingerprint = provider_runtime_fingerprint(&substituted)?;
         let compiled = compile_provider(substituted)?;

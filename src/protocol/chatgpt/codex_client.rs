@@ -32,8 +32,17 @@ pub async fn models(
     catalog_models(&catalog::body(client, token, account).await?.1)
 }
 
+fn valid_slug(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && s.trim() == s
+        && !s.chars().any(char::is_control)
+        && !s.contains(['*', '?'])
+}
+
 pub fn catalog_models(body: &Value) -> Result<Vec<String>, GatewayError> {
     let mut models = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let entries = body["models"]
         .as_array()
         .ok_or_else(|| GatewayError::bad_request("Missing ChatGPT models"))?;
@@ -41,14 +50,8 @@ pub fn catalog_models(body: &Value) -> Result<Vec<String>, GatewayError> {
         return Err(GatewayError::bad_request("ChatGPT model catalog too large"));
     }
     for item in entries {
-        if let Some(slug) = item["slug"].as_str().filter(|s| {
-            !s.is_empty()
-                && s.len() <= 200
-                && s.trim() == *s
-                && !s.chars().any(char::is_control)
-                && !s.contains(['*', '?'])
-        }) {
-            if !models.iter().any(|model| model == slug) {
+        if let Some(slug) = item["slug"].as_str().filter(|s| valid_slug(s)) {
+            if seen.insert(slug) {
                 models.push(slug.to_string());
             }
         }

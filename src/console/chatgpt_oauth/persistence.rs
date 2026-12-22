@@ -46,7 +46,7 @@ pub(super) async fn save(
     if preset == "dots" {
         return super::dots_persistence::save(state, provider, material, deadline).await;
     }
-    let models = codex_client::models(
+    let catalog = codex_client::catalog::fetch(
         state.upstream_client.client(),
         &material.token,
         &material.account,
@@ -57,7 +57,9 @@ pub(super) async fn save(
             "ChatGPT login expired before import",
         ));
     }
+    let models: Vec<_> = catalog.models.into_iter().map(|m| m.slug).collect();
     let mut credential = material::credential(material, group, &models)?;
+    credential.codex_catalog = Some(catalog.capabilities);
     let snapshot = state.route_config.snapshot();
     let mut document = snapshot.document().clone();
     let target = document
@@ -96,6 +98,7 @@ pub(super) async fn save(
         existing.credential_identity_category_id =
             credential.credential_identity_category_id.clone();
         existing.supported_models = credential.supported_models.clone();
+        existing.codex_catalog = credential.codex_catalog.take();
         credential = existing.clone();
     } else {
         target.credentials.push(credential.clone());

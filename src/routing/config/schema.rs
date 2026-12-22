@@ -232,6 +232,10 @@ pub struct ProviderCredentialYaml {
     /// Directory visibility only; never creates successful-call or entitlement evidence.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_catalog: Option<crate::provider_discovery::model_catalog::ModelCatalog>,
+    /// Metadata only: unlike model_catalog this must never supply routable model IDs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codex_catalog:
+        Option<crate::protocol::chatgpt::codex_client::catalog::capabilities::Snapshot>,
     /// Editable source lists, not evidence of model availability or successful calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model_selection: Option<super::ModelSelection>,

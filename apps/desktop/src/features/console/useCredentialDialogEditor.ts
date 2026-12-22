@@ -238,6 +238,8 @@ export function useCredentialDialogEditor({
       const fields: Record<string, unknown> = {
         ...businessFields,
         ...commandcodeZdrFields(provider, value),
+        ...(provider?.preset === "chatgpt-codex-oauth-official-api" && (value.codexCatalog || value.apiKeyOperation !== "keep")
+          ? { codex_catalog: value.codexCatalog } : {}),
         ...(provider?.preset === VERCEL_PRESET ? { auth_mode: vercelAuthMode } : {}),
         ...(provider?.preset === "chatgpt-codex-oauth-official-api" && CHATGPT_POOL_CATEGORIES.some((group) => group.id === value.chatgptGroup)
           ? { credential_identity_category_id: value.chatgptGroup } : {}),

@@ -16,6 +16,8 @@ use crate::provider_runtime;
 use crate::routing::config::{ModelInfo, RouteAccountGroupConstraint, RouteConfigSnapshot};
 use crate::state::AppState;
 
+mod capabilities;
+
 pub(crate) struct ResolvedVisibleModels {
     pub models: Vec<ModelInfo>,
     pub route: Arc<RouteConfigSnapshot>,
@@ -33,9 +35,39 @@ pub async fn handle_models(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let resolved = resolve_visible_models(&state, token.as_deref(), &headers).await?;
+    let route = &resolved.route;
+    let admit = |p: &str, c: &str, m: &str| {
+        crate::routing::admission::subject_allowed(&state, route, p, Some(c), m)
+    };
+    let data = resolved
+        .models
+        .into_iter()
+        .map(|info| {
+            if route.resolve_alias(Some(&info.id)).is_some() {
+                return PublicModel {
+                    info,
+                    reasoning: None,
+                    details: Default::default(),
+                };
+            }
+            // Hosted entitlement rows do not carry the credential identities of this
+            // route snapshot. Never borrow another same-named account's directory.
+            let declarations = if state.pg_pool.is_none() {
+                route.codex_declarations(
+                    &info.id,
+                    resolved.group_constraint.as_ref(),
+                    resolved.provider_restriction.as_deref(),
+                    &admit,
+                )
+            } else {
+                Vec::new()
+            };
+            PublicModel::project(info, &declarations)
+        })
+        .collect();
     Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
         object: "list",
-        data: resolved.models.into_iter().map(PublicModel::from).collect(),
+        data,
     }))
 }
 
@@ -142,24 +174,8 @@ struct PublicModel {
     info: ModelInfo,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     reasoning: Option<ReasoningMetadata>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    input_modalities: Option<&'static [&'static str]>,
-}
-
-impl From<ModelInfo> for PublicModel {
-    fn from(info: ModelInfo) -> Self {
-        // Annotate admitted public IDs only; do not infer from aliases or provider names.
-        let reasoning = ReasoningMetadata::for_model(&info.id);
-        let input_modalities: Option<&'static [&'static str]> = match info.id.as_str() {
-            "gpt-6.2-sol" | "gpt-6.2-astra" => Some(&["text", "image"]),
-            _ => None,
-        };
-        Self {
-            info,
-            reasoning,
-            input_modalities,
-        }
-    }
+    #[serde(flatten)]
+    details: crate::protocol::chatgpt::codex_client::catalog::capabilities::Details,
 }
 
 #[derive(Serialize)]
@@ -167,8 +183,9 @@ impl From<ModelInfo> for PublicModel {
 enum ReasoningMetadata {
     OpenAi {
         // Client selection hint, not a default injected into upstream requests.
-        default_reasoning_level: &'static str,
-        supported_reasoning_levels: &'static [ReasoningLevel],
+        #[serde(skip_serializing_if = "Option::is_none")]
+        default_reasoning_level: Option<&'static str>,
+        supported_reasoning_levels: Vec<ReasoningLevel>,
     },
     Native {
         native_reasoning: NativeReasoning,
@@ -193,8 +210,8 @@ impl ReasoningMetadata {
             _ => return None,
         };
         Some(Self::OpenAi {
-            default_reasoning_level,
-            supported_reasoning_levels,
+            default_reasoning_level: Some(default_reasoning_level),
+            supported_reasoning_levels: supported_reasoning_levels.to_vec(),
         })
     }
 
@@ -226,7 +243,7 @@ struct NativeReasoning {
     supported_levels: &'static [&'static str],
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone, Copy)]
 struct ReasoningLevel {
     effort: &'static str,
     description: &'static str,

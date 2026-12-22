@@ -37,3 +37,23 @@ it("keeps ChatGPT models unchanged when the catalog fails or has a stale revisio
     hook.unmount();
   }
 });
+
+it("only stages allowlisted Codex capability fields on successful refresh, including replacement", async () => {
+  let editorText = JSON.stringify(document);
+  for (const input_modalities of [["text", "image"], ["text"], ["text"]]) {
+    const details = { input_modalities, supports_parallel_tool_calls: false };
+    const capabilities = { account_digest: "a".repeat(64), models: { new: { details } } };
+    const request = vi.fn().mockImplementation(async (_path, schema) => schema.parse({ ...result, catalog: { ...result.catalog, capabilities: {
+      ...capabilities, base_instructions: "private", models: { new: { details, model_messages: "private" } },
+    } } }));
+    const opts = options(request);
+    opts.editorText = editorText;
+    const hook = renderHook(() => useAccountDiscovery(opts));
+    await act(() => hook.result.current.refreshAccountDiscovery("chatgpt", "account"));
+    const saved = opts.replaceEditorDocument.mock.calls[0][0];
+    expect(saved.providers[0].credentials[0].codex_catalog).toEqual(capabilities);
+    expect(JSON.stringify(saved)).not.toContain("private");
+    editorText = JSON.stringify(saved);
+    hook.unmount();
+  }
+});

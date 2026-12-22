@@ -80,13 +80,36 @@ The OpenAI-compatible `object: "list"` response adds optional capability metadat
 only to already-visible entries whose public IDs match exactly. Aliases and
 unlisted IDs do not inherit metadata; absence means the catalog makes no claim.
 
-[`gpt-6.2-sol`][GPT-6.2 Sol] and [`gpt-6.2-astra`][GPT-6.2 Astra] also return
-`input_modalities: ["text", "image"]`. This declares accepted input types,
-not image output support or a guarantee that every fallback route accepts images.
+`gpt-6.3-astra`, `gpt-6.1-sol`, `gpt-6-astra`, [`gpt-6.2-sol`][GPT-6.2 Sol]
+and [`gpt-6.2-astra`][GPT-6.2 Astra] have a fallback declaration of
+`input_modalities: ["text", "image"]`. An explicit text-only Codex declaration
+takes precedence. This describes model inputs, not image generation, route
+selection or a guarantee that every account, adapter or fallback accepts images.
+
+After a successful Codex catalog import or refresh **and save**, exact public
+IDs (including new ones) can also report validated `context_window`,
+`max_context_window`, `max_output_tokens` (positive integers),
+`supports_parallel_tool_calls`, `supports_image_detail_original` (only with
+image input), and `support_verbosity` (booleans). Public discovery uses the
+current in-memory route snapshot, not a live catalog request. Metadata does
+not add models, grant access, affect health checks or alter ordering.
+
+Only direct, admitted first-hop accounts of the official Codex preset and
+endpoint can contribute saved declarations within the caller's group and
+provider scope. No inheritance through aliases, mapped targets or fallback
+accounts. PostgreSQL entitlement lists lack matching credential identities
+and use only built-in hints. The management document is trusted configuration;
+the account digest detects mismatches, not authenticity or freshness.
+When accounts disagree, intersect stated lists, take the smallest stated
+limits and prefer explicit `false`. Missing fields do not veto known values.
+Unknown fields, native prompts, execution policies and identifiers stay private.
 
 GPT entries use `default_reasoning_level` and `supported_reasoning_levels` (an
 ordered list of `{effort, description}` objects). The selected value goes in
-`reasoning.effort` for OpenAI Responses requests.
+`reasoning.effort` for OpenAI Responses requests. The table below is a fallback
+by field. Native effort lists override it; empty or disjoint lists suppress both
+fields. A default is omitted if disputed or absent from the final list. Effort
+descriptions come from Gateway, never from arbitrary upstream text.
 
 | Exact model IDs | Catalog default | Supported levels |
 | --- | --- | --- |

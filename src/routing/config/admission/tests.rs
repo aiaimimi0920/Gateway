@@ -1,5 +1,78 @@
 use super::*;
 
+#[test]
+fn codex_catalog_is_scoped_to_admitted_accounts_and_snapshot_revisions() {
+    use serde_json::json;
+    let credential = |id: &str, window: u32| {
+        json!({
+            "id":id,"api_key":"fixture","headers":{"Chatgpt-Account-Id":id},"supported_models":["future"],
+            "codex_catalog":{"account_digest":hex::encode(Sha256::digest(id)),"models":{
+                "future":{"details":{"context_window":window}}
+            }}
+        })
+    };
+    let mut document = json!({"providers":[{"id":"codex","preset":"chatgpt-codex-oauth-official-api",
+        "base_url":"https://chatgpt.com/backend-api/codex", "supported_models":["future"],
+        "credentials":[credential("one",1000),credential("two",2000)]}],
+        "account_groups":[{"id":"first","name":"First","provider_credential_ids":["one"]}]});
+    let store =
+        RouteConfigStore::from_document(serde_json::from_value(document.clone()).unwrap()).unwrap();
+    let original = store.snapshot();
+    let group = original.account_group_constraint(Some("first")).unwrap();
+    let windows = |s: &RouteConfigSnapshot| {
+        s.codex_declarations("future", Some(&group), None, &|_, _, _| true)
+            .iter()
+            .map(|c| c.details.context_window.unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(windows(&original), [1000]);
+    assert!(original
+        .codex_declarations("future", None, Some(&["other".into()]), &|_, _, _| true)
+        .is_empty());
+    assert!(original
+        .codex_declarations("future", Some(&group), None, &|_, c, _| c != "one")
+        .is_empty());
+    assert_eq!(
+        original
+            .codex_declarations("future", None, None, &|_, _, _| true)
+            .len(),
+        2
+    );
+    assert_eq!(
+        original.compiled().providers[0]
+            .credential_counter
+            .load(Ordering::Relaxed),
+        0
+    );
+    document["providers"][0]["credentials"][0] = credential("one", 3000);
+    let updated = store
+        .replace_document(serde_json::from_value(document.clone()).unwrap())
+        .unwrap();
+    assert_eq!(windows(&updated), [3000]);
+    assert_eq!(windows(&original), [1000]);
+    assert!(Arc::ptr_eq(
+        &original.compiled().providers[0].credential_counter,
+        &updated.compiled().providers[0].credential_counter,
+    ));
+    assert!(matches!(
+        store.replace_document(serde_json::from_value(document.clone()).unwrap()),
+        Err(RouteConfigReplaceError::RevisionUnchanged)
+    ));
+    assert!(Arc::ptr_eq(&updated, &store.snapshot()));
+    let mut invalid = document.clone();
+    invalid["providers"][0]["max_concurrent_requests"] = json!(0);
+    assert!(store
+        .replace_document(serde_json::from_value(invalid).unwrap())
+        .is_err());
+    assert_eq!(windows(&store.snapshot()), [3000]);
+    document["providers"][0]["credentials"][0]["headers"]["Chatgpt-Account-Id"] =
+        json!("different");
+    store
+        .replace_document(serde_json::from_value(document).unwrap())
+        .unwrap();
+    assert!(windows(&store.snapshot()).is_empty());
+}
+
 fn store() -> RouteConfigStore {
     let store = RouteConfigStore::new();
     store

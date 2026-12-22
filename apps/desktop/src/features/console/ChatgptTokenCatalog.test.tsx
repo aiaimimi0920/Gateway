@@ -33,6 +33,20 @@ it("reads the real catalog before token import and does not add hidden models", 
   expect(props.onSubmit.mock.calls[0][0]).toMatchObject({ supportedModelsText: "live-model", apiKeyValue: "fixture-token" });
 });
 
+it.each(["ChatGPT Account ID", "API Key"])("discards an already staged catalog when %s changes", async (field) => {
+  const previous = { account_digest: "a".repeat(64), models: { "live-model": { details: { context_window: 4096 } } } };
+  const discover = vi.fn().mockResolvedValueOnce({ ...catalog, capabilities: previous })
+    .mockResolvedValueOnce({ ...catalog, models: [{ ...catalog.models[0], slug: "replacement" }] });
+  const { props } = setup(discover);
+  fireEvent.click(screen.getByRole("button", { name: "拉取模型" }));
+  await waitFor(() => expect(screen.getByLabelText("拉取模型列表")).toHaveValue("live-model"));
+  fireEvent.change(screen.getByLabelText(field), { target: { value: "changed" } });
+  expect(screen.getByLabelText("拉取模型列表")).toHaveValue("");
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(props.onSubmit).toHaveBeenCalledTimes(1));
+  expect(props.onSubmit.mock.calls[0][0]).toMatchObject({ supportedModelsText: "replacement", codexCatalog: undefined });
+});
+
 it("leaves a failed catalog import open without saving", async () => {
   const { props } = setup(vi.fn().mockRejectedValue(new Error("catalog offline")));
   fireEvent.click(screen.getByRole("button", { name: "保存" }));

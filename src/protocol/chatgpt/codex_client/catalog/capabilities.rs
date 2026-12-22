@@ -1,0 +1,192 @@
+//! Credential-owned projection, never a source of model IDs for routing.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    account_digest: String,
+    pub(crate) models: BTreeMap<String, Capabilities>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Effort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+    Ultra,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Capabilities {
+    pub details: Details,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub efforts: Option<Vec<Effort>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_effort: Option<Effort>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Details {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_modalities: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_context_window: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supports_parallel_tool_calls: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supports_image_detail_original: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub support_verbosity: Option<bool>,
+}
+
+impl Snapshot {
+    pub(super) fn new(account: &str, models: BTreeMap<String, Capabilities>) -> Self {
+        Self {
+            account_digest: hex::encode(Sha256::digest(account)),
+            models,
+        }
+    }
+
+    // Check once when indexing each immutable snapshot, including after account edits.
+    pub(crate) fn matches(
+        &self,
+        preset: Option<&str>,
+        payload: &crate::routing::candidate::ProviderAccountPayload,
+    ) -> bool {
+        let mut accounts = payload
+            .headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("Chatgpt-Account-Id"));
+        let Some((_, account)) = accounts.next() else {
+            return false;
+        };
+        preset == Some("chatgpt-codex-oauth-official-api")
+            && payload.base_url.trim_end_matches('/') == super::super::BASE_URL
+            && accounts.next().is_none()
+            && !account.is_empty()
+            && self.account_digest == hex::encode(Sha256::digest(account))
+            && self.models.len() <= 2048
+            && self
+                .models
+                .iter()
+                .all(|(slug, caps)| super::super::valid_slug(slug) && caps.valid())
+    }
+}
+
+fn unique<T: PartialEq>(values: &[T], limit: usize) -> bool {
+    values.len() <= limit
+        && values
+            .iter()
+            .enumerate()
+            .all(|(i, v)| !values[..i].contains(v))
+}
+
+fn modalities_valid(values: &[String]) -> bool {
+    unique(values, 2)
+        && values.iter().any(|v| v == "text")
+        && values
+            .iter()
+            .all(|v| matches!(v.as_str(), "text" | "image"))
+}
+
+const MAX_TOKENS: u32 = 100_000_000;
+
+impl Capabilities {
+    fn valid(&self) -> bool {
+        let d = &self.details;
+        d.input_modalities
+            .as_ref()
+            .is_none_or(|v| modalities_valid(v))
+            && self.efforts.as_ref().is_none_or(|v| unique(v, 8))
+            && [d.context_window, d.max_context_window, d.max_output_tokens]
+                .into_iter()
+                .flatten()
+                .all(|n| (1..=MAX_TOKENS).contains(&n))
+            && d.context_window
+                .zip(d.max_context_window)
+                .is_none_or(|(n, max)| n <= max)
+            && d.max_output_tokens
+                .zip(d.max_context_window.or(d.context_window))
+                .is_none_or(|(n, max)| n <= max)
+    }
+
+    pub(super) fn project(entry: &Value) -> Option<Self> {
+        if entry["visibility"] != "list"
+            || !matches!(
+                entry.get("supported_in_api"),
+                None | Some(Value::Bool(true))
+            )
+        {
+            return None;
+        }
+        let tokens = |key: &str| {
+            u32::try_from(entry[key].as_u64()?)
+                .ok()
+                .filter(|n| (1..=MAX_TOKENS).contains(n))
+        };
+        let mut details = Details {
+            input_modalities: entry["input_modalities"]
+                .as_array()
+                .filter(|a| a.len() <= 4 && unique(a, 4))
+                .and_then(|a| {
+                    a.iter()
+                        // Preserve explicit text-only (no image) evidence even if
+                        // a future catalog also lists audio/video we cannot promise.
+                        .filter(|v| !matches!(v.as_str(), Some("audio" | "video")))
+                        .map(|v| v.as_str().filter(|s| s.len() <= 5).map(str::to_owned))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .filter(|a| modalities_valid(a)),
+            context_window: tokens("context_window"),
+            max_context_window: tokens("max_context_window"),
+            max_output_tokens: tokens("max_output_tokens"),
+            supports_parallel_tool_calls: entry["supports_parallel_tool_calls"].as_bool(),
+            supports_image_detail_original: entry["supports_image_detail_original"].as_bool(),
+            support_verbosity: entry["support_verbosity"].as_bool(),
+        };
+        if matches!((details.context_window, details.max_context_window), (Some(n), Some(max)) if n > max)
+        {
+            details.context_window = None;
+            details.max_context_window = None;
+        }
+        if matches!((details.max_output_tokens, details.max_context_window.or(details.context_window)), (Some(n), Some(max)) if n > max)
+        {
+            details.max_output_tokens = None;
+        }
+        let effort = |v: &Value| {
+            v.as_str()
+                .filter(|s| s.len() <= 7)
+                .and_then(|_| Effort::deserialize(v).ok())
+        };
+        let efforts = entry["supported_reasoning_levels"]
+            .as_array()
+            .filter(|a| a.len() <= 8)
+            .and_then(|a| {
+                a.iter()
+                    .map(|v| effort(&v["effort"]))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .filter(|v| unique(v, 8));
+        let default_effort = effort(&entry["default_reasoning_level"]);
+        let caps = Self {
+            details,
+            efforts,
+            default_effort,
+        };
+        (caps != Self::default()).then_some(caps)
+    }
+}

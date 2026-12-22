@@ -136,6 +136,7 @@ async fn fetch_codex_catalog(
         .format(&time::format_description::well_known::Rfc3339)
         .unwrap();
     Ok(
-        serde_json::json!({"models":catalog.models,"clientVersion":catalog.client_version,"checkedAt":checked_at}),
+        serde_json::json!({"models":catalog.models,"clientVersion":catalog.client_version,"checkedAt":checked_at,
+            "capabilities":catalog.capabilities}),
     )
 }

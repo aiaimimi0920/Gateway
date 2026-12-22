@@ -2,16 +2,18 @@
 use super::*;
 use serde::Serialize;
 
+pub mod capabilities;
 mod latest_version;
 
 pub struct Catalog {
     pub client_version: String,
     pub models: Vec<Model>,
+    pub capabilities: capabilities::Snapshot,
 }
 
 #[derive(Serialize)]
 pub struct Model {
-    slug: String,
+    pub(crate) slug: String,
     visibility: Option<String>,
     supported_in_api: Option<bool>,
 }
@@ -22,10 +24,7 @@ pub async fn fetch(
     account: &str,
 ) -> Result<Catalog, GatewayError> {
     let (client_version, body) = body(client, token, account).await?;
-    Ok(Catalog {
-        client_version,
-        models: parse(&body)?,
-    })
+    parse(&body, account, client_version)
 }
 
 pub(super) async fn body(
@@ -73,20 +72,22 @@ async fn body_from_endpoints(
     Ok((version, read_json(response).await?))
 }
 
-fn parse(body: &Value) -> Result<Vec<Model>, GatewayError> {
+fn parse(body: &Value, account: &str, client_version: String) -> Result<Catalog, GatewayError> {
     let slugs = catalog_models(body)?;
-    if slugs.len() > 2048 {
-        return Err(GatewayError::bad_request("ChatGPT model catalog too large"));
+    let mut entries = std::collections::HashMap::new();
+    for entry in body["models"].as_array().expect("validated catalog") {
+        if let Some(slug) = entry["slug"].as_str().filter(|s| valid_slug(s)) {
+            entries.entry(slug).or_insert(entry);
+        }
     }
-    Ok(slugs
+    let mut projected = std::collections::BTreeMap::new();
+    let models = slugs
         .into_iter()
         .map(|slug| {
-            let entry = body["models"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|item| item["slug"].as_str() == Some(&slug))
-                .unwrap();
+            let entry = entries[slug.as_str()];
+            if let Some(caps) = capabilities::Capabilities::project(entry) {
+                projected.insert(slug.clone(), caps);
+            }
             Model {
                 slug,
                 visibility: entry["visibility"]
@@ -96,7 +97,12 @@ fn parse(body: &Value) -> Result<Vec<Model>, GatewayError> {
                 supported_in_api: entry["supported_in_api"].as_bool(),
             }
         })
-        .collect())
+        .collect();
+    Ok(Catalog {
+        client_version,
+        models,
+        capabilities: capabilities::Snapshot::new(account, projected),
+    })
 }
 
 #[cfg(test)]
