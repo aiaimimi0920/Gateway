@@ -93,7 +93,9 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
   This informational unmaintained-package advisory has no patched version.
   The all-feature, all-target graph was rechecked after the `serde 1.0.230`
   and Windows dependency resolution update, and again for the `gateway-ui` 0.1.11
-  and 0.1.12 version-only manifest and lock changes; `chrono` still has no active reverse dependency.
+  and 0.1.12 version-only manifest and lock changes. Repeating the check with
+  Tokio 1.54.2 and rustls 0.23.49 returned no active reverse dependency. The
+  desktop lock diff is limited to those versions and their checksums.
   The release review is valid only for the exact advisory revision and reviewed
   Cargo inputs, until 2027-01-05 00:00 UTC. Changed inputs, advisory revisions
   or expired review re-block release. Keep full lockfile coverage; remove the
@@ -101,7 +103,33 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
 
 ---
 
-## 4. Local Policy Contract Tests
+## 4. Python validation dependency remediation
+
+Dependabot #43 ([GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9),
+medium) affects Pillow through 13.0.0. As of 2026-12-23 UTC the advisory lists
+no patched release. The Cargo/npm OSV gate above does **not** cover this pip pin.
+
+- **Scope and containment:** `tests/python/requirements.txt` installs Pillow on
+  validation runners. Its only direct caller, `tools/probe-dots-media.py`, draws
+  locally generated digits with a fixed font and encodes JPEG/PNG. It does not
+  evaluate `ImageMath` expressions or decode user images. Do not extend the
+  probe to process external images or expressions. Keep Pillow out of the
+  Gateway runtime and leave the alert open. If new use of the affected API is
+  needed first, block that change until a patched version is available.
+- **Fix owner and trigger:** CI maintainers should check the advisory before
+  the next candidate and weekly until fixed. Once a patched distribution is
+  available for the CI Python versions, update the exact pin and the matching
+  expectation in `tests/python/test_gateway_standalone_ci.py` together. Do not
+  install a moving Git branch or add a scanner exception.
+- **Acceptance:** install the pinned requirements in clean Windows and Linux
+  environments and run `python -m unittest discover -s tests/python -p test_gateway_standalone_ci.py`.
+  On Windows with the probe's Arial Bold font, also run
+  `python -m unittest discover -s tests/python -p "test_dots*py"` to verify both
+  image formats and tool-result replay. Confirm Dependabot marks the
+  default branch fixed. If the upgrade fails, keep the alert open and block
+  new image-processing uses rather than removing the media checks.
+
+## 5. Local Policy Contract Tests
 
 ```powershell
 node --test scripts/tests/security-ci-policy.test.mjs scripts/tests/security-release-gates.test.mjs scripts/tests/security-release-triage.test.mjs scripts/tests/security-report.test.mjs
