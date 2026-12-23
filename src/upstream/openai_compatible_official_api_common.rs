@@ -20,6 +20,8 @@ pub fn build_request_plan(
         payload.bridges_openai_responses_to_chat_completions(req.endpoint_kind);
     let use_responses_minimal_pack = req.endpoint_kind == EndpointKind::Responses
         && payload.prefers_forced_streaming_responses(req.endpoint_kind)
+        // Still accumulate SSE, but never rebuild an opaque window from messages.
+        && !responses::has_compaction_input(req)
         && !crate::upstream::client::UpstreamClient::uses_native_codex(payload, req, model);
     let responses_request_was_tool_injected = req.endpoint_kind == EndpointKind::Responses
         && req
@@ -47,10 +49,7 @@ pub fn build_request_plan(
         EndpointKind::ChatCompletions | EndpointKind::Messages | EndpointKind::Completions
             if use_responses_bridge =>
         {
-            payload
-                .responses_path
-                .as_deref()
-                .unwrap_or(default_path("/v1/responses"))
+            crate::upstream::common::responses_path(payload)
         }
         EndpointKind::Completions if use_chat_bridge_for_completions => payload
             .chat_completions_path
@@ -60,10 +59,7 @@ pub fn build_request_plan(
             .chat_completions_path
             .as_deref()
             .unwrap_or(default_path("/v1/chat/completions")),
-        EndpointKind::Responses => payload
-            .responses_path
-            .as_deref()
-            .unwrap_or(default_path("/v1/responses")),
+        EndpointKind::Responses => crate::upstream::common::responses_path(payload),
         EndpointKind::Completions => payload
             .completions_path
             .as_deref()

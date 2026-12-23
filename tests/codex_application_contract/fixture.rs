@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 pub struct Capture {
+    pub paths: Vec<String>,
+    pub requests: Vec<(HeaderMap, Value)>,
     pub compact: Vec<String>,
     pub frames: Vec<String>,
     pub auth: Vec<String>,
@@ -92,12 +94,31 @@ pub struct Fixture {
 }
 impl Fixture {
     pub async fn start() -> Self {
+        Self::with_providers(json!([{"id":"fixture","base_url":"$base",
+            "api_key":"selected-fixture","request_client_profile":"codex_cli",
+            "call_flow":{"native_compact":true,"fingerprint_adapter":"codex_cli"},
+            "supported_models":["gpt-fixture"]}]))
+        .await
+    }
+    pub async fn with_providers(providers: Value) -> Self {
         let capture = Arc::new(Mutex::new(Capture::default()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let upstream = listener.local_addr().unwrap();
+        let counter = capture.clone();
         let app = Router::new()
             .route("/v1/responses", get(websocket))
             .route("/v1/responses/compact", post(compact))
+            .route(
+                "/backend-api/codex/responses/compact",
+                post(super::compact::window),
+            )
+            .route("/backend-api/codex/responses", post(super::compact::create))
+            .layer(axum::middleware::from_fn(
+                move |req: axum::extract::Request, next: axum::middleware::Next| {
+                    counter.lock().unwrap().paths.push(req.uri().to_string());
+                    async move { next.run(req).await }
+                },
+            ))
             .with_state(capture.clone());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         let root = std::env::temp_dir().join(format!(
@@ -110,7 +131,14 @@ impl Fixture {
         config.upstream_timeout_secs = 10;
         config.console.state_dir = root.join("state");
         config.console.routes_file = root.join("routes.yaml");
-        std::fs::write(&config.console.routes_file, format!("providers:\n  - id: fixture\n    base_url: http://{upstream}\n    api_key: selected-fixture\n    request_client_profile: codex_cli\n    supported_models: [gpt-fixture]\nmodel_routes: []\n")).unwrap();
+        let routes = json!({"providers":providers,"model_routes":[]});
+        std::fs::write(
+            &config.console.routes_file,
+            routes
+                .to_string()
+                .replace("$base", &format!("http://{upstream}")),
+        )
+        .unwrap();
         let state = Box::pin(neuro_gateway::runtime::build_app_state(config))
             .await
             .unwrap();
@@ -145,9 +173,13 @@ impl Fixture {
         serde_json::from_str(&text).unwrap()
     }
     pub async fn key(&self, messages: i64) -> (String, String) {
+        self.key_with_policy(messages, json!({"models":["gpt-fixture"]}))
+            .await
+    }
+    pub async fn key_with_policy(&self, messages: i64, metadata: Value) -> (String, String) {
         let key = self.management("/v1/internal/gateway/access/keys", json!({"ownerType":"user",
             "ownerId":"fixture","resolvedProjectId":"local","resolvedTenantId":"local","keyKind":"normal",
-            "publicKeyPrefix":"sk-gw","displayName":"codex","metadata":{"models":["gpt-fixture"]}})).await;
+            "publicKeyPrefix":"sk-gw","displayName":"codex","metadata":metadata})).await;
         let id = key["id"].as_str().unwrap().to_owned();
         self.adjust(&id, messages).await;
         (id, key["token"].as_str().unwrap().to_owned())

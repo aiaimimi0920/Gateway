@@ -1,4 +1,4 @@
-//! Authorize a pinned continuation or choose a route that preserves native desktop tools.
+//! Keep authorized rows aligned when filtering native tools and compaction windows.
 use crate::{
     error::GatewayError, pipeline::PipelineContext, routing::candidate::RouteCandidate,
     upstream::dots::ContinuationPin,
@@ -19,6 +19,36 @@ pub(in crate::pipeline) fn native_tools_required() -> GatewayError {
     .with_code("responses_native_tools_required")
 }
 
+pub(in crate::pipeline) fn native_window(ctx: &PipelineContext) -> bool {
+    ctx.native_wire.as_ref().is_some_and(|wire| wire.compact)
+        || responses::has_compaction_input(&ctx.canonical_req)
+}
+
+pub(in crate::pipeline) fn validate_window(
+    ctx: &PipelineContext,
+    payload: &ProviderAccountPayload,
+    model: &str,
+) -> Result<(), GatewayError> {
+    let req = &ctx.canonical_req;
+    let compact = ctx.native_wire.as_ref().is_some_and(|wire| wire.compact);
+    if crate::pipeline::stage_send::use_text_only_tool_bridge(req, payload, model)
+        && (!req.tools.is_empty()
+            || req.messages.iter().any(|m| {
+                !m.tool_calls.is_empty() || m.role == crate::protocol::canonical::MessageRole::Tool
+            }))
+    {
+        return Err(native_tools_required());
+    }
+    let plan = UpstreamClient::plan_native_window(payload, req, model, compact)?;
+    if responses::has_desktop_tool_envelope(req) {
+        let accumulating = !compact
+            && !req.stream
+            && payload.prefers_forced_streaming_responses(req.endpoint_kind);
+        check_preserved(req, &plan, accumulating)?;
+    }
+    Ok(())
+}
+
 pub(in crate::pipeline) fn validate_native_tools(
     payload: &ProviderAccountPayload,
     req: &CanonicalRelayRequest,
@@ -37,6 +67,14 @@ pub(in crate::pipeline) fn validate_native_tools(
     // The transport can be native yet its planner may still repack or remove
     // fields. Allow model mapping and only the wire-safe replay normalization.
     let plan = UpstreamClient::build_request_plan(payload, req, model, req.stream)?;
+    check_preserved(req, &plan, false)
+}
+
+fn check_preserved(
+    req: &CanonicalRelayRequest,
+    plan: &crate::upstream::common::RequestPlan,
+    accumulating: bool,
+) -> Result<(), GatewayError> {
     let preserved = req.raw_body.as_object().is_some_and(|original| {
         plan.body.as_ref().is_some_and(|body| {
             original.iter().all(|(key, value)| {
@@ -44,6 +82,8 @@ pub(in crate::pipeline) fn validate_native_tools(
                     || body.get(key).is_some_and(|planned| {
                         if key == "input" {
                             responses::preserves_replayed_input(value, planned)
+                        } else if accumulating && key == "stream" {
+                            value == false && planned == true
                         } else {
                             value == planned
                         }
@@ -73,7 +113,8 @@ pub(super) fn retain_native_tools<T>(
     let mut projected = projected.into_iter().flatten();
     let mut kept = Vec::new();
     let mut kept_rows = Vec::new();
-    let mut dots_error = None;
+    let window = native_window(ctx);
+    let mut rejection = None;
     for candidate in candidates {
         let row = projected.next();
         if pin.is_some_and(|pin| !matches(ctx, &candidate, pin)) {
@@ -83,21 +124,26 @@ pub(super) fn retain_native_tools<T>(
             &candidate,
             &ctx.canonical_req,
         );
-        match validate_native_tools(&candidate.payload, &ctx.canonical_req, model) {
+        let result = if window {
+            validate_window(ctx, &candidate.payload, model)
+        } else {
+            validate_native_tools(&candidate.payload, &ctx.canonical_req, model)
+        };
+        match result {
             Ok(()) => {
                 kept.push(candidate);
                 kept_rows.extend(row);
             }
             Err(error) => {
                 super::rejections::record_error(ctx, &candidate, &error);
-                if candidate.payload.adapter == dots::ADAPTER && dots_error.is_none() {
-                    dots_error = Some(error);
+                if (window || candidate.payload.adapter == dots::ADAPTER) && rejection.is_none() {
+                    rejection = Some(error);
                 }
             }
         }
     }
     if kept.is_empty() {
-        return Err(dots_error.unwrap_or_else(|| {
+        return Err(rejection.unwrap_or_else(|| {
             if pin.is_some() {
                 unavailable()
             } else {
@@ -106,6 +152,55 @@ pub(super) fn retain_native_tools<T>(
         }));
     }
     Ok((kept, has_projection.then_some(kept_rows)))
+}
+
+#[cfg(test)]
+#[test]
+fn compact_keeps_only_the_authorized_native_projection_before_attempt() {
+    use crate::routing::config::RouteConfigStore;
+    use serde_json::json;
+    let store = RouteConfigStore::from_document(
+        serde_json::from_value(json!({
+            "providers":[
+                {"id":"generic","adapter":"openai_compatible","base_url":"https://fixture.invalid",
+                    "api_key":"synthetic","supported_models":["gpt-fixture"]},
+                {"id":"oauth","preset":"chatgpt-codex-oauth-official-api",
+                    "base_url":crate::protocol::chatgpt::codex_client::BASE_URL,
+                    "request_client_profile":"codex_cli","supported_models":["gpt-fixture"],
+                    "credentials":[{"id":"account","api_key":"synthetic"}]}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let mut candidates = store.resolve_candidates(Some("gpt-fixture"));
+    candidates.sort_by_key(|candidate| candidate.provider_account_id.clone());
+    assert_eq!(candidates.len(), 2);
+    let req = responses::normalize_responses(json!({"model":"gpt-fixture","input":[]})).unwrap();
+    let mut ctx = PipelineContext::new(req, None);
+    ctx.native_wire = Some(std::sync::Arc::new(
+        crate::protocol::codex_wire::NativeRequestWire {
+            compact: true,
+            native_session: None,
+            websocket: None,
+            connection: None,
+            body: bytes::Bytes::new(),
+            query: None,
+            client_request_id: false,
+            header_order: vec![],
+        },
+    ));
+    let (kept, rows) = retain_native_tools(
+        &mut ctx,
+        candidates,
+        Some(vec!["generic-row", "oauth-row"]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(rows.unwrap(), ["oauth-row"]);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].provider_account_id, "oauth");
+    assert_eq!(ctx.route_attempt_count(), 0);
 }
 
 pub(super) fn unavailable() -> GatewayError {

@@ -17,6 +17,15 @@ pub(crate) use input_arguments::normalize_input_arguments;
 pub(crate) use input_call_ids::normalize_input_call_ids;
 pub(crate) use input_ids::sanitize_replayed_message_ids;
 
+pub(crate) fn has_compaction_input(
+    req: &crate::protocol::canonical::CanonicalRelayRequest,
+) -> bool {
+    req.endpoint_kind == crate::protocol::canonical::EndpointKind::Responses
+        && req.raw_body["input"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["type"] == "compaction"))
+}
+
 pub(crate) fn normalize_outbound_input(
     body: &mut serde_json::Value,
 ) -> Result<(), crate::error::GatewayError> {

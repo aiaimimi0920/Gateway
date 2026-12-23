@@ -17,6 +17,17 @@ pub struct RequestPlan {
     pub response_kind: EndpointKind,
 }
 
+/// Explicit paths are base-relative. Only inferred paths deduplicate `/v1`.
+pub(crate) fn responses_path(payload: &crate::routing::candidate::ProviderAccountPayload) -> &str {
+    payload.responses_path.as_deref().unwrap_or_else(|| {
+        if payload.base_url.trim_end_matches('/').ends_with("/v1") {
+            "/responses"
+        } else {
+            "/v1/responses"
+        }
+    })
+}
+
 pub fn insert_header_map_value(headers: &mut HeaderMap, name: &str, value: &str) {
     if let (Ok(header_name), Ok(header_value)) = (
         HeaderName::from_bytes(name.as_bytes()),

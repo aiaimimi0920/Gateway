@@ -35,6 +35,16 @@ impl UpstreamClient {
         req: &CanonicalRelayRequest,
         model: &str,
     ) -> bool {
+        Self::native_codex_transport(payload, req, model)
+            && (req.stream || !payload.prefers_forced_streaming_responses(req.endpoint_kind))
+    }
+
+    // Forced SSE and accumulation are properties of create, not of the transport.
+    fn native_codex_transport(
+        payload: &ProviderAccountPayload,
+        req: &CanonicalRelayRequest,
+        model: &str,
+    ) -> bool {
         payload.adapter == "openai_compatible"
             && !crate::protocol::grok_oauth::business::owns_payload(payload)
             && !crate::protocol::dim_oauth::business::owns_payload(payload)
@@ -56,9 +66,6 @@ impl UpstreamClient {
                 == ProviderExecutionMode::DirectHttp
             && req.endpoint_kind == EndpointKind::Responses
             && !payload.bridges_openai_responses_to_chat_completions(req.endpoint_kind)
-            // A streaming caller needs no forced-stream aggregation. In particular,
-            // Codex OAuth presets must retain the native transport and caller wire.
-            && (req.stream || !payload.prefers_forced_streaming_responses(req.endpoint_kind))
             && matches!(
                 payload.request_client_profile.unwrap_or_default(),
                 RequestClientProfile::Auto | RequestClientProfile::CodexCli
@@ -77,6 +84,9 @@ impl UpstreamClient {
         extra: Option<&HashMap<String, String>>,
         wire: Option<&NativeRequestWire>,
     ) -> Result<UpstreamStreamingResponse, GatewayError> {
+        if wire.is_some_and(|w| w.compact) {
+            return Err(compact::unsupported());
+        }
         if !crate::protocol::lobsterai::owns_payload(payload) {
             crate::protocol::lobsterai::management_boundary::reject_generic(payload)?;
         }
@@ -127,16 +137,23 @@ impl UpstreamClient {
         let flow = crate::protocol::call_flow::prepare(payload)?;
         let payload = flow.payload.as_ref();
         crate::protocol::bedrock_turn::validate_request(payload, req)?;
-        if wire.is_some_and(|w| w.compact) && !Self::uses_native_codex(payload, req, model) {
+        let compact = wire.is_some_and(|w| w.compact);
+        if compact
+            && (mode != ProviderExecutionMode::DirectHttp
+                || wire.is_some_and(|w| w.websocket.is_some() || w.native_session.is_some()))
+        {
             return Err(compact::unsupported());
         }
-        if Self::uses_native_codex(payload, req, model) {
+        if compact || Self::uses_native_codex(payload, req, model) {
             let response =
                 Box::pin(self.send_native_codex(payload, req, model, false, extra, wire)).await?;
-            return serde_json::from_slice(
-                &native_response::read(response, &payload.adapter).await?,
-            )
-            .map_err(|e| GatewayError::server_error(format!("Invalid native upstream JSON: {e}")));
+            let bytes = native_response::read(response, &payload.adapter).await?;
+            if compact {
+                return compact::decode_reply(&bytes);
+            }
+            return serde_json::from_slice(&bytes).map_err(|e| {
+                GatewayError::server_error(format!("Invalid native upstream JSON: {e}"))
+            });
         }
         Box::pin(self.execute_json_passthrough(provider_id, mode, payload, req, model, extra)).await
     }

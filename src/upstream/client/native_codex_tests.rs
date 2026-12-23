@@ -83,8 +83,11 @@ pub(super) async fn receiver() -> (String, tokio::task::JoinHandle<Vec<u8>>) {
                 }
             }
         }
-        let reply =
-            b"{\"id\":\"fixture\",\"status\":\"completed\",\"output\":[],\"future_reply\":true}";
+        let reply: &[u8] = if request.starts_with(b"POST /v1/responses/compact") {
+            br#"{"output":[{"type":"compaction","encrypted_content":"fixture"}],"future_reply":true}"#
+        } else {
+            br#"{"id":"fixture","status":"completed","output":[],"future_reply":true}"#
+        };
         let header = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", reply.len());
         socket.write_all(header.as_bytes()).await.unwrap();
         socket.write_all(reply).await.unwrap();
@@ -99,7 +102,8 @@ async fn native_transport_stringifies_replayed_arguments_in_create_and_compact()
         let (base, server) = receiver().await;
         let payload: ProviderAccountPayload = serde_json::from_value(json!({
             "adapter":"openai_compatible", "base_url":base, "api_key":"selected-secret",
-            "request_client_profile":"codex_cli"
+            "request_client_profile":"codex_cli",
+            "call_flow":{"native_compact":true,"fingerprint_adapter":"codex_cli"}
         }))
         .unwrap();
         let mut raw = json!({"model":"gpt-fixture", "input":[

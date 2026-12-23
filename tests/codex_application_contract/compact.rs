@@ -1,0 +1,212 @@
+//! Synthetic OAuth preset, with a declared native relay on an ephemeral loopback port.
+use super::fixture::{Capture, Fixture};
+use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
+use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
+
+fn oauth() -> Value {
+    json!({"id":"oauth","preset":"chatgpt-codex-oauth-official-api",
+        "base_url":"$base/backend-api/codex","request_client_profile":"codex_cli",
+        "call_flow":{"native_compact":true,"fingerprint_adapter":"codex_cli"},
+        "explicit_credentials_only":true,"supported_models":["gpt-6.3-astra"],
+        "model_map":{"gpt-fixture":"gpt-6.3-astra"},
+        "credentials":[{"id":"unused","enabled":false,"api_key":"disabled"},
+            {"id":"selected","api_key":"selected-fixture","headers":{"Chatgpt-Account-Id":"acct-fixture"}}]})
+}
+
+fn generic() -> Value {
+    json!({"id":"generic","base_url":"$base","adapter":"openai_compatible",
+        "api_key":"not-selected","request_client_profile":"codex_cli",
+        "supported_models":["gpt-fixture"]})
+}
+
+fn compacted() -> Value {
+    json!({"id":"cmp_fixture","object":"response.compaction","future_field":17,
+        "output":[{"type":"message","role":"user","id":"msg_fixture","content":[{"type":"input_text","text":"synthetic"}]},
+            {"type":"compaction","id":"cmp_1","encrypted_content":"AA+/opaque==","future":{"sequence":[3,1]}},
+            {"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"opaque-reasoning"}],
+        "usage":{"input_tokens":1450,"input_tokens_details":{"cached_tokens":1024},"output_tokens":3,"total_tokens":1453}})
+}
+
+pub(super) async fn window(
+    State(capture): State<Arc<Mutex<Capture>>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Json<Value> {
+    capture.lock().unwrap().requests.push((headers, body));
+    Json(compacted())
+}
+
+pub(super) async fn create(
+    State(capture): State<Arc<Mutex<Capture>>>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> impl IntoResponse {
+    capture.lock().unwrap().requests.push((headers, body));
+    let event = json!({"type":"response.completed","response":{"id":"resp_fixture","object":"response",
+        "status":"completed","model":"gpt-6.3-astra","output":[{"type":"message","role":"assistant",
+        "content":[{"type":"output_text","text":"continued"}]}],"usage":{"input_tokens":6,"output_tokens":1,"total_tokens":7}}});
+    (
+        [("content-type", "text/event-stream")],
+        format!("event: response.completed\ndata: {event}\n\n"),
+    )
+}
+
+async fn post(f: &Fixture, token: &str, path: &str, body: &Value) -> reqwest::Response {
+    f.http
+        .post(format!("{}/v1/responses{path}", f.base))
+        .bearer_auth(token)
+        .header("session-id", "session-fixture")
+        .header("thread-id", "thread-fixture")
+        .header("chatgpt-account-id", "spoofed")
+        .json(body)
+        .send()
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn compact_oauth_round_trip_and_both_create_modes() {
+    let f = Fixture::with_providers(json!([generic(), oauth()])).await;
+    let (id, token) = f.key(4).await;
+    let mut raw = json!({"model":"gpt-fixture","instructions":"fixture","prompt_cache_key":"stable",
+        "input":[{"type":"message","role":"user","content":"synthetic"},
+        {"type":"function_call","name":"lookup","namespace":"demo","arguments":"{}","call_id":"call_1"},
+        {"type":"function_call_output","call_id":"call_1","output":"fixture"}],
+        "tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}],"future":true});
+    let reply = post(&f, &token, "/compact", &raw).await;
+    assert!(
+        reply.status().is_success(),
+        "{}",
+        reply.text().await.unwrap()
+    );
+    let reply: Value = reply.json().await.unwrap();
+    assert_eq!(reply, compacted());
+    let mut input = reply["output"].clone();
+    input
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"role":"user","content":"continue"}));
+    for stream in [true, false] {
+        let body = json!({"model":"gpt-fixture","input":input,"stream":stream,"prompt_cache_key":"stable",
+            "tools":[{"type":"custom","name":"edit","format":{"type":"text"}}]});
+        let response = post(&f, &token, "", &body).await;
+        let status = response.status();
+        let text = response.text().await.unwrap();
+        assert!(
+            status.is_success() && text.contains("continued"),
+            "{status} {text}"
+        );
+        assert_eq!(text.contains("event: response.completed"), stream, "{text}");
+    }
+    f.wait_balance(&id, 1).await;
+    {
+        let c = f.capture.lock().unwrap();
+        assert_eq!(
+            c.paths,
+            [
+                "/backend-api/codex/responses/compact",
+                "/backend-api/codex/responses",
+                "/backend-api/codex/responses"
+            ]
+        );
+        raw["model"] = json!("gpt-6.3-astra");
+        assert_eq!(c.requests[0].1, raw);
+        for (index, (headers, body)) in c.requests.iter().enumerate() {
+            assert_eq!(headers["authorization"], "Bearer selected-fixture");
+            assert_eq!(headers["chatgpt-account-id"], "acct-fixture");
+            assert_eq!(headers["session-id"], "session-fixture");
+            assert_eq!(headers["thread-id"], "thread-fixture");
+            assert_eq!(body["model"], "gpt-6.3-astra");
+            assert_eq!(body["prompt_cache_key"], "stable");
+            if index != 0 {
+                assert_eq!(body["input"], input);
+                assert_eq!(body["tools"][0]["type"], "custom");
+                assert_eq!(body["stream"], true);
+            }
+        }
+    }
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn compact_denies_invalid_stream_and_auth_before_any_upstream_io() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(2).await;
+    let mut body = json!({"model":"gpt-fixture","input":[]});
+    let denied = post(&f, "invalid", "/compact", &body).await;
+    assert!(
+        matches!(denied.status().as_u16(), 401 | 403),
+        "{}",
+        denied.status()
+    );
+    for stream in [json!(true), json!(false), Value::Null] {
+        body["stream"] = stream;
+        let r = post(&f, &token, "/compact", &body).await;
+        assert_eq!(r.status().as_u16(), 400);
+        assert!(r
+            .text()
+            .await
+            .unwrap()
+            .contains("Compact does not accept stream"));
+    }
+    assert!(f.capture.lock().unwrap().paths.is_empty());
+    assert_eq!(f.balance(&id).await, 2);
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn compact_cannot_escape_provider_grant_or_convert_tools() {
+    let mut xml = oauth();
+    xml["id"] = json!("xml");
+    xml["model_map"] = json!({"gpt-fixture":"text-only"});
+    xml["supported_models"] = json!(["text-only"]);
+    xml["credentials"] = json!([{"id":"text-account","api_key":"never-send"}]);
+    let f = Fixture::with_providers(json!([generic(), xml, oauth()])).await;
+    for provider in ["generic", "xml"] {
+        let (id, token) = f
+            .key_with_policy(
+                2,
+                json!({"models":["gpt-fixture"],"providerIds":[provider]}),
+            )
+            .await;
+        let body = json!({"model":"gpt-fixture","input":"fixture","tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]});
+        let r = post(&f, &token, "/compact", &body).await;
+        let status = r.status();
+        let text = r.text().await.unwrap();
+        assert_eq!(status.as_u16(), 400, "{text}");
+        let code = if provider == "xml" {
+            "responses_native_tools_required"
+        } else {
+            "responses_native_compact_required"
+        };
+        assert!(text.contains(code), "{text}");
+        assert_eq!(f.balance(&id).await, 2);
+    }
+    assert!(f.capture.lock().unwrap().paths.is_empty());
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn compact_denies_undeclared_and_chat_bridge_including_window_replay() {
+    let mut bridge = generic();
+    bridge["chat_completions_path"] = json!("/v1/chat/completions");
+    bridge["call_flow"] = json!({"native_compact":true});
+    let mut responses_only = generic();
+    responses_only["responses_path"] = json!("/v1/responses");
+    for provider in [generic(), responses_only, bridge] {
+        let f = Fixture::with_providers(json!([provider])).await;
+        let (id, token) = f.key(2).await;
+        for (path, input) in [("/compact", json!([])), ("", compacted()["output"].clone())] {
+            let body = json!({"model":"gpt-fixture","input":input,"native_compact":true});
+            let r = post(&f, &token, path, &body).await;
+            let status = r.status();
+            let text = r.text().await.unwrap();
+            assert_eq!(status.as_u16(), 400, "{text}");
+            assert!(text.contains("responses_native_compact_required"), "{text}");
+        }
+        assert!(f.capture.lock().unwrap().paths.is_empty());
+        assert_eq!(f.balance(&id).await, 2);
+        f.stop().await;
+    }
+}

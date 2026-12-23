@@ -37,6 +37,15 @@
 - **白名单请求头与顺序**：保留原始 query（≤8 KiB）及合法的原生 Codex `User-Agent/Originator`、session/thread/turn 状态头、`x-openai-subagent`、`x-openai-internal-codex-residency`、`x-codex-parent-thread-id`、`x-codex-routing-hint`、`x-openai-memgen-request`；不注入浏览器 `sec-ch-ua` / `sec-fetch` 默认头，不泄露本地 `x-request-id` 或入站鉴权头。
 - **连接池代际淘汰**：按普通/恢复等待与普通/Cookie 会话隔离惰性连接池；遇到可信原生发送错误后退休当前代际连接池（不影响在途请求，且 `delivery_unknown` 绝不触发业务自动重放）。
 
+### 原生压缩与窗口续接
+
+- `POST /v1/responses/compact`（含 `/v1/new-api` 别名）是独立 JSON 操作。禁止出现 `stream`，包括 `false` 和 `null`。仅可信入口标记操作，不根据 body 或调用方 Header 切换。普通生成的强制 SSE 聚合策略不适用于压缩。
+- 先做既有鉴权、账号授权与协议选择，再按映射后的模型筛选原生直连候选。默认仅识别 HTTPS 标准端口的 `chatgpt.com/backend-api/codex/responses`、`api.openai.com/v1/responses`，在其路径后加 `/compact`。`codex_cli` 指纹、模型名和发现到 Responses 都不代表支持压缩。其他原生代理须由管理员确认协议后在服务商 `call_flow` 中显式声明 `native_compact: true`；`false` 禁用。沿用原有指纹设置，不能借此启用 Chat、XML 工具转换、专用产品执行器或绕过权限。旧版严格解析 `call_flow`，回滚前应移除新增字段；使用官方默认端点无需配置变更。
+- 没有合格通道时拒绝（`responses_native_compact_required` 或具体的协议/工具错误），不发送普通摘要。压缩只补允许的缺省项，不注入生成用 `store`、`stream`、`tools`、`include`。回包必须含带非空 `encrypted_content` 的 `compaction` 项；若带 `object`，必须为 `response.compaction`。不解密、不抽取重组，原样返回整个窗口与用量。
+- 按 [Compaction](https://developers.openai.com/api/docs/guides/compaction) 将完整 `output` 按原顺序作为下一次 `/responses` 的 `input`，再追加新问题。保留会话头、稳定前缀和缓存参数。含压缩项的续接也要求原生窗口能力，不经过消息重打包；非流式生成仍按原策略聚合 SSE。沿用既有会话亲和与授权策略，不将密文当作账号身份或权限依据。
+
+**真实验收状态：已实现未实测。** 本地回环不能证明真实账号、模型资格或额度收益。另获授权后，以同一授权账号、模型、会话和固定合成前缀执行：预热 → 重复确认缓存命中 → 原生压缩 → 完整窗口追加问题，检查预先埋入的合成事实；用未压缩历史做对照。每步记录请求 ID、脱敏账号标识、实际模型、HTTP 状态、输入 / 缓存输入 / 输出 Token、耗时、可核对的额度前后读数与差值、回答是否正确；缺失或延迟的额度写“不可得”，不以 Token 倒推。分开比较压缩本身、下一请求以及两步合计。账号漂移或没有命中基线时单列，不能据此归因。按 [Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching)，压缩可能改变匹配前缀，不能保证命中或节省。客户端接入、部署均另验。
+
 ### TLS 与 WebSocket 边界
 - **HTTP 默认路径**：使用 `reqwest 0.12.28` + 系统 `native-tls`（Windows 上局部对齐 Codex `0.155.1` 依赖 `native-tls 0.2.14` Schannel 的 TLS 1.2 上限，保持完整证书与域名校验；Linux 运行镜像显式安装 `libssl3`）。配置自定义 CA 时走显式 Rustls。
 - **Responses WebSocket**：使用固定 CLI fork（`tokio-tungstenite-native` + Rustls）支持握手头保真、`permessage-deflate` 压缩协商及系统代理 HTTP CONNECT / 双层 TLS。

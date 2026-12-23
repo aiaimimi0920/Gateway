@@ -116,10 +116,8 @@ use qwen_recovery::{
     execute_qwen_web_nonstream_with_recovery, execute_qwen_web_stream_with_recovery,
 };
 use selection::{infer_canonical_completion_semantics, set_selected_candidate};
-use tool_bridge::{
-    maybe_apply_xml_tool_response_bridge, prepare_candidate_tools_and_cache,
-    use_text_only_tool_bridge,
-};
+pub(super) use tool_bridge::use_text_only_tool_bridge;
+use tool_bridge::{maybe_apply_xml_tool_response_bridge, prepare_candidate_tools_and_cache};
 
 /// Execute the upstream call with provider fallback.
 ///
@@ -354,7 +352,9 @@ async fn run_candidates(
             .iter()
             .any(|message| !message.tool_calls.is_empty() || message.role == MessageRole::Tool);
         let tools_were_injected = !ctx.canonical_req.tools.is_empty() && text_only_tool_bridge;
-        if crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req) {
+        if super::stage_route::dots::native_window(ctx) {
+            super::stage_route::dots::validate_window(ctx, &effective_payload, &model)?;
+        } else if crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req) {
             if text_only_tool_bridge && (tools_were_injected || has_tool_history) {
                 return Err(super::stage_route::dots::native_tools_required());
             }
@@ -376,12 +376,10 @@ async fn run_candidates(
                 (Vec::new(), None)
             };
 
-        // Compact has no generation/tool-bridge equivalent. Reject incompatible
-        // candidates before admission rather than accidentally creating a response.
         if ctx
             .native_wire
             .as_ref()
-            .is_some_and(|wire| wire.compact || wire.websocket.is_some())
+            .is_some_and(|wire| wire.websocket.is_some())
             && (!crate::upstream::client::UpstreamClient::uses_native_codex(
                 &effective_payload,
                 &ctx.canonical_req,
@@ -389,7 +387,7 @@ async fn run_candidates(
             ) || (text_only_tool_bridge && (tools_were_injected || has_tool_history)))
         {
             return Err(GatewayError::bad_request(
-                "Compact/WebSocket requires a native Codex Responses route without tool conversion",
+                "WebSocket requires a native Codex Responses route without tool conversion",
             ));
         }
 

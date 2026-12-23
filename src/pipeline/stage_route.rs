@@ -77,8 +77,8 @@ async fn run_inner(
         .upstream_client
         .dots
         .continuation_pin(&ctx.canonical_req, &super::cpa_scope::caller_scope(ctx))?;
-    let native_tool_envelope =
-        crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req);
+    let native_required = dots::native_window(ctx)
+        || crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req);
     super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
@@ -201,7 +201,7 @@ async fn run_inner(
         } else {
             (route_candidates, projected_candidates)
         };
-        let (route_candidates, projected_candidates) = if native_tool_envelope {
+        let (route_candidates, projected_candidates) = if native_required {
             (route_candidates, projected_candidates)
         } else {
             rejections::retain_queueable_pairs(
@@ -234,7 +234,7 @@ async fn run_inner(
             return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
                 .with_code("access_candidates_exhausted"));
         }
-        if reserve_auto_route && dots_pin.is_none() && !native_tool_envelope {
+        if reserve_auto_route && dots_pin.is_none() && !native_required {
             reservation::reserve(ctx, state, projected_candidates.first()).await?;
         }
         let finalized = finalize_candidate_pairs_for_request(
@@ -247,7 +247,7 @@ async fn run_inner(
         let rows = finalized
             .1
             .expect("hosted candidates carry their projection");
-        (ctx.candidates, ctx.projected_access_candidates) = if native_tool_envelope {
+        (ctx.candidates, ctx.projected_access_candidates) = if native_required {
             // Protocol discovery can rewrite the payload, so only check the
             // finalized candidate and reserve against its matching access row.
             let (candidates, rows) =
@@ -264,7 +264,7 @@ async fn run_inner(
         };
         if let Some(pin) = &dots_pin {
             dots::retain_projected(ctx, pin)?;
-            if reserve_auto_route && !native_tool_envelope {
+            if reserve_auto_route && !native_required {
                 let first = ctx.projected_access_candidates.first().cloned();
                 reservation::reserve(ctx, state, first.as_ref()).await?;
             }
@@ -301,7 +301,7 @@ async fn run_inner(
             return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
                 .with_code("access_candidates_exhausted"));
         }
-        if reserve_auto_route && native_tool_envelope {
+        if reserve_auto_route && native_required {
             let first = ctx.projected_access_candidates.first().cloned();
             reservation::reserve(ctx, state, first.as_ref()).await?;
         }
@@ -397,9 +397,9 @@ async fn run_inner(
     all_candidates =
         model_fallback::filter_hop0_and_plan_boundaries(&account_group_constraint, all_candidates);
     let pre_queueable_candidates = all_candidates.clone();
-    // Native desktop tool envelopes are filtered after key/protocol policy and
+    // Native operations are filtered after key/protocol policy and
     // before queueability, so a ready but incompatible Dots cannot hide a native peer.
-    if !native_tool_envelope {
+    if !native_required {
         rejections::retain_queueable(ctx, state, &mut all_candidates);
     }
     if key_groups.is_some() && all_candidates.is_empty() {
@@ -470,7 +470,7 @@ async fn run_inner(
     }
     all_candidates =
         filter_candidates_by_route_policy_family(all_candidates, ctx.route_policy_config.as_ref());
-    if native_tool_envelope {
+    if native_required {
         all_candidates =
             dots::retain_native_tools::<()>(ctx, all_candidates, None, dots_pin.as_ref())?.0;
         if key_groups.is_some() {

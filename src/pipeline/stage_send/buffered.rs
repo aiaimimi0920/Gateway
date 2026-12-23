@@ -154,7 +154,8 @@ pub(super) async fn send(
     );
     let native_text = payload.auth_mode.as_deref() != Some("copilot_sdk")
         && !tools_were_injected
-        && (UpstreamClient::uses_native_codex(&payload, &canonical_req, &model)
+        && (native_wire.as_ref().is_some_and(|wire| wire.compact)
+            || UpstreamClient::uses_native_codex(&payload, &canonical_req, &model)
             || payload.is_discovered_native(&canonical_req)
             || sensenova_native
             || amd_radeon_native

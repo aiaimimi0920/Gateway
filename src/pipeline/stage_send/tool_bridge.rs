@@ -129,7 +129,7 @@ pub(super) fn maybe_apply_xml_tool_response_bridge(
     true
 }
 
-pub(super) fn use_text_only_tool_bridge(
+pub(in crate::pipeline) fn use_text_only_tool_bridge(
     req: &crate::protocol::canonical::CanonicalRelayRequest,
     payload: &crate::routing::candidate::ProviderAccountPayload,
     model: &str,

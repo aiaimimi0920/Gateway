@@ -35,6 +35,8 @@ pub(super) fn policy() -> reqwest::redirect::Policy {
         // The configured provider remains the authority. A redirect cannot switch
         // host/port/scheme, leak explicit headers, or downgrade HTTPS to HTTP.
         match attempt.previous().first() {
+            // Even a same-origin 307 could otherwise post a compact window to create.
+            Some(original) if original.path().ends_with("/responses/compact") => attempt.stop(),
             Some(original) if original.origin() == attempt.url().origin() => {
                 let _ = REDIRECT_OBSERVED.try_with(|seen| seen.set(true));
                 attempt.follow()
@@ -62,6 +64,10 @@ mod tests {
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
         let task = tokio::spawn(async move {
             let app = Router::new()
+                .route(
+                    "/v1/responses/compact",
+                    post(|| async { Redirect::temporary("/finish") }),
+                )
                 .route("/start", post(|| async { Redirect::temporary("/finish") }))
                 .route("/finish", post(|body: String| async move { body }))
                 .route(
@@ -92,6 +98,13 @@ mod tests {
             .unwrap();
         let status = response.status();
         let body = response.text().await.unwrap();
+        let compact = client
+            .post(format!("http://{address}/v1/responses/compact"))
+            .body("compact")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(compact.status(), StatusCode::TEMPORARY_REDIRECT);
         let blocked = client
             .post(format!("http://{address}/foreign"))
             .send()

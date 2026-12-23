@@ -1,4 +1,6 @@
 //! Real loopback HTTP/WS against the local-mode router; no provider credentials.
+#[path = "../../codex_application_contract/compact.rs"]
+mod compact;
 #[path = "../../codex_application_contract/failures.rs"]
 mod failures;
 #[path = "../../codex_application_contract/fixture.rs"]
