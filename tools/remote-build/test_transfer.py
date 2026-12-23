@@ -138,9 +138,11 @@ class TransferTests(unittest.TestCase):
         for name in [".env", ".env.local", ".ng/a", "target/x", ".tmp/private.png",
                      "credentials.json", "logs/test.log", "x/private.key",
                      "x/antigravity-oauth-client.json", "docs/evidence/session.json",
-                     "deploy/gateway_data/a.json"]:
+                     "deploy/gateway_data/a.json", "src/upstream/dots/output/debug.rs",
+                     "output/search.rs", "src/upstream/dots/output/session.json"]:
             self.assertFalse(permitted(name), name)
-        for name in [".env.example", "deploy/.env.example", "src/main.rs"]:
+        for name in [".env.example", "deploy/.env.example", "src/main.rs",
+                     "src/upstream/dots/output/search.rs", "src/upstream/dots/output/tool.rs"]:
             self.assertTrue(permitted(name), name)
 
     @unittest.skipUnless(os.name == "nt", "Windows package lock contract")

@@ -16,6 +16,8 @@ EXCLUDED_DIRS = {".git", ".ng", ".runtime", "node_modules", "target", "output",
                  ".playwright-cli", ".memsearch", ".build-tools", "__pycache__"}
 EXCLUDED_ROOTS = {".tmp", "release"}
 ALLOWED_ENV = {".env.example", "deploy/.env.example"}
+# These are Rust modules, not generated output. Keep all other output trees excluded.
+OUTPUT_MODULES = {"src/upstream/dots/output/search.rs", "src/upstream/dots/output/tool.rs"}
 BUILD_EVIDENCE = {
     "docs/evidence/luma/gateway-luma-mcp-models-20261120/contracts/models.json",
     "docs/evidence/luma/gateway-luma-mcp-models-20261120/contracts/model-descriptions.json",
@@ -27,7 +29,7 @@ def permitted(name: str) -> bool:
     parts = path.split("/")
     if parts[0].lower() in EXCLUDED_ROOTS:
         return False
-    if any(part.lower() in EXCLUDED_DIRS for part in parts):
+    if path not in OUTPUT_MODULES and any(part.lower() in EXCLUDED_DIRS for part in parts):
         return False
     if path.startswith("docs/evidence/") and path not in BUILD_EVIDENCE:
         return False

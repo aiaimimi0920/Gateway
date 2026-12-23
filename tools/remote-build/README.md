@@ -9,7 +9,8 @@
 2. `snapshot.py source --root <绝对项目根> --output <新目录> --include <新增路径或glob>`。
    所有 tracked 源文件及批准的 untracked 文件均按实际工作树字节打包。
    `.ng`、环境文件、部署数据、日志、数据库、输出截图及一般 `docs/evidence/` 不传；
-   两个被 Rust `include_str!` 使用的 Luma 模型合同夹具明确保留。
+   两个被 Rust `include_str!` 使用的 Luma 模型合同夹具明确保留。`output/` 目录只放行
+   `src/upstream/dots/output/` 下的 `search.rs` 和 `tool.rs` 两个源码模块。
 3. 保留真实 HEAD、tree 和允许的 source blobs，但不传省略路径的 HEAD blob。
    **这是不完整 Git 对象子集，不是完整 clone，不支持 checkout/reset/历史遍历。**
    `status` 会将省略的 tracked 输出如实呈现为删除；构建使用远端实际源码摘要，
