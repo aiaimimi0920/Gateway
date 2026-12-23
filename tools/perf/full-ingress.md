@@ -22,9 +22,10 @@ python3 -B responses_ingress.py pairs /work/base /work/candidate --samples 384 >
 python3 -B responses_ingress.py diagnose /work/base /work/candidate --samples 256 > /work/diagnose.jsonl
 python3 -B responses_ingress.py matrix /work/base /work/candidate --samples 96 > /work/matrix.jsonl
 python3 -B responses_ingress.py soak /work/base /work/candidate --samples 512 > /work/soak.jsonl
-python3 -B -c 'from ingress_fairness import verify; from ingress_instance import SCRATCH_ROOT, Path; print(verify(Path("/work/candidate"), SCRATCH_ROOT))'
+python3 -B -c 'from ingress_fairness import verify; from ingress_instance import SCRATCH_ROOT, Path; print(verify(Path("/work/candidate"), SCRATCH_ROOT, check_isolation=True, desktop=False))'
 ```
 
+- `check_isolation=True`：在发健康请求前确认模拟 429 对应的模型已冷却，并在重试后再次检查全局网络事件序号仍为零。旧版会误启动出口探测，负对照只在断外网容器中执行。`desktop=False` 用于 API 版。
 - `pairs`：先 A/A，再 AB、BA、AB、BA、AB。每轮 8 条冷请求全部停在上游已读完、尚未发头时，测 `(held[0].RssAnon - start.RssAnon)/8`（KiB/在途，含冷连接和固定开销）。此轮冷延迟含人为屏障，不做延迟对比。释放后复用客户端连接测暖波次。`matrix` 无停顿，另看自然冷请求、开环积压、混合 Chat、长流慢读及 `compaction_trigger` 合成透传。640000/840000 字节仅按 4 字节/token 近似，不代表分词或真实缓存命中。上游逐字节比较请求，客户端检查每条流的正文、终态和 usage，退出后对账预付余额和审计。
 - `diagnose`：阶段只导出固定标签的累计桶、count 和 sum。分位数取首个覆盖对应秩的桶上界，不能对不同阶段的分位数相减。`native_json_decode` 不含收包；`pipeline_to_send` 从规范化后的 pipeline 起点至开始发出，包含鉴权等子阶段；`first_content` 是首条非空正文而非 TTFT；`audit_finalize_pool_and_lock` 合并池等待和 `BEGIN IMMEDIATE`，`audit_finalize_commit` 只测提交。只在另一个私有计数库、计时结束后执行一次被动 checkpoint。触发器统计逻辑行操作，不等于落盘次数。
 - `cpu_ms_per_success` 只计 Gateway 进程（含冷请求和收尾采样窗口）；`VmHWM` 为进程高水位，`VmRSS`/`RssAnon` 为瞬时 KiB。cgroup 字节含 Python 驱动、模拟上游及文件缓存，50 ms 采样峰不等于内核峰值。`syscw`/`write_bytes` 是进程 I/O 计数，不限于 SQLite，WAL 文件大小可因复用保持不变。上游端口去重近似 TCP 连接数；`soak` 同一进程连续 32 波，观察内存、FD 与主库增长，不把短期平台当作无泄漏证明。

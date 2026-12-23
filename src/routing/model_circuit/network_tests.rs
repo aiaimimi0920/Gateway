@@ -16,6 +16,60 @@ fn trigger(runtime: &ModelCircuits, key: &CircuitKey) {
         failed(runtime, key, at);
     }
 }
+
+#[test]
+fn confirmed_refusals_keep_their_circuit_without_starting_an_egress_probe() {
+    for outcome in [
+        Outcome::RateLimited(1_000),
+        Outcome::ChannelUnavailable(0),
+        Outcome::Failure(1_000),
+        Outcome::BalanceUnavailable(0),
+    ] {
+        let runtime = ModelCircuits::default();
+        runtime.enable_network_test_guard();
+        let mut denied = key("limited", "m");
+        if matches!(outcome, Outcome::BalanceUnavailable(_)) {
+            denied.group = "balance:account".into();
+            denied.model.clear();
+        }
+        let tickets = runtime
+            .acquire_at(std::slice::from_ref(&denied), 0)
+            .unwrap();
+        runtime.finish_at(tickets, outcome, 10);
+        assert!(runtime.network_epoch().is_none());
+        assert!(runtime.network_probe_due().is_none());
+        assert!(!runtime.available_at(&denied, 1_009));
+        if matches!(outcome, Outcome::RateLimited(_)) {
+            assert!(runtime.available_at(&denied, 1_010));
+        }
+        let healthy = runtime.acquire_at(&[key("healthy", "m")], 11).unwrap();
+        runtime.finish_at(healthy, Outcome::Success, 12);
+    }
+}
+
+#[test]
+fn confirmed_rate_limit_during_outage_survives_transport_rollback() {
+    let runtime = ModelCircuits::default();
+    runtime.enable_network_test_guard();
+    let denied = key("limited", "m");
+    let pending = runtime
+        .acquire_at(std::slice::from_ref(&denied), 0)
+        .unwrap();
+    let transport = runtime
+        .acquire_at(std::slice::from_ref(&denied), 0)
+        .unwrap();
+    trigger(&runtime, &key("offline", "m"));
+    let epoch = runtime.network_epoch().unwrap();
+    runtime.complete_network_probe(epoch, false);
+    runtime.finish_at(transport, Outcome::TransportFailure(0), 30);
+    runtime.finish_at(pending, Outcome::RateLimited(1_000), 40);
+    assert_eq!(runtime.network_epoch(), Some(epoch));
+    runtime.complete_network_probe(epoch, true);
+    assert!(!runtime.available_at(&denied, 1_039));
+    assert!(runtime.available_at(&denied, 1_040));
+    assert!(runtime.available_at(&key("offline", "m"), 50));
+}
+
 #[test]
 fn failed_egress_round_blocks_every_model_then_rewinds_only_incident_changes() {
     let runtime = ModelCircuits::default();

@@ -26,14 +26,17 @@ impl NetworkWindow {
         key: &CircuitKey,
         before: Entry,
         after: &Entry,
-        reversible: bool,
+        transport_failure: bool,
     ) -> bool {
         if !self.enabled {
             return false;
         }
         let tripped =
             before.generation != after.generation && matches!(after.phase, Phase::Open(_));
-        let start = !self.active() && tripped;
+        // A confirmed upstream refusal (e.g. 429) can open its own circuit, but
+        // is not evidence of a gateway-wide outage. Still journal it below if
+        // another request has already started a transport incident.
+        let start = transport_failure && !self.active() && tripped;
         if start {
             self.checking = true;
             self.epoch = self.epoch.wrapping_add(1);
@@ -41,7 +44,7 @@ impl NetworkWindow {
             self.recorded_failures = 0;
         }
         if self.active() {
-            if reversible {
+            if transport_failure {
                 self.baseline.entry(key.clone()).or_insert(before);
             } else {
                 // A confirmed upstream refusal must not be erased by unrelated egress recovery.
