@@ -201,9 +201,9 @@ async fn dispatch(
             return Err(GatewayError::service_unavailable("Gateway is draining")
                 .with_code("gateway_draining"));
         }
-        let original_request = ctx.canonical_req.clone();
+        let mut input = tool_bridge::RecoveryInput::new(enabled);
         let mut waiting = None;
-        let result = Box::pin(super::run_candidates(ctx, state, &mut waiting)).await;
+        let result = Box::pin(super::run_candidates(ctx, state, &mut waiting, &mut input)).await;
         let error = match result {
             Ok(output) => return Ok(output),
             Err(error) if enabled && crate::request_wait::recoverable(&error) => error,
@@ -230,7 +230,7 @@ async fn dispatch(
         drop(turn.take());
         // Drop the per-attempt working copy before queue admission and sleeping.
         // A cancelled wait and the next iteration both see the caller's original input.
-        ctx.canonical_req = original_request;
+        input.restore(ctx);
         ctx.tools_were_injected = false;
         if queue.is_none() {
             let session = ctx.session.as_ref();

@@ -84,7 +84,7 @@ class Instance:
 
 
 @contextlib.contextmanager
-def instance(exe, up_port, timing, temp_parent, fault_port=None):
+def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True):
     SCRATCH_ROOT.mkdir(exist_ok=True)
     temp_parent = Path(temp_parent).resolve(strict=True)
     if not temp_parent.is_relative_to(SCRATCH_ROOT):
@@ -109,13 +109,14 @@ def instance(exe, up_port, timing, temp_parent, fault_port=None):
             "SYSTEMROOT","WINDIR","COMSPEC","SYSTEMDRIVE","NUMBER_OF_PROCESSORS"}}
         env.update({k:str(root) for k in ("TEMP","TMP","HOME","USERPROFILE","LOCALAPPDATA","APPDATA")})
         env.update(GATEWAY_DATA_DIR=str(root), GATEWAY_BIND_HOST=HOST, PORT=str(port),
-            GATEWAY_STORAGE_MODE="local", GATEWAY_DESKTOP_MANAGED="1", GATEWAY_MANAGEMENT_TOKEN=token,
+            GATEWAY_STORAGE_MODE="local", GATEWAY_DESKTOP_MANAGED=str(int(desktop)), GATEWAY_MANAGEMENT_TOKEN=token,
             NO_PROXY="*", HTTP_PROXY="", HTTPS_PROXY="", ALL_PROXY="",
             GATEWAY_PROVIDER_CREDENTIAL_REFRESH_ENABLED="false",GATEWAY_CREDENTIAL_STOCK_MONITOR_ENABLED="false",
             GATEWAY_CREDENTIAL_POOL_AUTOMATION_ENABLED="false",GATEWAY_PERF_STAGE_TIMING=str(int(timing)))
         gw = Instance(port, token, root)
         with subprocess.Popen([str(exe)],cwd=root,env=env,stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL) as proc:
+            gw.pid = proc.pid
             try:
                 for _ in range(150):
                     if proc.poll() is not None:

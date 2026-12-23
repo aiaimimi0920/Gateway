@@ -231,7 +231,10 @@ impl Owner {
                     Ok(())
                 }
                 Stage::Filter => Box::pin(stage_filter::run(ctx, &state)).await,
-                Stage::Route => Box::pin(stage_route::run(ctx, &state)).await,
+                Stage::Route => {
+                    let _timer = super::perf::span(super::perf::Stage::Route);
+                    Box::pin(stage_route::run(ctx, &state)).await
+                }
                 Stage::RateLimit => Box::pin(stage_rate_limit::run(ctx, &state)).await,
                 Stage::Cash => Box::pin(crate::cash_billing::admission::prepare(ctx, &state)).await,
                 Stage::RouteUnreserved => {

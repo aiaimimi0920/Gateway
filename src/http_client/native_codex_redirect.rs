@@ -12,13 +12,15 @@ pub(crate) async fn send(
 ) -> Result<reqwest::Response, crate::error::GatewayError> {
     REDIRECT_OBSERVED
         .scope(std::cell::Cell::new(false), async {
-            let mut response = builder.send().await.map_err(|error| {
-                crate::error::classify_native_send_error(
-                    error,
-                    provider,
-                    !REDIRECT_OBSERVED.with(|seen| seen.get()),
-                )
-            })?;
+            let mut response = crate::pipeline::perf::receive(builder.send())
+                .await
+                .map_err(|error| {
+                    crate::error::classify_native_send_error(
+                        error,
+                        provider,
+                        !REDIRECT_OBSERVED.with(|seen| seen.get()),
+                    )
+                })?;
             if REDIRECT_OBSERVED.with(|seen| seen.get()) {
                 response.extensions_mut().insert(FollowedRedirect);
             }

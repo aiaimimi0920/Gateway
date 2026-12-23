@@ -106,14 +106,14 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 @contextlib.contextmanager
-def upstream():
+def upstream(handler=Fixture):
     class Server(ThreadingHTTPServer):
         request_queue_size = 64
         def handle_error(self, req, client_address):
             # Normal when the slow caller closes its socket before the fixture sends FIN.
             if not isinstance(sys.exc_info()[1], (BrokenPipeError,ConnectionResetError,ConnectionAbortedError)):
                 super().handle_error(req,client_address)
-    with Server((HOST, 0), Fixture) as server:
+    with Server((HOST, 0), handler) as server:
         if server.server_port == 4200:
             raise RuntimeError("reserved port")
         server.lock, server.calls = threading.Lock(), 0

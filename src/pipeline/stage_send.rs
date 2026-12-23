@@ -144,6 +144,7 @@ async fn run_candidates(
     ctx: &mut PipelineContext,
     state: &Arc<AppState>,
     waiting: &mut Option<recovery_wait::WaitingCandidate>,
+    recovery_input: &mut tool_bridge::RecoveryInput,
 ) -> Result<PipelineOutput, GatewayError> {
     endpoint_policy::validate_streaming(&ctx.canonical_req)?;
 
@@ -455,6 +456,7 @@ async fn run_candidates(
             has_tool_history,
             tools_were_injected,
             &mut cached_messages_text,
+            recovery_input,
         );
 
         let model_for_feedback = model.clone();

@@ -109,6 +109,7 @@ impl<S: Send + Sync> FromRequest<S> for NativeJson {
             }
             error
         })?;
+        let _decode = crate::pipeline::perf::span(crate::pipeline::perf::Stage::Decode);
         let value = super::native_json_decode::decode(&body)
             .map_err(|e| GatewayError::bad_request(format!("Invalid JSON body: {e}")))?;
         Ok(Self {

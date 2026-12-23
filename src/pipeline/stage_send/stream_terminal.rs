@@ -137,11 +137,7 @@ pub(in super::super) fn track(
                         if frames.iter().any(|f| {
                             serde_json::from_str::<serde_json::Value>(&f.data)
                                 .ok()
-                                .is_some_and(|v| {
-                                    v.pointer("/choices/0/delta/content")
-                                        .and_then(|v| v.as_str())
-                                        .is_some_and(|s| !s.is_empty())
-                                })
+                                .is_some_and(|v| crate::pipeline::perf::has_content(&v))
                         }) =>
                     {
                         crate::pipeline::perf::record(

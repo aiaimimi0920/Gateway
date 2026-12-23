@@ -98,11 +98,13 @@ impl LocalRuntime {
         id: &str,
         mut input: FinalizeRequestAuditInput,
     ) -> Result<(), GatewayError> {
+        let begin = crate::pipeline::perf::span(crate::pipeline::perf::Stage::AuditBegin);
         let mut tx = self
             .pool
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
+        drop(begin);
         let payload: Option<String> = sqlx::query_scalar(
             "SELECT payload FROM request_audits WHERE id = ? AND status = 'running'",
         )
@@ -150,6 +152,7 @@ impl LocalRuntime {
                 .await
                 .map_err(storage_error)?;
         }
+        let _commit = crate::pipeline::perf::span(crate::pipeline::perf::Stage::AuditCommit);
         tx.commit().await.map_err(storage_error)
     }
 }

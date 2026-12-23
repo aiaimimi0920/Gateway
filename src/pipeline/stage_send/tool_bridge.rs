@@ -1,5 +1,35 @@
 //! Candidate tool bridge and prompt-cache telemetry ownership.
 use super::*;
+use crate::protocol::canonical::CanonicalRelayRequest;
+
+/// One per candidate round. Native requests stay in ctx unchanged, so they need no
+/// second copy across admission, upstream headers and stream preflight. All in-place
+/// canonical rewrites during dispatch must save the pre-round input here first.
+pub(super) struct RecoveryInput {
+    enabled: bool,
+    original: Option<Box<CanonicalRelayRequest>>,
+}
+
+impl RecoveryInput {
+    pub(super) fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            original: None,
+        }
+    }
+
+    fn before_rewrite(&mut self, req: &CanonicalRelayRequest) {
+        if self.enabled {
+            self.original.get_or_insert_with(|| Box::new(req.clone()));
+        }
+    }
+
+    pub(super) fn restore(self, ctx: &mut PipelineContext) {
+        if let Some(original) = self.original {
+            ctx.canonical_req = *original;
+        }
+    }
+}
 
 pub(super) fn prepare_candidate_tools_and_cache(
     ctx: &mut PipelineContext,
@@ -9,11 +39,15 @@ pub(super) fn prepare_candidate_tools_and_cache(
     has_tool_history: bool,
     tools_were_injected: bool,
     cached_messages_text: &mut Option<String>,
+    recovery_input: &mut RecoveryInput,
 ) -> (
     Option<String>,
     Option<anthropic::request::CachedAnthropicPack>,
 ) {
     let will_mutate_messages = tools_were_injected || (text_only_tool_bridge && has_tool_history);
+    if will_mutate_messages {
+        recovery_input.before_rewrite(&ctx.canonical_req);
+    }
     let original_messages_text = if ctx.canonical_req.tools.is_empty() {
         None
     } else if will_mutate_messages {
@@ -181,6 +215,51 @@ fn should_force_bridge_tool_injection(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn recovery_copies_only_before_first_tool_rewrite() {
+        for (enabled, with_tools) in [(true, true), (true, false), (false, true)] {
+            let mut body = json!({"model":"gpt-test", "stream":true, "input":[
+                {"type":"compaction", "encrypted_content":"opaque-fixture"},
+                {"type":"function_call", "name":"read", "call_id":"id", "arguments":"{}"},
+                {"type":"function_call_output", "call_id":"id", "output":"result"}
+            ]});
+            if with_tools {
+                body["tools"] =
+                    json!([{"type":"function", "name":"read", "parameters":{"type":"object"}}]);
+                body["tool_choice"] = json!("auto");
+            }
+            let req = responses::normalize_responses(body).unwrap();
+            let original = serde_json::to_value(&req).unwrap();
+            let mut ctx = PipelineContext::new(req, None);
+            let mut input = RecoveryInput::new(enabled);
+            let mut cached = None;
+            let mut prepare =
+                |ctx: &mut PipelineContext, input: &mut RecoveryInput, bridge, inject| {
+                    prepare_candidate_tools_and_cache(
+                        ctx,
+                        "openai_compatible",
+                        "gpt-test",
+                        bridge,
+                        true,
+                        inject,
+                        &mut cached,
+                        input,
+                    );
+                };
+            prepare(&mut ctx, &mut input, false, false);
+            assert!(input.original.is_none());
+            prepare(&mut ctx, &mut input, true, with_tools);
+            assert_ne!(serde_json::to_value(&ctx.canonical_req).unwrap(), original);
+            assert_eq!(input.original.is_some(), enabled);
+            prepare(&mut ctx, &mut input, true, false);
+            input.restore(&mut ctx);
+            assert_eq!(
+                serde_json::to_value(&ctx.canonical_req).unwrap() == original,
+                enabled
+            );
+        }
+    }
 
     #[test]
     fn dots_opaque_models_keep_native_function_tools() {
