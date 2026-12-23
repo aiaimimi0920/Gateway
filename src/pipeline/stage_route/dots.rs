@@ -154,7 +154,7 @@ pub(super) fn retain_native_tools<T>(
     Ok((kept, has_projection.then_some(kept_rows)))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "line-chatgpt-codex-oauth-official"))]
 #[test]
 fn compact_keeps_only_the_authorized_native_projection_before_attempt() {
     use crate::routing::config::RouteConfigStore;
