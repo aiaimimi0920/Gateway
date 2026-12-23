@@ -196,6 +196,9 @@ impl UpstreamClient {
             .and_then(|w| w.connection.as_ref());
         let (builder, generation) = self.native_request(payload, req, model, extra, wire, &plan)?;
         crate::debug_audit::plan(plan.body.as_ref());
+        // The builder owns the wire bytes. Release the planned JSON before
+        // waiting for session initialization, response headers or error bodies.
+        drop(plan);
         let response = async {
             if let Some(scope) = wire.and_then(|w| w.native_session) {
                 let connection = wire.and_then(|w| w.connection.as_ref()).ok_or_else(|| {

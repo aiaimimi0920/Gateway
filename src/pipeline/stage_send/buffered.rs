@@ -34,13 +34,12 @@ pub(super) async fn send(
         permit,
         ..
     } = attempt;
-    // Retry attempts share immutable snapshots instead of cloning the
-    // full request, credentials, and headers before every send.
+    // The gate polls each attempt inline. Borrow the same immutable request
+    // across retries; cloning it would duplicate both raw JSON and messages.
     let payload = Arc::new(effective_payload);
-    let canonical_req = Arc::new(ctx.canonical_req.clone());
-    let extra_hdrs = Arc::new(ctx.request_headers.clone());
-    let native_wire = ctx.native_wire.clone();
-    let provider_account_id = candidate.provider_account_id.clone();
+    let canonical_req = &ctx.canonical_req;
+    let extra_hdrs = &ctx.request_headers;
+    let native_wire = ctx.native_wire.as_deref();
     let client = &state.upstream_client;
 
     if expects_binary_passthrough(&ctx.canonical_req) {
@@ -49,22 +48,13 @@ pub(super) async fn send(
         let result = provider_attempt_gate
             .execute_observed(
                 || {
-                    let payload = Arc::clone(&payload);
-                    let canonical_req = Arc::clone(&canonical_req);
-                    let model = model.clone();
-                    let extra_hdrs = Arc::clone(&extra_hdrs);
-                    let provider_account_id = provider_account_id.clone();
-                    async move {
-                        client
-                            .execute_binary_passthrough_with_provider_account_id(
-                                &provider_account_id,
-                                payload.as_ref(),
-                                canonical_req.as_ref(),
-                                &model,
-                                Some(extra_hdrs.as_ref()),
-                            )
-                            .await
-                    }
+                    client.execute_binary_passthrough_with_provider_account_id(
+                        &candidate.provider_account_id,
+                        payload.as_ref(),
+                        canonical_req,
+                        &model,
+                        Some(extra_hdrs),
+                    )
                 },
                 move |observation| {
                     observe_provider_attempt_metric(
@@ -154,15 +144,15 @@ pub(super) async fn send(
     );
     let native_text = payload.auth_mode.as_deref() != Some("copilot_sdk")
         && !tools_were_injected
-        && (native_wire.as_ref().is_some_and(|wire| wire.compact)
-            || UpstreamClient::uses_native_codex(&payload, &canonical_req, &model)
-            || payload.is_discovered_native(&canonical_req)
+        && (native_wire.is_some_and(|wire| wire.compact)
+            || UpstreamClient::uses_native_codex(&payload, canonical_req, &model)
+            || payload.is_discovered_native(canonical_req)
             || sensenova_native
             || amd_radeon_native
             || opencode_native
             || sap_responses
             || sap_orchestration
-            || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
+            || crate::protocol::commandcode::native_json::selected(&payload, canonical_req)
             || payload.adapter == crate::protocol::dots::ADAPTER
             || (crate::protocol::minimax::owns_payload(&payload)
                 && canonical_req.endpoint_kind == EndpointKind::Messages)
@@ -179,7 +169,7 @@ pub(super) async fn send(
                 state,
                 &provider_attempt_gate,
                 &payload,
-                &canonical_req,
+                canonical_req,
                 &model,
                 &mut ctx.observed_upstream_status,
             )
@@ -188,26 +178,17 @@ pub(super) async fn send(
             provider_attempt_gate
                 .execute_observed(
                     || {
-                        let payload = Arc::clone(&payload);
-                        let canonical_req = Arc::clone(&canonical_req);
-                        let model = model.clone();
-                        let extra_hdrs = Arc::clone(&extra_hdrs);
-                        let native_wire = native_wire.clone();
                         // Native and legacy dispatch must not inflate every enclosing
                         // retry/gate frame. Same-task polling preserves cancellation.
-                        Box::pin(async move {
-                            client
-                                .execute_json_with_wire(
-                                    &candidate.provider_account_id,
-                                    candidate.resolved_execution_mode,
-                                    payload.as_ref(),
-                                    canonical_req.as_ref(),
-                                    &model,
-                                    Some(extra_hdrs.as_ref()),
-                                    native_wire.as_deref(),
-                                )
-                                .await
-                        })
+                        Box::pin(client.execute_json_with_wire(
+                            &candidate.provider_account_id,
+                            candidate.resolved_execution_mode,
+                            payload.as_ref(),
+                            canonical_req,
+                            &model,
+                            Some(extra_hdrs),
+                            native_wire,
+                        ))
                     },
                     move |observation| {
                         observe_provider_attempt_metric(
@@ -242,7 +223,6 @@ pub(super) async fn send(
                 native_json_observation::observe(
                     ctx,
                     &payload,
-                    &canonical_req,
                     &model,
                     &json_resp,
                     sensenova_native,
@@ -275,16 +255,19 @@ pub(super) async fn send(
                     || opencode_native
                     || sap_responses
                     || sap_orchestration
-                    || crate::protocol::commandcode::native_json::selected(&payload, &canonical_req)
+                    || crate::protocol::commandcode::native_json::selected(
+                        &payload,
+                        &ctx.canonical_req,
+                    )
                     || payload.adapter == crate::protocol::dots::ADAPTER
                 {
                     // Observe the real model first; only the public projection uses the caller alias.
                     json_resp["model"] =
-                        pack::caller_visible_reply_model(&canonical_req, &model).into();
+                        pack::caller_visible_reply_model(&ctx.canonical_req, &model).into();
                 } else {
                     model_fallback::project_json_reply_model(
                         candidate,
-                        &canonical_req,
+                        &ctx.canonical_req,
                         &model,
                         &mut json_resp,
                     );
@@ -326,7 +309,7 @@ pub(super) async fn send(
             state,
             &provider_attempt_gate,
             &payload,
-            &canonical_req,
+            canonical_req,
             &model,
             &mut ctx.observed_upstream_status,
         )
@@ -356,9 +339,9 @@ pub(super) async fn send(
             candidate,
             &provider_attempt_gate,
             payload.as_ref(),
-            canonical_req.as_ref(),
+            canonical_req,
             &model,
-            extra_hdrs.as_ref(),
+            extra_hdrs,
             &retry_policy,
         )
         .await
@@ -368,9 +351,9 @@ pub(super) async fn send(
             candidate,
             &provider_attempt_gate,
             payload.as_ref(),
-            canonical_req.as_ref(),
+            canonical_req,
             &model,
-            extra_hdrs.as_ref(),
+            extra_hdrs,
             &retry_policy,
         )
         .await
@@ -380,33 +363,28 @@ pub(super) async fn send(
         provider_attempt_gate
             .execute_observed(
                 || {
-                    let payload = Arc::clone(&payload);
-                    let canonical_req = Arc::clone(&canonical_req);
-                    let model = model.clone();
-                    let extra_hdrs = Arc::clone(&extra_hdrs);
-                    let provider_account_id = provider_account_id.clone();
                     // Keep the legacy multi-provider future out of every enclosing
                     // retry/gate frame. Same-task polling preserves cancellation
                     // and the admission lease; no extra task or send is created.
-                    Box::pin(async move {
+                    Box::pin(async {
                         if candidate.adapter == "freebuff_compatible" {
                             freebuff::execute(
                                 &client.freebuff,
                                 client.client(),
                                 payload.as_ref(),
-                                canonical_req.as_ref(),
+                                canonical_req,
                                 &model,
-                                Some(extra_hdrs.as_ref()),
+                                Some(extra_hdrs),
                             )
                             .await
                         } else {
                             client
                                 .execute_with_provider_account_id(
-                                    &provider_account_id,
+                                    &candidate.provider_account_id,
                                     payload.as_ref(),
-                                    canonical_req.as_ref(),
+                                    canonical_req,
                                     &model,
-                                    Some(extra_hdrs.as_ref()),
+                                    Some(extra_hdrs),
                                 )
                                 .await
                         }
@@ -455,7 +433,7 @@ pub(super) async fn send(
                 &original_tools,
                 original_tool_choice.as_ref(),
                 original_messages_text.as_deref(),
-                canonical_req.as_ref(),
+                &ctx.canonical_req,
                 tools_were_injected,
             );
 

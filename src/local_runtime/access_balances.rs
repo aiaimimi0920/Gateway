@@ -161,6 +161,15 @@ pub(crate) async fn lock(
     id: &str,
     operation: Mutation,
 ) -> Result<(String, GatewayAccessKeyBalanceView), GatewayError> {
+    let (account, current, _) = lock_with_payload(tx, id, operation).await?;
+    Ok((account, current))
+}
+
+async fn lock_with_payload(
+    tx: &mut Transaction<'_, Sqlite>,
+    id: &str,
+    operation: Mutation,
+) -> Result<(String, GatewayAccessKeyBalanceView, String), GatewayError> {
     let row: Option<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT a.id, a.payload, key.payload
             FROM local_balance_accounts a JOIN local_balance_keys k ON k.account_id = a.id
@@ -182,7 +191,7 @@ pub(crate) async fn lock(
         }
     }
     let current = decode(id, &payload)?;
-    Ok((account, current))
+    Ok((account, current, payload))
 }
 
 pub(crate) async fn write_balance(
@@ -190,8 +199,16 @@ pub(crate) async fn write_balance(
     account: &str,
     balance: &GatewayAccessKeyBalanceView,
 ) -> Result<(), GatewayError> {
+    write_payload(tx, account, encode(balance)?).await
+}
+
+async fn write_payload(
+    tx: &mut Transaction<'_, Sqlite>,
+    account: &str,
+    payload: String,
+) -> Result<(), GatewayError> {
     sqlx::query("UPDATE local_balance_accounts SET payload = ? WHERE id = ?")
-        .bind(encode(balance)?)
+        .bind(payload)
         .bind(account)
         .execute(&mut **tx)
         .await
@@ -263,7 +280,8 @@ impl LocalRuntime {
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
-        let (account, current) = lock(&mut tx, id, operation).await?;
+        let _timer = crate::pipeline::perf::span(crate::pipeline::perf::Stage::BalanceWrite);
+        let (account, current, original) = lock_with_payload(&mut tx, id, operation).await?;
         let mode = current.balance_mode.clone();
         let (balance, result, pending_delta) = change(Some(current))?;
         ensure_mode_change(&mut tx, &account, &mode, &balance.balance_mode).await?;
@@ -280,7 +298,13 @@ impl LocalRuntime {
             .await
             .map_err(storage_error)?;
         }
-        write_balance(&mut tx, &account, &balance).await?;
+        // Message settlement releases the hold but normally leaves the debit unchanged.
+        // Compare the stored bytes under the same writer lock: key rotation, timestamps
+        // and legacy encoding can still require a write even with a zero credit delta.
+        let payload = encode(&balance)?;
+        if payload != original {
+            write_payload(&mut tx, &account, payload).await?;
+        }
         tx.commit().await.map_err(storage_error)?;
         Ok(result)
     }

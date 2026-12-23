@@ -60,6 +60,9 @@ impl LocalRuntime {
             .busy_timeout(Duration::from_secs(10));
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
+            // SQLx 0.9.1 already pings the in-process SQLite worker on return,
+            // behind queued rollbacks. Avoid a second round trip under the sole permit.
+            .test_before_acquire(false)
             .idle_timeout(Some(Duration::from_secs(120)))
             .acquire_timeout(Duration::from_secs(10))
             .connect_with(if !directory.join("runtime.sqlite3").try_exists()? {

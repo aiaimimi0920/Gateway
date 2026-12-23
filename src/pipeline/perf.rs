@@ -24,8 +24,14 @@ pub(crate) enum Stage {
     BeforeSend,
     AuditBegin,
     AuditCommit,
+    AuditPool,
+    AuditLock,
+    AuditTransaction,
+    AuditInsert,
+    AuditUpdateRoute,
+    BalanceWrite,
 }
-const LABELS: [&str; 14] = [
+const LABELS: [&str; 20] = [
     "auth",
     "quota_reserve",
     "audit_create_and_route",
@@ -40,6 +46,12 @@ const LABELS: [&str; 14] = [
     "pipeline_to_send",
     "audit_finalize_pool_and_lock",
     "audit_finalize_commit",
+    "audit_finalize_pool",
+    "audit_finalize_begin_immediate",
+    "audit_finalize_transaction",
+    "audit_insert_sql",
+    "audit_route_sql",
+    "balance_write_transaction",
 ];
 
 // Only one bin is updated per observation. Fold on scrape, never in the request path.

@@ -32,6 +32,36 @@ pub(super) const PRUNE_EXPIRED_AUDITS: &str =
     "DELETE FROM request_audits WHERE id IN (SELECT id FROM request_audits
     WHERE status != 'running' AND julianday(created) < julianday('now', '-90 days') LIMIT 500)";
 
+// JSON null is also an indexed profile. Freeze both independent age windows before
+// changing either index, then rewrite each row (and fire its rollup trigger) once.
+// Materialize only rowids, never a batch of potentially large diagnostic payloads.
+const SLIM_AGED_AUDITS: &str = "
+    WITH profiles AS MATERIALIZED (
+        SELECT rowid AS rid FROM request_audits
+        WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL
+          AND julianday(created) < julianday('now','-7 days')
+        ORDER BY julianday(created) LIMIT 200
+    ), traces AS MATERIALIZED (
+        SELECT rowid AS rid FROM request_audits
+        WHERE status = 'completed'
+          AND json_type(payload,'$.routeTrace.selectedCandidate') IS NOT NULL
+          AND json_type(payload,'$.routeTrace.lumaReconciliation') IS NULL
+          AND julianday(created) < julianday('now','-7 days')
+        ORDER BY julianday(created) LIMIT 300
+    )
+    UPDATE request_audits SET payload = CASE
+        WHEN rowid IN (SELECT rid FROM traces) THEN json_set(
+            CASE WHEN rowid IN (SELECT rid FROM profiles)
+                 THEN json_remove(payload,'$.analysisProfile') ELSE payload END,
+            '$.routeTrace', json_patch(json('{}'), json_object(
+                'realCredentialRef', json_extract(payload, '$.routeTrace.realCredentialRef'),
+                'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel'),
+                'routeAttemptCount', payload -> '$.routeTrace.routeAttemptCount'
+            ))
+        )
+        ELSE json_remove(payload,'$.analysisProfile')
+    END WHERE rowid IN (SELECT rid FROM profiles UNION SELECT rid FROM traces)";
+
 const INSTANCE_LEASE_TTL_SECS: i64 = 300;
 pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -73,40 +103,12 @@ impl LocalRuntime {
             .execute(&mut *tx)
             .await
             .map_err(storage_error)?;
-        sqlx::query("UPDATE request_audits SET payload=json_remove(payload,'$.analysisProfile')
-            WHERE id IN (SELECT id FROM request_audits
-              WHERE status != 'running' AND json_type(payload,'$.analysisProfile') IS NOT NULL
-              AND julianday(created) < julianday('now','-7 days') ORDER BY julianday(created) LIMIT 200)")
-            .execute(&mut *tx).await.map_err(storage_error)?;
         // Keep rollup attribution and the attempt count used by the console's
         // retried-success filter while dropping bulky candidate diagnostics.
-        sqlx::query(
-            "UPDATE request_audits
-             SET payload = json_set(
-                 payload,
-                 '$.routeTrace',
-                 json_patch(
-                     json('{}'),
-                     json_object(
-                         'realCredentialRef', json_extract(payload, '$.routeTrace.realCredentialRef'),
-                         'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel'),
-                         'routeAttemptCount', payload -> '$.routeTrace.routeAttemptCount'
-                     )
-                 )
-             )
-             WHERE id IN (
-                 SELECT id FROM request_audits
-                 WHERE status = 'completed'
-                   AND json_type(payload,'$.routeTrace.selectedCandidate') IS NOT NULL
-                   AND json_type(payload,'$.routeTrace.lumaReconciliation') IS NULL
-                   AND julianday(created) < julianday('now','-7 days')
-                 ORDER BY julianday(created)
-                 LIMIT 300
-             )",
-        )
-        .execute(&mut *tx)
-        .await
-        .map_err(storage_error)?;
+        sqlx::query(SLIM_AGED_AUDITS)
+            .execute(&mut *tx)
+            .await
+            .map_err(storage_error)?;
         let free: i64 = sqlx::query_scalar("PRAGMA freelist_count")
             .fetch_one(&mut *tx)
             .await

@@ -75,6 +75,71 @@ async fn zero_deduction_admission_does_not_wait_for_a_writer_or_touch_updated_at
 }
 
 #[tokio::test]
+async fn message_settlement_releases_holds_without_rewriting_an_identical_balance() {
+    use crate::{access_balance::AccessBalanceStore, db::AccessKeyBalanceAdjustInput};
+
+    let (root, db) = setup().await;
+    let key = db.save_access_key(None, input()).await.unwrap();
+    let store = AccessBalanceStore::Sqlite(&db);
+    store
+        .adjust(
+            &key.id,
+            AccessKeyBalanceAdjustInput {
+                balance_mode: Some("message_prepaid".into()),
+                total_messages: Some(2),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    sqlx::query("CREATE TRIGGER reject_noop BEFORE UPDATE ON local_balance_accounts
+        WHEN OLD.payload IS NEW.payload BEGIN SELECT RAISE(ABORT,'unexpected identical write'); END")
+        .execute(&db.pool).await.unwrap();
+
+    let (a, b) = tokio::join!(store.reserve(&key.id, 8), store.reserve(&key.id, 9));
+    assert_eq!(a.unwrap().pre_deduct_amount, 1);
+    assert_eq!(b.unwrap().pre_deduct_amount, 1);
+    let debit = db.access_balance(&key.id).await.unwrap().unwrap();
+    assert_eq!(debit.remaining_messages, Some(0));
+    assert!(!store.reserve(&key.id, 1).await.unwrap().allowed);
+    store.settle(&key.id, 1, 777).await.unwrap();
+    let settled = db.access_balance(&key.id).await.unwrap().unwrap();
+    assert_eq!(settled.remaining_messages, Some(0));
+    assert_eq!(settled.updated_at, debit.updated_at);
+    let change_mode = AccessKeyBalanceAdjustInput {
+        balance_mode: Some("token_prepaid".into()),
+        total_tokens: Some(100),
+        ..Default::default()
+    };
+    assert!(store.adjust(&key.id, change_mode.clone()).await.is_err());
+    store.refund(&key.id, 1).await.unwrap();
+    assert_eq!(
+        db.access_balance(&key.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .remaining_messages,
+        Some(1)
+    );
+    store.adjust(&key.id, change_mode).await.unwrap();
+    assert_eq!(
+        store.reserve(&key.id, 10).await.unwrap().pre_deduct_amount,
+        10
+    );
+    store.settle(&key.id, 10, 17).await.unwrap();
+    assert_eq!(
+        db.access_balance(&key.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .remaining_tokens,
+        Some(83)
+    );
+    db.close().await;
+    crate::local_runtime::test_support::remove_test_root(&root).await;
+}
+
+#[tokio::test]
 async fn local_keys_responses_scope_only_admits_exact_lifecycle_methods() {
     let (root, db) = setup().await;
     let mut input = input();

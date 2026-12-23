@@ -7,6 +7,10 @@ type Configuration = Result<Option<rustls::ClientConfig>, &'static str>;
 static CONFIGURATION: OnceLock<Configuration> = OnceLock::new();
 static WS_DEFAULT: OnceLock<Result<rustls::ClientConfig, &'static str>> = OnceLock::new();
 
+#[cfg(target_os = "linux")]
+#[path = "native_codex_linux.rs"]
+mod linux;
+
 fn selected_path(primary: Option<OsString>, fallback: Option<OsString>) -> Option<OsString> {
     primary
         .filter(|p| !p.is_empty())
@@ -121,6 +125,9 @@ pub(super) fn configure(
             config.resumption = rustls::client::Resumption::default();
             Ok((builder.use_preconfigured_tls(config), true))
         }
+        #[cfg(target_os = "linux")]
+        Ok(None) => Ok((linux::configure(builder), false)),
+        #[cfg(not(target_os = "linux"))]
         Ok(None) => Ok((builder.use_native_tls(), false)),
         Err(error) => Err(error),
     }

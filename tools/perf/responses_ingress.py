@@ -14,6 +14,26 @@ from ingress_instance import SCRATCH_ROOT, binary, instance
 from responses_fixture import Native, body, usage, wave
 
 
+def sqlite_writer(pid):
+    # Only the single writer in this fresh fixture should have dirtied file pages.
+    # Do not infer identity from thread creation order or count read-pool workers.
+    if os.name == "nt":
+        return None
+    writers = []
+    for task in Path(f"/proc/{pid}/task").iterdir():
+        try:
+            if not (task/"comm").read_text().startswith("sqlx-sqlite-"):
+                continue
+            io = dict(line.split(": ") for line in (task/"io").read_text().splitlines())
+            if int(io["write_bytes"]) > 0:
+                status = dict(line.split(":", 1) for line in (task/"status").read_text().splitlines())
+                writers.append((task.name, int(status["voluntary_ctxt_switches"])))
+        except FileNotFoundError:
+            # A disappearing SQLite worker must not be counted as zero switches.
+            return None
+    return writers[0] if len(writers) == 1 else None
+
+
 def linux_process(pid):
     proc = Path(f"/proc/{pid}")
     status = dict(line.split(":", 1) for line in (proc/"status").read_text().splitlines())
@@ -26,6 +46,7 @@ def linux_process(pid):
             "fd": len(list((proc/"fd").iterdir())),
             "cgroup_bytes": int((group/"memory.current").read_text()),
             "anon": int(memory["anon"]), "file": int(memory["file"]),
+            "rchar": int(io["rchar"]), "syscr": int(io["syscr"]),
             "write_bytes": int(io["write_bytes"]), "syscw": int(io["syscw"])}
 
 
@@ -63,7 +84,7 @@ def snapshot(gw):
     return {**sample, "db_bytes": db.stat().st_size, "wal_bytes": wal.stat().st_size if wal.exists() else 0}
 
 
-def stages(gw, expected):
+def stages(gw, expected, require_ledger=False):
     deadline = time.monotonic()+20
     while True:
         text = gw.api("GET", "/metrics").decode()
@@ -75,9 +96,18 @@ def stages(gw, expected):
     hist = {}
     for name, limit, n in re.findall(r'gateway_perf_stage_us_bucket\{stage="(\w+)",le="([^"]+)"\} (\d+)', text):
         hist.setdefault(name, {})[limit] = int(n)
-    for name in ("native_json_decode", "auth", "quota_reserve", "route_select", "admission_permit",
-                 "pipeline_to_send", "outbound_connect_send", "first_header", "first_content", "eof",
-                 "async_finalize", "audit_finalize_pool_and_lock", "audit_finalize_commit"):
+    required = ("native_json_decode", "auth", "quota_reserve", "route_select", "admission_permit",
+                "pipeline_to_send", "outbound_connect_send", "first_header", "first_content", "eof",
+                "async_finalize", "audit_finalize_pool_and_lock", "audit_finalize_commit")
+    breakdown = ("audit_finalize_pool", "audit_finalize_begin_immediate", "audit_finalize_transaction",
+                 "audit_insert_sql", "audit_route_sql")
+    # diagnose still accepts older binaries without the breakdown, never a partial set.
+    if require_ledger or any(k in hist for k in (*breakdown, "balance_write_transaction")):
+        required += breakdown
+        # Creating the fixture also adjusts its initial prepaid balance once.
+        if hist.get("balance_write_transaction", {}).get("+Inf") != 2 * expected + 1:
+            raise RuntimeError("expected initial credit, reservation and settlement transactions")
+    for name in required:
         if hist.get(name, {}).get("+Inf") != expected:
             raise RuntimeError(f"missing {name} samples: {hist.get(name, {}).get('+Inf')}")
     return hist
@@ -100,14 +130,17 @@ def reconcile(gw, n, chat, size, counters):
 
 
 def run(exe, workers=8, count=256, size=840000, rate=0, frames=1, slow=False,
-        hold=False, timing=False, counters=False, mixed=False, repeats=1, trigger=False):
+        hold=False, timing=False, counters=False, mixed=False, repeats=1, trigger=False,
+        require_ledger=False, buffered=False, reconnect=False, warmup=0):
     with upstream(Native) as mock, instance(exe, mock.server_port, timing, SCRATCH_ROOT, desktop=False) as gw:
-        mock.payload, mock.frames, mock.ports = body(size, trigger), frames, set()
+        mock.buffered = buffered
+        mock.payload, mock.frames = body(size, trigger, buffered), frames
         key = gw.key(True)
         if counters:
             gw.counters()
         held, samples, results = [], [], []
         mock.hold = threading.Barrier(workers, lambda: held.append(snapshot(gw)), timeout=15) if hold else None
+        before = sqlite_writer(gw.pid)
         start = snapshot(gw)
         stop = threading.Event()
         def monitor():
@@ -118,30 +151,41 @@ def run(exe, workers=8, count=256, size=840000, rate=0, frames=1, slow=False,
             try:
                 chat = pool.submit(load, gw.port, key, False, 4, count) if mixed else None
                 for _ in range(repeats):
-                    results.append(wave(gw, mock, key, workers, count, rate, slow))
+                    results.append(wave(gw, mock, key, workers, count, rate, slow, reconnect, warmup))
                     samples.append(snapshot(gw))
                 other = chat.result() if chat else None
             finally:
                 stop.set()
             sampler.result()
-        n = (count+workers)*repeats
+        n = (count+workers+warmup)*repeats
         extra = count+4 if mixed else 0
         if mock.calls != n+extra:
             raise RuntimeError("upstream attempts mismatch")
-        hist = stages(gw, n) if timing else None
+        hist = stages(gw, n, require_ledger) if timing else None
         # Let deferred settlement finish; CPU and WAL endpoints include this quiet interval.
         time.sleep(.2)
         end = snapshot(gw)
+        after = sqlite_writer(gw.pid)
+        switches = None
+        if before and after and before[0] == after[0] and after[1] >= before[1]:
+            switches = after[1] - before[1]
         checkpoint = None
         if counters:
             # Only in the disposable diagnostic database, outside measured intervals.
             with contextlib.closing(gw.db()) as db:
+                deadline = time.monotonic() + 10
+                while db.execute("SELECT coalesce(sum(pending),0) FROM local_balance_inflight").fetchone()[0]:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("unsettled prepaid reservations before drain")
+                    time.sleep(.025)
                 checkpoint = db.execute("PRAGMA wal_checkpoint(PASSIVE)").fetchone()
         gw.drain()
         receipt = reconcile(gw, n, extra, size, counters)
         return {"bytes": size, "workers": workers, "rate": rate, "frames": frames, "slow": slow,
-                "waves": results, "chat": other, "receipt": receipt, "calls": mock.calls,
+                "buffered": buffered, "reconnect": reconnect, "warmup": warmup, "waves": results, "chat": other,
+                "receipt": receipt, "calls": mock.calls,
                 "checkpoint": checkpoint, "platform": os.name,
+                "sqlite_writer_voluntary_switches": switches,
                 "cpu_max": None if os.name == "nt" else Path("/sys/fs/cgroup/cpu.max").read_text().strip(),
                 "start": start, "end": end, "held": held, "stage_us": hist,
                 "cpu_ms_per_success": (end["cpu_ms"]-start["cpu_ms"])/mock.calls,
@@ -149,11 +193,23 @@ def run(exe, workers=8, count=256, size=840000, rate=0, frames=1, slow=False,
                 "trend": samples[::max(1, len(samples)//40)]}
 
 
-def scenarios(mode, count):
-    if mode == "pairs":
+def scenarios(mode, count, size=840000):
+    if mode == "steady":
+        for i, order in enumerate(["AA"] + ["AB", "BA", "BA", "AB"] * 5):
+            for side in order:
+                yield i, side, dict(count=count, warmup=256)
+    if mode in ("pairs", "buffered", "ledger", "reconnect"):
         for i, order in enumerate(["AA", "AB", "BA", "AB", "BA", "AB"]):
             for side in order:
-                yield i, side, dict(count=count, hold=True)
+                if mode == "reconnect":
+                    yield i, side, dict(count=count, size=size, reconnect=True, timing=True)
+                elif mode != "ledger":
+                    yield i, side, dict(count=count, hold=True, size=size, buffered=mode == "buffered")
+                else:
+                    # Keep the trigger counts and stage probes out of ordinary timings.
+                    yield "short", side, dict(count=count, size=512)
+                    yield "timing", side, dict(count=count, timing=True, require_ledger=True)
+                    yield "writes", side, dict(workers=1, count=15, counters=True)
     if mode == "matrix":
         for side in "AB":
             for workers in (1, 4, 8, 16, 32):
@@ -174,12 +230,15 @@ def scenarios(mode, count):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("pairs", "matrix", "diagnose", "soak"))
+    p.add_argument("mode", choices=("pairs", "buffered", "reconnect", "steady", "matrix", "diagnose", "ledger", "soak"))
     p.add_argument("baseline", type=Path)
     p.add_argument("candidate", type=Path)
     p.add_argument("--samples", type=int, default=256)
+    p.add_argument("--body-bytes", type=int, choices=(512, 640000, 840000, 4194304))
     p.add_argument("--windows-affinity", type=lambda s: int(s, 0), help="pin this driver and its children")
     args = p.parse_args()
+    if args.body_bytes is not None and args.mode not in ("pairs", "buffered", "reconnect"):
+        p.error("--body-bytes requires pairs, buffered or reconnect")
     if args.windows_affinity is not None:
         if os.name != "nt" or not 0 < args.windows_affinity < 2**64:
             p.error("expected a valid Windows CPU mask")
@@ -190,7 +249,7 @@ def main():
     if not 1 <= args.samples <= 2048:
         p.error("samples outside bounded range")
     bins = {"A": binary(args.baseline), "B": binary(args.candidate)}
-    for group, side, options in scenarios(args.mode, args.samples):
+    for group, side, options in scenarios(args.mode, args.samples, args.body_bytes or 840000):
         exe, digest = bins[side]
         record = run(exe, **options)
         if args.windows_affinity and record["start"]["affinity"] != args.windows_affinity:

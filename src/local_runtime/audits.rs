@@ -3,7 +3,9 @@ use super::{storage_error, LocalRuntime};
 use crate::{
     db::{CreateRequestAuditInput, FinalizeRequestAuditInput, GatewayRequestAuditView},
     error::GatewayError,
+    pipeline::perf::{span, Stage},
 };
+use sqlx::Connection;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 
 fn timestamp() -> String {
@@ -22,6 +24,8 @@ impl LocalRuntime {
         provider: &str,
         model: &str,
     ) -> Result<(), GatewayError> {
+        let mut conn = self.pool.acquire().await.map_err(storage_error)?;
+        let _timer = span(Stage::AuditUpdateRoute);
         sqlx::query(
             "UPDATE request_audits SET payload = json_set(payload,
             '$.providerAccountId', ?, '$.resolvedModel', ?) WHERE id = ? AND status = 'running'",
@@ -29,7 +33,7 @@ impl LocalRuntime {
         .bind(provider)
         .bind(model)
         .bind(id)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await
         .map_err(storage_error)?;
         Ok(())
@@ -79,15 +83,18 @@ impl LocalRuntime {
             completed_at: None,
             updated_at: now.clone(),
         };
+        let payload = encode(&row)?;
+        let mut conn = self.pool.acquire().await.map_err(storage_error)?;
+        let _timer = span(Stage::AuditInsert);
         sqlx::query(
             "INSERT INTO request_audits(id, payload, created, status, owner)
             VALUES (?, ?, ?, 'running', ?) ON CONFLICT(id) DO NOTHING",
         )
         .bind(&id)
-        .bind(encode(&row)?)
+        .bind(payload)
         .bind(now)
         .bind(&self.owner)
-        .execute(&self.pool)
+        .execute(&mut *conn)
         .await
         .map_err(storage_error)?;
         Ok(id)
@@ -98,13 +105,18 @@ impl LocalRuntime {
         id: &str,
         mut input: FinalizeRequestAuditInput,
     ) -> Result<(), GatewayError> {
-        let begin = crate::pipeline::perf::span(crate::pipeline::perf::Stage::AuditBegin);
-        let mut tx = self
-            .pool
+        let begin = span(Stage::AuditBegin);
+        let pool = span(Stage::AuditPool);
+        let mut conn = self.pool.acquire().await.map_err(storage_error)?;
+        drop(pool);
+        let lock = span(Stage::AuditLock);
+        let mut tx = conn
             .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(storage_error)?;
+        drop(lock);
         drop(begin);
+        let _transaction = span(Stage::AuditTransaction);
         let payload: Option<String> = sqlx::query_scalar(
             "SELECT payload FROM request_audits WHERE id = ? AND status = 'running'",
         )
@@ -152,7 +164,7 @@ impl LocalRuntime {
                 .await
                 .map_err(storage_error)?;
         }
-        let _commit = crate::pipeline::perf::span(crate::pipeline::perf::Stage::AuditCommit);
+        let _commit = span(Stage::AuditCommit);
         tx.commit().await.map_err(storage_error)
     }
 }

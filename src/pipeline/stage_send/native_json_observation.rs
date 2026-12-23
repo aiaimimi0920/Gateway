@@ -4,7 +4,6 @@ use super::*;
 pub(super) fn observe(
     ctx: &mut PipelineContext,
     payload: &crate::routing::candidate::ProviderAccountPayload,
-    canonical_req: &crate::protocol::canonical::CanonicalRelayRequest,
     model: &str,
     json_resp: &serde_json::Value,
     sensenova_native: bool,
@@ -12,6 +11,7 @@ pub(super) fn observe(
     sap_responses: bool,
     native_text: bool,
 ) {
+    let canonical_req = &ctx.canonical_req;
     if payload.adapter == crate::protocol::dots::ADAPTER
         && crate::protocol::dots::images::selected(canonical_req.endpoint_kind)
     {

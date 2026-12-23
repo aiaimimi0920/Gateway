@@ -1,6 +1,55 @@
 use super::*;
 
 #[tokio::test]
+async fn cancelled_writer_rolls_back_before_reuse_and_can_be_replaced() {
+    let (root, db) = setup().await;
+    // A connection-local table distinguishes reuse from silently replacing the writer.
+    sqlx::query("CREATE TEMP TABLE writer_marker(n INTEGER)")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let pool = db.pool.clone();
+    let (written, pending) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query(
+            "INSERT INTO provider_pricing(provider_id,payload) VALUES ('fixture','uncommitted')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        written.send(()).unwrap();
+        std::future::pending::<()>().await;
+    });
+    pending.await.unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+
+    // Reusing the same primary key requires rollback to precede the next BEGIN.
+    let mut next = db.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    sqlx::query("INSERT INTO writer_marker VALUES (1)")
+        .execute(&mut *next)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO provider_pricing(provider_id,payload) VALUES ('fixture','committed')")
+        .execute(&mut *next)
+        .await
+        .unwrap();
+    next.commit().await.unwrap();
+    db.pool.acquire().await.unwrap().close().await.unwrap();
+    for pool in [&db.pool, &db.read_pool] {
+        let value: String =
+            sqlx::query_scalar("SELECT payload FROM provider_pricing WHERE provider_id='fixture'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(value, "committed");
+    }
+    db.close().await;
+    crate::local_runtime::test_support::remove_test_root(&root).await;
+}
+
+#[tokio::test]
 async fn local_shutdown_waits_for_detached_stream_finalizer() {
     let (root, db) = setup().await;
     db.create_audit(create_input("stream-close", true))

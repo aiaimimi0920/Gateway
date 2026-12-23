@@ -60,12 +60,16 @@ class Instance:
     def counters(self):
         with contextlib.closing(self.db()) as db, db:
             db.execute("CREATE TABLE bench_counts(k PRIMARY KEY,n INTEGER NOT NULL)")
-            for table in ["local_balance_accounts","request_audits","local_audit_rollups"]:
+            for table in ["local_balance_accounts","local_balance_inflight","request_audits","local_audit_rollups"]:
                 for op in ["INSERT","UPDATE","DELETE"]:
                     k = f"{table}_{op}"
                     db.execute("INSERT INTO bench_counts VALUES (?,0)", (k,))
                     db.execute(f"CREATE TRIGGER bench_{k} AFTER {op} ON {table} BEGIN "
                                f"UPDATE bench_counts SET n=n+1 WHERE k='{k}'; END")
+            db.execute("INSERT INTO bench_counts VALUES ('balance_identical',0)")
+            db.execute("CREATE TRIGGER bench_balance_identical AFTER UPDATE ON local_balance_accounts "
+                       "WHEN OLD.payload IS NEW.payload BEGIN "
+                       "UPDATE bench_counts SET n=n+1 WHERE k='balance_identical'; END")
 
     def reconcile(self, expected, prepaid, counts):
         with contextlib.closing(self.db()) as db:
@@ -74,17 +78,20 @@ class Instance:
                 "FROM request_audits",(self.key_id,)).fetchone()
             balance = json.loads(db.execute("SELECT payload FROM local_balance_accounts WHERE id=?",
                                             (self.key_id,)).fetchone()[0])
+            pending = db.execute("SELECT coalesce(sum(pending),0) FROM local_balance_inflight").fetchone()[0]
+            if pending:
+                raise RuntimeError(f"unsettled reservations after drain: {pending}")
             if (n,ok) != (expected,expected) or balance["balanceMode"] != (
                     "message_prepaid" if prepaid else "unlimited") or (
                     prepaid and balance["remainingMessages"] != 100000-expected):
                 raise RuntimeError(f"reconciliation failed: audits={n} matched={ok} expected={expected}")
-            return {"completed":ok, "balanceMode":balance["balanceMode"],
+            return {"completed":ok, "pending":pending, "balanceMode":balance["balanceMode"],
                     "remainingMessages":balance.get("remainingMessages"),"row_ops":
                     dict(db.execute("SELECT k,n FROM bench_counts")) if counts else None}
 
 
 @contextlib.contextmanager
-def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True):
+def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True, prepare=None, tls=False):
     SCRATCH_ROOT.mkdir(exist_ok=True)
     temp_parent = Path(temp_parent).resolve(strict=True)
     if not temp_parent.is_relative_to(SCRATCH_ROOT):
@@ -102,8 +109,9 @@ def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True
         providers=[("nvidia-fixture",up_port,MODEL)]
         if fault_port:
             providers.append(("slow-fixture",fault_port,"fault-model"))
+        scheme = "https" if tls else "http"
         (local/"routes.yaml").write_text("providers:\n"+"".join(
-            f"  - id: {name}\n    base_url: http://{HOST}:{p}\n    api_key: fixture-only\n"
+            f"  - id: {name}\n    base_url: {scheme}://{HOST}:{p}\n    api_key: fixture-only\n"
             f"    supported_models: [{model}]\n" for name,p,model in providers)+"model_routes: []\n", encoding="utf-8")
         env = {k:v for k,v in os.environ.items() if k.upper() in {
             "SYSTEMROOT","WINDIR","COMSPEC","SYSTEMDRIVE","NUMBER_OF_PROCESSORS"}}
@@ -114,18 +122,21 @@ def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True
             GATEWAY_PROVIDER_CREDENTIAL_REFRESH_ENABLED="false",GATEWAY_CREDENTIAL_STOCK_MONITOR_ENABLED="false",
             GATEWAY_CREDENTIAL_POOL_AUTOMATION_ENABLED="false",GATEWAY_PERF_STAGE_TIMING=str(int(timing)))
         gw = Instance(port, token, root)
+        if prepare is not None:
+            prepare(gw)
         with subprocess.Popen([str(exe)],cwd=root,env=env,stdout=subprocess.DEVNULL,
                               stderr=subprocess.DEVNULL) as proc:
             gw.pid = proc.pid
             try:
-                for _ in range(150):
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline:
                     if proc.poll() is not None:
                         raise RuntimeError(f"gateway startup exit {proc.returncode}")
                     try:
                         gw.api("GET","/readyz")
                         break
                     except (OSError,RuntimeError):
-                        time.sleep(.1)
+                        time.sleep(.002 if prepare is not None else .1)
                 else:
                     raise TimeoutError("gateway readiness")
                 def drain():

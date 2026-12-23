@@ -1579,6 +1579,7 @@ dependencies = [
  "log",
  "mimalloc",
  "mime_guess",
+ "native-tls",
  "notify",
  "parking_lot",
  "percent-encoding",

@@ -1,6 +1,88 @@
 use crate::local_runtime::LocalRuntime;
 
 #[tokio::test]
+async fn aged_windows_are_independent_and_overlapping_rows_are_written_once() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let db = LocalRuntime::open(&root).await.unwrap();
+    // Both the EXPLAIN prefix and statement are internal constants.
+    let explain = format!("EXPLAIN QUERY PLAN {}", super::SLIM_AGED_AUDITS);
+    let plan = sqlx::query_as::<_, (i64, i64, i64, String)>(sqlx::AssertSqlSafe(explain))
+        .fetch_all(&db.pool)
+        .await
+        .unwrap();
+    for index in ["audit_diagnostic_age", "audit_completed_trace_age"] {
+        assert!(plan.iter().any(|p| p.3.contains(index)), "{plan:?}");
+    }
+    assert!(
+        !plan.iter().any(|p| p.3.contains("SCAN request_audits")),
+        "{plan:?}"
+    );
+
+    // The oldest row has only a profile to remove (Luma), the second only a
+    // trace. The next 199 share both windows. Include real and JSON-null profiles.
+    sqlx::raw_sql(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<302)
+         INSERT INTO request_audits
+         SELECT i, json_object(
+             'providerAccountId','p','totalTokens',7,'analysisProfile',
+             CASE WHEN i=3 THEN 'diagnostic' END,
+             'routeTrace',json_object('selectedCandidate',json_object('providerLabel','sample'),
+                                      'routeAttemptCount',2,'realCredentialRef','ref')),
+                datetime('now','-8 days','+'||i||' seconds'),'completed','owner' FROM n;
+         UPDATE request_audits SET payload=json_set(payload,'$.routeTrace.lumaReconciliation.state','pending') WHERE id='1';
+         UPDATE request_audits SET payload=json_remove(payload,'$.analysisProfile') WHERE id='2';
+         CREATE TABLE writes(id TEXT PRIMARY KEY);
+         CREATE TRIGGER once_per_pass AFTER UPDATE ON request_audits BEGIN
+             INSERT INTO writes VALUES(NEW.id); END;",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let snapshot = || {
+        sqlx::query_as::<_, (i64, i64, i64, i64)>(
+            "SELECT (SELECT count(*) FROM writes),
+                sum(json_type(payload,'$.analysisProfile') IS NOT NULL),
+                sum(json_type(payload,'$.routeTrace.selectedCandidate') IS NOT NULL),
+                sum(json_extract(payload,'$.routeTrace.providerLabel') IS 'sample')
+         FROM request_audits",
+        )
+        .fetch_one(&db.pool)
+    };
+    db.maintain().await.unwrap();
+    assert_eq!(snapshot().await.unwrap(), (301, 101, 2, 300));
+    let boundary: String = sqlx::query_scalar(
+        "SELECT id FROM request_audits WHERE json_type(payload,'$.analysisProfile') IS NOT NULL
+         ORDER BY julianday(created) LIMIT 1",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(boundary, "202");
+    sqlx::query("DELETE FROM writes")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    db.maintain().await.unwrap();
+    assert_eq!(snapshot().await.unwrap(), (101, 0, 1, 301));
+    let pending: String = sqlx::query_scalar(
+        "SELECT json_extract(payload,'$.routeTrace.lumaReconciliation.state') FROM request_audits WHERE id='1'",
+    ).fetch_one(&db.pool).await.unwrap();
+    assert_eq!(pending, "pending");
+    let rollup: (i64, i64, i64) = sqlx::query_as(
+        "SELECT request_count, success_count, total_tokens FROM local_audit_rollups WHERE credential_ref='ref'",
+    ).fetch_one(&db.pool).await.unwrap();
+    assert_eq!(rollup, (302, 302, 302 * 7));
+    sqlx::query("DELETE FROM writes")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    db.maintain().await.unwrap();
+    assert_eq!(snapshot().await.unwrap(), (0, 0, 1, 301));
+    db.close().await;
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn existing_nonincremental_database_stays_nonincremental() {
     use sqlx::{
         sqlite::{SqliteConnectOptions, SqliteConnection},
