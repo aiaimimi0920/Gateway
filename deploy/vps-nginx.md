@@ -165,10 +165,25 @@ limit_conn_status 429;
 ```
 
 This example changes only ingress concurrency, not provider quotas, Gateway
-authentication or the separate request-rate controls. The template retains
-`limit_req_zone ... rate=60r/m` and `limit_req ... burst=10 nodelay`;
-a burst of 200 new requests will not necessarily be admitted. A configured
-ceiling of 200 is not a measured throughput or capacity guarantee. Size the
+authentication or the separate request-rate controls. The template uses `limit_req_zone ... rate=60r/m` and
+`limit_req ... burst=10 nodelay`. Rate is a sustained per-IP admission
+rate, not a calendar-minute counter, and burst is a separate allowance.
+If a server has been sized and authorized for a higher arrival rate, change
+the existing zone's rate independently. For example, an opt-in ceiling of
+2,000 requests/minute (~33.3 requests/second), keeping burst 10:
+
+```nginx
+# http context (replace the existing rate zone declaration)
+limit_req_zone $binary_remote_addr zone=gateway_vps_gateway_api_rps:10m rate=2000r/m;
+
+# Gateway server context (retain the existing burst and status)
+limit_req zone=gateway_vps_gateway_api_rps burst=10 nodelay;
+limit_req_status 429;
+```
+
+Even with 200 concurrent requests and 2,000 requests/minute configured,
+a burst of 200 new requests is not guaranteed to be admitted. These are
+edge ceilings, not measured throughput or capacity guarantees. Size the
 limit to observed simultaneous sessions, worker/file-descriptor capacity,
 memory and upstream constraints; keep bounded abuse protection. Do not
 disable limits or increase provider quotas to conceal actual upstream 429s.
