@@ -129,6 +129,80 @@ async fn compact_oauth_round_trip_and_both_create_modes() {
     f.stop().await;
 }
 
+fn goal_context() -> Value {
+    json!({"type":"function_call_output","namespace":"agent","name":"goal_objective",
+        "id":"fco_00000000-0000-4000-8000-000000000001","output":"Fixture objective"})
+}
+
+#[tokio::test]
+async fn compact_goal_context_survives_trigger_and_replay_without_tool_declarations() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(4).await;
+    let goal = goal_context();
+    let mut replay = compacted()["output"].clone();
+    replay.as_array_mut().unwrap().push(goal.clone());
+    let trigger = json!([goal, {"type":"compaction_trigger"}]);
+    let compact = json!([goal]);
+    for (path, input) in [("", &replay), ("", &trigger), ("/compact", &compact)] {
+        let mut body = json!({"model":"gpt-fixture","input":input,"prompt_cache_key":"stable"});
+        if path.is_empty() {
+            body["stream"] = json!(true);
+        }
+        let reply = post(&f, &token, path, &body).await;
+        let status = reply.status();
+        let text = reply.text().await.unwrap();
+        assert!(status.is_success(), "{status} {text}");
+        if path.is_empty() {
+            assert!(text.contains("event: response.completed"), "{text}");
+        } else {
+            assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), compacted());
+        }
+        let c = f.capture.lock().unwrap();
+        let sent = &c.requests.last().unwrap().1;
+        assert_eq!(sent["input"], *input);
+        assert_eq!(sent["prompt_cache_key"], "stable");
+    }
+    f.wait_balance(&id, 1).await;
+    assert_eq!(
+        f.capture.lock().unwrap().paths,
+        [
+            "/backend-api/codex/responses",
+            "/backend-api/codex/responses",
+            "/backend-api/codex/responses/compact",
+        ]
+    );
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn compact_goal_context_does_not_allow_lossy_tool_repair() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(2).await;
+    let mut invalid = goal_context();
+    invalid["id"] = json!("not-a-context-id");
+    for output in [
+        invalid,
+        json!({"type":"function_call_output","output":"orphan"}),
+    ] {
+        let mut input = compacted()["output"].clone();
+        input
+            .as_array_mut()
+            .unwrap()
+            .extend([goal_context(), output]);
+        let body = json!({"model":"gpt-fixture","input":input,"stream":true});
+        let reply = post(&f, &token, "", &body).await;
+        assert_eq!(reply.status().as_u16(), 400);
+        assert!(reply
+            .text()
+            .await
+            .unwrap()
+            .contains("responses_native_compact_required"));
+    }
+    assert!(f.capture.lock().unwrap().paths.is_empty());
+    assert_eq!(f.balance(&id).await, 2);
+    f.stop().await;
+}
+
 #[tokio::test]
 async fn compact_denies_invalid_stream_and_auth_before_any_upstream_io() {
     let f = Fixture::with_providers(json!([oauth()])).await;

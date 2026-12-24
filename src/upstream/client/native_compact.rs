@@ -154,8 +154,7 @@ pub(super) fn plan(
             }
         }
     }
-    responses::normalize_input_arguments(&mut body);
-    responses::normalize_input_call_ids(&mut body)?;
+    responses::normalize_compact_input(&mut body)?;
     Ok(RequestPlan {
         method: Method::POST,
         url: url.into(),

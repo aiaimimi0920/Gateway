@@ -183,16 +183,36 @@ fn standalone_output_to_message_content(item: &Value) -> Vec<Value> {
 }
 
 pub(crate) fn normalize_input_call_ids(body: &mut Value) -> Result<(), GatewayError> {
-    if !body["input"]
-        .as_array()
-        .is_some_and(|items| array_needs_call_id_repair(items))
+    normalize_wire_call_ids(body, false)
+}
+
+pub(super) fn normalize_wire_call_ids(body: &mut Value, compact: bool) -> Result<(), GatewayError> {
+    let Some(items) = body["input"].as_array() else {
+        return Ok(());
+    };
+    if !array_needs_call_id_repair(items) {
+        return Ok(());
+    }
+    // Compact can omit the desktop tool declarations. A recognized standalone
+    // context is still a turn boundary, not a missing tool link or a new message.
+    let preserve_context = compact
+        || has_desktop_items(body)
+        || items.iter().any(|item| {
+            matches!(
+                item["type"].as_str(),
+                Some("compaction" | "compaction_trigger")
+            )
+        });
+    if preserve_context
+        && !items
+            .iter()
+            .any(|item| item_needs_call_id_repair(item) && !is_codex_standalone_context(item))
     {
         return Ok(());
     }
     let remote = remote_history(body);
-    let preserve_desktop = has_desktop_items(body);
     let items = body["input"].as_array_mut().expect("checked input array");
-    if !preserve_desktop {
+    if !preserve_context {
         project_context(items);
     }
     pairing::repair(items, remote)

@@ -33,6 +33,13 @@ pub(crate) fn normalize_outbound_input(
     normalize_input_call_ids(body)
 }
 
+pub(crate) fn normalize_compact_input(
+    body: &mut serde_json::Value,
+) -> Result<(), crate::error::GatewayError> {
+    normalize_input_arguments(body);
+    input_call_ids::normalize_wire_call_ids(body, true)
+}
+
 fn normalize_replayed_input_representation(body: &mut serde_json::Value) {
     normalize_input_arguments(body);
     sanitize_replayed_message_ids(body);
