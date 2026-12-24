@@ -32,6 +32,7 @@ pub(crate) fn reject_native_computer_repack(
 /// Normalize an OpenAI Responses API request body into a
 /// [`CanonicalRelayRequest`].
 pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, GatewayError> {
+    super::modes::validate(&body["reasoning"])?;
     let model = body
         .get("model")
         .and_then(|v| v.as_str())
@@ -76,6 +77,9 @@ pub fn normalize_responses(body: Value) -> Result<CanonicalRelayRequest, Gateway
         Some(Value::Array(arr)) => {
             let items = super::input_call_ids::canonical_input(&body, arr)?;
             for item in items.iter() {
+                if item["type"] == "configuration_update" {
+                    super::modes::validate(&item["reasoning"])?;
+                }
                 messages.extend(normalize_responses_input_item(item)?);
             }
         }

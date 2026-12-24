@@ -197,6 +197,7 @@ pub(super) fn normalize_wire_call_ids(body: &mut Value, compact: bool) -> Result
     // context is still a turn boundary, not a missing tool link or a new message.
     let preserve_context = compact
         || has_desktop_items(body)
+        || super::NativeModes::from_body(body).is_some()
         || items.iter().any(|item| {
             matches!(
                 item["type"].as_str(),

@@ -105,20 +105,39 @@ limits and prefer explicit `false`. Missing fields do not veto known values.
 Unknown fields, native prompts, execution policies and identifiers stay private.
 
 GPT entries use `default_reasoning_level` and `supported_reasoning_levels` (an
-ordered list of `{effort, description}` objects). The selected value goes in
+ordered list of `{effort, description}` objects). Only **fixed** efforts go in
 `reasoning.effort` for OpenAI Responses requests. The table below is a fallback
-by field. Native effort lists override it; empty or disjoint lists suppress both
-fields. A default is omitted if disputed or absent from the final list. Effort
+by field. Native effort lists override it; empty or disjoint lists suppress the
+default and the fallback (Astra 6.3 explicitly returns `[]` in that case).
+A default is omitted if disputed or absent from the final list. Effort
 descriptions come from Gateway, never from arbitrary upstream text.
 
 | Exact model IDs | Catalog default | Supported levels |
 | --- | --- | --- |
+| `gpt-6.3-astra` (official native Codex only, [pinned catalog](https://github.com/openai/codex/blob/219674a/codex-rs/models-manager/models.json)) | `low` | `low`, `medium`, `high`, `xhigh`, `max`, `ultra`, `persistent` |
+| `gpt-6.3-astra` ([official public Responses](https://developers.openai.com/api/docs/models/gpt-6.3-astra) only) | omitted | `low`, `medium`, `high`, `xhigh`, `max`, `persistent` |
 | `gpt-6.2-sol`, `gpt-6.2-astra`, [`gpt-6.1-sol`][GPT-6.1 Sol] | `medium` | `low`, `medium`, `high`, `xhigh`, `max` |
 | [`gpt-5.5`][GPT-5.5] | `medium` | `none`, `low`, `medium`, `high`, `xhigh` |
 | [`gpt-5.4`][GPT-5.4], [`gpt-5.4-mini`][GPT-5.4 mini] | `none` | `none`, `low`, `medium`, `high`, `xhigh` |
 
 The catalog default is for client selection only. `none` is a string value,
 not `null`. Gateway does not insert the default into generation requests.
+
+On eligible routes `additional_speed_tiers: ["fast"]` and `service_tiers`
+(`id: "priority"`, `name: "Fast"`, public `description`) advertise Fast, not
+Ultrafast. Absence is unknown, `[]` is a negative declaration. The highest
+declared `minimal_client_version` wins (Codex Astra fallback `0.177.0`).
+No default service tier is added. A `client_version` query in version format
+also returns Codex `models[]` (`slug` = visible ID) next to `data[]`, with
+the same authorization, a neutral required instruction template and decoder
+defaults, not the upstream prompt. This is not another endpoint or entitlement.
+
+Fast (`service_tier: "priority"`) and [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+(`reasoning.experimental.persistent`, not a higher fixed effort) require a
+declared native Responses candidate. A mismatch fails before dispatch with
+`responses_native_mode_required` or a more specific protocol error. No automatic
+downgrade or replay after sending. See [Codex compatibility](docs/codex-wire-fidelity.md)
+for CLI, desktop, continuation and isolated verification instructions.
 
 Claude and Gemini entries instead use `native_reasoning`, an object with
 `protocol`, `parameter` (the dotted path within the native request body), and
@@ -134,8 +153,8 @@ client default and does not imply translation to OpenAI `reasoning.effort`.
 
 See [Claude effort], [Gemini thinking], and the [Gemini REST reference]. These
 are model-level declarations, not a guarantee for each routed account,
-compatibility adapter, or fallback. The metadata does not change request routing
-or forwarding.
+compatibility adapter, or fallback. These Claude and Gemini hints do not
+change request routing or forwarding.
 
 Run the HTTP contract from the repository root (no live upstream required):
 `cargo test --locked --no-default-features --features runtime-defaults --test suite_routing_and_console model_catalog_reasoning_contract`.

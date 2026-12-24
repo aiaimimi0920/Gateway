@@ -1,12 +1,46 @@
 //! Read only exact first-hop declarations. Never resolve a candidate (which could
 //! rotate credentials), inspect fallback accounts or promote a catalog ID.
 use super::*;
-use crate::protocol::chatgpt::codex_client::catalog::capabilities::Capabilities;
+use crate::protocol::chatgpt::codex_client::{
+    catalog::capabilities::{Capabilities, ASTRA},
+    BASE_URL,
+};
+use crate::routing::candidate::ProviderAccountPayload;
+use crate::upstream::client::UpstreamClient;
+
+pub(in crate::routing::config) type Index =
+    HashMap<String, Vec<(usize, Option<usize>, Capabilities)>>;
+
+fn official(preset: Option<&str>, payload: &ProviderAccountPayload) -> bool {
+    let base = payload.base_url.trim_end_matches('/');
+    let trusted = match preset {
+        Some("chatgpt-codex-oauth-official-api") => base == BASE_URL,
+        Some("openai") => base == "https://api.openai.com/v1",
+        _ => false,
+    };
+    trusted
+        && cfg!(feature = "family-openai-compatible-official-api")
+        && matches!(payload.auth_mode.as_deref(), None | Some("bearer"))
+        && crate::upstream::common::responses_path(payload) == "/responses"
+        && UpstreamClient::codex_responses_transport(payload, ASTRA, None)
+        && crate::protocol::call_flow::prepare(payload).is_ok_and(|f| {
+            f.executor == "direct_http"
+                && UpstreamClient::codex_responses_transport(&f.payload, ASTRA, None)
+        })
+}
+
+fn account(payload: &ProviderAccountPayload) -> Option<&str> {
+    payload
+        .headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("chatgpt-account-id"))
+        .map(|(_, v)| v.as_str())
+}
 
 impl RouteConfigSnapshot {
-    // Store only positions in this immutable snapshot. A successful configuration
+    // Store only positions and normalized public metadata. A successful configuration
     // swap gets a new index; a failed or cancelled dry run cannot touch this one.
-    fn codex_index(&self) -> HashMap<String, Vec<(usize, usize)>> {
+    fn codex_index(&self) -> Index {
         let mut index = HashMap::<String, Vec<_>>::new();
         for (pi, provider) in self.document().providers.iter().enumerate() {
             let Some(p) = self
@@ -17,10 +51,18 @@ impl RouteConfigSnapshot {
             else {
                 continue;
             };
+            let preset = provider.preset.as_deref();
+            if p.uses_provider_default_account()
+                && p.supports_exact_model(ASTRA)
+                && official(preset, &p.payload)
+            {
+                index.entry(ASTRA.into()).or_default().push((
+                    pi,
+                    None,
+                    Capabilities::astra_fallback(preset),
+                ));
+            }
             for (ci, credential) in provider.credentials.iter().enumerate() {
-                let Some(catalog) = &credential.codex_catalog else {
-                    continue;
-                };
                 let Some(c) = p
                     .credential_pool
                     .get(ci)
@@ -28,14 +70,74 @@ impl RouteConfigSnapshot {
                 else {
                     continue;
                 };
-                if catalog.matches(provider.preset.as_deref(), &c.payload) {
-                    for slug in catalog.models.keys() {
-                        index.entry(slug.clone()).or_default().push((pi, ci));
+                if !official(preset, &c.payload) {
+                    continue;
+                }
+                let catalog = credential.codex_catalog.as_ref();
+                if let Some(catalog) = catalog {
+                    if !catalog.matches(preset, &c.payload) {
+                        continue;
                     }
+                    for (slug, caps) in &catalog.models {
+                        index.entry(slug.clone()).or_default().push((
+                            pi,
+                            Some(ci),
+                            caps.clone().with_official_defaults(slug),
+                        ));
+                    }
+                }
+                if catalog.is_none_or(|c| !c.models.contains_key(ASTRA))
+                    && (p.supports_exact_model(ASTRA) || c.supports_exact_model(ASTRA))
+                    && candidates::credential_supports_model(c, Some(ASTRA), Some(ASTRA))
+                {
+                    index.entry(ASTRA.into()).or_default().push((
+                        pi,
+                        Some(ci),
+                        Capabilities::astra_fallback(preset),
+                    ));
                 }
             }
         }
         index
+    }
+
+    // Only called for mode requests, after normal authorization and protocol selection.
+    pub(crate) fn codex_mode_declaration(
+        &self,
+        provider: &str,
+        payload: &ProviderAccountPayload,
+        model: &str,
+    ) -> Option<&Capabilities> {
+        let (pi, caps) = self.indexed_codex_declaration(provider, payload, model)?;
+        official(self.document().providers[pi].preset.as_deref(), payload).then_some(caps)
+    }
+
+    pub(crate) fn indexed_codex_declaration(
+        &self,
+        provider: &str,
+        payload: &ProviderAccountPayload,
+        model: &str,
+    ) -> Option<(usize, &Capabilities)> {
+        let entries = self
+            .codex_capabilities
+            .get_or_init(|| self.codex_index())
+            .get(model)?;
+        let mut matches = entries.iter().filter_map(|(pi, ci, caps)| {
+            let p = &self.compiled().providers[*pi];
+            if p.id != provider {
+                return None;
+            }
+            let original = match ci {
+                Some(i) => &p.credential_pool[*i].payload,
+                None => &p.payload,
+            };
+            (original.credential_id == payload.credential_id
+                && original.base_url == payload.base_url
+                && account(original) == account(payload))
+            .then_some((*pi, caps))
+        });
+        let caps = matches.next()?;
+        matches.next().is_none().then_some(caps)
     }
 
     pub(crate) fn codex_declarations(
@@ -68,11 +170,21 @@ impl RouteConfigSnapshot {
         let active = active_providers_at_hop(guard, model, &available, accounts.is_some());
         entries
             .iter()
-            .filter_map(|&(pi, ci)| {
+            .filter_map(|&(pi, ci, ref caps)| {
                 let p = &guard.providers[pi];
-                let c = &p.credential_pool[ci];
                 if !active.iter().any(|a| std::ptr::eq(*a, p))
-                    || !c.enabled
+                    || p.model_map.contains_key(model)
+                    || p.model_map_targets.contains_key(model)
+                {
+                    return None;
+                }
+                let Some(ci) = ci else {
+                    return (!p.has_pool_target(model)
+                        || p.native_spelling(model, None) == Some(model))
+                    .then_some(caps);
+                };
+                let c = &p.credential_pool[ci];
+                if !c.enabled
                     || c.discovery_required
                     || !p.credential_pool_auth_policy.allows(c)
                     || c.refresh_config
@@ -80,19 +192,13 @@ impl RouteConfigSnapshot {
                         .is_some_and(|r| !r.is_routing_active())
                     || accounts.is_some_and(|ids| !ids.contains(&c.id))
                     || !candidates::credential_supports_model(c, Some(model), Some(model))
-                    || p.model_map.contains_key(model)
-                    || p.model_map_targets.contains_key(model)
                     || (p.has_pool_target(model)
                         && p.native_spelling(model, Some(c)) != Some(model))
                     || !admit(&p.id, &c.id, model)
                 {
                     return None;
                 }
-                self.document().providers[pi].credentials[ci]
-                    .codex_catalog
-                    .as_ref()?
-                    .models
-                    .get(model)
+                Some(caps)
             })
             .collect()
     }

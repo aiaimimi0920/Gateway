@@ -17,6 +17,7 @@ use crate::routing::config::{ModelInfo, RouteAccountGroupConstraint, RouteConfig
 use crate::state::AppState;
 
 mod capabilities;
+mod codex;
 
 pub(crate) struct ResolvedVisibleModels {
     pub models: Vec<ModelInfo>,
@@ -33,13 +34,14 @@ pub async fn handle_models(
     State(state): State<Arc<AppState>>,
     OptionalBearerToken(token): OptionalBearerToken,
     headers: HeaderMap,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
 ) -> impl IntoResponse {
     let resolved = resolve_visible_models(&state, token.as_deref(), &headers).await?;
     let route = &resolved.route;
     let admit = |p: &str, c: &str, m: &str| {
         crate::routing::admission::subject_allowed(&state, route, p, Some(c), m)
     };
-    let data = resolved
+    let data: Vec<_> = resolved
         .models
         .into_iter()
         .map(|info| {
@@ -48,6 +50,7 @@ pub async fn handle_models(
                     info,
                     reasoning: None,
                     details: Default::default(),
+                    modes: Default::default(),
                 };
             }
             // Hosted entitlement rows do not carry the credential identities of this
@@ -65,9 +68,11 @@ pub async fn handle_models(
             PublicModel::project(info, &declarations)
         })
         .collect();
+    let models = codex::requested(query.as_deref()).then(|| data.iter().map(codex::row).collect());
     Ok::<_, crate::error::GatewayError>(Json(PublicModelList {
         object: "list",
         data,
+        models,
     }))
 }
 
@@ -166,6 +171,8 @@ fn sort_public_models(models: &mut [ModelInfo]) {
 struct PublicModelList {
     object: &'static str,
     data: Vec<PublicModel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    models: Option<Vec<serde_json::Value>>,
 }
 
 #[derive(Serialize)]
@@ -176,6 +183,8 @@ struct PublicModel {
     reasoning: Option<ReasoningMetadata>,
     #[serde(flatten)]
     details: crate::protocol::chatgpt::codex_client::catalog::capabilities::Details,
+    #[serde(flatten)]
+    modes: codex::Modes,
 }
 
 #[derive(Serialize)]

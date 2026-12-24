@@ -45,6 +45,15 @@ impl UpstreamClient {
         req: &CanonicalRelayRequest,
         model: &str,
     ) -> bool {
+        req.endpoint_kind == EndpointKind::Responses
+            && Self::codex_responses_transport(payload, model, req.requested_model.as_deref())
+    }
+
+    pub(crate) fn codex_responses_transport(
+        payload: &ProviderAccountPayload,
+        model: &str,
+        requested: Option<&str>,
+    ) -> bool {
         payload.adapter == "openai_compatible"
             && !crate::protocol::grok_oauth::business::owns_payload(payload)
             && !crate::protocol::dim_oauth::business::owns_payload(payload)
@@ -62,10 +71,9 @@ impl UpstreamClient {
             && !crate::protocol::cloudflare_workers_ai::owns_payload(payload)
             && !crate::protocol::kilo_free::owns_payload(payload)
             && !crate::protocol::vercel_free::owns_payload(payload)
-            && payload.resolve_execution_mode(req.endpoint_kind)
+            && payload.resolve_execution_mode(EndpointKind::Responses)
                 == ProviderExecutionMode::DirectHttp
-            && req.endpoint_kind == EndpointKind::Responses
-            && !payload.bridges_openai_responses_to_chat_completions(req.endpoint_kind)
+            && !payload.bridges_openai_responses_to_chat_completions(EndpointKind::Responses)
             && matches!(
                 payload.request_client_profile.unwrap_or_default(),
                 RequestClientProfile::Auto | RequestClientProfile::CodexCli
@@ -73,7 +81,7 @@ impl UpstreamClient {
             && !payload
                 .request_client_profile
                 .unwrap_or_default()
-                .uses_claude(model, req.requested_model.as_deref())
+                .uses_claude(model, requested)
     }
 
     pub(crate) async fn execute_stream_with_wire(

@@ -27,6 +27,49 @@ fn title_request() -> Value {
 }
 
 #[test]
+fn codex_native_fast_and_persistent_preserve_turn_budget_goal_and_replay() {
+    for extra in [
+        json!({"service_tier":"priority", "reasoning":{"effort":"high","summary":"auto"}}),
+        json!({"service_tier":"priority","reasoning":{"effort":"disabled","summary":"auto"},
+            "client_metadata":{"turn_id":"fixture","x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"},
+            "stream_options":{"reasoning_summary_delivery":"sequential_cutoff"}}),
+    ] {
+        let mut body = title_request();
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        body["model"] = json!("gpt-6.3-astra");
+        body["input"] = json!([
+            {"type":"message","role":"developer","content":[{"type":"input_text","text":"<persistent_mode>fixture</persistent_mode>"}],
+             "internal_chat_message_metadata_passthrough":{"content_item_kinds":["persistent_mode.instructions"]}},
+            {"type":"function_call_output","namespace":"agent","name":"goal_objective","id":"fco_00000000-0000-4000-8000-000000000004","output":"fixture",
+             "internal_chat_message_metadata_passthrough":{"turn_id":"00000000-0000-4000-8000-000000000005","create_time":10.5}},
+            {"type":"configuration_update","reasoning":{"effort":"disabled"}},
+            {"type":"reasoning","id":"rs_fixture","encrypted_content":"opaque","summary":[]},
+            {"type":"message","role":"user","content":"next"}]);
+        let req = normalize_responses(body.clone()).unwrap();
+        let plan =
+            UpstreamClient::build_request_plan(&payload(), &req, "gpt-6.3-astra", true).unwrap();
+        assert_eq!(plan.body.unwrap(), body);
+    }
+}
+
+#[test]
+fn codex_native_public_persistent_preserves_clock_deadline_and_renewal() {
+    let mode = json!({"experimental":{"persistent":{"deadline":"24h"},"future":[{"keep":true}]}});
+    let body = json!({"model":"gpt-6.3-astra","reasoning":mode,"tools":[{"type":"clock"}],
+        "background":true,"stream":true,"previous_response_id":"resp_fixture","input":[
+            {"type":"reasoning_deadline","id":"rd_1","deadline":"2026-12-25T06:00:00Z","reason":"activated"},
+            {"type":"current_time_reminder","id":"ctr_1","current_time":"2026-12-24T06:00:00Z"},
+            {"type":"clock_call","id":"cc_1","call_id":"call_1"},
+            {"type":"clock_call_output","id":"cco_1","call_id":"call_1","output":"2026-12-24T06:02:00Z"},
+            {"type":"configuration_update","reasoning":mode}]});
+    let req = normalize_responses(body.clone()).unwrap();
+    let plan = UpstreamClient::build_request_plan(&payload(), &req, "gpt-6.3-astra", true).unwrap();
+    assert_eq!(plan.body.unwrap(), body);
+}
+
+#[test]
 fn codex_native_empty_tools_preserve_every_original_json_value() {
     let original = title_request();
     let req = normalize_responses(original.clone()).unwrap();

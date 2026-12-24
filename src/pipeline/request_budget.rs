@@ -50,11 +50,16 @@ struct State {
     highest_fallback_hop_granted: u8,
     // Wire bridges may rewrite tool history; admission must remember the caller's request.
     unsafe_to_replay: bool,
+    native_modes: Option<crate::protocol::responses::NativeModes>,
 }
 
 /// Conservatively disallow replay for create operations or any tool-bearing request.
 /// This classifies replay risk, not whether the Gateway itself executes a tool.
 pub fn replay_safe(req: &CanonicalRelayRequest) -> bool {
+    safe_without_modes(req) && crate::protocol::responses::NativeModes::requested(req).is_none()
+}
+
+fn safe_without_modes(req: &CanonicalRelayRequest) -> bool {
     req.tools.is_empty()
         && req.tool_choice.is_none()
         && !req
@@ -76,21 +81,24 @@ pub fn replay_safe(req: &CanonicalRelayRequest) -> bool {
 
 impl RequestBudget {
     pub fn for_request(req: &CanonicalRelayRequest) -> Self {
-        let budget = Self::new(
-            if replay_safe(req) {
-                MAX_REQUEST_ATTEMPTS
-            } else {
-                1
-            },
-            REQUEST_TIMEOUT,
-        );
-        budget.0.lock().policy_configured = false;
-        budget.0.lock().unsafe_to_replay = !replay_safe(req);
-        budget.0.lock().rejected_conversation_fallback = matches!(
-            req.endpoint_kind,
-            EndpointKind::Responses | EndpointKind::ChatCompletions
-        );
+        let modes = crate::protocol::responses::NativeModes::requested(req);
+        let safe = modes.is_none() && safe_without_modes(req);
+        let budget = Self::new(if safe { MAX_REQUEST_ATTEMPTS } else { 1 }, REQUEST_TIMEOUT);
+        let mut state = budget.0.lock();
+        state.policy_configured = false;
+        state.unsafe_to_replay = !safe;
+        state.native_modes = modes;
+        state.rejected_conversation_fallback = modes.is_none()
+            && matches!(
+                req.endpoint_kind,
+                EndpointKind::Responses | EndpointKind::ChatCompletions
+            );
+        drop(state);
         budget
+    }
+
+    pub(crate) fn native_modes(&self) -> Option<crate::protocol::responses::NativeModes> {
+        self.0.lock().native_modes
     }
 
     /// Trusted internal limits; inbound headers/body cannot reset this owner.
@@ -115,6 +123,7 @@ impl RequestBudget {
             search_readmitted: false,
             highest_fallback_hop_granted: 0,
             unsafe_to_replay: false,
+            native_modes: None,
         })))
     }
 
@@ -125,7 +134,8 @@ impl RequestBudget {
     /// One extra, metered send after an explicit rejection before generation; never reset the deadline.
     pub(crate) fn allow_search_readmission(&self) -> bool {
         let mut s = self.0.lock();
-        if s.search_readmitted
+        if s.native_modes.is_some()
+            || s.search_readmitted
             || s.attempts == 0
             || s.attempts >= MAX_REQUEST_ATTEMPTS
             || check_lifetime(&mut s).is_err()
@@ -157,7 +167,7 @@ impl RequestBudget {
             .with_code("invalid_request_budget_policy"));
         }
         let mut state = self.0.lock();
-        if !replay_safe(req) {
+        if state.native_modes.is_some() || !safe_without_modes(req) {
             state.unsafe_to_replay = true;
             state.max_attempts = state.max_attempts.min(1);
             state.capacity_retry_available = false;
@@ -247,6 +257,9 @@ impl RequestBudget {
             return;
         }
         let mut state = self.0.lock();
+        if state.native_modes.is_some() {
+            return;
+        }
         if (state.unsafe_to_replay || !replay_safe(req))
             && !(error.http_status == Some(404) && error.code.as_deref() == Some("model_not_found"))
             && !crate::error::is_explicit_admission_rejection(error)

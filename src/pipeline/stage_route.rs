@@ -77,7 +77,9 @@ async fn run_inner(
         .upstream_client
         .dots
         .continuation_pin(&ctx.canonical_req, &super::cpa_scope::caller_scope(ctx))?;
-    let native_required = dots::native_window(ctx)
+    let modes = ctx.request_budget.native_modes();
+    let native_required = modes.is_some()
+        || dots::native_window(ctx)
         || crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req);
     super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
@@ -88,6 +90,9 @@ async fn run_inner(
     let route_snapshot = state.route_config.snapshot();
     ctx.cash_route_snapshot = Some(route_snapshot.clone());
     if crate::routing::config::cursor::private_request(model) {
+        if modes.is_some() {
+            return Err(dots::mode_required());
+        }
         if dots_pin.is_some() {
             return Err(dots::unavailable());
         }
@@ -470,6 +475,7 @@ async fn run_inner(
     }
     all_candidates =
         filter_candidates_by_route_policy_family(all_candidates, ctx.route_policy_config.as_ref());
+    dots::retain_astra_effort(ctx, &mut all_candidates)?;
     if native_required {
         all_candidates =
             dots::retain_native_tools::<()>(ctx, all_candidates, None, dots_pin.as_ref())?.0;

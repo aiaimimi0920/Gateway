@@ -142,6 +142,27 @@ async fn openai_to_responses_rejects_oversized_pending_frame_without_completing(
     assert!(errors[0].contains(&format!("{max_frame_bytes}-byte limit")));
 }
 #[tokio::test]
+async fn codex_modes_preserve_native_clock_and_incomplete_deadline_events() {
+    let raw = concat!(
+        "event: response.created\ndata: {\"type\":\"response.created\",\"response\":{\"id\":\"resp_1\"}}\n\n",
+        "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"item\":{\"type\":\"clock_call\",\"call_id\":\"call_1\"}}\n\n",
+        "event: response.incomplete\ndata: {\"type\":\"response.incomplete\",\"response\":{\"id\":\"resp_1\",\"status\":\"incomplete\",\"incomplete_details\":{\"reason\":\"reasoning_deadline_exceeded\"}}}\n\n"
+    );
+    let chunks = raw
+        .as_bytes()
+        .chunks(17)
+        .map(|v| Ok(Bytes::copy_from_slice(v)))
+        .collect();
+    let (wire, errors) = collect_stream_output(translate_openai_sse_to_responses(
+        make_bytes_stream(chunks),
+        "gpt-6.3-astra".into(),
+    ))
+    .await;
+    assert!(errors.is_empty());
+    assert_eq!(wire, raw);
+}
+
+#[tokio::test]
 async fn translate_native_responses_stream_passthroughs() {
     let created = br#"event: response.created
 data: {"type":"response.created","response":{"id":"resp_1","model":"gpt-4o","created_at":1}}

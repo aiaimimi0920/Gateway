@@ -11,6 +11,46 @@ use std::sync::{
 };
 
 #[test]
+fn codex_catalog_modes_accept_seven_levels_and_fail_closed_on_negative_evidence() {
+    use capabilities::{Capabilities, Effort, ASTRA};
+    use serde_json::json;
+    let mut entry = json!({"slug":ASTRA,"visibility":"list","default_reasoning_level":"high",
+        "supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},
+        {"effort":"xhigh"},{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}],
+        "additional_speed_tiers":["fast"],"service_tiers":[{"id":"priority","description":"private"}],
+        "minimal_client_version":"0.180.0","secret":"private"});
+    let caps = Capabilities::project(&entry).unwrap();
+    assert_eq!(caps.efforts.as_ref().unwrap().len(), 7);
+    assert_eq!(caps.default_effort, Some(Effort::High));
+    assert_eq!(caps.fast, Some(true));
+    assert_eq!(caps.minimal_client_version.as_deref(), Some("0.180.0"));
+    assert!(!serde_json::to_string(&caps).unwrap().contains("private"));
+    entry["minimal_client_version"] = json!("private");
+    entry["service_tiers"] = json!([]);
+    for levels in [json!([]), json!(null), json!([{"effort":"future"}])] {
+        entry["supported_reasoning_levels"] = levels;
+        let caps = Capabilities::project(&entry)
+            .unwrap()
+            .with_official_defaults(ASTRA);
+        assert_eq!(caps.efforts, Some(vec![]));
+        assert_eq!(caps.fast, Some(false));
+    }
+    for denied in [
+        json!({"slug":ASTRA,"visibility":"hide"}),
+        json!({"slug":ASTRA,"visibility":"list","supported_in_api":false}),
+    ] {
+        let caps = Capabilities::project(&denied)
+            .unwrap()
+            .with_official_defaults(ASTRA);
+        assert_eq!(caps.efforts, Some(vec![]));
+        assert_eq!(caps.fast, Some(false));
+    }
+    let old: Capabilities = serde_json::from_value(json!({"details":{}})).unwrap();
+    assert_eq!(old.clone().with_official_defaults("not-astra").fast, None);
+    assert_eq!(old.with_official_defaults(ASTRA).fast, Some(true));
+}
+
+#[test]
 fn catalog_projection_is_bounded_exact_and_does_not_retain_native_prompts() {
     use serde_json::json;
     let body = json!({"models":[
@@ -40,6 +80,8 @@ fn catalog_projection_is_bounded_exact_and_does_not_retain_native_prompts() {
             "new":{"details":{"input_modalities":["text"],"context_window":1000,"support_verbosity":false},
                 "efforts":["low"],"default_effort":"low"},
             "gpt-6-astra":{"details":{"input_modalities":["text"]}},
+            "bad":{"details":{},"efforts":[]},
+            "inconsistent":{"details":{},"efforts":[]},
             "partial":{"details":{"supports_parallel_tool_calls":false},"efforts":[]}
         })
     );

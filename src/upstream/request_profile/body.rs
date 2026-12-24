@@ -30,6 +30,16 @@ pub(crate) fn apply_body(
     let Some(map) = body.as_object_mut() else {
         return;
     };
+    // Public persistent requests may use background work and previous_response_id.
+    // A fabricated store=false changes that lifecycle, even when metadata is absent.
+    let caller_owned = req.endpoint_kind == EndpointKind::Responses
+        && ((selected(payload) == RequestClientProfile::CodexCli
+            && req.raw_body.get("client_metadata").is_some())
+            || req.raw_body["reasoning"]["experimental"]
+                .get("persistent")
+                .is_some()
+            || (req.raw_body["background"] == true
+                && crate::protocol::responses::NativeModes::requested(req).is_some()));
     for (key, default) in [
         ("store", json!(false)),
         ("include", json!(["reasoning.encrypted_content"])),
@@ -40,11 +50,7 @@ pub(crate) fn apply_body(
         // Native Codex metadata accompanies a complete caller-owned Responses
         // shape (including responses-lite). Do not invent omitted defaults;
         // configured provider defaults still retain their existing precedence.
-        if req.endpoint_kind == EndpointKind::Responses
-            && selected(payload) == RequestClientProfile::CodexCli
-            && req.raw_body.get("client_metadata").is_some()
-            && value.is_none()
-        {
+        if caller_owned && value.is_none() {
             continue;
         }
         map.entry(key)

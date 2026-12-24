@@ -4,6 +4,9 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+mod modes;
+pub(crate) use modes::{version, ASTRA};
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
@@ -22,6 +25,7 @@ pub(crate) enum Effort {
     Xhigh,
     Max,
     Ultra,
+    Persistent,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -32,6 +36,10 @@ pub(crate) struct Capabilities {
     pub efforts: Option<Vec<Effort>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_effort: Option<Effort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimal_client_version: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -111,7 +119,11 @@ impl Capabilities {
         d.input_modalities
             .as_ref()
             .is_none_or(|v| modalities_valid(v))
-            && self.efforts.as_ref().is_none_or(|v| unique(v, 8))
+            && self.efforts.as_ref().is_none_or(|v| unique(v, 9))
+            && self
+                .minimal_client_version
+                .as_deref()
+                .is_none_or(|v| version(v).is_some())
             && [d.context_window, d.max_context_window, d.max_output_tokens]
                 .into_iter()
                 .flatten()
@@ -131,7 +143,13 @@ impl Capabilities {
                 None | Some(Value::Bool(true))
             )
         {
-            return None;
+            // Keep negative evidence for pinned models: a missing row would
+            // otherwise become a positive declaration on the next refresh.
+            return (entry["slug"] == ASTRA).then(|| Self {
+                efforts: Some(vec![]),
+                fast: Some(false),
+                ..Self::default()
+            });
         }
         let tokens = |key: &str| {
             u32::try_from(entry[key].as_u64()?)
@@ -169,23 +187,31 @@ impl Capabilities {
         }
         let effort = |v: &Value| {
             v.as_str()
-                .filter(|s| s.len() <= 7)
+                .filter(|s| s.len() <= 10)
                 .and_then(|_| Effort::deserialize(v).ok())
         };
-        let efforts = entry["supported_reasoning_levels"]
-            .as_array()
-            .filter(|a| a.len() <= 8)
-            .and_then(|a| {
-                a.iter()
-                    .map(|v| effort(&v["effort"]))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .filter(|v| unique(v, 8));
+        let efforts = entry.get("supported_reasoning_levels").map(|levels| {
+            levels
+                .as_array()
+                .filter(|a| a.len() <= 9)
+                .and_then(|a| {
+                    a.iter()
+                        .map(|v| effort(&v["effort"]))
+                        .collect::<Option<Vec<_>>>()
+                })
+                .filter(|v| unique(v, 9))
+                .unwrap_or_default()
+        });
         let default_effort = effort(&entry["default_reasoning_level"]);
         let caps = Self {
             details,
             efforts,
             default_effort,
+            fast: modes::fast(entry),
+            minimal_client_version: entry["minimal_client_version"]
+                .as_str()
+                .filter(|v| version(v).is_some())
+                .map(str::to_owned),
         };
         (caps != Self::default()).then_some(caps)
     }

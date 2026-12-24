@@ -12,6 +12,7 @@ impl PublicModel {
                 info,
                 reasoning: builtin,
                 details: Details::default(),
+                modes: Default::default(),
             };
         }
         let mut details = merge_details(rows);
@@ -30,9 +31,21 @@ impl PublicModel {
         {
             details.supports_image_detail_original = None;
         }
+        let mut reasoning = merge_reasoning(rows, builtin);
+        if reasoning.is_none()
+            && rows.iter().any(|r| r.efforts.is_some())
+            && info.id == crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA
+        {
+            // Distinguish an explicit denial from a missing hint in client caches.
+            reasoning = Some(ReasoningMetadata::OpenAi {
+                default_reasoning_level: None,
+                supported_reasoning_levels: vec![],
+            });
+        }
         Self {
             info,
-            reasoning: merge_reasoning(rows, builtin),
+            reasoning,
+            modes: codex::Modes::from_rows(rows),
             details,
         }
     }
@@ -109,7 +122,8 @@ fn merge_reasoning(
         None => fallback,
     };
     Some(ReasoningMetadata::OpenAi {
-        default_reasoning_level: default.filter(|v| levels.iter().any(|l| l.effort == *v)),
+        default_reasoning_level: default
+            .filter(|v| *v != "persistent" && levels.iter().any(|l| l.effort == *v)),
         supported_reasoning_levels: levels,
     })
 }
@@ -130,6 +144,10 @@ fn level(effort: Effort) -> ReasoningLevel {
         Effort::Ultra => ReasoningLevel {
             effort: "ultra",
             description: "Ultra reasoning effort",
+        },
+        Effort::Persistent => ReasoningLevel {
+            effort: "persistent",
+            description: "Keep working on long-running tasks",
         },
     }
 }

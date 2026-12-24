@@ -85,7 +85,12 @@ async fn flow() {
     request.headers_mut().extend(controls);
     let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
     for turn in 0..2 {
-        let body = json!({"type":"response.create","model":"gpt-fixture","input":[],"stream":true,
+        let input = if turn == 0 {
+            json!([])
+        } else {
+            json!([{"type":"additional_tools","role":"developer","tools":[]}, compact::desktop_goal()])
+        };
+        let body = json!({"type":"response.create","model":"gpt-fixture","input":input,"stream":true,
             "instructions":"native","store":false,"include":["reasoning.encrypted_content"],
             "parallel_tool_calls":true,"previous_response_id":if turn==0 {Value::Null} else {json!("resp-fixture")},
             "generate":turn != 0, "future_field":{"opaque":true}}).to_string();
