@@ -170,20 +170,23 @@ authentication or the separate request-rate controls. The template uses `limit_r
 rate, not a calendar-minute counter, and burst is a separate allowance.
 If a server has been sized and authorized for a higher arrival rate, change
 the existing zone's rate independently. For example, an opt-in ceiling of
-2,000 requests/minute (~33.3 requests/second), keeping burst 10:
+2,000 requests/minute (~33.3 requests/second), and an optional proportionally
+scaled burst of 333 (10 × 2,000 / 60, rounded to the nearest integer):
 
 ```nginx
 # http context (replace the existing rate zone declaration)
 limit_req_zone $binary_remote_addr zone=gateway_vps_gateway_api_rps:10m rate=2000r/m;
 
-# Gateway server context (retain the existing burst and status)
-limit_req zone=gateway_vps_gateway_api_rps burst=10 nodelay;
+# Gateway server context (replace the existing burst; retain 429 status)
+limit_req zone=gateway_vps_gateway_api_rps burst=333 nodelay;
 limit_req_status 429;
 ```
 
-Even with 200 concurrent requests and 2,000 requests/minute configured,
-a burst of 200 new requests is not guaranteed to be admitted. These are
-edge ceilings, not measured throughput or capacity guarantees. Size the
+With `nodelay`, admissible bursts are processed without artificial delay;
+`burst` is the maximum tolerated excess over the configured rate, not an
+additional concurrency allowance. Independent limits still apply: even with
+burst 333, 200 is the concurrency ceiling. The 200 / 2,000 / 333 settings are
+an opt-in example, not template defaults or measured throughput guarantees. Size the
 limit to observed simultaneous sessions, worker/file-descriptor capacity,
 memory and upstream constraints; keep bounded abuse protection. Do not
 disable limits or increase provider quotas to conceal actual upstream 429s.
