@@ -4,6 +4,11 @@ This directory contains the official server-side Docker Compose deployment
 stack for Gateway. To put the API on a public VPS while keeping management
 private, follow the [VPS and Nginx runbook](vps-nginx.md).
 
+For a new SpringBok-managed VPS installation, use the reviewed
+[SSH profile](springbok.ssh.json) and [operator checks](vps-nginx.md#springbok-vps).
+SpringBok creates an isolated Compose stack; it never adopts a manual installation.
+The [node profile](springbok.vps.json) belongs only to the separate outbound client.
+
 ## Deployment Variants
 
 | File | Storage mode | Best for |

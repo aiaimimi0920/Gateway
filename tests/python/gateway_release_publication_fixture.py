@@ -84,6 +84,8 @@ class ReleasePublicationFixture:
             "deploy/.env.example": b"IMAGE_TAG=latest\n",
             "deploy/README.md": b"# Deploy\n",
             "deploy/docker-compose.local.yml": b"services: {}\n",
+            "deploy/springbok.vps.json": b"{}\n",
+            "deploy/springbok.ssh.json": b"{}\n",
             "deploy/docker-compose.yml": b"services: {}\n",
             "deploy/docker-deploy.sh": b"#!/usr/bin/env bash\n",
             "deploy/docker-entrypoint.sh": b"#!/usr/bin/env sh\n",

@@ -1,3 +1,5 @@
+import hashlib
+import json
 import pathlib
 import subprocess
 import unittest
@@ -12,6 +14,39 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class GatewayStandaloneDeployTests(unittest.TestCase):
+    def test_springbok_ssh_bootstrap_is_complete_and_pinned(self):
+        deploy = GATEWAY_ROOT / "deploy"
+        profile = json.loads((deploy / "springbok.ssh.json").read_text(encoding="utf-8"))
+        files = ["docker-compose.yml"] + sorted(
+            path.relative_to(deploy).as_posix() for path in (deploy / "postgres/initdb").glob("*.sql")
+        )
+        self.assertEqual(profile["files"], files)
+        self.assertEqual(profile["id"], "gateway-standalone")
+        self.assertRegex(profile["commit"], r"^[0-9a-f]{40}$")
+        digest = hashlib.sha256()
+        for name in files:
+            data = (deploy / name).read_text(encoding="utf-8")
+            digest.update(f"{name}\0{data}\0".encode())
+        self.assertEqual(profile["bundleDigest"], "sha256:" + digest.hexdigest())
+        self.assertEqual(set(profile["dependencies"]), {"postgres", "redis"})
+        for service, image in profile["dependencies"].items():
+            self.assertRegex(image, rf"^docker\.io/library/{service}@sha256:[0-9a-f]{{64}}$")
+
+    def test_springbok_profile_only_targets_the_production_gateway(self):
+        deploy = GATEWAY_ROOT / "deploy"
+        profile = json.loads((deploy / "springbok.vps.json").read_text(encoding="utf-8"))
+        self.assertEqual(profile, {
+            "version": 1, "service": "gateway", "repository": "ghcr.io/aiaimimi0920/gateway",
+            "dependencies": ["postgres", "redis"],
+            "environment": {"GATEWAY_CONSOLE_REMOTE_ACCESS": "false"},
+            "privateVariables": ["GATEWAY_MANAGEMENT_TOKEN"],
+        })
+        for filename in ("docker-compose.yml", "docker-compose.local.yml"):
+            template = (deploy / filename).read_text(encoding="utf-8")
+            self.assertIn(f"  {profile['service']}:\n    image: {profile['repository']}:", template)
+            for dependency in profile["dependencies"]:
+                self.assertIn(f"      {dependency}:\n        condition: service_healthy", template)
+
     def test_release_builder_copies_compile_time_schema_and_model_catalog(self):
         dockerfile = (GATEWAY_ROOT / "Dockerfile").read_text(encoding="utf-8")
         rust_stage = next(

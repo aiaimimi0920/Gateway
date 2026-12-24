@@ -8,6 +8,60 @@ compare [src/http/router/inference.rs](../src/http/router/inference.rs),
 [src/protocol/codex_wire.rs](../src/protocol/codex_wire.rs) against the allowlisted
 routes and headers in [`deploy/nginx/`](nginx/).
 
+## SpringBok VPS
+
+### SSH push: fresh, platform-owned installations
+
+Use a dedicated non-root SSH account on a Linux VPS with Python 3.9+, Docker
+and Compose 2.20+. Access to the Docker socket is effectively host administration.
+Register its host fingerprint through an independent trusted channel. Generate a
+dedicated key in SpringBok and install only its public key, or import a dedicated
+private key into the encrypted connection vault. Registry access belongs on the VPS.
+
+Select `gateway-standalone`, a new `sb-` project, an unused loopback port and
+the reviewed GHCR image digest. Supply distinct random management and API secrets
+at confirmation. The [SSH profile](springbok.ssh.json) pins a specific public
+Compose template and the complete PostgreSQL initialization set. The Worker
+verifies their combined digest before transfer. The export ZIP alone is not the
+source of those files. Update the reviewed profile in both projects when changing
+the bootstrap contract; never substitute a moving branch or scan local `.env` files.
+
+SpringBok creates `~/.springbok-<project>`, private `.env`, new named volumes,
+PostgreSQL, Redis and Gateway. Do not reuse an existing project or migrate data
+implicitly. Verify the new instance before separately changing the proxy. Updates
+and image rollback only target the tracked Gateway container, not the database.
+Preserve the deployment directory, records and backups; never run bare Compose
+commands in it. A missing receipt is not authorization to retry. Complete the
+authentication, streaming and continuation checks below even after Docker health passes.
+
+### Separate outbound node client (not an SSH import path)
+
+This opt-in route requires a joined Linux node running SpringBok's separate
+`scripts/node-vps.mjs` worker. Follow `ai-docs/vps.md` in the reviewed SpringBok
+checkout. It does not install Docker, create a PostgreSQL schema, or change Nginx.
+The public [profile](springbok.vps.json) contains no node credential or release approval.
+
+1. Use a complete, reviewed deployment directory, including `postgres/initdb`
+   for a new database. A bundle missing these SQL files is not a bootstrap kit.
+   Preserve `.env`, data, secrets and backups. Set `GATEWAY_BIND_HOST=127.0.0.1`,
+   `GATEWAY_CONSOLE_REMOTE_ACCESS=false` and a strong, unique management token
+   of at least 24 characters. Keep registry access and secrets on the VPS.
+2. In the private policy use the **existing** Compose project name and exact
+   `composeFile`: `docker-compose.local.yml` for bind mounts or `docker-compose.yml`
+   for named volumes. Never use the dev stack. Confirm PostgreSQL and Redis are
+   healthy in that project before targeting `gateway`. Check migration compatibility
+   and back up both PostgreSQL and `/data` before each update.
+3. Allow only reviewed digests for `ghcr.io/aiaimimi0920/gateway`. For an existing
+   instance verify the current digest first, then select it as the update source.
+   For a new instance deploy only after the dependencies are ready. SpringBok uses
+   a temporary image override; it does not change `IMAGE_TAG`. Do not run a bare
+   Compose `up` later without restoring the intended digest override.
+4. A healthy receipt covers Docker health and image identity only. Complete the
+   proxy, authentication, streaming and continuation checks below. If rollback is
+   compatible, submit the previous digest as a new conditional update. A rollback
+   does not undo migrations. For an unknown result stop automation, preserve the
+   original job journal and inspect containers, mounts and database state first.
+
 ## 1. Start the private runtime
 
 - Pin an official tagged release image (preferably by digest in a local Compose

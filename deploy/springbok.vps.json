@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "service": "gateway",
+  "repository": "ghcr.io/aiaimimi0920/gateway",
+  "dependencies": ["postgres", "redis"],
+  "environment": { "GATEWAY_CONSOLE_REMOTE_ACCESS": "false" },
+  "privateVariables": ["GATEWAY_MANAGEMENT_TOKEN"]
+}

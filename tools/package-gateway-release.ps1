@@ -270,6 +270,8 @@ $deployPayloadRelativePaths = @(
     "README.md",
     "docker-compose.local.yml",
     "docker-compose.yml",
+    "springbok.vps.json",
+    "springbok.ssh.json",
     "docker-deploy.sh",
     "docker-entrypoint.sh",
     # The compose files provision their own PostgreSQL and seed it from these

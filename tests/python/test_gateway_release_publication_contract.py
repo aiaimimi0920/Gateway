@@ -169,6 +169,8 @@ class GatewayReleasePublicationContractTests(ReleasePublicationFixture, unittest
                         "deploy/.env.example",
                         "deploy/README.md",
                         "deploy/docker-compose.local.yml",
+                        "deploy/springbok.vps.json",
+                        "deploy/springbok.ssh.json",
                         "deploy/docker-compose.yml",
                         "deploy/docker-deploy.sh",
                         "deploy/docker-entrypoint.sh",
