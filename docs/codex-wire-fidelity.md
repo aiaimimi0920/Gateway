@@ -18,7 +18,18 @@
 ### 模型发现能力快照
 - OAuth 导入、现有 Access Token 拉取和已存账号刷新复用同一原生目录。只有 `visibility=list` 且 `supported_in_api` 缺省或为 `true` 的精确 ID 才提取能力。账号的可选 `codex_catalog` 只保留白名单字段和账号匹配摘要，不存原生提示词和工具执行配置，也不参与可路由模型集合计算。摘要不能证明目录来源或时效，管理配置仍属于受信任输入。
 - 旧配置无需迁移。已有账号要启用动态字段，请在 Gateway 控制台拉取模型并保存；只读预览、失败或未提交的刷新不会替换生效快照。重新登录不替换操作员已有的 `model_selection`；要更新已选模型请显式刷新、核对并保存。后台令牌续期不等于目录刷新。
-- `GET /v1/models` 在现有可见性过滤之后，仅按符合账号组、服务商及健康准入的官方 Codex 首跳账号合并能力，不查询外部目录。未绑定账号的 PostgreSQL 投影只返回内置提示。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
+- `GET /v1/models` 在现有可见性过滤之后，按符合账号组、服务商及健康准入的官方首跳账号合并能力，不查询外部目录。已验证的能力索引随不可变路由快照一起替换，不跨调用方缓存可见结果。未绑定账号的 PostgreSQL 投影只返回原有内置提示。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
+
+### Astra、Fast 与 Persistent 的发现及接入
+
+1. 先用实际调用方身份检查 `GET /v1/models` 的 `data[]`。只有官方预设、对应 HTTPS 基址、原生直连 `/responses`、精确模型及准入账号同时匹配，才使用新声明。别名、同名兼容站、Chat 桥、其他回退服务不借用声明。`codex_catalog` 中显式空列表、不认识的推理集合、冲突的速度字段、隐藏或禁止 API 的 Astra 条目不会被补成支持。多个声明取交集；各账号声明的最低版本取最高值。未知不代表支持，也不代表拒绝。
+2. 官方 Codex 路由 `gpt-6.3-astra` 缺项时参考 [Codex 目录 219674a](https://github.com/openai/codex/blob/219674a/codex-rs/models-manager/models.json)（[变更 #67276](https://github.com/openai/codex/pull/67276)）。`supported_reasoning_levels` 为 `low / medium / high / xhigh / max / ultra / persistent`，目录默认 `low`，`minimal_client_version` 为 `0.177.0`。公开 [OpenAI API](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 只补五种固定档及 Persistent，不推断 Ultra 或 Codex 版本。更新来源时同步 `catalog/capabilities/modes.rs` 及合同测试，不改变生成默认值。
+3. `additional_speed_tiers: ["fast"]`、`service_tiers: [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]` 是选择器元数据，不是请求模板。实际回环中的两个 Codex 版本均发 `service_tier: "priority"`；不自动开启，不把 `fast`、`ultrafast` 当作请求别名。账号资格、费用和实际处理档位以上游为准。
+4. 桌面内置 `0.179.0-alpha.5.1` 的自定义 Responses provider 可设置 `model_catalog_url = "https://<gateway>/v1/models"`，客户端附加 `client_version`，用原鉴权读取同一响应的 `models[]`。`0.155.1` 在此配置下不主动抓取该 URL；同步器可认证读取 `GET /v1/models?client_version=0.155.1` 并将完整 JSON 原样保存到客户端 `model_catalog_json` 指向的文件。避免旧的硬编码补丁或陈旧本地目录覆盖结果。若已有定制原生指令，保留客户端模板，仅按精确 ID 同步能力字段（包括空数组），不要用通用模板覆盖。能解码不等于满足官方最低版本。
+
+**无模型消耗验收**：在仓库根目录把 `GATEWAY_TEST_CODEX` 指向待测本地 `codex.exe`，在可丢弃临时目录环境运行 `cargo test --locked --offline --no-default-features --features runtime-defaults --test suite_routing_and_console codex_modes_real_app_server_model_list -- --ignored --nocapture`。隔离配置只挂载本机模型列表，校验 `model/list` 内的夹具专用 ID、七档、Fast 及无默认服务档，不调用 `turn/start`。桌面界面需另用未带补丁的配置确认下拉选项及来源。真实模式为**已实现未实测**；另获批准后限定费用、时长和取消条件，按返回事件和用量验证，不凭目录判定。
+
+**回滚**：旧快照缺字段可直接读取。刷新并保存后，`codex_catalog` 可能包含 `fast`、`minimal_client_version` 和 `persistent` 枚举。旧版严格解码，回退前应恢复兼容的账号目录快照，不要回退整个凭据库或用旧令牌覆盖续期结果。
 
 ### OAuth 后台自动续期
 - Local SQLite 与 Server 模式后台任务启动即检查、此后每 60 秒扫描启用且含 `refresh_token` 的账号，在距离绝对 `expires_at` 不足 5 分钟时向 OAuth token endpoint 发起 single-flight 刷新（不调用模型），通过修订 CAS 持久化新 `access_token` 与轮换后的 `refresh_token`。瞬态错误按 1/2/4/8 分钟指数退避（上限 1 小时），`invalid_grant` 停止自动重试并提示重新授权。
@@ -30,6 +41,9 @@
 适用路径：入站 `/v1/responses`（HTTP buffered / SSE 及 Responses WebSocket），目标适配器为 `openai_compatible` Direct HTTP，指纹为 `codex_cli`（或对非 Claude 模型生效的 `auto`），参考基线为 Windows 原生 `Codex CLI 0.155.1`。
 
 ### HTTP 与 JSON 字节保留规则
+- Codex `/persistent` 是客户端模式，不是新 HTTP 路由。观测到 `reasoning.effort: "disabled"` 配合开发者消息的 `content_item_kinds`（`persistent_mode.instructions` 等），或 `client_metadata["x-codex-turn-metadata"]` 中的 `reasoning_effort: "persistent"`。不从用户文本猜模式，也不把 `/goal` 以外的孤立工具结果一律放行。
+- [公开 Responses 协议](https://developers.openai.com/api/docs/guides/persistent-reasoning) 用 `reasoning.experimental.persistent: {"deadline":"24h"}`，不能同时指定固定 `reasoning.effort`（`conflicting_reasoning_modes`）。续期 `configuration_update`、`reasoning_deadline`、时钟调用与结果、`current_time_reminder`、密文和 `response.incomplete` 的超时原因均属于原生上下文；不转换成普通聊天。上游截止时间不是 Gateway 超时配置，不改变已有等待、取消、压缩或代理超时，也不新增后台轮询服务。
+- Fast / Persistent 经授权和协议筛选后按实际凭据核对声明和请求计划；不能保留语义时在发送前返回 `responses_native_mode_required` 或更具体的协议错误，不切普通档、模型或重放已发送的生成。此类请求不使用下述可选搜索删减与重发；公开持续模式不因缺少 Codex 元数据被补入 `store: false` 等客户端缺省项。固定档位在有原生声明的 Astra 混合池中也按声明筛选，无法满足返回 `unsupported_reasoning_effort`。
 - 搜索能力缓存仅适用于普通 HTTP Responses，并按请求 query 隔离。已跟随重定向的 `400` 不学习、不因此重发，即使最终 URL 回到原址。缓存命中但调用方要求保留搜索时，只跳过该候选，后续候选仍须满足已有授权；WebSocket 与 compact 不读取或写入此缓存。
 - **零侵入原字节复用**：入站读取有界 `Bytes` 并拒绝重复 JSON 键；当最终 `RequestPlan` JSON 与入站 JSON 语义完全相等时直接发送原始字节，不在外发 JSON 中塞入内部标记。
 - **工具参数与空工具保护**：出站 `input` 仅将 `function_call.arguments` 的非字符串值规范化为 JSON 字符串；空 `tools: []` 不触发 XML 工具注入转换，完整保留 `developer`、`prompt_cache_key`、`client_metadata` 等原生字段。
@@ -43,7 +57,8 @@
 - 先做既有鉴权、账号授权与协议选择，再按映射后的模型筛选原生直连候选。默认仅识别 HTTPS 标准端口的 `chatgpt.com/backend-api/codex/responses`、`api.openai.com/v1/responses`，在其路径后加 `/compact`。`codex_cli` 指纹、模型名和发现到 Responses 都不代表支持压缩。其他原生代理须由管理员确认协议后在服务商 `call_flow` 中显式声明 `native_compact: true`；`false` 禁用。沿用原有指纹设置，不能借此启用 Chat、XML 工具转换、专用产品执行器或绕过权限。旧版严格解析 `call_flow`，回滚前应移除新增字段；使用官方默认端点无需配置变更。
 - 没有合格通道时拒绝（`responses_native_compact_required` 或具体的协议/工具错误），不发送普通摘要。压缩只补允许的缺省项，不注入生成用 `store`、`stream`、`tools`、`include`。回包必须含带非空 `encrypted_content` 的 `compaction` 项；若带 `object`，必须为 `response.compaction`。不解密、不抽取重组，原样返回整个窗口与用量。
 - 按 [Compaction](https://developers.openai.com/api/docs/guides/compaction) 将完整 `output` 按原顺序作为下一次 `/responses` 的 `input`，再追加新问题。保留会话头、稳定前缀和缓存参数。含压缩项的续接也要求原生窗口能力，不经过消息重打包；非流式生成仍按原策略聚合 SSE。沿用既有会话亲和与授权策略，不将密文当作账号身份或权限依据。
-- Codex `/goal` 的 `agent.goal_objective` 是独立上下文，不是缺少 `call_id` 的工具结果。对符合既有严格结构的桌面上下文，原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序，不补 `call_id`、不改写成用户消息。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。窗口中其他需要有损修复的工具历史仍拒绝转发。
+- Codex `/goal` 的 `agent.goal_objective` 是独立上下文，不是缺少 `call_id` 的工具结果。原有五字段 `function_call_output`（`type`、`id` 为 `fco_` 加 UUID、`namespace`、`name`、非空文本 `output`）还可带 `internal_chat_message_metadata_passthrough`，其中仅含 `turn_id`（带连字符的 UUID）和 `create_time`（非负数）。这些字段不用于认证、路由或绑定会话。
+- 含桌面工具的原生 `/responses` 保留上述目标项及元数据，不补 `call_id`、不改写成用户消息。原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。其他需要有损修复的工具历史仍拒绝转发。
 
 **真实验收状态：已实现未实测。** 本地回环不能证明真实账号、模型资格或额度收益。另获授权后，以同一授权账号、模型、会话和固定合成前缀执行：预热 → 重复确认缓存命中 → 原生压缩 → 完整窗口追加问题，检查预先埋入的合成事实；用未压缩历史做对照。每步记录请求 ID、脱敏账号标识、实际模型、HTTP 状态、输入 / 缓存输入 / 输出 Token、耗时、可核对的额度前后读数与差值、回答是否正确；缺失或延迟的额度写“不可得”，不以 Token 倒推。分开比较压缩本身、下一请求以及两步合计。账号漂移或没有命中基线时单列，不能据此归因。按 [Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching)，压缩可能改变匹配前缀，不能保证命中或节省。客户端接入、部署均另验。
 

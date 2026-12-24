@@ -1,6 +1,6 @@
 //! Read-only catalogue admission: no credential selection, secret cloning, randomness or RR mutation.
 use super::*;
-mod codex;
+pub(super) mod codex;
 #[cfg(test)]
 mod tests;
 

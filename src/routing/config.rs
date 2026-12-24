@@ -302,7 +302,7 @@ pub struct RouteConfigSnapshot {
     provider_fingerprints: HashMap<String, String>,
     account_group_inventory_cache: OnceLock<RouteAccountGroupInventory>,
     availability_catalog: OnceLock<std::collections::BTreeSet<String>>,
-    codex_capabilities: OnceLock<HashMap<String, Vec<(usize, usize)>>>,
+    codex_capabilities: OnceLock<admission::codex::Index>,
 }
 
 #[derive(Debug, Clone)]

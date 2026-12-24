@@ -134,6 +134,87 @@ fn goal_context() -> Value {
         "id":"fco_00000000-0000-4000-8000-000000000001","output":"Fixture objective"})
 }
 
+pub(super) fn desktop_goal() -> Value {
+    let mut goal = goal_context();
+    goal["internal_chat_message_metadata_passthrough"] = json!({
+        "turn_id":"00000000-0000-7000-8000-000000000002", "create_time":1780000000.125
+    });
+    goal
+}
+
+#[tokio::test]
+async fn desktop_goal_after_tool_result_and_next_turn_preserve_native_input() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(3).await;
+    let mut body = json!({"model":"gpt-fixture","stream":true,"input":[
+        {"type":"additional_tools","role":"developer","tools":[{"type":"namespace",
+            "name":"goals","tools":[{"type":"function","name":"create_goal","parameters":{"type":"object"}}]}]},
+        {"role":"user","content":"Set a fixture goal"},
+        {"type":"function_call","namespace":"goals","name":"create_goal","arguments":"{}","call_id":"call_fixture"},
+        {"type":"function_call_output","call_id":"call_fixture","output":"created"},
+        desktop_goal()
+    ]});
+    for turn in 0..2 {
+        if turn == 1 {
+            body["input"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({"role":"user","content":"continue"}));
+        }
+        let reply = post(&f, &token, "", &body).await;
+        let status = reply.status();
+        let text = reply.text().await.unwrap();
+        assert!(
+            status.is_success() && text.contains("event: response.completed"),
+            "{status} {text}"
+        );
+        let c = f.capture.lock().unwrap();
+        assert_eq!(c.requests.len(), turn + 1);
+        assert_eq!(c.requests[turn].1["input"], body["input"]);
+    }
+    f.wait_balance(&id, 1).await;
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn desktop_goal_metadata_cannot_disguise_other_unlinked_outputs() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(2).await;
+    let meta = "internal_chat_message_metadata_passthrough";
+    for (key, value) in [
+        ("namespace", json!("other")),
+        ("name", json!("other")),
+        ("id", json!("fco_invalid")),
+        ("output", json!("")),
+        ("call_id", Value::Null),
+        (meta, Value::Null),
+        ("turn_id", json!("bad")),
+        ("create_time", json!("now")),
+        ("create_time", json!(-1)),
+        ("unexpected", json!(true)),
+    ] {
+        let mut goal = desktop_goal();
+        if matches!(key, "turn_id" | "create_time" | "unexpected") {
+            goal[meta][key] = value;
+        } else {
+            goal[key] = value;
+        }
+        let body = json!({"model":"gpt-fixture","stream":true,"input":[
+            {"type":"additional_tools","role":"developer","tools":[]}, goal
+        ]});
+        let reply = post(&f, &token, "", &body).await;
+        assert_eq!(reply.status().as_u16(), 400, "{key}");
+        assert!(reply
+            .text()
+            .await
+            .unwrap()
+            .contains("responses_native_tools_required"));
+    }
+    assert!(f.capture.lock().unwrap().paths.is_empty());
+    assert_eq!(f.balance(&id).await, 2);
+    f.stop().await;
+}
+
 #[tokio::test]
 async fn compact_goal_context_survives_trigger_and_replay_without_tool_declarations() {
     let f = Fixture::with_providers(json!([oauth()])).await;
@@ -141,8 +222,8 @@ async fn compact_goal_context_survives_trigger_and_replay_without_tool_declarati
     let goal = goal_context();
     let mut replay = compacted()["output"].clone();
     replay.as_array_mut().unwrap().push(goal.clone());
-    let trigger = json!([goal, {"type":"compaction_trigger"}]);
-    let compact = json!([goal]);
+    let trigger = json!([desktop_goal(), {"type":"compaction_trigger"}]);
+    let compact = json!([desktop_goal()]);
     for (path, input) in [("", &replay), ("", &trigger), ("/compact", &compact)] {
         let mut body = json!({"model":"gpt-fixture","input":input,"prompt_cache_key":"stable"});
         if path.is_empty() {

@@ -7,6 +7,8 @@
 mod accumulate;
 mod completeness;
 mod desktop_tools;
+mod modes;
+pub(crate) use modes::NativeModes;
 mod input_arguments;
 mod input_call_ids;
 mod input_ids;

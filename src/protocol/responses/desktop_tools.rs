@@ -23,11 +23,12 @@ pub(super) fn has_desktop_items(body: &serde_json::Value) -> bool {
 /// Desktop can inject context that looks like a function result but has no call.
 /// This is a shape check, not proof of sender identity or authority.
 pub(crate) fn is_codex_standalone_context(item: &serde_json::Value) -> bool {
-    if item["type"] != "function_call_output"
-        || !item.as_object().is_some_and(|fields| fields.len() == 5)
-    {
+    if item["type"] != "function_call_output" {
         return false;
     }
+    let Some(fields) = item.as_object() else {
+        return false;
+    };
     let Some(id) = item["id"].as_str().and_then(|s| s.strip_prefix("fco_")) else {
         return false;
     };
@@ -36,13 +37,34 @@ pub(crate) fn is_codex_standalone_context(item: &serde_json::Value) -> bool {
     };
     match (item["namespace"].as_str(), item["name"].as_str()) {
         (Some("agent"), Some("goal_objective")) => {
-            !output.is_empty() && uuid::Uuid::parse_str(id).is_ok()
+            !output.is_empty()
+                && uuid::Uuid::parse_str(id).is_ok()
+                && (fields.len() == 5
+                    || (fields.len() == 6
+                        && fields
+                            .get("internal_chat_message_metadata_passthrough")
+                            .is_some_and(goal_turn_metadata)))
         }
         (Some("codex_app"), Some("send_message_to_thread")) => {
-            id.len() == 36 && uuid::Uuid::parse_str(id).is_ok() && delegation(output)
+            fields.len() == 5
+                && id.len() == 36
+                && uuid::Uuid::parse_str(id).is_ok()
+                && delegation(output)
         }
         _ => false,
     }
+}
+
+// Only the observed goal annotation is allowed. Neither field is a tool link
+// or a trusted source of session identity. Preserve both on the native wire.
+fn goal_turn_metadata(value: &serde_json::Value) -> bool {
+    value.as_object().is_some_and(|fields| fields.len() == 2)
+        && value["turn_id"]
+            .as_str()
+            .is_some_and(|id| id.len() == 36 && uuid::Uuid::parse_str(id).is_ok())
+        && value["create_time"]
+            .as_f64()
+            .is_some_and(|t| t.is_finite() && t >= 0.0)
 }
 
 fn delegation(output: &str) -> bool {

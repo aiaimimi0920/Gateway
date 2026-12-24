@@ -28,6 +28,10 @@ impl HopBudget {
         sent: bool,
         err: AttemptError,
     ) -> Result<GatewayError, GatewayError> {
+        if sent && ctx.request_budget.native_modes().is_some() {
+            let (AttemptError::Next(error) | AttemptError::Stop(error)) = err;
+            return Err(error);
+        }
         let error = match err {
             AttemptError::Next(error) => error,
             AttemptError::Stop(error)

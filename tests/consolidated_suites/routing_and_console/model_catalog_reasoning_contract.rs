@@ -82,6 +82,9 @@ async fn catalog_advertises_model_specific_openai_reasoning_levels() {
     for id in ["gpt-6.3-astra", "gpt-6-astra"] {
         let model = rows.iter().find(|row| row["id"] == id).unwrap();
         assert_eq!(model["input_modalities"], json!(["text", "image"]));
+        assert!(model.get("service_tiers").is_none());
+        assert!(model.get("additional_speed_tiers").is_none());
+        assert!(model.get("minimal_client_version").is_none());
         assert!(model.get("supported_reasoning_levels").is_none());
         assert!(model.get("default_reasoning_level").is_none());
     }
@@ -95,6 +98,10 @@ async fn catalog_advertises_model_specific_openai_reasoning_levels() {
 }
 
 fn codex_fixture() -> support::ConsoleStateFixture {
+    support::ConsoleStateFixture::new(serde_json::from_value(codex_document()).unwrap(), false)
+}
+
+fn codex_document() -> Value {
     use sha2::{Digest, Sha256};
     let ids = [
         "gpt-6.3-astra",
@@ -107,7 +114,7 @@ fn codex_fixture() -> support::ConsoleStateFixture {
         "gpt-6.3-astra-custom",
         "unknown",
     ];
-    support::ConsoleStateFixture::new(serde_json::from_value(json!({
+    json!({
         "providers":[{"id":"chatgpt", "preset":"chatgpt-codex-oauth-official-api",
             "protocol_profile":"chatgpt_codex_backend", "explicit_credentials_only":true,
             "call_flow":{"call_adapter":"auto","fingerprint_adapter":"codex_cli","special_adapter":"auto"},
@@ -126,7 +133,7 @@ fn codex_fixture() -> support::ConsoleStateFixture {
                     "gpt-6.1-sol":{"details":{},"efforts":["high"],"default_effort":"low"}
                 }}
             }]}], "aliases":{"coding":"future-exact"}
-    })).unwrap(),false)
+    })
 }
 
 #[tokio::test]
@@ -187,6 +194,37 @@ async fn isolated_http_catalog_projects_only_admitted_exact_capabilities() {
         .error_for_status()
         .unwrap();
     let body: Value = response.json().await.unwrap();
+    assert!(body.get("models").is_none());
+    let codex_url = format!("{url}?client_version=0.179.0-alpha.5.1");
+    assert_eq!(
+        client.get(&codex_url).send().await.unwrap().status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let native: Value = client
+        .get(&codex_url)
+        .bearer_auth(fixture.state.config.gateway_api_key.as_deref().unwrap())
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(native["data"], body["data"]);
+    let models = native["models"].as_array().unwrap();
+    assert_eq!(models.len(), body["data"].as_array().unwrap().len());
+    for (row, public) in models.iter().zip(body["data"].as_array().unwrap()) {
+        assert_eq!(row["slug"], public["id"]);
+        assert_eq!(row["service_tiers"], public["service_tiers"]);
+        assert_eq!(
+            row["additional_speed_tiers"],
+            public["additional_speed_tiers"]
+        );
+        if let Some(levels) = public.get("supported_reasoning_levels") {
+            assert_eq!(row["supported_reasoning_levels"], *levels);
+        }
+    }
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     assert_eq!(body["object"], "list");
@@ -216,6 +254,30 @@ async fn isolated_http_catalog_projects_only_admitted_exact_capabilities() {
     assert_eq!(future["default_reasoning_level"], "high");
     assert_eq!(future["supported_reasoning_levels"][1]["effort"], "high");
     assert_eq!(get("gpt-6.3-astra")["context_window"], 64000);
+    let astra = get("gpt-6.3-astra");
+    assert_eq!(astra["default_reasoning_level"], "low");
+    assert_eq!(
+        astra["supported_reasoning_levels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v["effort"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
+    assert_eq!(astra["minimal_client_version"], "0.177.0");
+    assert_eq!(astra["additional_speed_tiers"], json!(["fast"]));
+    assert_eq!(astra["service_tiers"][0]["id"], "priority");
+    assert_eq!(astra["service_tiers"][0]["name"], "Fast");
+    assert!(astra.get("default_service_tier").is_none());
     assert!(get("gpt-6.1-sol").get("default_reasoning_level").is_none());
     assert_eq!(get("text-only")["input_modalities"], json!(["text"]));
     assert!(get("text-only")
@@ -233,7 +295,126 @@ async fn isolated_http_catalog_projects_only_admitted_exact_capabilities() {
         "codex_catalog",
     ] {
         assert!(!body.to_string().contains(private));
+        assert!(!native.to_string().contains(private));
     }
+}
+
+#[tokio::test]
+async fn codex_modes_invalidate_on_refresh_and_never_override_explicit_denials() {
+    let f = codex_fixture();
+    let mut document = codex_document();
+    let astra = |body: Value| {
+        body["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == "gpt-6.3-astra")
+            .unwrap()
+            .clone()
+    };
+    let read = || async { astra(support::parse_json(get_models(&f, true).await).await) };
+    assert_eq!(read().await["service_tiers"][0]["id"], "priority");
+    let row =
+        &mut document["providers"][0]["credentials"][0]["codex_catalog"]["models"]["gpt-6.3-astra"];
+    row["fast"] = json!(false);
+    row["efforts"] = json!([]);
+    row["minimal_client_version"] = json!("0.181.0");
+    f.state
+        .route_config
+        .replace_document(serde_json::from_value(document.clone()).unwrap())
+        .unwrap();
+    let denied = read().await;
+    assert_eq!(denied["service_tiers"], json!([]));
+    assert_eq!(denied["additional_speed_tiers"], json!([]));
+    assert_eq!(denied["supported_reasoning_levels"], json!([]));
+    assert_eq!(denied["minimal_client_version"], "0.181.0");
+    assert!(denied.get("default_reasoning_level").is_none());
+    document["providers"][0]["credentials"][0]["headers"]["Chatgpt-Account-Id"] = json!("changed");
+    f.state
+        .route_config
+        .replace_document(serde_json::from_value(document).unwrap())
+        .unwrap();
+    assert!(read().await.get("service_tiers").is_none());
+}
+
+#[tokio::test]
+async fn codex_modes_reject_unauthorized_or_unverified_generation_before_send() {
+    let f = fixture(json!([]));
+    for authenticated in [false, true] {
+        let mut request = Request::post("/v1/responses").header("content-type", "application/json");
+        if authenticated {
+            let key = f.state.config.gateway_api_key.as_deref().unwrap();
+            request = request.header("authorization", format!("Bearer {key}"));
+        }
+        let body = json!({"model":"gpt-6.3-astra", "input":"fixture", "service_tier":"priority",
+            "reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}});
+        let response = Box::pin(
+            build_router(f.state.clone())
+                .oneshot(request.body(Body::from(body.to_string())).unwrap()),
+        )
+        .await
+        .unwrap();
+        if authenticated {
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+            let error = support::parse_json(response).await;
+            assert_eq!(error["error"]["code"], "responses_native_mode_required");
+        } else {
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        }
+    }
+}
+
+#[tokio::test]
+async fn codex_modes_public_openai_origin_is_not_the_codex_ultra_catalog() {
+    for (base, official) in [
+        ("https://api.openai.com/v1", true),
+        ("https://fixture.invalid/v1", false),
+    ] {
+        let fixture = support::ConsoleStateFixture::new(
+            serde_json::from_value(json!({"providers":[{
+            "id":"api", "preset":"openai", "api_key":"fixture", "base_url":base,
+            "supported_models":["gpt-6.3-astra"]}]}))
+            .unwrap(),
+            false,
+        );
+        let body = support::parse_json(get_models(&fixture, true).await).await;
+        let astra = &body["data"][0];
+        assert_eq!(astra["id"], "gpt-6.3-astra");
+        assert_eq!(astra.get("service_tiers").is_some(), official);
+        assert!(astra.get("default_reasoning_level").is_none());
+        if official {
+            let levels = astra["supported_reasoning_levels"].as_array().unwrap();
+            assert_eq!(levels.len(), 6);
+            assert_eq!(levels[5]["effort"], "persistent");
+        } else {
+            assert!(astra.get("supported_reasoning_levels").is_none());
+        }
+    }
+}
+
+// Only a loopback GET route is mounted. No completion endpoint or user profile.
+#[tokio::test]
+#[ignore = "requires GATEWAY_TEST_CODEX and an installed Codex app-server"]
+async fn codex_modes_real_app_server_model_list() {
+    let fixture = codex_fixture();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v1", listener.local_addr().unwrap());
+    let router = build_router(fixture.state.clone());
+    let read_only =
+        axum::Router::new().route_service("/v1/models", axum::routing::get_service(router));
+    let task = tokio::spawn(async move { axum::serve(listener, read_only).await.unwrap() });
+    let result = tokio::process::Command::new("python")
+        .args(["-B", "tests/python/codex_model_list_probe.py", &base])
+        .env(
+            "GATEWAY_FIXTURE_KEY",
+            fixture.state.config.gateway_api_key.as_deref().unwrap(),
+        )
+        .kill_on_drop(true)
+        .status()
+        .await
+        .unwrap();
+    task.abort();
+    assert!(result.success());
 }
 
 #[tokio::test]

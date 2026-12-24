@@ -97,6 +97,7 @@ pub(super) async fn send_cancellable(
     let cancel = ctx.caller_cancel.clone();
     let budget = ctx.request_budget.clone();
     let search = (ctx.canonical_req.endpoint_kind == EndpointKind::Responses
+        && budget.native_modes().is_none()
         && attempt.effective_payload.adapter == "openai_compatible"
         && !attempt.tools_were_injected
         && !attempt

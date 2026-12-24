@@ -12,6 +12,132 @@ use crate::{
     upstream::client::UpstreamClient,
 };
 
+pub(in crate::pipeline) fn mode_required() -> GatewayError {
+    GatewayError::bad_request("Persistent or Fast requires an authorized native Responses route advertising the requested mode. Fast uses service_tier=priority, not fast or ultrafast.")
+        .with_code("responses_native_mode_required")
+}
+
+// Ordinary fixed efforts do not change replay policy or require a second request plan.
+// Narrow a mixed local pool only when the caller actually has a declared native row.
+pub(super) fn retain_astra_effort(
+    ctx: &PipelineContext,
+    candidates: &mut Vec<RouteCandidate>,
+) -> Result<(), GatewayError> {
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::{Effort, ASTRA};
+    use serde::Deserialize;
+    let req = &ctx.canonical_req;
+    if req.endpoint_kind != EndpointKind::Responses || req.requested_model.as_deref() != Some(ASTRA)
+    {
+        return Ok(());
+    }
+    let value = &req.raw_body["reasoning"]["effort"];
+    if !value.is_string() || value == "disabled" || value == "persistent" {
+        return Ok(());
+    }
+    let Some(snapshot) = &ctx.cash_route_snapshot else {
+        return Ok(());
+    };
+    let declaration = |c: &RouteCandidate| {
+        if c.model_fallback_hop != 0
+            || crate::upstream::upstream_model_helpers::candidate_model(c, req) != ASTRA
+        {
+            return None;
+        }
+        snapshot
+            .indexed_codex_declaration(&c.provider_account_id, &c.payload, ASTRA)
+            .map(|(_, caps)| caps)
+    };
+    if candidates.iter().any(|c| declaration(c).is_some()) {
+        let effort = Effort::deserialize(value).ok();
+        candidates.retain(|c| {
+            declaration(c).is_some_and(|caps| {
+                caps.efforts
+                    .as_ref()
+                    .is_some_and(|v| effort.is_some_and(|e| v.contains(&e)))
+                    && UpstreamClient::codex_responses_transport(&c.payload, ASTRA, Some(ASTRA))
+            })
+        });
+        if candidates.is_empty() {
+            return Err(GatewayError::bad_request(
+                "No authorized native Astra route supports the requested reasoning.effort.",
+            )
+            .with_code("unsupported_reasoning_effort"));
+        }
+    }
+    Ok(())
+}
+
+pub(in crate::pipeline) fn validate_send(
+    ctx: &PipelineContext,
+    candidate: &RouteCandidate,
+    payload: &ProviderAccountPayload,
+    model: &str,
+    converts_tools: bool,
+) -> Result<(), GatewayError> {
+    if let Some(modes) = ctx.request_budget.native_modes() {
+        validate_mode(ctx, candidate, payload, model, modes)
+    } else if native_window(ctx) {
+        validate_window(ctx, payload, model)
+    } else if responses::has_desktop_tool_envelope(&ctx.canonical_req) {
+        if converts_tools {
+            return Err(native_tools_required());
+        }
+        validate_native_tools(payload, &ctx.canonical_req, model)
+    } else {
+        Ok(())
+    }
+}
+
+fn validate_mode(
+    ctx: &PipelineContext,
+    candidate: &RouteCandidate,
+    payload: &ProviderAccountPayload,
+    model: &str,
+    modes: responses::NativeModes,
+) -> Result<(), GatewayError> {
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::Effort;
+    let req = &ctx.canonical_req;
+    let caps = ctx
+        .cash_route_snapshot
+        .as_ref()
+        .and_then(|s| s.codex_mode_declaration(&candidate.provider_account_id, payload, model))
+        .ok_or_else(mode_required)?;
+    if candidate.model_fallback_hop != 0
+        || modes.unsupported_tier
+        || (modes.priority && caps.fast != Some(true))
+        || (modes.persistent
+            && !caps
+                .efforts
+                .as_ref()
+                .is_some_and(|e| e.contains(&Effort::Persistent)))
+        || !UpstreamClient::codex_responses_transport(
+            payload,
+            model,
+            req.requested_model.as_deref(),
+        )
+        || crate::pipeline::stage_send::use_text_only_tool_bridge(req, payload, model)
+    {
+        return Err(mode_required());
+    }
+    let compact = ctx.native_wire.as_ref().is_some_and(|w| w.compact);
+    let accumulating =
+        !compact && !req.stream && payload.prefers_forced_streaming_responses(req.endpoint_kind);
+    let plan = if native_window(ctx) {
+        UpstreamClient::plan_native_window(payload, req, model, compact)?
+    } else {
+        UpstreamClient::build_request_plan(payload, req, model, req.stream || accumulating)?
+    };
+    if plan.response_kind != EndpointKind::Responses
+        || !plan
+            .body
+            .as_ref()
+            .is_some_and(|body| body["model"] == model)
+    {
+        return Err(mode_required());
+    }
+    check_preserved(req, &plan, accumulating).map_err(|_| mode_required())
+}
+
 pub(in crate::pipeline) fn native_tools_required() -> GatewayError {
     GatewayError::bad_request(
         "`additional_tools`, namespaced and custom tools require a route that preserves their Responses semantics.",
@@ -114,6 +240,7 @@ pub(super) fn retain_native_tools<T>(
     let mut kept = Vec::new();
     let mut kept_rows = Vec::new();
     let window = native_window(ctx);
+    let modes = ctx.request_budget.native_modes();
     let mut rejection = None;
     for candidate in candidates {
         let row = projected.next();
@@ -124,7 +251,9 @@ pub(super) fn retain_native_tools<T>(
             &candidate,
             &ctx.canonical_req,
         );
-        let result = if window {
+        let result = if let Some(modes) = modes {
+            validate_mode(ctx, &candidate, &candidate.payload, model, modes)
+        } else if window {
             validate_window(ctx, &candidate.payload, model)
         } else {
             validate_native_tools(&candidate.payload, &ctx.canonical_req, model)
@@ -136,7 +265,9 @@ pub(super) fn retain_native_tools<T>(
             }
             Err(error) => {
                 super::rejections::record_error(ctx, &candidate, &error);
-                if (window || candidate.payload.adapter == dots::ADAPTER) && rejection.is_none() {
+                if (modes.is_some() || window || candidate.payload.adapter == dots::ADAPTER)
+                    && rejection.is_none()
+                {
                     rejection = Some(error);
                 }
             }
@@ -153,6 +284,9 @@ pub(super) fn retain_native_tools<T>(
     }
     Ok((kept, has_projection.then_some(kept_rows)))
 }
+
+#[cfg(all(test, feature = "line-chatgpt-codex-oauth-official"))]
+mod mode_tests;
 
 #[cfg(all(test, feature = "line-chatgpt-codex-oauth-official"))]
 #[test]

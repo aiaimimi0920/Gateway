@@ -28,7 +28,8 @@ impl RequestBudget {
             return;
         }
         let mut state = self.0.lock();
-        if state.wait_managed
+        if state.native_modes.is_none()
+            && state.wait_managed
             && state.stop.is_none()
             && !state.handed_off
             && state.attempts > state.capacity_readmission_at

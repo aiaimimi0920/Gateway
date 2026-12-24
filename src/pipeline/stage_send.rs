@@ -353,18 +353,13 @@ async fn run_candidates(
             .iter()
             .any(|message| !message.tool_calls.is_empty() || message.role == MessageRole::Tool);
         let tools_were_injected = !ctx.canonical_req.tools.is_empty() && text_only_tool_bridge;
-        if super::stage_route::dots::native_window(ctx) {
-            super::stage_route::dots::validate_window(ctx, &effective_payload, &model)?;
-        } else if crate::protocol::responses::has_desktop_tool_envelope(&ctx.canonical_req) {
-            if text_only_tool_bridge && (tools_were_injected || has_tool_history) {
-                return Err(super::stage_route::dots::native_tools_required());
-            }
-            super::stage_route::dots::validate_native_tools(
-                &effective_payload,
-                &ctx.canonical_req,
-                &model,
-            )?;
-        }
+        super::stage_route::dots::validate_send(
+            ctx,
+            candidate,
+            &effective_payload,
+            &model,
+            text_only_tool_bridge && (tools_were_injected || has_tool_history),
+        )?;
         // Streaming native-tool paths never activate XML tool detection (`detect_tools == false`),
         // so elide deep-cloning 50-120 KB of tool JSON Schemas on every streaming candidate.
         let (original_tools, original_tool_choice) =
