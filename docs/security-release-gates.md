@@ -95,7 +95,9 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
   and Windows dependency resolution update, and again for the `gateway-ui` 0.1.11
   and 0.1.12 version-only manifest and lock changes. Repeating the check with
   Tokio 1.54.2 and rustls 0.23.49 returned no active reverse dependency. The
-  desktop lock diff is limited to those versions and their checksums.
+  `gateway-ui` 0.1.14 release changed only the package version in the desktop
+  manifest and lockfile; the same all-feature, all-target check still found no
+  active reverse dependency.
   The release review is valid only for the exact advisory revision and reviewed
   Cargo inputs, until 2027-01-05 00:00 UTC. Changed inputs, advisory revisions
   or expired review re-block release. Keep full lockfile coverage; remove the
