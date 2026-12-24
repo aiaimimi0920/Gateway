@@ -136,6 +136,73 @@ can reject malformed requests first. Never send secrets in query strings.
 | Realtime and Gemini Live | `GET /v1/realtime` and `v1alpha` / `v1beta` `BidiGenerateContent` WebSocket paths. `auth_request` verifies a valid Gateway key via `/v1/models` before returning HTTP `101`. |
 | Catalog, embeddings, images, audio | Explicit locations for `/v1/models`, `/v1/embeddings`, `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/transcriptions`, and `/v1/audio/speech`. `/ui/`, `/healthz`, and internal routes return `404`. |
 
+## HTTP 429 at the Nginx edge with no Gateway request log
+
+A client may report `exceeded retry limit, last status: 429 Too Many Requests`
+(including during remote compaction) even when Gateway's request log has no
+matching error. Nginx can reject the request **before** it reaches Gateway.
+Check the active virtual host and Nginx error log (for example
+`/var/log/nginx/error.log` on Debian). A `limiting connections` entry names
+the concurrency zone; `limiting requests` names the request-rate zone.
+Correlate time, method and path with the client and Gateway audit; a missing
+audit alone does not establish the cause. Remote compaction V2 may use
+`/v1/responses`, not only `/v1/responses/compact`.
+
+The shipped template intentionally uses a conservative per-source-IP
+concurrency limit of 6, shared by clients behind the same NAT. Long-lived SSE
+and WebSocket requests occupy capacity; on HTTP/2 or HTTP/3 Nginx counts each
+concurrent request separately. For a deployment whose measured resources and
+access policy support higher concurrency, configure the existing zone and
+server directive accordingly. For example, a 200-concurrent-request ceiling:
+
+```nginx
+# http context (reuse the existing zone; do not declare it twice)
+limit_conn_zone $binary_remote_addr zone=gateway_vps_gateway_api_conn:10m;
+
+# Gateway server context (replace its existing limit_conn directive)
+limit_conn gateway_vps_gateway_api_conn 200;
+limit_conn_status 429;
+```
+
+This example changes only ingress concurrency, not provider quotas, Gateway
+authentication or the separate request-rate controls. The template uses `limit_req_zone ... rate=60r/m` and
+`limit_req ... burst=10 nodelay`. Rate is a sustained per-IP admission
+rate, not a calendar-minute counter, and burst is a separate allowance.
+If a server has been sized and authorized for a higher arrival rate, change
+the existing zone's rate independently. For example, an opt-in ceiling of
+2,000 requests/minute (~33.3 requests/second), and an optional proportionally
+scaled burst of 333 (10 × 2,000 / 60, rounded to the nearest integer):
+
+```nginx
+# http context (replace the existing rate zone declaration)
+limit_req_zone $binary_remote_addr zone=gateway_vps_gateway_api_rps:10m rate=2000r/m;
+
+# Gateway server context (replace the existing burst; retain 429 status)
+limit_req zone=gateway_vps_gateway_api_rps burst=333 nodelay;
+limit_req_status 429;
+```
+
+With `nodelay`, admissible bursts are processed without artificial delay;
+`burst` is the maximum tolerated excess over the configured rate, not an
+additional concurrency allowance. Independent limits still apply: even with
+burst 333, 200 is the concurrency ceiling. The 200 / 2,000 / 333 settings are
+an opt-in example, not template defaults or measured throughput guarantees. Size the
+limit to observed simultaneous sessions, worker/file-descriptor capacity,
+memory and upstream constraints; keep bounded abuse protection. Do not
+disable limits or increase provider quotas to conceal actual upstream 429s.
+
+Validate the staged configuration using the isolated temp-directory procedure
+above, reload Nginx gracefully, verify health/authentication and the
+large-body gate below, and observe new edge rejection counts and resource
+usage before increasing load. For troubleshooting, use a minimal access log
+(if enabled) with request ID, timestamp, method, path without query, status
+and upstream status; keep credentials, session headers, prompts and request
+bodies out. An edge-generated 429 should be distinguishable from a forwarded
+upstream 429 even if the request never enters Gateway.
+
+References: [Nginx connection limiting](https://nginx.org/en/docs/http/ngx_http_limit_conn_module.html)
+and [request rate limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_module.html).
+
 ## Large requests fail at Nginx while small requests work
 
 A common Nginx failure after root-run syntax tests is `500 text/html` on prompts
