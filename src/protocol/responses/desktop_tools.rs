@@ -36,14 +36,16 @@ pub(crate) fn is_codex_standalone_context(item: &serde_json::Value) -> bool {
         return false;
     };
     match (item["namespace"].as_str(), item["name"].as_str()) {
-        (Some("agent"), Some("goal_objective")) => {
+        (Some("agent"), Some(name @ ("goal_objective" | "browser_tabs"))) => {
             !output.is_empty()
+                // Older goal records also accept compact UUIDs. Tab snapshots use fco_<hyphenated UUID>.
+                && (name == "goal_objective" || id.len() == 36)
                 && uuid::Uuid::parse_str(id).is_ok()
                 && (fields.len() == 5
                     || (fields.len() == 6
                         && fields
                             .get("internal_chat_message_metadata_passthrough")
-                            .is_some_and(goal_turn_metadata)))
+                            .is_some_and(agent_turn_metadata)))
         }
         (Some("codex_app"), Some("send_message_to_thread")) => {
             fields.len() == 5
@@ -55,9 +57,9 @@ pub(crate) fn is_codex_standalone_context(item: &serde_json::Value) -> bool {
     }
 }
 
-// Only the observed goal annotation is allowed. Neither field is a tool link
+// Only the observed turn annotation is allowed. Neither field is a tool link
 // or a trusted source of session identity. Preserve both on the native wire.
-fn goal_turn_metadata(value: &serde_json::Value) -> bool {
+fn agent_turn_metadata(value: &serde_json::Value) -> bool {
     value.as_object().is_some_and(|fields| fields.len() == 2)
         && value["turn_id"]
             .as_str()
@@ -133,6 +135,37 @@ pub(crate) fn desktop_tools_fixture(model: &str, stream: bool) -> serde_json::Va
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn browser_tabs_is_a_turn_boundary_even_during_other_call_repairs() {
+        let tabs = json!({
+            "type":"function_call_output", "id":"fco_00000000-0000-4000-8000-000000000003",
+            "namespace":"agent", "name":"browser_tabs", "output":"Fixture preview"
+        });
+        for (key, value) in [
+            ("id", json!("fco_00000000000040008000000000000003")),
+            ("namespace", json!("other")),
+            ("name", json!("browser_tabs_other")),
+            ("output", json!("")),
+            ("output", json!([])),
+            ("call_id", json!("old")),
+            ("tool_call_id", json!("old")),
+        ] {
+            let mut other = tabs.clone();
+            other[key] = value;
+            assert!(!is_codex_standalone_context(&other), "{key}");
+        }
+        let mut body = json!({"input":[
+            {"type":"function_call","name":"browser_tabs","call_id":"old","arguments":"{}"},
+            tabs,
+            {"type":"function_call","name":"read","call_id":"new","arguments":"{}"},
+            {"type":"function_call_output","name":"read","output":"result"},
+            {"type":"compaction_trigger"}
+        ]});
+        crate::protocol::responses::normalize_input_call_ids(&mut body).unwrap();
+        assert_eq!(body["input"][1], tabs);
+        assert_eq!(body["input"][3]["call_id"], "new");
+    }
 
     #[test]
     fn custom_tools_and_history_require_lossless_responses_routes() {

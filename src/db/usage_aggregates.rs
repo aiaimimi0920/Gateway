@@ -217,9 +217,9 @@ pub async fn summarize_usage_aggregates(
     let usage = sqlx::query_as::<_, SummaryRow>(
         r#"
         select
-          coalesce(sum(request_count), 0) as request_count,
-          coalesce(sum(failure_count), 0) as failure_count,
-          coalesce(sum(total_tokens), 0) as total_tokens
+          coalesce(sum(request_count), 0)::bigint as request_count,
+          coalesce(sum(failure_count), 0)::bigint as failure_count,
+          coalesce(sum(total_tokens), 0)::bigint as total_tokens
         from gateway_usage_aggregates
         where bucket_start >= now() - interval '24 hours'
         "#,

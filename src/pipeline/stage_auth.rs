@@ -116,6 +116,8 @@ mod tests {
     use crate::upstream::client::UpstreamClient;
     use std::collections::HashMap;
 
+    mod postgres_operations;
+
     fn make_request() -> CanonicalRelayRequest {
         CanonicalRelayRequest {
             protocol_family: ProtocolFamily::OpenAi,

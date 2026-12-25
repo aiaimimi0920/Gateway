@@ -57,8 +57,8 @@ are listed below.
   traffic to. Platform inserts equivalent rows itself, so a deployment sharing
   Platform's database does not need this file. Without the project rows every
   relay request fails with `404 AI gateway project 不存在`; without the identity
-  rows every request audit fails with `引用的资源不存在` and the console's
-  concurrency and success-rate panels stay empty. The route-policy config is a
+  rows shared-secret and dev-mode audits fail with `引用的资源不存在` and the
+  corresponding traffic is missing from the console. The route-policy config is a
   capture of the Rust defaults, so re-capture it if those change.
 - `postgres/initdb/003-gateway-standalone-constraints.sql` drops
   `gateway_request_audits_provider_account_id_fkey`. A standalone gateway keeps
@@ -74,6 +74,24 @@ initdb: back up the database, review schema and grants with the owner, and apply
 only the required migrations before the binary upgrade. Use the Platform migration
 process for a shared database; do not apply standalone-only seed or constraint
 changes there. Do not remove the volume or reapply the baseline dump to upgrade.
+
+### Healthy server but empty request history
+
+`/readyz` checks connectivity, not whether each audit insert succeeded. If relay
+traffic is real but `GET /v1/internal/gateway/requests` stays empty, correlate
+`failed to create request audit` with the PostgreSQL constraint name. For
+`gateway_request_audits_user_credential_id_fkey`, a newly issued `gw-user-*`
+belongs to `gateway_access_keys` only. The gateway must record `access_key_id`
+and leave `user_credential_id` null unless a legacy mapping exists. Upgrade the
+gateway, not the schema; do not drop the foreign key or fabricate credentials.
+Verify a **new** request reaches a terminal status in the list and summary.
+
+`GET /v1/internal/gateway/usage-aggregates/summary` separately reports the last
+24 hours of persisted buckets and the Redis `queueDepth`. Flushing reports is
+not a repair for missing audits and cannot reconstruct request history. To test
+both paths locally, run `pwsh -NoProfile -File tools/check-operations-postgres.ps1`
+from the repository root with a cached `postgres:16-alpine` image. It uses a
+fresh loopback-only, in-memory database initialized from `postgres/initdb/`.
 
 ### Additive extensions for existing databases
 

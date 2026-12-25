@@ -57,8 +57,8 @@
 - 先做既有鉴权、账号授权与协议选择，再按映射后的模型筛选原生直连候选。默认仅识别 HTTPS 标准端口的 `chatgpt.com/backend-api/codex/responses`、`api.openai.com/v1/responses`，在其路径后加 `/compact`。`codex_cli` 指纹、模型名和发现到 Responses 都不代表支持压缩。其他原生代理须由管理员确认协议后在服务商 `call_flow` 中显式声明 `native_compact: true`；`false` 禁用。沿用原有指纹设置，不能借此启用 Chat、XML 工具转换、专用产品执行器或绕过权限。旧版严格解析 `call_flow`，回滚前应移除新增字段；使用官方默认端点无需配置变更。
 - 没有合格通道时拒绝（`responses_native_compact_required` 或具体的协议/工具错误），不发送普通摘要。压缩只补允许的缺省项，不注入生成用 `store`、`stream`、`tools`、`include`。回包必须含带非空 `encrypted_content` 的 `compaction` 项；若带 `object`，必须为 `response.compaction`。不解密、不抽取重组，原样返回整个窗口与用量。
 - 按 [Compaction](https://developers.openai.com/api/docs/guides/compaction) 将完整 `output` 按原顺序作为下一次 `/responses` 的 `input`，再追加新问题。保留会话头、稳定前缀和缓存参数。含压缩项的续接也要求原生窗口能力，不经过消息重打包；非流式生成仍按原策略聚合 SSE。沿用既有会话亲和与授权策略，不将密文当作账号身份或权限依据。
-- Codex `/goal` 的 `agent.goal_objective` 是独立上下文，不是缺少 `call_id` 的工具结果。原有五字段 `function_call_output`（`type`、`id` 为 `fco_` 加 UUID、`namespace`、`name`、非空文本 `output`）还可带 `internal_chat_message_metadata_passthrough`，其中仅含 `turn_id`（带连字符的 UUID）和 `create_time`（非负数）。这些字段不用于认证、路由或绑定会话。
-- 含桌面工具的原生 `/responses` 保留上述目标项及元数据，不补 `call_id`、不改写成用户消息。原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。其他需要有损修复的工具历史仍拒绝转发。
+- Codex 桌面端会插入独立上下文：`agent.goal_objective` 表示目标，`agent.browser_tabs` 表示浏览器标签页。它们不是缺少 `call_id` 的工具结果。只识别五字段 `function_call_output`（`type`、`id` 为 `fco_` 加 UUID、`namespace`、`name`、非空文本 `output`）及可选的 `internal_chat_message_metadata_passthrough`，其中仅含 `turn_id`（带连字符的 UUID）和 `create_time`（非负数）。这些字段不用于认证、路由或绑定会话。
+- 含桌面工具的原生 `/responses` 保留上述上下文及元数据，不补 `call_id`、不改写成用户消息。原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。其他需要有损修复的工具历史仍拒绝转发。
 
 **真实验收状态：已实现未实测。** 本地回环不能证明真实账号、模型资格或额度收益。另获授权后，以同一授权账号、模型、会话和固定合成前缀执行：预热 → 重复确认缓存命中 → 原生压缩 → 完整窗口追加问题，检查预先埋入的合成事实；用未压缩历史做对照。每步记录请求 ID、脱敏账号标识、实际模型、HTTP 状态、输入 / 缓存输入 / 输出 Token、耗时、可核对的额度前后读数与差值、回答是否正确；缺失或延迟的额度写“不可得”，不以 Token 倒推。分开比较压缩本身、下一请求以及两步合计。账号漂移或没有命中基线时单列，不能据此归因。按 [Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching)，压缩可能改变匹配前缀，不能保证命中或节省。客户端接入、部署均另验。
 

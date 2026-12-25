@@ -142,6 +142,64 @@ pub(super) fn desktop_goal() -> Value {
     goal
 }
 
+fn browser_tabs() -> Value {
+    json!({
+        "type":"function_call_output","namespace":"agent","name":"browser_tabs",
+        "id":"fco_00000000-0000-4000-8000-000000000003","output":"Open tabs:\n- Fixture preview",
+        "internal_chat_message_metadata_passthrough":{
+            "turn_id":"00000000-0000-7000-8000-000000000004","create_time":1780000001.125
+        }
+    })
+}
+
+#[tokio::test]
+async fn compact_browser_tabs_after_an_existing_window_survive_trigger_and_replay() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f.key(5).await;
+    let mut replay = compacted()["output"].clone();
+    replay.as_array_mut().unwrap().extend([
+        json!({"type":"function_call","name":"preview","arguments":"{}","call_id":"call_1"}),
+        json!({"type":"function_call_output","call_id":"call_1","output":"opened"}),
+        browser_tabs(),
+        json!({"role":"user","content":"continue"}),
+    ]);
+    let mut trigger = replay.clone();
+    trigger
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"compaction_trigger"}));
+    let mut plain = browser_tabs();
+    plain
+        .as_object_mut()
+        .unwrap()
+        .remove("internal_chat_message_metadata_passthrough");
+    let desktop =
+        json!([{"type":"additional_tools","role":"developer","tools":[]}, browser_tabs()]);
+    for (path, input) in [
+        ("", trigger),
+        ("", replay),
+        ("/compact", json!([plain])),
+        ("", desktop),
+    ] {
+        let mut body = json!({"model":"gpt-fixture","input":input});
+        if path.is_empty() {
+            body["stream"] = json!(true);
+        }
+        let reply = post(&f, &token, path, &body).await;
+        let status = reply.status();
+        let text = reply.text().await.unwrap();
+        assert!(status.is_success(), "{status} {text}");
+        let c = f.capture.lock().unwrap();
+        assert_eq!(c.requests.last().unwrap().1["input"], input);
+        assert_eq!(
+            c.paths.last().unwrap(),
+            &format!("/backend-api/codex/responses{path}")
+        );
+    }
+    f.wait_balance(&id, 1).await;
+    f.stop().await;
+}
+
 #[tokio::test]
 async fn desktop_goal_after_tool_result_and_next_turn_preserve_native_input() {
     let f = Fixture::with_providers(json!([oauth()])).await;
@@ -261,8 +319,14 @@ async fn compact_goal_context_does_not_allow_lossy_tool_repair() {
     let (id, token) = f.key(2).await;
     let mut invalid = goal_context();
     invalid["id"] = json!("not-a-context-id");
+    let mut malformed_tabs = browser_tabs();
+    malformed_tabs["internal_chat_message_metadata_passthrough"]["extra"] = json!(true);
+    let mut linked_tabs = browser_tabs();
+    linked_tabs["call_id"] = Value::Null;
     for output in [
         invalid,
+        malformed_tabs,
+        linked_tabs,
         json!({"type":"function_call_output","output":"orphan"}),
     ] {
         let mut input = compacted()["output"].clone();

@@ -44,8 +44,8 @@ pub struct AuthenticatedSession {
     /// The ID of the API key that was used, if authentication was key-based.
     pub api_key_id: Option<String>,
 
-    /// The ID of the user credential that was used, if authentication was
-    /// performed with a `gw-user-*` credential.
+    /// Legacy `gateway_user_credentials` row, only when explicitly mapped.
+    /// A newly issued `gw-user-*` may have just an `access_key_id`.
     pub user_credential_id: Option<String>,
 
     /// Unified access key ID backing this session.
