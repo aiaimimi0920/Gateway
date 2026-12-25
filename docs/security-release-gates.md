@@ -95,7 +95,7 @@ still blocks release. Do not ignore a whole scanner rule, file or directory.
   and Windows dependency resolution update, and again for the `gateway-ui` 0.1.11
   and 0.1.12 version-only manifest and lock changes. Repeating the check with
   Tokio 1.54.2 and rustls 0.23.49 returned no active reverse dependency. The
-  `gateway-ui` 0.1.14, 0.1.15 and 0.1.16 updates changed only the package version in
+  `gateway-ui` 0.1.14 through 0.1.17 updates changed only the package version in
   the desktop manifest and lockfile; the same all-feature, all-target check
   found no active reverse dependency for any of these revisions.
   The release review is valid only for the exact advisory revision and reviewed

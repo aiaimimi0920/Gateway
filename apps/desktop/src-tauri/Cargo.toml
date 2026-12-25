@@ -1,6 +1,6 @@
 [package]
 name = "gateway-ui"
-version = "0.1.16"
+version = "0.1.17"
 description = "Gateway UI desktop shell"
 authors = ["Neuro contributors"]
 edition = "2021"
