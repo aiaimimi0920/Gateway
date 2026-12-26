@@ -96,6 +96,7 @@ mod test_policy;
 mod vertex_express;
 mod vertex_oauth;
 
+pub(crate) use admission::codex::hosted::HostedAstra;
 pub(crate) use aliases::normalized_alias_conflicts;
 pub use candidates::{CandidateResolution, RejectedCandidate};
 pub(crate) use document_compilation::{

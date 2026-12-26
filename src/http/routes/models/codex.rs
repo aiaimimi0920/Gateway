@@ -3,8 +3,13 @@ use super::*;
 use crate::protocol::chatgpt::codex_client::catalog::capabilities::{version, Capabilities};
 use serde_json::{json, Value};
 
+#[cfg(test)]
+mod tests;
+
 #[derive(Default, Serialize)]
 pub(super) struct Modes {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    supports_desktop_persistent: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     additional_speed_tiers: Option<&'static [&'static str]>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -30,6 +35,7 @@ impl Modes {
     pub(super) fn from_rows(rows: &[&Capabilities]) -> Self {
         let fast = rows.iter().filter_map(|c| c.fast).min();
         Self {
+            supports_desktop_persistent: None,
             additional_speed_tiers: fast.map(|yes| if yes { &["fast"][..] } else { &[][..] }),
             service_tiers: fast.map(|yes| if yes { FAST } else { &[] }),
             minimal_client_version: rows
@@ -38,6 +44,30 @@ impl Modes {
                 .max_by_key(|v| version(v))
                 .cloned(),
         }
+    }
+}
+
+impl PublicModel {
+    pub(super) fn hosted(
+        info: ModelInfo,
+        hosted: &HostedAstra,
+        groups: Option<&RouteAccountGroupConstraint>,
+    ) -> Self {
+        if info.id != ASTRA {
+            return Self::project(info, &[]);
+        }
+        Self::declared(info, hosted.rows(groups))
+    }
+
+    pub(super) fn declared(info: ModelInfo, (rows, desktop): (Vec<&Capabilities>, bool)) -> Self {
+        let mut model = Self::project(info, &rows);
+        if desktop && rows.is_empty() {
+            // The loop is client-driven; do not imply server-side reasoning or a paid tier.
+            model.modes.supports_desktop_persistent = Some(true);
+            model.modes.additional_speed_tiers = Some(&[]);
+            model.modes.service_tiers = Some(&[]);
+        }
+        model
     }
 }
 

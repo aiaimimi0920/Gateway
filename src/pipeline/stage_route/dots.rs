@@ -45,6 +45,9 @@ pub(super) fn retain_astra_effort(
         {
             return None;
         }
+        if let Some((caps, _)) = ctx.hosted_astra.lookup(c, &c.payload) {
+            return caps;
+        }
         snapshot
             .indexed_codex_declaration(&c.provider_account_id, &c.payload, ASTRA)
             .map(|(_, caps)| caps)
@@ -106,23 +109,29 @@ fn validate_mode(
         .with_code("responses_native_mode_required"));
     }
     let snapshot = ctx.cash_route_snapshot.as_ref().ok_or_else(mode_required)?;
-    let supported =
-        match snapshot.codex_mode_declaration(&candidate.provider_account_id, payload, model) {
-            Some(caps) => {
-                (!modes.priority || caps.fast == Some(true))
-                    && (!modes.persistent
-                        || caps
-                            .efforts
-                            .as_ref()
-                            .is_some_and(|e| e.contains(&Effort::Persistent)))
-            }
-            None => {
-                modes.desktop_only
-                    && model == ASTRA
-                    && req.requested_model.as_deref() == Some(ASTRA)
-                    && snapshot.allows_desktop_loop(candidate, payload)
-            }
-        };
+    let hosted = ctx.hosted_astra.lookup(candidate, payload);
+    let declaration = match hosted {
+        Some((caps, _)) if model == ASTRA && req.requested_model.as_deref() == Some(ASTRA) => caps,
+        Some(_) => None,
+        None => snapshot.codex_mode_declaration(&candidate.provider_account_id, payload, model),
+    };
+    let supported = match declaration {
+        Some(caps) => {
+            (!modes.priority || caps.fast == Some(true))
+                && (!modes.persistent
+                    || caps
+                        .efforts
+                        .as_ref()
+                        .is_some_and(|e| e.contains(&Effort::Persistent)))
+        }
+        None => {
+            modes.desktop_only
+                && model == ASTRA
+                && req.requested_model.as_deref() == Some(ASTRA)
+                && hosted.is_none_or(|(_, desktop)| desktop)
+                && snapshot.allows_desktop_loop(candidate, payload)
+        }
+    };
     if candidate.model_fallback_hop != 0
         || !supported
         || !UpstreamClient::codex_responses_transport(

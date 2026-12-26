@@ -2,6 +2,23 @@ use super::super::projection::collect_admitted_model_catalog_ids;
 use super::*;
 
 #[test]
+fn catalog_admission_astra_respects_endpoint_precedence_and_visible_witnesses() {
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
+    let mut chat = make_projection_row(ASTRA, None);
+    chat.endpoint_kind = "chat_completions".into();
+    chat.platform_access_id = "chat".into();
+    let mut exact = make_projection_row(ASTRA, Some(ASTRA));
+    let project = |exact: &ProjectedPlatformAccessRow| {
+        group_projection_rows_by_model(&make_access_key_auth(), vec![chat.clone(), exact.clone()])
+    };
+    let projection = project(&exact);
+    assert!(astra::witnesses(&projection, &[&chat]).is_empty());
+    assert_eq!(astra::witnesses(&projection, &[&chat, &exact]).len(), 1);
+    exact.upstream_model = Some("mapped".into());
+    assert!(astra::witnesses(&project(&exact), &[&chat, &exact]).is_empty());
+}
+
+#[test]
 fn catalog_admission_access_denied_alias_cannot_shadow_native_or_mutate_projection() {
     let projection = group_projection_rows_by_model(
         &make_access_key_auth(),

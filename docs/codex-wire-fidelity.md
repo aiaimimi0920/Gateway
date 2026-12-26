@@ -18,11 +18,11 @@
 ### 模型发现能力快照
 - OAuth 导入、现有 Access Token 拉取和已存账号刷新复用同一原生目录。只有 `visibility=list` 且 `supported_in_api` 缺省或为 `true` 的精确 ID 才提取能力。账号的可选 `codex_catalog` 只保留白名单字段和账号匹配摘要，不存原生提示词和工具执行配置，也不参与可路由模型集合计算。摘要不能证明目录来源或时效，管理配置仍属于受信任输入。
 - 旧配置无需迁移。已有账号要启用动态字段，请在 Gateway 控制台拉取模型并保存；只读预览、失败或未提交的刷新不会替换生效快照。重新登录不替换操作员已有的 `model_selection`；要更新已选模型请显式刷新、核对并保存。后台令牌续期不等于目录刷新。
-- `GET /v1/models` 在现有可见性过滤之后，按符合账号组、服务商及健康准入的官方首跳账号合并能力，不查询外部目录。已验证的能力索引随不可变路由快照一起替换，不跨调用方缓存可见结果。未绑定账号的 PostgreSQL 投影只返回原有内置提示。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
+- `GET /v1/models` 在现有可见性过滤之后，按符合账号组、服务商及健康准入的首跳账号合并能力，不查询外部模型目录。路由文档的能力索引随不可变快照一起替换；启用 PostgreSQL 不再抑制本地密钥的声明。项目和访问密钥的 PostgreSQL 目录按请求重建 Astra 凭据绑定，既不在共享授权缓存中保存账号材料，也不跨调用方缓存可见结果。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
 
 ### Astra、Fast 与 Persistent 的发现及接入
 
-1. 先用实际调用方身份检查 `GET /v1/models` 的 `data[]`。只有官方预设、对应 HTTPS 基址、原生直连 `/responses`、精确模型及准入账号同时匹配，才使用新声明。别名、同名兼容站、Chat 桥、其他回退服务不借用声明。`codex_catalog` 中显式空列表、不认识的推理集合、冲突的速度字段、隐藏或禁止 API 的 Astra 条目不会被补成支持。多个声明取交集；各账号声明的最低版本取最高值。未知不代表支持，也不代表拒绝。
+1. 先用实际调用方身份检查 `GET /v1/models` 的 `data[]`。服务端模式要求精确模型、官方 HTTPS 基址、原生直连 `/responses` 及准入账号。路由文档还须匹配官方预设；PostgreSQL 按实际凭据合并后的目标区分 Codex 与公开 API，使用凭据自己的 `codex_catalog` 校验账号，不继承其他凭据的快照。仅有通配请求、改名映射、同名兼容站、Chat 桥或回退服务不构成服务端声明。显式空列表、不认识的推理集合、冲突的速度字段、隐藏或禁止 API 的 Astra 条目不会被补成支持。多个声明取交集；各账号声明的最低版本取最高值。未知不代表支持，也不代表拒绝。
 2. 官方 Codex 路由 `gpt-6.3-astra` 缺项时参考 [Codex 目录 219674a](https://github.com/openai/codex/blob/219674a/codex-rs/models-manager/models.json)（[变更 #67276](https://github.com/openai/codex/pull/67276)）。`supported_reasoning_levels` 为 `low / medium / high / xhigh / max / ultra / persistent`，目录默认 `low`，`minimal_client_version` 为 `0.177.0`。公开 [OpenAI API](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 只补五种固定档及 Persistent，不推断 Ultra 或 Codex 版本。更新来源时同步 `catalog/capabilities/modes.rs` 及合同测试，不改变生成默认值。
 3. `additional_speed_tiers: ["fast"]`、`service_tiers: [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]` 是选择器元数据，不是请求模板。实际回环中的两个 Codex 版本均发 `service_tier: "priority"`；不自动开启，不把 `fast`、`ultrafast` 当作请求别名。账号资格、费用和实际处理档位以上游为准。
 4. 桌面内置 `0.179.0-alpha.5.1` 的自定义 Responses provider 可设置 `model_catalog_url = "https://<gateway>/v1/models"`，客户端附加 `client_version`，用原鉴权读取同一响应的 `models[]`。`0.155.1` 在此配置下不主动抓取该 URL；同步器可认证读取 `GET /v1/models?client_version=0.155.1` 并将完整 JSON 原样保存到客户端 `model_catalog_json` 指向的文件。避免旧的硬编码补丁或陈旧本地目录覆盖结果。若已有定制原生指令，保留客户端模板，仅按精确 ID 同步能力字段（包括空数组），不要用通用模板覆盖。能解码不等于满足官方最低版本。
@@ -42,7 +42,7 @@
 
 ### HTTP 与 JSON 字节保留规则
 - Codex `/persistent` 是客户端模式，不是新 HTTP 路由。`reasoning.effort: "disabled"` 配合开发者消息的 `content_item_kinds`（`persistent_mode.instructions` 或 `persistent_mode.turn_budget`），或配合 `client_metadata["x-codex-turn-metadata"]` 中的 `reasoning_effort: "persistent"`，表示桌面端控制循环。不从用户文本猜模式。
-- 仅上述桌面形态、精确的 `gpt-6.3-astra` 首跳且没有服务端持续推理或 Fast 请求时，缺少账号目录也可由已授权的 Codex 官方端点或明确配置 `codex_cli` 的原生 Responses 直连通道原样转发。该兼容路径不产生目录声明，不覆盖账号的否定声明或失效快照。旧 `codex` 预设与 `chatgpt-codex-oauth-official-api` 使用同一套官方源、账号和传输校验。
+- 仅上述桌面形态、精确的 `gpt-6.3-astra` 首跳且没有服务端持续推理或 Fast 请求时，缺少账号目录也可由已授权的 Codex 官方端点或明确配置 `codex_cli` 的原生 Responses 直连通道原样转发。只有桌面兼容通道时，`data[]` 与 Codex `models[]` 显式返回 `supports_desktop_persistent: true`，两个速度列表均为 `[]`，不把客户端循环列为上游 `persistent` 推理档。该扩展字段不覆盖账号的否定声明或失效快照。旧 `codex` 预设与 `chatgpt-codex-oauth-official-api` 使用同一套官方源、账号和传输校验。
 - [公开 Responses 协议](https://developers.openai.com/api/docs/guides/persistent-reasoning) 用 `reasoning.experimental.persistent: {"deadline":"24h"}`，不能同时指定固定 `reasoning.effort`（`conflicting_reasoning_modes`）。续期 `configuration_update`、`reasoning_deadline`、时钟调用与结果、`current_time_reminder`、密文和 `response.incomplete` 的超时原因均属于原生上下文；不转换成普通聊天。上游截止时间不是 Gateway 超时配置，不改变已有等待、取消、压缩或代理超时，也不新增后台轮询服务。
 - Fast / Persistent 经授权和协议筛选后按实际凭据核对声明和请求计划；不能保留语义时在发送前返回 `responses_native_mode_required` 或更具体的协议错误，不切普通档、模型或重放已发送的生成。此类请求不使用下述可选搜索删减与重发；公开持续模式不因缺少 Codex 元数据被补入 `store: false` 等客户端缺省项。固定档位在有原生声明的 Astra 混合池中也按声明筛选，无法满足返回 `unsupported_reasoning_effort`。
 - 搜索能力缓存仅适用于普通 HTTP Responses，并按请求 query 隔离。已跟随重定向的 `400` 不学习、不因此重发，即使最终 URL 回到原址。缓存命中但调用方要求保留搜索时，只跳过该候选，后续候选仍须满足已有授权；WebSocket 与 compact 不读取或写入此缓存。

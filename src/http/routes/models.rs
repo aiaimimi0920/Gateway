@@ -12,7 +12,9 @@ use serde::Serialize;
 
 use crate::http::extractors::OptionalBearerToken;
 use crate::http::request_headers::build_public_auth_request;
+use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
 use crate::provider_runtime;
+use crate::routing::config::HostedAstra;
 use crate::routing::config::{ModelInfo, RouteAccountGroupConstraint, RouteConfigSnapshot};
 use crate::state::AppState;
 
@@ -20,6 +22,7 @@ mod capabilities;
 mod codex;
 
 pub(crate) struct ResolvedVisibleModels {
+    hosted: Option<HostedAstra>,
     pub models: Vec<ModelInfo>,
     pub route: Arc<RouteConfigSnapshot>,
     pub group_constraint: Option<RouteAccountGroupConstraint>,
@@ -36,11 +39,16 @@ pub async fn handle_models(
     headers: HeaderMap,
     axum::extract::RawQuery(query): axum::extract::RawQuery,
 ) -> impl IntoResponse {
-    let resolved = resolve_visible_models(&state, token.as_deref(), &headers).await?;
+    let resolved = resolve_visible_models(&state, token.as_deref(), &headers, true).await?;
     let route = &resolved.route;
     let admit = |p: &str, c: &str, m: &str| {
         crate::routing::admission::subject_allowed(&state, route, p, Some(c), m)
     };
+    let astra_groups = resolved
+        .hosted
+        .as_ref()
+        .and_then(|_| resolved.group_constraint.as_ref())
+        .map(|g| g.scoped_to_model(route, Some(ASTRA)));
     let data: Vec<_> = resolved
         .models
         .into_iter()
@@ -53,19 +61,16 @@ pub async fn handle_models(
                     modes: Default::default(),
                 };
             }
-            // Hosted entitlement rows do not carry the credential identities of this
-            // route snapshot. Never borrow another same-named account's directory.
-            let declarations = if state.pg_pool.is_none() {
-                route.codex_declarations(
-                    &info.id,
-                    resolved.group_constraint.as_ref(),
-                    resolved.provider_restriction.as_deref(),
-                    &admit,
-                )
-            } else {
-                Vec::new()
-            };
-            PublicModel::project(info, &declarations)
+            if let Some(hosted) = &resolved.hosted {
+                return PublicModel::hosted(info, hosted, astra_groups.as_ref());
+            }
+            let declarations = route.codex_declarations(
+                &info.id,
+                resolved.group_constraint.as_ref(),
+                resolved.provider_restriction.as_deref(),
+                &admit,
+            );
+            PublicModel::declared(info, declarations)
         })
         .collect();
     let models = codex::requested(query.as_deref()).then(|| data.iter().map(codex::row).collect());
@@ -80,6 +85,7 @@ pub(crate) async fn resolve_visible_models(
     state: &Arc<AppState>,
     token: Option<&str>,
     headers: &HeaderMap,
+    include_codex: bool,
 ) -> Result<ResolvedVisibleModels, crate::error::GatewayError> {
     let session = crate::auth::authenticate_request(
         state.as_ref(),
@@ -98,6 +104,7 @@ pub(crate) async fn resolve_visible_models(
     };
     let mut group_constraint = None;
     let mut provider_restriction = None;
+    let mut hosted = None;
     let mut models = if let (Some(local), Some(id)) = (&state.local_runtime, local_id) {
         let (list, groups, providers) = local
             .local_access_models_and_scope_for_snapshot(id, &route, &admit)
@@ -107,18 +114,23 @@ pub(crate) async fn resolve_visible_models(
         list
     } else if let Some(pg_pool) = &state.pg_pool {
         provider_runtime::sweep_cooling_provider_accounts_best_effort(state, 10).await;
+        hosted = include_codex.then(HostedAstra::default);
         if let Some(access_key_id) = session.access_key_id.as_deref() {
             crate::db::list_models_for_access_key_admitted(
                 pg_pool,
                 &state.redis_pool,
                 access_key_id,
                 &|p, c, m| crate::routing::admission::subject_allowed(state, &route, p, c, m),
+                hosted.as_mut(),
             )
             .await?
         } else {
-            crate::db::list_models_for_project_admitted(pg_pool, &session.project_id, &|p, c, m| {
-                crate::routing::admission::subject_allowed(state, &route, p, c, m)
-            })
+            crate::db::list_models_for_project_admitted(
+                pg_pool,
+                &session.project_id,
+                &|p, c, m| crate::routing::admission::subject_allowed(state, &route, p, c, m),
+                hosted.as_mut(),
+            )
             .await?
         }
     } else {
@@ -140,6 +152,7 @@ pub(crate) async fn resolve_visible_models(
     crate::model_availability::filter_published(state, &route, &mut models).await?;
     sort_public_models(&mut models);
     Ok(ResolvedVisibleModels {
+        hosted,
         models,
         route,
         group_constraint,

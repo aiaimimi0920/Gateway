@@ -259,10 +259,23 @@ pub(super) fn collect_model_catalog_ids_from_access_projection(
     collect_admitted_model_catalog_ids(projection, &|_| true)
 }
 
+#[cfg(test)]
 pub(super) fn collect_admitted_model_catalog_ids(
     projection: &CachedAccessProjection,
     allows: &impl Fn(&ProjectedPlatformAccessRow) -> bool,
 ) -> Vec<String> {
+    visible_rows(projection, allows)
+        .into_iter()
+        .map(|r| r.model_code.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+fn visible_rows<'a>(
+    projection: &'a CachedAccessProjection,
+    allows: &impl Fn(&ProjectedPlatformAccessRow) -> bool,
+) -> Vec<&'a ProjectedPlatformAccessRow> {
     let rows = projection
         .rows_by_model
         .values()
@@ -291,9 +304,6 @@ pub(super) fn collect_admitted_model_catalog_ids(
                 || !shadowed_upstream_models
                     .contains(&(row.provider_account_id.clone(), upstream_model.to_string()))
         })
-        .map(|row| row.model_code.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
         .collect()
 }
 
@@ -302,7 +312,8 @@ pub async fn list_models_for_access_key(
     redis_pool: &RedisPool,
     access_key_id: &str,
 ) -> Result<Vec<ModelInfo>, GatewayError> {
-    list_models_for_access_key_admitted(pool, redis_pool, access_key_id, &|_, _, _| true).await
+    list_models_for_access_key_admitted(pool, redis_pool, access_key_id, &|_, _, _| true, None)
+        .await
 }
 
 pub(crate) async fn list_models_for_access_key_admitted(
@@ -310,6 +321,7 @@ pub(crate) async fn list_models_for_access_key_admitted(
     redis_pool: &RedisPool,
     access_key_id: &str,
     admit: &impl Fn(&str, Option<&str>, &str) -> bool,
+    astra: Option<&mut crate::routing::config::HostedAstra>,
 ) -> Result<Vec<ModelInfo>, GatewayError> {
     let access_key = find_access_key_auth_by_id(pool, access_key_id)
         .await?
@@ -347,8 +359,24 @@ pub(crate) async fn list_models_for_access_key_admitted(
             admit,
         )
     };
+    let visible = visible_rows(&projection, &allows);
+    if let Some(routes) = astra {
+        super::astra::project(
+            pool,
+            &projection,
+            &visible,
+            &provider_meta,
+            &credentials,
+            admit,
+            routes,
+        )
+        .await?;
+    }
     let created = OffsetDateTime::now_utc().unix_timestamp();
-    Ok(collect_admitted_model_catalog_ids(&projection, &allows)
+    Ok(visible
+        .into_iter()
+        .map(|r| r.model_code.clone())
+        .collect::<BTreeSet<_>>()
         .into_iter()
         .map(|id| ModelInfo {
             id,

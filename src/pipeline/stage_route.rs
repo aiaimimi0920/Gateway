@@ -89,6 +89,7 @@ async fn run_inner(
     let requested_account_group_id = ctx.account_group_id.clone();
     let route_snapshot = state.route_config.snapshot();
     ctx.cash_route_snapshot = Some(route_snapshot.clone());
+    ctx.hosted_astra = Default::default();
     if crate::routing::config::cursor::private_request(model) {
         if modes.is_some() {
             return Err(dots::mode_required());
@@ -176,6 +177,7 @@ async fn run_inner(
         )
         .await?;
         // These rows come from the authenticated key's validated access projection.
+        ctx.hosted_astra = route_context.hosted_astra;
         ctx.explicit_fallback_provider_ids = route_context
             .candidates
             .iter()
@@ -348,6 +350,7 @@ async fn run_inner(
             )
             .await?;
             ctx.route_policy_id = Some(route_context.route_policy_id);
+            ctx.hosted_astra = route_context.hosted_astra;
             ctx.route_policy_config = Some(route_context.route_policy_config.clone());
             selection_strategy = route_context.selection_strategy;
             let resolved_count = route_context.candidates.len();

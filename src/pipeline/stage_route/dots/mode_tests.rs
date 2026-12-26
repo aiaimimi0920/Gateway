@@ -29,6 +29,47 @@ fn store() -> RouteConfigStore {
 }
 
 #[test]
+fn codex_modes_hosted_priority_and_persistent_require_the_same_verified_destination() {
+    let store = store();
+    let mut candidate = store
+        .resolve_candidates(Some(MODEL))
+        .into_iter()
+        .find(|c| c.provider_account_id == "yes")
+        .unwrap();
+    candidate.provider_account_id = "pg-only".into();
+    candidate.provider_credential_id = Some("pg-cred".into());
+    candidate.payload.credential_id = Some("pg-cred".into());
+    for reasoning in [json!({"effort":"disabled"}), json!({"effort":"persistent"})] {
+        let req = responses::normalize_responses(json!({"model":MODEL,"stream":true,"store":false,
+            "input":[{"role":"user","content":"fixture"}],"service_tier":"priority", "reasoning":reasoning,
+            "client_metadata":{"x-codex-turn-metadata":{"reasoning_effort":"persistent"}}
+        })).unwrap();
+        let mut ctx = PipelineContext::new(req, None);
+        ctx.cash_route_snapshot = Some(store.snapshot());
+        let check = |ctx: &PipelineContext, payload: &ProviderAccountPayload| {
+            validate_send(ctx, &candidate, payload, MODEL, false)
+        };
+        assert!(check(&ctx, &candidate.payload).is_err());
+        ctx.hosted_astra
+            .record("pg-only", "pg-cred", &json!({}), &candidate.payload);
+        check(&ctx, &candidate.payload).unwrap();
+        let mut changed = candidate.payload.clone();
+        changed
+            .headers
+            .insert("Chatgpt-Account-Id".into(), "other".into());
+        assert!(check(&ctx, &changed).is_err());
+        changed = candidate.payload.clone();
+        changed.base_url = "https://api.openai.com/v1".into();
+        assert!(check(&ctx, &changed).is_err());
+        ctx.hosted_astra = Default::default();
+        ctx.hosted_astra.record("pg-only", "pg-cred", &json!({"codex_catalog":{
+            "account_digest":hex::encode(Sha256::digest("yes")),"models":{(MODEL):{"details":{},"fast":false}}
+        }}), &candidate.payload);
+        assert!(check(&ctx, &candidate.payload).is_err());
+    }
+}
+
+#[test]
 fn codex_modes_filter_aligned_rows_and_recheck_effective_transport() {
     let store = store();
     let snapshot = store.snapshot();

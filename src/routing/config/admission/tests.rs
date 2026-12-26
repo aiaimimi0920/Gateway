@@ -21,6 +21,7 @@ fn codex_catalog_is_scoped_to_admitted_accounts_and_snapshot_revisions() {
     let group = original.account_group_constraint(Some("first")).unwrap();
     let windows = |s: &RouteConfigSnapshot| {
         s.codex_declarations("future", Some(&group), None, &|_, _, _| true)
+            .0
             .iter()
             .map(|c| c.details.context_window.unwrap())
             .collect::<Vec<_>>()
@@ -28,13 +29,16 @@ fn codex_catalog_is_scoped_to_admitted_accounts_and_snapshot_revisions() {
     assert_eq!(windows(&original), [1000]);
     assert!(original
         .codex_declarations("future", None, Some(&["other".into()]), &|_, _, _| true)
+        .0
         .is_empty());
     assert!(original
         .codex_declarations("future", Some(&group), None, &|_, c, _| c != "one")
+        .0
         .is_empty());
     assert_eq!(
         original
             .codex_declarations("future", None, None, &|_, _, _| true)
+            .0
             .len(),
         2
     );
@@ -71,6 +75,28 @@ fn codex_catalog_is_scoped_to_admitted_accounts_and_snapshot_revisions() {
         .replace_document(serde_json::from_value(document).unwrap())
         .unwrap();
     assert!(windows(&store.snapshot()).is_empty());
+}
+
+#[test]
+fn codex_modes_static_relay_only_advertises_the_admitted_desktop_loop() {
+    let model = "gpt-6.3-astra";
+    let store = RouteConfigStore::from_document(serde_json::from_value(serde_json::json!({
+        "providers":[{"id":"relay","adapter":"openai_compatible","base_url":"https://relay.invalid/v1",
+            "request_client_profile":"codex_cli","responses_path":"/responses","supported_models":[model],
+            "credentials":[{"id":"one","api_key":"fixture"}]}]
+    })).unwrap()).unwrap();
+    let snapshot = store.snapshot();
+    let (server, desktop) = snapshot.codex_declarations(model, None, None, &|_, _, _| true);
+    assert!(server.is_empty() && desktop);
+    assert!(
+        !snapshot
+            .codex_declarations(model, None, None, &|_, _, _| false)
+            .1
+    );
+    let candidate = store.resolve_candidates(Some(model)).remove(0);
+    assert!(snapshot
+        .codex_mode_declaration("relay", &candidate.payload, model)
+        .is_none());
 }
 
 fn store() -> RouteConfigStore {

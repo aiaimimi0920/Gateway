@@ -91,14 +91,17 @@ IDs (including new ones) can also report validated `context_window`,
 `max_context_window`, `max_output_tokens` (positive integers),
 `supports_parallel_tool_calls`, `supports_image_detail_original` (only with
 image input), and `support_verbosity` (booleans). Public discovery uses the
-current in-memory route snapshot, not a live catalog request. Metadata does
+current route snapshot or authorized database rows, not a live upstream catalog request. Metadata does
 not add models, grant access, affect health checks or alter ordering.
 
-Only direct, admitted first-hop accounts of the official Codex preset and
-endpoint can contribute saved declarations within the caller's group and
-provider scope. No inheritance through aliases, mapped targets or fallback
-accounts. PostgreSQL entitlement lists lack matching credential identities
-and use only built-in hints. The management document is trusted configuration;
+Only admitted, direct first hops within the caller's group and provider scope
+can contribute server modes. Route documents require an official preset and
+matching endpoint. For exact `gpt-6.3-astra`, PostgreSQL project and access-key
+lists bind active credentials to their effective official Codex or public API
+destination. Only that credential's own catalog may override the defaults.
+The send path checks the credential, account and destination again. Unbound
+accounts, renamed models and fallback hops cannot supply these declarations.
+The management document is trusted configuration;
 the account digest detects mismatches, not authenticity or freshness.
 When accounts disagree, intersect stated lists, take the smallest stated
 limits and prefer explicit `false`. Missing fields do not veto known values.
@@ -131,6 +134,11 @@ No default service tier is added. A `client_version` query in version format
 also returns Codex `models[]` (`slug` = visible ID) next to `data[]`, with
 the same authorization, a neutral required instruction template and decoder
 defaults, not the upstream prompt. This is not another endpoint or entitlement.
+
+When only a compatible native `codex_cli` relay is available for Astra, both
+lists expose `supports_desktop_persistent: true` with empty speed lists. This
+Gateway extension describes a client-driven loop with `effort: "disabled"` and
+desktop metadata. It grants neither server-side `persistent` nor Fast.
 
 Fast (`service_tier: "priority"`) and [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning)
 (`reasoning.experimental.persistent`, not a higher fixed effort) require a

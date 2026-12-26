@@ -113,7 +113,8 @@ pub async fn resolve_route_candidates_allowing_empty(
         );
     }
 
-    if candidates.is_empty() {
+    let used_alias = !candidates.is_empty();
+    if !used_alias {
         for provider_row in eligible_provider_rows {
             let provider_candidates = build_route_candidates_for_provider(
                 &provider_row,
@@ -154,12 +155,51 @@ pub async fn resolve_route_candidates_allowing_empty(
         )));
     }
 
+    let mut hosted_astra = Default::default();
+    if endpoint_kind == EndpointKind::Responses {
+        hosted_astra = crate::db::model_catalog_admission::astra_routes(
+            requested_model,
+            &candidates,
+            &credential_map,
+        );
+        if !used_alias {
+            restrict_implicit_astra(pool, &mut hosted_astra).await?;
+        }
+    }
     Ok(ResolvedProjectRouteContext {
+        hosted_astra,
         route_policy_id: route_policy.id,
         route_policy_config: route_policy.config.clone(),
         selection_strategy: queue_strategy_for_route_policy(&route_policy.config).to_string(),
         candidates,
     })
+}
+
+// The generic project fallback copies the requested name into upstream_model.
+// That is routing information, not evidence the provider lists Astra.
+async fn restrict_implicit_astra(
+    pool: &PgPool,
+    routes: &mut crate::routing::config::HostedAstra,
+) -> Result<(), GatewayError> {
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
+    let ids = routes.providers_requiring_catalog();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let listed = sqlx::query_scalar::<_, String>(
+        "SELECT DISTINCT provider_account_id FROM gateway_provider_capability_catalog
+         WHERE enabled AND provider_account_id = ANY($1) AND model_code = $2
+           AND (upstream_model IS NULL OR upstream_model = $2)",
+    )
+    .bind(ids)
+    .bind(ASTRA)
+    .fetch_all(pool)
+    .await
+    .map_err(map_db_error)?
+    .into_iter()
+    .collect::<HashSet<_>>();
+    routes.require_listed_providers(&listed);
+    Ok(())
 }
 
 fn queue_strategy_for_route_policy(config: &GatewayRoutePolicyConfig) -> &'static str {

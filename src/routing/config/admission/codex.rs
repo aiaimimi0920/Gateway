@@ -8,8 +8,20 @@ use crate::protocol::chatgpt::codex_client::{
 use crate::routing::candidate::ProviderAccountPayload;
 use crate::upstream::client::UpstreamClient;
 
+pub(crate) mod hosted;
+
+// An indexed entry without server capabilities represents only the desktop loop.
 pub(in crate::routing::config) type Index =
-    HashMap<String, Vec<(usize, Option<usize>, Capabilities)>>;
+    HashMap<String, Vec<(usize, Option<usize>, Option<Capabilities>)>>;
+
+fn desktop_relay(payload: &ProviderAccountPayload) -> bool {
+    payload.request_client_profile
+        == Some(crate::protocol::request_profile::RequestClientProfile::CodexCli)
+        && !payload.api_key.trim().is_empty()
+        && UpstreamClient::codex_responses_transport(payload, ASTRA, Some(ASTRA))
+        && crate::protocol::call_flow::prepare(payload)
+            .is_ok_and(|flow| flow.executor == "direct_http")
+}
 
 fn official(preset: Option<&str>, payload: &ProviderAccountPayload) -> bool {
     let base = payload.base_url.trim_end_matches('/');
@@ -106,12 +118,12 @@ impl RouteConfigSnapshot {
             let preset = provider.preset.as_deref();
             if p.uses_provider_default_account()
                 && p.supports_exact_model(ASTRA)
-                && official(preset, &p.payload)
+                && (official(preset, &p.payload) || desktop_relay(&p.payload))
             {
                 index.entry(ASTRA.into()).or_default().push((
                     pi,
                     None,
-                    Capabilities::astra_fallback(preset),
+                    official(preset, &p.payload).then(|| Capabilities::astra_fallback(preset)),
                 ));
             }
             for (ci, credential) in provider.credentials.iter().enumerate() {
@@ -123,6 +135,15 @@ impl RouteConfigSnapshot {
                     continue;
                 };
                 if !official(preset, &c.payload) {
+                    if credential.codex_catalog.is_none()
+                        && (p.supports_exact_model(ASTRA) || c.supports_exact_model(ASTRA))
+                        && desktop_relay(&c.payload)
+                    {
+                        index
+                            .entry(ASTRA.into())
+                            .or_default()
+                            .push((pi, Some(ci), None));
+                    }
                     continue;
                 }
                 let catalog = credential.codex_catalog.as_ref();
@@ -134,7 +155,7 @@ impl RouteConfigSnapshot {
                         index.entry(slug.clone()).or_default().push((
                             pi,
                             Some(ci),
-                            caps.clone().with_official_defaults(slug),
+                            Some(caps.clone().with_official_defaults(slug)),
                         ));
                     }
                 }
@@ -145,7 +166,7 @@ impl RouteConfigSnapshot {
                     index.entry(ASTRA.into()).or_default().push((
                         pi,
                         Some(ci),
-                        Capabilities::astra_fallback(preset),
+                        Some(Capabilities::astra_fallback(preset)),
                     ));
                 }
             }
@@ -175,6 +196,7 @@ impl RouteConfigSnapshot {
             .get_or_init(|| self.codex_index())
             .get(model)?;
         let mut matches = entries.iter().filter_map(|(pi, ci, caps)| {
+            let caps = caps.as_ref()?;
             let p = &self.compiled().providers[*pi];
             if p.id != provider {
                 return None;
@@ -198,13 +220,13 @@ impl RouteConfigSnapshot {
         constraint: Option<&RouteAccountGroupConstraint>,
         providers: Option<&[String]>,
         admit: &dyn Fn(&str, &str, &str) -> bool,
-    ) -> Vec<&Capabilities> {
+    ) -> (Vec<&Capabilities>, bool) {
         let Some(entries) = self
             .codex_capabilities
             .get_or_init(|| self.codex_index())
             .get(model)
         else {
-            return Vec::new();
+            return (Vec::new(), false);
         };
         let guard = self.compiled();
         let allowed = constraint.and_then(|g| g.allowed_accounts_for_model(guard, Some(model)));
@@ -220,7 +242,8 @@ impl RouteConfigSnapshot {
             .map(|p| p.id.as_str())
             .collect();
         let active = active_providers_at_hop(guard, model, &available, accounts.is_some());
-        entries
+        let mut desktop = false;
+        let rows = entries
             .iter()
             .filter_map(|&(pi, ci, ref caps)| {
                 let p = &guard.providers[pi];
@@ -252,6 +275,11 @@ impl RouteConfigSnapshot {
                 }
                 Some(caps)
             })
-            .collect()
+            .filter_map(|caps| {
+                desktop |= caps.is_none();
+                caps.as_ref()
+            })
+            .collect();
+        (rows, desktop)
     }
 }

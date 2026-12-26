@@ -127,7 +127,7 @@ async fn resolve_visible_gemini_models(
     token: Option<&str>,
     headers: &HeaderMap,
 ) -> Result<Vec<GeminiModelDescriptor>, GatewayError> {
-    let resolved = super::models::resolve_visible_models(state, token, headers).await?;
+    let resolved = super::models::resolve_visible_models(state, token, headers, false).await?;
     let route = &resolved.route;
     let has_route_providers = route.has_configured_providers();
     let pg_capabilities = if !has_route_providers {

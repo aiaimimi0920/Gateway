@@ -296,6 +296,7 @@ pub struct ProjectedPlatformAccessRow {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedAccessKeyRouteContext {
+    pub(crate) hosted_astra: crate::routing::config::HostedAstra,
     pub requesting_access_key_id: String,
     pub key_kind: String,
     pub model: String,

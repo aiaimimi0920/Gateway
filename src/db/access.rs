@@ -27,6 +27,7 @@ use super::{
     map_db_error, merge_provider_account_and_credential_payloads, GatewayProviderCredentialView,
 };
 
+mod astra;
 mod auth;
 mod balance;
 mod balance_adjustment;

@@ -86,10 +86,10 @@ pub(crate) async fn read_hosted_luma_payload(
 
 pub(super) fn provider_payload_from_value(
     row: &GatewayProviderRouteRow,
-    payload_value: Value,
+    payload_value: impl std::borrow::Borrow<Value>,
 ) -> Result<Option<ProviderAccountPayload>, GatewayError> {
-    let mut payload: ProviderAccountPayload = match serde::Deserialize::deserialize(&payload_value)
-    {
+    let payload_value = payload_value.borrow();
+    let mut payload: ProviderAccountPayload = match serde::Deserialize::deserialize(payload_value) {
         Ok(payload) => payload,
         Err(error) => {
             tracing::warn!(
@@ -112,8 +112,8 @@ pub(super) fn provider_payload_from_value(
             })?,
         );
     }
-    crate::protocol::commandcode::catalog::hydrate(&mut payload, Some(&payload_value))?;
-    if crate::protocol::together::hydrate(&mut payload, Some(&payload_value)).is_err()
+    crate::protocol::commandcode::catalog::hydrate(&mut payload, Some(payload_value))?;
+    if crate::protocol::together::hydrate(&mut payload, Some(payload_value)).is_err()
         || crate::protocol::together::validate(None, &payload).is_err()
     {
         tracing::warn!(
@@ -123,6 +123,26 @@ pub(super) fn provider_payload_from_value(
         return Ok(None);
     }
     Ok(Some(crate::routing::call_flow::prepare_owned(payload)?))
+}
+
+pub(super) fn prepare_credential(
+    provider: &GatewayProviderRouteRow,
+    account: &Value,
+    credential: &GatewayProviderCredentialView,
+    model_alias: Option<&str>,
+    upstream: Option<&str>,
+) -> Result<Option<PreparedRoutePayload>, GatewayError> {
+    let merged = merge_provider_account_and_credential_payloads(account, &credential.payload);
+    let Some(payload) = provider_payload_from_value(provider, &merged)? else {
+        return Ok(None);
+    };
+    prepare_route_payload(
+        payload,
+        Some(&merged),
+        &provider.protocol_family,
+        model_alias,
+        upstream,
+    )
 }
 
 pub(super) async fn build_route_candidates_for_provider(
@@ -147,24 +167,16 @@ pub(super) async fn build_route_candidates_for_provider(
             ) {
                 continue;
             }
-            let merged_payload = merge_provider_account_and_credential_payloads(
-                &account_payload,
-                &credential.payload,
-            );
-            let Some(payload) = provider_payload_from_value(provider_row, merged_payload.clone())?
-            else {
-                continue;
-            };
             let Some(PreparedRoutePayload {
                 mut payload,
                 adapter,
                 protocol_family,
                 protocol_profile,
                 supported_protocol_families,
-            }) = prepare_route_payload(
-                payload,
-                Some(&merged_payload),
-                &provider_row.protocol_family,
+            }) = prepare_credential(
+                provider_row,
+                &account_payload,
+                credential,
                 model_alias.as_deref(),
                 upstream_model.as_deref(),
             )?
@@ -204,7 +216,7 @@ pub(super) async fn build_route_candidates_for_provider(
         return Ok(candidates);
     }
 
-    let Some(payload) = provider_payload_from_value(provider_row, account_payload.clone())? else {
+    let Some(payload) = provider_payload_from_value(provider_row, &account_payload)? else {
         return Ok(Vec::new());
     };
     let Some(PreparedRoutePayload {

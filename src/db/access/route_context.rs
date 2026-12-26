@@ -7,6 +7,32 @@ use super::route_filter::{credential_payload_supports_route_row, route_rows_for_
 use super::*;
 use crate::routing::call_flow::{prepare_route_payload, PreparedRoutePayload};
 
+pub(super) fn prepare_credential(
+    provider: &ProviderCandidateMetaRow,
+    account: &Value,
+    credential: &GatewayProviderCredentialView,
+    requested_model: &str,
+    upstream: Option<&str>,
+) -> Result<Option<PreparedRoutePayload>, GatewayError> {
+    let merged = merge_provider_account_and_credential_payloads(account, &credential.payload);
+    let mut payload =
+        crate::routing::candidate::deserialize_provider_payload(&merged, Some(&provider.adapter))
+            .map_err(|error| {
+            GatewayError::server_error(format!(
+                "deserialize provider credential payload for {}: {error}",
+                credential.id
+            ))
+        })?;
+    payload.adapter = canonicalize_adapter_name(&provider.adapter);
+    prepare_route_payload(
+        payload,
+        Some(&merged),
+        &provider.protocol_family,
+        Some(requested_model),
+        upstream,
+    )
+}
+
 pub async fn resolve_access_key_route_context(
     pool: &PgPool,
     redis_pool: &RedisPool,
@@ -102,32 +128,17 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
                 if !credential_payload_supports_route_row(&credential.payload, &row) {
                     continue;
                 }
-                let merged_payload = merge_provider_account_and_credential_payloads(
-                    &account_payload,
-                    &credential.payload,
-                );
-                let mut payload = crate::routing::candidate::deserialize_provider_payload(
-                    &merged_payload,
-                    Some(&provider_row.adapter),
-                )
-                .map_err(|error| {
-                    GatewayError::server_error(format!(
-                        "deserialize provider credential payload for {}: {error}",
-                        credential.id
-                    ))
-                })?;
-                payload.adapter = canonicalize_adapter_name(&provider_row.adapter);
                 let Some(PreparedRoutePayload {
                     mut payload,
                     adapter,
                     protocol_family,
                     protocol_profile,
                     supported_protocol_families,
-                }) = prepare_route_payload(
-                    payload,
-                    Some(&merged_payload),
-                    &provider_row.protocol_family,
-                    Some(requested_model),
+                }) = prepare_credential(
+                    provider_row,
+                    &account_payload,
+                    credential,
+                    requested_model,
                     row.upstream_model.as_deref(),
                 )?
                 else {
@@ -292,6 +303,11 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
     }
 
     Ok(ResolvedAccessKeyRouteContext {
+        hosted_astra: crate::db::model_catalog_admission::astra_routes(
+            Some(requested_model),
+            route_candidates.iter().map(|entry| &entry.2),
+            &credential_map,
+        ),
         requesting_access_key_id: access_key.id.clone(),
         key_kind: access_key.key_kind.clone(),
         model: requested_model.to_string(),

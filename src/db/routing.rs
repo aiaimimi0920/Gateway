@@ -226,6 +226,7 @@ pub struct SaveModelAliasInput {
 
 #[derive(Debug, Clone)]
 pub struct ResolvedProjectRouteContext {
+    pub(crate) hosted_astra: crate::routing::config::HostedAstra,
     pub route_policy_id: String,
     pub route_policy_config: GatewayRoutePolicyConfig,
     pub selection_strategy: String,

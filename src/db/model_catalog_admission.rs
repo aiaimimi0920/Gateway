@@ -7,6 +7,91 @@ use super::{
     list_active_provider_credentials_for_accounts, map_db_error, GatewayProviderCredentialView,
 };
 use crate::error::GatewayError;
+use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
+use crate::routing::call_flow::PreparedRoutePayload;
+use crate::routing::candidate::{ProviderExecutionMode, RouteCandidate};
+use crate::routing::config::HostedAstra;
+
+pub(super) fn record_astra(
+    routes: &mut HostedAstra,
+    credential: &GatewayProviderCredentialView,
+    prepared: Result<Option<PreparedRoutePayload>, GatewayError>,
+    require_default_match: bool,
+) {
+    let mut route = match prepared {
+        Ok(Some(route)) => route,
+        Ok(None) => return,
+        Err(_) => {
+            tracing::warn!("skipping invalid hosted Astra credential in model metadata");
+            return;
+        }
+    };
+    if !route
+        .supported_protocol_families
+        .iter()
+        .any(|f| f == crate::protocol::registry::OPENAI_RESPONSES_FAMILY)
+        || (require_default_match
+            && route
+                .payload
+                .default_model
+                .as_deref()
+                .is_some_and(|v| v != ASTRA))
+    {
+        return;
+    }
+    route.payload.credential_id = Some(credential.id.clone());
+    routes.record(
+        &credential.provider_account_id,
+        &credential.id,
+        &credential.payload,
+        &route.payload,
+    );
+}
+
+// Only a concrete, same-spelling Responses first hop can supply an Astra declaration.
+// Keep this request-local: the shared access projection contains no account material.
+pub(super) fn astra_routes<'a>(
+    model: Option<&str>,
+    candidates: impl IntoIterator<Item = &'a RouteCandidate>,
+    pools: &HashMap<String, Vec<GatewayProviderCredentialView>>,
+) -> HostedAstra {
+    let mut routes = HostedAstra::default();
+    if model != Some(ASTRA) {
+        return routes;
+    }
+    let credentials: HashMap<_, _> = pools
+        .values()
+        .flatten()
+        .map(|c| (c.id.as_str(), c))
+        .collect();
+    for c in candidates {
+        if c.model_fallback_hop != 0
+            || c.model_alias.as_deref() != Some(ASTRA)
+            || c.upstream_model.as_deref().is_some_and(|m| m != ASTRA)
+            || c.resolved_execution_mode != ProviderExecutionMode::DirectHttp
+            || !c
+                .supported_protocol_families
+                .iter()
+                .any(|f| f == crate::protocol::registry::OPENAI_RESPONSES_FAMILY)
+        {
+            continue;
+        }
+        if let Some(credential) = c
+            .provider_credential_id
+            .as_deref()
+            .and_then(|id| credentials.get(id))
+            .filter(|cred| cred.provider_account_id == c.provider_account_id)
+        {
+            routes.record(
+                &c.provider_account_id,
+                &credential.id,
+                &credential.payload,
+                &c.payload,
+            );
+        }
+    }
+    routes
+}
 
 #[derive(Default)]
 pub(super) struct CatalogCredentials {
@@ -14,6 +99,10 @@ pub(super) struct CatalogCredentials {
 }
 
 impl CatalogCredentials {
+    pub(super) fn pool(&self, provider: &str) -> Option<&Vec<GatewayProviderCredentialView>> {
+        self.pools.get(provider)
+    }
+
     pub(super) async fn load(pool: &PgPool, providers: &[String]) -> Result<Self, GatewayError> {
         if providers.is_empty() {
             return Ok(Self::default());

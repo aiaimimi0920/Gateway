@@ -79,6 +79,7 @@ impl Default for CredentialSource {
 pub struct PipelineContext {
     pub(crate) caller_cancel: Option<tokio::sync::watch::Receiver<bool>>,
     pub cash_route_snapshot: Option<Arc<crate::routing::config::RouteConfigSnapshot>>,
+    pub(crate) hosted_astra: crate::routing::config::HostedAstra,
     pub cash_charge: Option<Arc<crate::cash_billing::finalization::CashGuard>>,
     pub admitted_access_balance_mode: Option<String>,
     /// Unique identifier for this request (used in logs and reports).
@@ -264,6 +265,7 @@ impl PipelineContext {
         Self {
             caller_cancel: None,
             cash_route_snapshot: None,
+            hosted_astra: Default::default(),
             cash_charge: None,
             admitted_access_balance_mode: None,
             req_id: Uuid::new_v4(),
