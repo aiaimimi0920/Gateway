@@ -3,6 +3,7 @@ use futures::stream;
 
 fn capture() -> Capture {
     Capture {
+        tier: Some(Report::default()),
         completed: Arc::new(AtomicBool::new(false)),
         lines: ObservationLines::default(),
         parser: SseFrameBuffer::default(),
@@ -14,6 +15,21 @@ fn frame(kind: &str, status: &str) -> Bytes {
     Bytes::from(format!(
         "event: {kind}\ndata: {{\"type\":\"{kind}\",\"response\":{{\"status\":\"{status}\"}}}}\n\n"
     ))
+}
+
+#[test]
+fn service_tier_only_comes_from_a_trusted_terminal() {
+    for prefix in ["", "event: response.completed\n"] {
+        let mut c = capture();
+        let report = c.tier.clone().unwrap();
+        c.feed(&Bytes::from_static(b"data: {\"type\":\"response.created\",\"response\":{\"service_tier\":\"priority\"}}\n\n"));
+        assert_eq!(*report.lock(), None);
+        let data = serde_json::json!({"type":"response.completed","response":{"status":"completed","service_tier":"default"}});
+        c.feed(&Bytes::from(format!("{prefix}data: {data}\n\n")));
+        assert_eq!(*report.lock(), Some("default"));
+        c.feed(&frame("response.failed", "failed"));
+        assert_eq!(*report.lock(), None);
+    }
 }
 
 #[test]

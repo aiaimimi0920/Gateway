@@ -60,6 +60,11 @@ fn intersection<T: Clone + PartialEq>(mut sets: impl Iterator<Item = Vec<T>>) ->
     Some(common)
 }
 
+fn consensus<T: PartialEq>(mut values: impl Iterator<Item = T>) -> Option<T> {
+    let first = values.next()?;
+    values.all(|v| v == first).then_some(first)
+}
+
 fn merge_details(rows: &[&Capabilities]) -> Details {
     let details = rows.iter().map(|c| &c.details);
     let mut merged = Details {
@@ -75,7 +80,24 @@ fn merge_details(rows: &[&Capabilities]) -> Details {
             .clone()
             .filter_map(|d| d.supports_image_detail_original)
             .min(),
-        support_verbosity: details.filter_map(|d| d.support_verbosity).min(),
+        support_verbosity: details.clone().filter_map(|d| d.support_verbosity).min(),
+        supports_reasoning_summaries: details
+            .clone()
+            .filter_map(|d| d.supports_reasoning_summaries)
+            .min(),
+        default_reasoning_summary: consensus(
+            details.clone().filter_map(|d| d.default_reasoning_summary),
+        ),
+        default_verbosity: consensus(details.clone().filter_map(|d| d.default_verbosity)),
+        effective_context_window_percent: details
+            .clone()
+            .filter_map(|d| d.effective_context_window_percent)
+            .min(),
+        auto_compact_token_limit: details
+            .clone()
+            .filter_map(|d| d.auto_compact_token_limit)
+            .min(),
+        prefer_websockets: details.filter_map(|d| d.prefer_websockets).min(),
     };
     if merged
         .context_window
@@ -91,6 +113,7 @@ fn merge_details(rows: &[&Capabilities]) -> Details {
     {
         merged.max_output_tokens = None;
     }
+    merged.discard_conflicts();
     merged
 }
 

@@ -167,7 +167,11 @@ pub fn unpack_responses_response(body: &Value) -> Result<CanonicalRelayResponse,
             &text_parts.join(""),
             &tool_calls,
         )?,
-        model_declaration: crate::protocol::model_declaration::ModelDeclaration::from_body(body),
+        model_declaration: crate::protocol::model_declaration::ModelDeclaration::from_body(body)
+            .map(|mut declaration| {
+                declaration.service_tier = super::service_tier::actual(body);
+                declaration
+            }),
         model,
         text: text_parts.join(""),
         usage,

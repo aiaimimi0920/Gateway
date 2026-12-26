@@ -85,7 +85,10 @@ wire_api="responses"
         assert astra["additionalSpeedTiers"] == ["fast"]
         assert [r["id"] for r in astra["serviceTiers"]] == ["priority"]
         assert astra.get("defaultServiceTier") is None
-        print(version, "model/list: Gateway, seven efforts, Fast, no default service tier")
+        sol = next(r for r in rows if r["model"] == "gpt-6.1-sol")
+        assert [r["id"] for r in sol["serviceTiers"]] == ["priority", "ultrafast"], sol.get("serviceTiers")
+        assert sol.get("defaultServiceTier") is None
+        print(version, "model/list: Gateway, seven efforts, Fast, Ultrafast, no default service tier")
     finally:
         proc.stdin.close()
         try:

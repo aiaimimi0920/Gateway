@@ -20,16 +20,24 @@
 - 旧配置无需迁移。已有账号要启用动态字段，请在 Gateway 控制台拉取模型并保存；只读预览、失败或未提交的刷新不会替换生效快照。重新登录不替换操作员已有的 `model_selection`；要更新已选模型请显式刷新、核对并保存。后台令牌续期不等于目录刷新。
 - `GET /v1/models` 在现有可见性过滤之后，按符合账号组、服务商及健康准入的首跳账号合并能力，不查询外部模型目录。路由文档的能力索引随不可变快照一起替换；启用 PostgreSQL 不再抑制本地密钥的声明。项目和访问密钥的 PostgreSQL 目录按请求重建 Astra 凭据绑定，既不在共享授权缓存中保存账号材料，也不跨调用方缓存可见结果。图片输入不代表图片生成或所有回退渠道都可收图。字段及冲突规则见[接口契约](../INTEGRATION_CONTRACT.md#model-capabilities-in-get-v1models)。
 
-### Astra、Fast 与 Persistent 的发现及接入
+### 全模型目录、Fast、Ultrafast 与 Persistent 的发现及接入
+
+本地与 PostgreSQL 的项目、访问密钥目录均按精确模型及凭据投影。摘要、默认详细程度、有效上下文百分比、自动压缩阈值和 WebSocket 偏好只转发经过校验的声明；多个账号取保守限额，互相矛盾的默认值不输出。刷新并保存账号目录后重新同步静态客户端，不会自动改写本机 Codex 配置。
+
+`service_tier: "ultrafast"` 是独立速度档。官方 Codex 需要对应账号明确声明；[公开 API](https://developers.openai.com/api/docs/guides/ultrafast-mode) 仅对精确列出的 `gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-6-astra`、`gpt-6.1-sol` 声明此能力。不从 `ultra` 推理强度、订阅名、通配符或兼容站推断；不为 `gpt-6.3-astra` 启用。声明不保证组织配额或地区可用性。`routeTrace.requestedServiceTier` 与 `actualServiceTier` 分别来自请求和回包；没有实际证据就不填后者。
+
+活跃的 WebSocket 回合向下游每 120 秒发控制帧 Ping，不延长应用预算。路由或凭据改变时返回 `409 / websocket_reconnect_required`；没有上游错误帧的中断返回 `native_stream_interrupted` 并结束连接。先核实上轮是否完成，再决定是否另建连接续接；网关不自动重发。上游已有的失败事件仍按原帧转发。
 
 1. 先用实际调用方身份检查 `GET /v1/models` 的 `data[]`。服务端模式要求精确模型、官方 HTTPS 基址、原生直连 `/responses` 及准入账号。路由文档还须匹配官方预设；PostgreSQL 按实际凭据合并后的目标区分 Codex 与公开 API，使用凭据自己的 `codex_catalog` 校验账号，不继承其他凭据的快照。仅有通配请求、改名映射、同名兼容站、Chat 桥或回退服务不构成服务端声明。显式空列表、不认识的推理集合、冲突的速度字段、隐藏或禁止 API 的 Astra 条目不会被补成支持。多个声明取交集；各账号声明的最低版本取最高值。未知不代表支持，也不代表拒绝。
 2. 官方 Codex 路由 `gpt-6.3-astra` 缺项时参考 [Codex 目录 219674a](https://github.com/openai/codex/blob/219674a/codex-rs/models-manager/models.json)（[变更 #67276](https://github.com/openai/codex/pull/67276)）。`supported_reasoning_levels` 为 `low / medium / high / xhigh / max / ultra / persistent`，目录默认 `low`，`minimal_client_version` 为 `0.177.0`。公开 [OpenAI API](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 只补五种固定档及 Persistent，不推断 Ultra 或 Codex 版本。更新来源时同步 `catalog/capabilities/modes.rs` 及合同测试，不改变生成默认值。
-3. `additional_speed_tiers: ["fast"]`、`service_tiers: [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]` 是选择器元数据，不是请求模板。实际回环中的两个 Codex 版本均发 `service_tier: "priority"`；不自动开启，不把 `fast`、`ultrafast` 当作请求别名。账号资格、费用和实际处理档位以上游为准。
+3. `additional_speed_tiers: ["fast"]`、`service_tiers: [{"id":"priority","name":"Fast","description":"2x speed, increased usage"}]` 是选择器元数据，不是请求模板。`/fast` 由客户端处理，网关不解析消息正文，也不默认开启。[Fast 模式](https://developers.openai.com/api/docs/guides/fast-mode) 的顶层 `service_tier` 接受 `fast` 和 `priority`，两者要求相同的原生资格。公开 OpenAI API 保留原值；仅向官方 Codex 的 `/responses` 和 `/responses/compact` 发送时将 `fast` 转成 `priority`，不改 Goal 元数据或 Persistent 设置。`ultrafast` 不是别名。非 Astra 的 Dots 协议仍独立处理自己的 `fast`。账号资格、费用和实际处理档位以上游为准。
 4. 桌面内置 `0.179.0-alpha.5.1` 的自定义 Responses provider 可设置 `model_catalog_url = "https://<gateway>/v1/models"`，客户端附加 `client_version`，用原鉴权读取同一响应的 `models[]`。`0.155.1` 在此配置下不主动抓取该 URL；同步器可认证读取 `GET /v1/models?client_version=0.155.1` 并将完整 JSON 原样保存到客户端 `model_catalog_json` 指向的文件。避免旧的硬编码补丁或陈旧本地目录覆盖结果。若已有定制原生指令，保留客户端模板，仅按精确 ID 同步能力字段（包括空数组），不要用通用模板覆盖。能解码不等于满足官方最低版本。
 
 **无模型消耗验收**：在仓库根目录把 `GATEWAY_TEST_CODEX` 指向待测本地 `codex.exe`，在可丢弃临时目录环境运行 `cargo test --locked --offline --no-default-features --features runtime-defaults --test suite_routing_and_console codex_modes_real_app_server_model_list -- --ignored --nocapture`。隔离配置只挂载本机模型列表，校验 `model/list` 内的夹具专用 ID、七档、Fast 及无默认服务档，不调用 `turn/start`。桌面界面需另用未带补丁的配置确认下拉选项及来源。真实模式为**已实现未实测**；另获批准后限定费用、时长和取消条件，按返回事件和用量验证，不凭目录判定。
 
-**回滚**：旧快照缺字段可直接读取。刷新并保存后，`codex_catalog` 可能包含 `fast`、`minimal_client_version` 和 `persistent` 枚举。旧版严格解码，回退前应恢复兼容的账号目录快照，不要回退整个凭据库或用旧令牌覆盖续期结果。
+**开关验收**：用隔离的 `CODEX_HOME`、上述 Gateway 夹具目录和仅监听回环的模拟 Responses 服务，先发一条测试消息，再分别输入两次 `/fast`，每次切换后各发一条测试消息。实测 `0.155.1` 和 `0.180.0-alpha.5.1` 的三个主请求依次省略 `service_tier`、发送 `priority`、再次省略；不要把自动命名请求计入主请求。该检查只验证客户端开关和出站参数，不证明真实账号的加速或计费结果。
+
+**回滚**：旧快照缺字段可直接读取。刷新并保存后，`codex_catalog` 可能包含 `fast`、`ultrafast`、摘要及压缩字段、`minimal_client_version` 和 `persistent` 枚举。旧版严格解码，回退前应恢复兼容的账号目录快照，不要回退整个凭据库或用旧令牌覆盖续期结果。
 
 ### OAuth 后台自动续期
 - Local SQLite 与 Server 模式后台任务启动即检查、此后每 60 秒扫描启用且含 `refresh_token` 的账号，在距离绝对 `expires_at` 不足 5 分钟时向 OAuth token endpoint 发起 single-flight 刷新（不调用模型），通过修订 CAS 持久化新 `access_token` 与轮换后的 `refresh_token`。瞬态错误按 1/2/4/8 分钟指数退避（上限 1 小时），`invalid_grant` 停止自动重试并提示重新授权。

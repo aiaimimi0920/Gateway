@@ -223,6 +223,7 @@ pub struct PipelineContext {
     pub observed_usage: Option<Option<TokenUsage>>,
     /// None retains legacy unobserved behavior; Some(None) explicitly means no upstream HTTP status.
     pub observed_upstream_status: Option<Option<u16>>,
+    pub(crate) actual_service_tier: Option<&'static str>,
 
     // ── Tool injection state ────────────────────────────────────────────
     /// Whether XML tool definitions were injected into the request because
@@ -334,6 +335,7 @@ impl PipelineContext {
             auto_cache_applied: false,
             observed_usage: None,
             observed_upstream_status: None,
+            actual_service_tier: None,
             tools_were_injected: false,
             credential_source: CredentialSource::default(),
             neuro_user_id: None,

@@ -316,9 +316,9 @@ impl GatewayError {
 // axum IntoResponse
 // ---------------------------------------------------------------------------
 
-impl axum::response::IntoResponse for GatewayError {
-    fn into_response(self) -> axum::response::Response {
-        let status = match self.http_status {
+impl GatewayError {
+    pub fn public_status(&self) -> StatusCode {
+        match self.http_status {
             // An upstream success or redirect can carry a verification/login page,
             // not a successful API result. Keep the raw status for internal audit.
             Some(200..=399) if self.kind == ErrorKind::ServiceUnavailable => {
@@ -335,8 +335,13 @@ impl axum::response::IntoResponse for GatewayError {
                 ErrorKind::ModelNotFound => StatusCode::NOT_FOUND,
                 _ => StatusCode::INTERNAL_SERVER_ERROR,
             },
-        };
+        }
+    }
+}
 
+impl axum::response::IntoResponse for GatewayError {
+    fn into_response(self) -> axum::response::Response {
+        let status = self.public_status();
         let retry_after_seconds = match &self.fallback_hint {
             FallbackHint::Retry { delay_ms, .. }
                 if matches!(self.kind, ErrorKind::RateLimit | ErrorKind::ModelCapacity) =>

@@ -25,11 +25,13 @@ pub(super) fn retain_astra_effort(
     ctx: &PipelineContext,
     candidates: &mut Vec<RouteCandidate>,
 ) -> Result<(), GatewayError> {
-    use crate::protocol::chatgpt::codex_client::catalog::capabilities::{Effort, ASTRA};
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::Effort;
     use serde::Deserialize;
     let req = &ctx.canonical_req;
-    if req.endpoint_kind != EndpointKind::Responses || req.requested_model.as_deref() != Some(ASTRA)
-    {
+    let Some(model) = req.requested_model.as_deref() else {
+        return Ok(());
+    };
+    if req.endpoint_kind != EndpointKind::Responses {
         return Ok(());
     }
     let value = &req.raw_body["reasoning"]["effort"];
@@ -41,30 +43,33 @@ pub(super) fn retain_astra_effort(
     };
     let declaration = |c: &RouteCandidate| {
         if c.model_fallback_hop != 0
-            || crate::upstream::upstream_model_helpers::candidate_model(c, req) != ASTRA
+            || crate::upstream::upstream_model_helpers::candidate_model(c, req) != model
         {
             return None;
         }
-        if let Some((caps, _)) = ctx.hosted_astra.lookup(c, &c.payload) {
+        if let Some((caps, _)) = ctx.hosted_astra.lookup(model, c, &c.payload) {
             return caps;
         }
         snapshot
-            .indexed_codex_declaration(&c.provider_account_id, &c.payload, ASTRA)
+            .indexed_codex_declaration(&c.provider_account_id, &c.payload, model)
             .map(|(_, caps)| caps)
     };
-    if candidates.iter().any(|c| declaration(c).is_some()) {
+    if candidates
+        .iter()
+        .any(|c| declaration(c).is_some_and(|caps| caps.efforts.is_some()))
+    {
         let effort = Effort::deserialize(value).ok();
         candidates.retain(|c| {
             declaration(c).is_some_and(|caps| {
                 caps.efforts
                     .as_ref()
                     .is_some_and(|v| effort.is_some_and(|e| v.contains(&e)))
-                    && UpstreamClient::codex_responses_transport(&c.payload, ASTRA, Some(ASTRA))
+                    && UpstreamClient::codex_responses_transport(&c.payload, model, Some(model))
             })
         });
         if candidates.is_empty() {
             return Err(GatewayError::bad_request(
-                "No authorized native Astra route supports the requested reasoning.effort.",
+                "No authorized native route supports the requested reasoning.effort.",
             )
             .with_code("unsupported_reasoning_effort"));
         }
@@ -102,22 +107,37 @@ fn validate_mode(
 ) -> Result<(), GatewayError> {
     use crate::protocol::chatgpt::codex_client::catalog::capabilities::{Effort, ASTRA};
     let req = &ctx.canonical_req;
-    if modes.unsupported_tier {
+    if modes.ultrafast && (model == ASTRA || req.requested_model.as_deref() == Some(ASTRA)) {
         return Err(GatewayError::bad_request(
-            "Fast uses service_tier=priority, not fast or ultrafast.",
+            "Unsupported service_tier=ultrafast. For Fast use service_tier=fast or priority.",
         )
         .with_code("responses_native_mode_required"));
     }
+    // Dots already has its own non-Astra `fast` wire format, not an alias
+    // for Codex priority. Never send a native continuation through that adapter.
+    if payload.adapter == dots::ADAPTER
+        && (req.raw_body["service_tier"] == "fast" || modes.ultrafast)
+        && req.requested_model.as_deref() != Some(ASTRA)
+        && model != ASTRA
+        && !modes.persistent
+        && !native_window(ctx)
+        && candidate.model_fallback_hop == 0
+    {
+        return dots::request::prepare(req, model).map(|_| ());
+    }
     let snapshot = ctx.cash_route_snapshot.as_ref().ok_or_else(mode_required)?;
-    let hosted = ctx.hosted_astra.lookup(candidate, payload);
+    if req.requested_model.as_deref() != Some(model) {
+        return Err(mode_required());
+    }
+    let hosted = ctx.hosted_astra.lookup(model, candidate, payload);
     let declaration = match hosted {
-        Some((caps, _)) if model == ASTRA && req.requested_model.as_deref() == Some(ASTRA) => caps,
-        Some(_) => None,
+        Some((caps, _)) => caps,
         None => snapshot.codex_mode_declaration(&candidate.provider_account_id, payload, model),
     };
     let supported = match declaration {
         Some(caps) => {
             (!modes.priority || caps.fast == Some(true))
+                && (!modes.ultrafast || caps.ultrafast == Some(true))
                 && (!modes.persistent
                     || caps
                         .efforts
@@ -242,6 +262,10 @@ fn check_preserved(
                     || body.get(key).is_some_and(|planned| {
                         if key == "input" {
                             responses::preserves_replayed_input(value, planned)
+                        } else if key == "service_tier"
+                            && responses::NativeModes::codex_fast_alias(req, &plan.url)
+                        {
+                            planned == "priority"
                         } else if accumulating && key == "stream" {
                             value == false && planned == true
                         } else {

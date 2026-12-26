@@ -11,7 +11,7 @@ fn insert(hosted: &mut HostedAstra, id: &str, base: &str, raw: Value) {
         "request_client_profile":"codex_cli", "responses_path":"/responses"
     }))
     .unwrap();
-    hosted.record("pg", id, &raw, &payload);
+    hosted.record(ASTRA, "pg", id, &raw, &payload);
 }
 
 fn model(
@@ -29,6 +29,30 @@ fn model(
         hosted,
         groups,
     )
+}
+
+#[test]
+fn codex_modes_same_hosted_credential_keeps_model_specific_tiers() {
+    let mut hosted = HostedAstra::default();
+    let payload: ProviderAccountPayload = serde_json::from_value(json!({
+        "adapter":"openai_compatible", "base_url":"https://api.openai.com/v1", "api_key":"fixture",
+        "credential_id":"same", "responses_path":"/responses"
+    }))
+    .unwrap();
+    for id in [ASTRA, "gpt-6.1-sol", "custom"] {
+        hosted.record(id, "pg", "same", &json!({}), &payload);
+    }
+    assert_eq!(
+        row(&model(ASTRA, &hosted, None))["additional_speed_tiers"],
+        json!(["fast"])
+    );
+    assert_eq!(
+        row(&model("gpt-6.1-sol", &hosted, None))["additional_speed_tiers"],
+        json!(["fast", "ultrafast"])
+    );
+    assert!(row(&model("custom", &hosted, None))
+        .get("service_tiers")
+        .is_none());
 }
 
 #[test]

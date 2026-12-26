@@ -29,8 +29,24 @@ async fn codex_ws_errors_ping_and_cancellation_refund() {
             r#"{"type":"session.update"}"#,
         ] {
             socket.send(Message::Text(malformed.into())).await.unwrap();
-            assert_eq!(event(&mut socket).await["type"], "error");
+            let error = event(&mut socket).await;
+            assert_eq!(error["type"], "error");
+            assert_eq!(error["status"], 400);
+            assert_eq!(error["error"]["code"], "invalid_request_error");
         }
+        socket
+            .send(Message::Text(
+                json!({"type":"response.create","model":"gpt-fixture",
+            "input":"test","service_tier":"ultrafast"})
+                .to_string(),
+            ))
+            .await
+            .unwrap();
+        let error = event(&mut socket).await;
+        assert_eq!(
+            error["error"]["code"], "responses_native_mode_required",
+            "{error}"
+        );
         assert!(fixture.capture.lock().unwrap().frames.is_empty());
         socket
             .send(Message::Text(

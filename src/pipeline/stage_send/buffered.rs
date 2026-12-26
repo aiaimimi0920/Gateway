@@ -205,6 +205,10 @@ pub(super) async fn send(
 
         match result {
             Ok(mut json_resp) => {
+                if canonical_req.endpoint_kind == EndpointKind::Responses {
+                    ctx.actual_service_tier =
+                        crate::protocol::responses::service_tier::actual(&json_resp);
+                }
                 crate::pipeline::perf::record(
                     crate::pipeline::perf::Stage::Content,
                     ctx.started_at,
@@ -405,6 +409,12 @@ pub(super) async fn send(
 
     match result {
         Ok(mut canonical_resp) => {
+            if canonical_req.endpoint_kind == EndpointKind::Responses {
+                ctx.actual_service_tier = canonical_resp
+                    .model_declaration
+                    .as_ref()
+                    .and_then(|d| d.service_tier);
+            }
             crate::pipeline::perf::record(crate::pipeline::perf::Stage::Content, ctx.started_at);
             crate::pipeline::perf::record(crate::pipeline::perf::Stage::Eof, ctx.started_at);
             model_observation::buffered(
@@ -468,7 +478,10 @@ pub(super) async fn send(
                     canonical_resp.usage.take(),
                 );
             }
-            let json_resp = pack_response(&ctx.canonical_req, &canonical_resp);
+            let mut json_resp = pack_response(&ctx.canonical_req, &canonical_resp);
+            if let Some(tier) = ctx.actual_service_tier {
+                json_resp["service_tier"] = serde_json::json!(tier);
+            }
             return Ok(PipelineOutput::Json(json_resp));
         }
         Err(e) => {

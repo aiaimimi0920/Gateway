@@ -155,6 +155,7 @@ pub(super) fn plan(
         }
     }
     responses::normalize_compact_input(&mut body)?;
+    responses::NativeModes::adapt_fast(req, url.as_str(), &mut body);
     Ok(RequestPlan {
         method: Method::POST,
         url: url.into(),

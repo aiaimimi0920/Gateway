@@ -11,6 +11,27 @@ use std::sync::{
 };
 
 #[test]
+fn codex_catalog_ultrafast_is_not_fast_or_ultra_and_conflicts_fail_closed() {
+    use capabilities::{Capabilities, ASTRA};
+    use serde_json::json;
+    let mut entry = json!({"slug":"gpt-6.1-sol","visibility":"list","additional_speed_tiers":["ultrafast"],
+        "service_tiers":[{"id":"ultrafast"}],"context_window":1000,"auto_compact_token_limit":2000,
+        "effective_context_window_percent":101,"supports_reasoning_summaries":false,"default_reasoning_summary":"auto"});
+    let caps = Capabilities::project(&entry).unwrap();
+    assert_eq!(caps.fast, Some(false));
+    assert_eq!(caps.ultrafast, Some(true));
+    assert!(caps.details.auto_compact_token_limit.is_none());
+    assert!(caps.details.effective_context_window_percent.is_none());
+    assert!(caps.details.default_reasoning_summary.is_none());
+    assert_ne!(caps.with_official_defaults(ASTRA).ultrafast, Some(true));
+    entry["service_tiers"] = json!([{"id":"priority"}]);
+    assert_eq!(
+        Capabilities::project(&entry).unwrap().ultrafast,
+        Some(false)
+    );
+}
+
+#[test]
 fn codex_catalog_modes_accept_seven_levels_and_fail_closed_on_negative_evidence() {
     use capabilities::{Capabilities, Effort, ASTRA};
     use serde_json::json;
@@ -25,6 +46,14 @@ fn codex_catalog_modes_accept_seven_levels_and_fail_closed_on_negative_evidence(
     assert_eq!(caps.fast, Some(true));
     assert_eq!(caps.minimal_client_version.as_deref(), Some("0.180.0"));
     assert!(!serde_json::to_string(&caps).unwrap().contains("private"));
+    for (id, expected) in [("fast", true), ("ultrafast", false), ("Fast", false)] {
+        entry["service_tiers"] = json!([{"id":id}]);
+        assert_eq!(Capabilities::project(&entry).unwrap().fast, Some(expected));
+    }
+    entry["service_tiers"] = json!([{"id":"fast"}]);
+    entry["additional_speed_tiers"] = json!([]);
+    assert_eq!(Capabilities::project(&entry).unwrap().fast, Some(false));
+    entry["additional_speed_tiers"] = json!(["fast"]);
     entry["minimal_client_version"] = json!("private");
     entry["service_tiers"] = json!([]);
     for levels in [json!([]), json!(null), json!([{"effort":"future"}])] {

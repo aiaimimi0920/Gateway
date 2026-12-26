@@ -96,7 +96,7 @@ not add models, grant access, affect health checks or alter ordering.
 
 Only admitted, direct first hops within the caller's group and provider scope
 can contribute server modes. Route documents require an official preset and
-matching endpoint. For exact `gpt-6.3-astra`, PostgreSQL project and access-key
+matching endpoint. For each exact model, PostgreSQL project and access-key
 lists bind active credentials to their effective official Codex or public API
 destination. Only that credential's own catalog may override the defaults.
 The send path checks the credential, account and destination again. Unbound
@@ -128,7 +128,11 @@ not `null`. Gateway does not insert the default into generation requests.
 
 On eligible routes `additional_speed_tiers: ["fast"]` and `service_tiers`
 (`id: "priority"`, `name: "Fast"`, public `description`) advertise Fast, not
-Ultrafast. Absence is unknown, `[]` is a negative declaration. The highest
+Ultrafast. A separate `ultrafast` ID requires its own matching Codex credential
+declaration or an exact listed model on the official public Responses origin
+([public model list](https://developers.openai.com/api/docs/guides/ultrafast-mode)).
+It is not `reasoning.effort=ultra`; Astra 6.3 does not advertise it.
+Absence is unknown, `[]` is a negative declaration. The highest
 declared `minimal_client_version` wins (Codex Astra fallback `0.177.0`).
 No default service tier is added. A `client_version` query in version format
 also returns Codex `models[]` (`slug` = visible ID) next to `data[]`, with
@@ -140,12 +144,22 @@ lists expose `supports_desktop_persistent: true` with empty speed lists. This
 Gateway extension describes a client-driven loop with `effort: "disabled"` and
 desktop metadata. It grants neither server-side `persistent` nor Fast.
 
-Fast (`service_tier: "priority"`) and [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning)
+[Fast](https://developers.openai.com/api/docs/guides/fast-mode) (`service_tier: "fast"` or `"priority"`) and [persistent reasoning](https://developers.openai.com/api/docs/guides/persistent-reasoning)
 (`reasoning.experimental.persistent`, not a higher fixed effort) require a
-declared native Responses candidate. A mismatch fails before dispatch with
+declared native Responses candidate. The client handles `/fast`; Gateway never
+interprets prompt text as a switch. The public OpenAI API receives the original
+tier; only official Codex create and compact plans map `fast` to `priority`.
+A mismatch fails before dispatch with
 `responses_native_mode_required` or a more specific protocol error. No automatic
 downgrade or replay after sending. See [Codex compatibility](docs/codex-wire-fidelity.md)
 for CLI, desktop, continuation and isolated verification instructions.
+
+For Responses, `routeTrace.requestedServiceTier` records the recognized original
+spelling. `actualServiceTier` is independent evidence from a response body or
+validated terminal event, not a billing guarantee. Unknown values are omitted.
+Gateway-generated WebSocket errors carry `status` and `error.type/code/message`.
+On `websocket_reconnect_required` or `native_stream_interrupted` establish a
+fresh connection; reconcile the prior turn before issuing another create.
 
 Claude and Gemini entries instead use `native_reasoning`, an object with
 `protocol`, `parameter` (the dotted path within the native request body), and

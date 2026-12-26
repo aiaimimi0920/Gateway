@@ -162,12 +162,15 @@ impl<E> TrackedStream<E> {
 
     /// Responses consumers can close after a terminal SSE event without waiting for HTTP EOF.
     /// Opt in only for Responses; errors still win and bytes/backpressure stay unchanged.
-    pub(crate) fn with_responses_terminal(mut self) -> Self
+    pub(crate) fn with_responses_terminal(
+        mut self,
+        tier: Option<crate::protocol::responses::service_tier::Report>,
+    ) -> Self
     where
         E: Send + 'static,
     {
         if let Some(inner) = self.inner.take() {
-            let (stream, terminal) = responses_terminal::tap(inner);
+            let (stream, terminal) = responses_terminal::tap_with_tier(inner, tier);
             self.inner = Some(Box::pin(stream));
             self.response_terminal = Some(terminal);
         }

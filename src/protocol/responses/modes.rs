@@ -7,7 +7,7 @@ pub(crate) struct NativeModes {
     pub persistent: bool,
     pub desktop_only: bool,
     pub priority: bool,
-    pub unsupported_tier: bool,
+    pub ultrafast: bool,
 }
 
 impl NativeModes {
@@ -19,9 +19,8 @@ impl NativeModes {
 
     pub(super) fn from_body(body: &Value) -> Option<Self> {
         let tier = body["service_tier"].as_str();
-        let priority = tier == Some("priority");
-        let unsupported_tier =
-            matches!(tier, Some("fast" | "ultrafast")) && body["model"] == "gpt-6.3-astra";
+        let priority = matches!(tier, Some("priority" | "fast"));
+        let ultrafast = tier == Some("ultrafast");
         let reasoning = &body["reasoning"];
         let mut upstream = reasoning["effort"] == "persistent"
             || body["reasoning_effort"] == "persistent"
@@ -56,17 +55,34 @@ impl NativeModes {
             }
         }
         let persistent = upstream || desktop;
-        (persistent || priority || unsupported_tier).then_some(Self {
+        (persistent || priority || ultrafast).then_some(Self {
             persistent,
             desktop_only: desktop
                 && !upstream
                 && reasoning["effort"] == "disabled"
                 && body.get("reasoning_effort").is_none()
                 && !priority
-                && !unsupported_tier,
+                && !ultrafast,
             priority,
-            unsupported_tier,
+            ultrafast,
         })
+    }
+
+    // Only the Codex backend needs the legacy spelling. Check the actual plan
+    // destination, not a caller-provided model, profile or substring of a URL.
+    pub(crate) fn codex_fast_alias(req: &CanonicalRelayRequest, url: &str) -> bool {
+        req.endpoint_kind == EndpointKind::Responses
+            && req.raw_body["service_tier"] == "fast"
+            && matches!(
+                url.strip_prefix(crate::protocol::chatgpt::codex_client::BASE_URL),
+                Some("/responses" | "/responses/compact")
+            )
+    }
+
+    pub(crate) fn adapt_fast(req: &CanonicalRelayRequest, url: &str, body: &mut Value) {
+        if Self::codex_fast_alias(req, url) && body["service_tier"] == "fast" {
+            body["service_tier"] = Value::String("priority".into());
+        }
     }
 }
 

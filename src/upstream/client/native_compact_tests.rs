@@ -36,6 +36,32 @@ fn payload(base: &str) -> ProviderAccountPayload {
 }
 
 #[test]
+fn codex_modes_fast_compact_adapts_only_the_official_codex_destination() {
+    let model = "gpt-6.3-astra";
+    let original =
+        json!({"model":model,"input":[],"service_tier":"fast","opaque":{"service_tier":"fast"}});
+    let req = responses::normalize_responses(original.clone()).unwrap();
+    for (base, tier) in [
+        (crate::protocol::chatgpt::codex_client::BASE_URL, "priority"),
+        ("https://api.openai.com/v1", "fast"),
+        (
+            "https://fixture.invalid/chatgpt.com/backend-api/codex",
+            "fast",
+        ),
+    ] {
+        let mut provider = payload(base);
+        provider.responses_path = Some("/responses".into());
+        let mut expected = original.clone();
+        expected["service_tier"] = json!(tier);
+        assert_eq!(
+            plan(&provider, &req, model).unwrap().body.unwrap(),
+            expected
+        );
+        assert_eq!(req.raw_body, original);
+    }
+}
+
+#[test]
 fn compact_keeps_opaque_items_and_does_not_inject_generation_fields() {
     let body = json!({"model":"gpt-fixture","input":[
         {"type":"compaction","encrypted_content":"opaque"}],"future_field":true});

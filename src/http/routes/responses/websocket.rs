@@ -104,7 +104,7 @@ async fn serve(
             let mut ctx = match ctx {
                 Ok(ctx) => ctx,
                 Err(error) => {
-                    send_error(&mut writer, &error.message).await?;
+                    send_error(&mut writer, &error).await?;
                     return Ok(true);
                 }
             };
@@ -114,9 +114,17 @@ async fn serve(
             let (cancel, cancelled) = tokio::sync::watch::channel(false);
             let pipeline = crate::pipeline::run_pipeline_cancellable(ctx, &state, cancelled);
             tokio::pin!(pipeline);
+            let mut heartbeat = heartbeat();
             let output = loop {
                 tokio::select! {
                     output = &mut pipeline => break output,
+                    _ = heartbeat.tick() => {
+                        if ping(&mut writer).await.is_err() {
+                            let _ = cancel.send(true);
+                            let _ = pipeline.await;
+                            return Ok(false);
+                        }
+                    }
                     message = reader.next() => {
                         if !control(&mut writer, message).await {
                             let _ = cancel.send(true);
@@ -129,12 +137,16 @@ async fn serve(
             let stream = match output {
                 Ok(PipelineOutput::Sse(stream)) => stream,
                 Ok(_) => {
-                    send_error(&mut writer, "Expected Responses event stream").await?;
+                    send_error(
+                        &mut writer,
+                        &GatewayError::server_error("Expected Responses event stream"),
+                    )
+                    .await?;
                     return Ok(true);
                 }
                 Err(error) => {
-                    send_error(&mut writer, &error.message).await?;
-                    return Ok(true);
+                    send_error(&mut writer, &error).await?;
+                    return Ok(error.code.as_deref() != Some("websocket_reconnect_required"));
                 }
             };
             super::websocket_delivery::relay(
@@ -208,12 +220,64 @@ pub(super) async fn control(
     false
 }
 
+// Keep the downstream proxy alive during quiet turns, without creating or replaying a request.
+pub(super) fn heartbeat() -> tokio::time::Interval {
+    let period = Duration::from_secs(120);
+    let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    timer
+}
+
+pub(super) async fn ping(
+    writer: &mut futures::stream::SplitSink<WebSocket, Message>,
+) -> Result<(), ()> {
+    tokio::time::timeout(
+        Duration::from_secs(30),
+        writer.send(Message::Ping(Vec::new())),
+    )
+    .await
+    .map_err(|_| ())?
+    .map_err(|_| ())
+}
+
+fn error_frame(error: &GatewayError) -> serde_json::Value {
+    let status = error.public_status().as_u16();
+    let kind = match status {
+        401 => "authentication_error",
+        403 => "permission_error",
+        409 => "conflict_error",
+        429 => "rate_limit_error",
+        400..=499 => "invalid_request_error",
+        _ => "server_error",
+    };
+    let code = error
+        .code
+        .as_deref()
+        .filter(|code| {
+            matches!(
+                *code,
+                "responses_native_mode_required"
+                    | "unsupported_reasoning_effort"
+                    | "conflicting_reasoning_modes"
+                    | "responses_native_tools_required"
+                    | "websocket_reconnect_required"
+                    | "native_stream_interrupted"
+                    | "model_not_found"
+                    | "insufficient_quota"
+                    | "rate_limit_exceeded"
+                    | "invalid_api_key"
+            )
+        })
+        .unwrap_or(kind);
+    json!({"type":"error", "status":status, "error":{"type":kind,"code":code,
+        "message":crate::error::sanitize_provider_error_message(&error.message)}})
+}
+
 pub(super) async fn send_error(
     writer: &mut futures::stream::SplitSink<WebSocket, Message>,
-    message: &str,
+    error: &GatewayError,
 ) -> Result<(), ()> {
-    let text = json!({"type":"error", "error":{"type":"invalid_request_error", "message":message}})
-        .to_string();
+    let text = error_frame(error).to_string();
     let captured = crate::debug_audit::current().map(|t| (t, text.clone()));
     tokio::time::timeout(Duration::from_secs(30), writer.send(Message::Text(text)))
         .await
@@ -223,4 +287,41 @@ pub(super) async fn send_error(
         t.data("client", text.into());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_modes_ws_status_and_safe_codes_are_not_flattened() {
+        let conflict = error_frame(
+            &GatewayError::conflict("reconnect").with_code("websocket_reconnect_required"),
+        );
+        assert_eq!(conflict["status"], 409);
+        assert_eq!(conflict["error"]["code"], "websocket_reconnect_required");
+        let limited = error_frame(
+            &GatewayError::rate_limited("Authorization: Bearer fixture_private_token", 1000)
+                .with_code("fixture_private_code"),
+        );
+        assert_eq!(limited["status"], 429);
+        assert_eq!(limited["error"]["type"], "rate_limit_error");
+        assert!(!limited.to_string().contains("fixture_private"));
+        let interrupted = error_frame(
+            &GatewayError::service_unavailable("interrupted")
+                .with_code("native_stream_interrupted"),
+        );
+        assert_eq!(interrupted["status"], 503);
+        assert_eq!(interrupted["error"]["type"], "server_error");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn codex_modes_heartbeat_is_delayed_and_does_not_burst() {
+        let mut timer = heartbeat();
+        let start = tokio::time::Instant::now();
+        assert_eq!(timer.tick().await - start, Duration::from_secs(120));
+        tokio::time::advance(Duration::from_secs(400)).await;
+        timer.tick().await;
+        assert!(timer.tick().await > start + Duration::from_secs(520));
+    }
 }

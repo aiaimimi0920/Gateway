@@ -29,6 +29,9 @@ fn title_request() -> Value {
 #[test]
 fn codex_native_fast_and_persistent_preserve_turn_budget_goal_and_replay() {
     for extra in [
+        json!({"service_tier":"fast","reasoning":{"effort":"disabled","summary":"auto"},
+            "client_metadata":{"turn_id":"fixture","x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"},
+            "stream_options":{"reasoning_summary_delivery":"sequential_cutoff"}}),
         json!({"service_tier":"priority", "reasoning":{"effort":"high","summary":"auto"}}),
         json!({"service_tier":"priority","reasoning":{"effort":"disabled","summary":"auto"},
             "client_metadata":{"turn_id":"fixture","x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"},
@@ -48,9 +51,24 @@ fn codex_native_fast_and_persistent_preserve_turn_budget_goal_and_replay() {
             {"type":"reasoning","id":"rs_fixture","encrypted_content":"opaque","summary":[]},
             {"type":"message","role":"user","content":"next"}]);
         let req = normalize_responses(body.clone()).unwrap();
-        let plan =
-            UpstreamClient::build_request_plan(&payload(), &req, "gpt-6.3-astra", true).unwrap();
-        assert_eq!(plan.body.unwrap(), body);
+        for base in [
+            "https://fixture.invalid",
+            "https://api.openai.com/v1",
+            "https://fixture.invalid/chatgpt.com/backend-api/codex",
+            "https://chatgpt.com/backend-api/codex",
+        ] {
+            let mut provider = payload();
+            provider.base_url = base.into();
+            provider.responses_path = Some("/responses".into());
+            let plan =
+                UpstreamClient::build_request_plan(&provider, &req, "gpt-6.3-astra", true).unwrap();
+            let mut expected = body.clone();
+            if base == "https://chatgpt.com/backend-api/codex" {
+                expected["service_tier"] = json!("priority");
+            }
+            assert_eq!(plan.body.unwrap(), expected);
+            assert_eq!(req.raw_body, body);
+        }
     }
 }
 

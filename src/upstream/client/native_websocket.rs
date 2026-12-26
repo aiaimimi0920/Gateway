@@ -87,9 +87,10 @@ pub(super) async fn send(
         .as_ref()
         .is_some_and(|connection| connection.binding != binding)
     {
-        return Err(GatewayError::bad_request(
+        return Err(GatewayError::conflict(
             "WebSocket route or credentials changed; reconnect before continuing",
-        ));
+        )
+        .with_code("websocket_reconnect_required"));
     }
     let reused = slot.is_some();
     let connection = match slot.take() {

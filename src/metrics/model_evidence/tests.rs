@@ -30,6 +30,7 @@ fn invalid_labels_are_unknown_not_truncated_or_echoed() {
         let declaration = ModelDeclaration {
             value: value.into(),
             source: ModelDeclarationSource::Model,
+            service_tier: None,
         };
         let row = ModelObservationMeta::new(value, Some(value), value, false).finish(
             Some(&declaration),
@@ -56,6 +57,7 @@ fn aliasing_is_independent_of_unverified_provider_comparison() {
     let declaration = ModelDeclaration {
         value: "sent".into(),
         source: ModelDeclarationSource::Model,
+        service_tier: None,
     };
     let row = serde_json::to_value(
         ModelObservationMeta::new("p", Some("alias"), "sent", true).finish(

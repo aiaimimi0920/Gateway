@@ -130,7 +130,9 @@ fn codex_document() -> Value {
                     "coding":{"details":{"context_window":123}},
                     "text-only":{"details":{"input_modalities":["text"],"supports_image_detail_original":true}},
                     "gpt-6.3-astra":{"details":{"context_window":64000}},
-                    "gpt-6.1-sol":{"details":{},"efforts":["high"],"default_effort":"low"}
+                    "gpt-6.1-sol":{"details":{"supports_reasoning_summaries":true,"default_reasoning_summary":"auto",
+                        "context_window":100000,"effective_context_window_percent":90,"auto_compact_token_limit":80000,
+                        "prefer_websockets":true},"fast":true,"ultrafast":true,"efforts":["high"],"default_effort":"low"}
                 }}
             }]}], "aliases":{"coding":"future-exact"}
     })
@@ -279,6 +281,12 @@ async fn isolated_http_catalog_projects_only_admitted_exact_capabilities() {
     assert_eq!(astra["service_tiers"][0]["name"], "Fast");
     assert!(astra.get("default_service_tier").is_none());
     assert!(get("gpt-6.1-sol").get("default_reasoning_level").is_none());
+    let sol = get("gpt-6.1-sol");
+    assert_eq!(sol["additional_speed_tiers"], json!(["fast", "ultrafast"]));
+    assert_eq!(sol["auto_compact_token_limit"], 80000);
+    assert_eq!(sol["effective_context_window_percent"], 90);
+    assert_eq!(sol["default_reasoning_summary"], "auto");
+    assert_eq!(sol["prefer_websockets"], true);
     assert_eq!(get("text-only")["input_modalities"], json!(["text"]));
     assert!(get("text-only")
         .get("supports_image_detail_original")

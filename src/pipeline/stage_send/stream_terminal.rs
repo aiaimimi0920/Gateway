@@ -80,6 +80,9 @@ pub(in super::super) fn track(
     let state_for_cb = Arc::clone(state);
     let route_policy_for_cb = route_policy_config.clone();
     let resolved_model_for_cb = model.clone();
+    let tier = (terminal.is_none() && ctx.canonical_req.endpoint_kind == EndpointKind::Responses)
+        .then(crate::protocol::responses::service_tier::Report::default);
+    let tier_for_cb = tier.clone();
     let audit_snapshot =
         Arc::new(crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx));
     let failure_user_id = ctx.neuro_user_id.clone().or_else(|| {
@@ -222,7 +225,8 @@ pub(in super::super) fn track(
                     provider_credential_id_for_cb.clone(),
                 );
                 let state_for_audit = Arc::clone(&state_for_cb);
-                let audit_snapshot = Arc::unwrap_or_clone(audit_snapshot);
+                let mut audit_snapshot = Arc::unwrap_or_clone(audit_snapshot);
+                audit_snapshot.actual_service_tier = tier_for_cb.and_then(|v| *v.lock());
                 let usage = stream_usage_handle.as_ref().and_then(snapshot_tapped_usage);
                 if let Some(trace) = &debug {
                     trace.event(
@@ -389,7 +393,7 @@ pub(in super::super) fn track(
     if let Some(terminal) = terminal {
         tracked = tracked.with_validated_owner_terminal(terminal);
     } else if ctx.canonical_req.endpoint_kind == EndpointKind::Responses {
-        tracked = tracked.with_responses_terminal();
+        tracked = tracked.with_responses_terminal(tier);
     }
     tracked
 }

@@ -8,7 +8,10 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Clone, Default)]
-pub(crate) struct HostedAstra(std::collections::BTreeMap<String, Binding>);
+pub(crate) struct HostedAstra {
+    by_model: HashMap<String, std::collections::BTreeMap<String, Binding>>,
+    pub(crate) database_routes: bool,
+}
 
 #[derive(Clone)]
 struct Binding {
@@ -24,12 +27,12 @@ struct Binding {
 impl std::fmt::Debug for HostedAstra {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HostedAstra")
-            .field("count", &self.0.len())
+            .field("models", &self.by_model.len())
             .finish()
     }
 }
 
-fn native(payload: &ProviderAccountPayload, raw: &Value) -> Option<Capabilities> {
+fn native(payload: &ProviderAccountPayload, raw: &Value, model: &str) -> Option<Capabilities> {
     let preset = if official(Some("codex"), payload) {
         "codex"
     } else if official(Some("openai"), payload) {
@@ -45,24 +48,33 @@ fn native(payload: &ProviderAccountPayload, raw: &Value) -> Option<Capabilities>
             if !saved.matches(Some(preset), payload) {
                 return None;
             }
-            if let Some(caps) = saved.models.remove(ASTRA) {
-                return Some(caps.with_official_defaults(ASTRA));
+            if let Some(caps) = saved.models.remove(model) {
+                return Some(caps.with_official_defaults(model));
             }
         }
         _ => return None,
     }
-    Some(Capabilities::astra_fallback(Some(preset)))
+    if model == ASTRA {
+        Some(Capabilities::astra_fallback(Some(preset)))
+    } else if preset == "openai" {
+        Capabilities::public_speed(model)
+    } else {
+        None
+    }
 }
 
 impl HostedAstra {
     pub(crate) fn record(
         &mut self,
+        model: &str,
         provider: &str,
         id: &str,
         raw: &Value,
         payload: &ProviderAccountPayload,
     ) {
-        if id.is_empty() || payload.credential_id.as_deref() != Some(id) || self.0.contains_key(id)
+        if id.is_empty()
+            || payload.credential_id.as_deref() != Some(id)
+            || self.by_model.get(model).is_some_and(|m| m.contains_key(id))
         {
             return;
         }
@@ -73,13 +85,14 @@ impl HostedAstra {
                 .filter(|k| k.eq_ignore_ascii_case("Chatgpt-Account-Id"))
                 .count()
                 <= 1
-            && UpstreamClient::codex_responses_transport(payload, ASTRA, Some(ASTRA));
-        let caps = valid.then(|| native(payload, raw)).flatten();
-        let desktop = valid
+            && UpstreamClient::codex_responses_transport(payload, model, Some(model));
+        let caps = valid.then(|| native(payload, raw, model)).flatten();
+        let desktop = model == ASTRA
+            && valid
             && (desktop_relay(payload) || official(Some("codex"), payload))
             && raw.get("codex_catalog").is_none()
             && raw.get("codexCatalog").is_none();
-        self.0.insert(
+        self.by_model.entry(model.to_owned()).or_default().insert(
             id.into(),
             Binding {
                 provider: provider.into(),
@@ -94,8 +107,9 @@ impl HostedAstra {
     }
 
     pub(crate) fn providers_requiring_catalog(&self) -> Vec<&str> {
-        self.0
+        self.by_model
             .values()
+            .flat_map(|m| m.values())
             .filter(|b| b.needs_catalog)
             .map(|b| b.provider.as_str())
             .collect::<std::collections::BTreeSet<_>>()
@@ -104,7 +118,7 @@ impl HostedAstra {
     }
 
     pub(crate) fn require_listed_providers(&mut self, listed: &HashSet<String>) {
-        for binding in self.0.values_mut() {
+        for binding in self.by_model.values_mut().flat_map(|m| m.values_mut()) {
             if binding.needs_catalog && !listed.contains(&binding.provider) {
                 binding.caps = None;
             }
@@ -113,12 +127,15 @@ impl HostedAstra {
 
     pub(crate) fn rows(
         &self,
+        model: &str,
         groups: Option<&RouteAccountGroupConstraint>,
     ) -> (Vec<&Capabilities>, bool) {
         let mut desktop = false;
         let rows = self
-            .0
-            .iter()
+            .by_model
+            .get(model)
+            .into_iter()
+            .flatten()
             .filter_map(|(id, binding)| {
                 if groups.is_some_and(|g| !g.allows_account_id(id)) {
                     return None;
@@ -134,14 +151,20 @@ impl HostedAstra {
     // retry against a same-named YAML credential on a failed identity check.
     pub(crate) fn lookup(
         &self,
+        model: &str,
         c: &RouteCandidate,
         payload: &ProviderAccountPayload,
     ) -> Option<(Option<&Capabilities>, bool)> {
-        let id = c.provider_credential_id.as_deref()?;
-        let binding = self
-            .0
-            .get(id)
-            .filter(|b| b.provider == c.provider_account_id)?;
+        let missing = self.database_routes.then_some((None, false));
+        let Some(id) = c.provider_credential_id.as_deref() else {
+            return missing;
+        };
+        let Some(binding) = self.by_model.get(model).and_then(|m| m.get(id)) else {
+            return missing;
+        };
+        if binding.provider != c.provider_account_id {
+            return Some((None, false));
+        }
         let matches = |p: &ProviderAccountPayload| {
             p.credential_id.as_deref() == Some(id)
                 && p.base_url == binding.base
@@ -152,7 +175,7 @@ impl HostedAstra {
                     .filter(|k| k.eq_ignore_ascii_case("Chatgpt-Account-Id"))
                     .count()
                     <= 1
-                && UpstreamClient::codex_responses_transport(p, ASTRA, Some(ASTRA))
+                && UpstreamClient::codex_responses_transport(p, model, Some(model))
         };
         if !matches(&c.payload) || !matches(payload) {
             return Some((None, false));

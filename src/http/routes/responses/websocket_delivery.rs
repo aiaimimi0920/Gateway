@@ -23,10 +23,15 @@ pub(super) async fn relay(
         BoundedSseDecoder::new(16 * 1024 * 1024 + 1024)
     };
     let mut upstream_failed = false;
+    let mut heartbeat = websocket::heartbeat();
     loop {
         let chunk = tokio::select! {
             biased;
             chunk = stream.next() => chunk,
+            _ = heartbeat.tick() => {
+                websocket::ping(writer).await?;
+                continue;
+            }
             // Once the terminal is buffered, drain the finite Cursor phase
             // without consuming any frames belonging to the next turn.
             // The terminal write and pause publication follow strict EOF.
@@ -39,7 +44,10 @@ pub(super) async fn relay(
             Some(Ok(chunk)) => decoder.push_chunk(chunk),
             Some(Err(_)) => {
                 if !upstream_failed {
-                    websocket::send_error(writer, "Responses WebSocket stream interrupted").await?;
+                    websocket::send_error(writer, &crate::error::GatewayError::service_unavailable(
+                        "Responses WebSocket stream interrupted; delivery unknown; reconnect before continuing",
+                    ).with_code("native_stream_interrupted")).await?;
+                    return Err(());
                 }
                 upstream_failed = true;
                 break;

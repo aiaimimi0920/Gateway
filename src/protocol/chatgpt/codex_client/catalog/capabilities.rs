@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 mod modes;
-pub(crate) use modes::{version, ASTRA};
+pub(crate) use modes::{version, ASTRA, PUBLIC_ULTRAFAST};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,6 +39,8 @@ pub(crate) struct Capabilities {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fast: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub ultrafast: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub minimal_client_version: Option<String>,
 }
 
@@ -59,6 +61,53 @@ pub(crate) struct Details {
     pub supports_image_detail_original: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub support_verbosity: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub supports_reasoning_summaries: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_reasoning_summary: Option<Summary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_verbosity: Option<Verbosity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effective_context_window_percent: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub auto_compact_token_limit: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefer_websockets: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Summary {
+    Auto,
+    Concise,
+    Detailed,
+    None,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Verbosity {
+    Low,
+    Medium,
+    High,
+}
+
+impl Details {
+    pub(crate) fn discard_conflicts(&mut self) {
+        if self.support_verbosity == Some(false) {
+            self.default_verbosity = None;
+        }
+        if self.supports_reasoning_summaries == Some(false) {
+            self.default_reasoning_summary = None;
+        }
+        if self
+            .auto_compact_token_limit
+            .zip(self.context_window.or(self.max_context_window))
+            .is_some_and(|(n, max)| n > max)
+        {
+            self.auto_compact_token_limit = None;
+        }
+    }
 }
 
 impl Snapshot {
@@ -124,10 +173,20 @@ impl Capabilities {
                 .minimal_client_version
                 .as_deref()
                 .is_none_or(|v| version(v).is_some())
-            && [d.context_window, d.max_context_window, d.max_output_tokens]
-                .into_iter()
-                .flatten()
-                .all(|n| (1..=MAX_TOKENS).contains(&n))
+            && d.effective_context_window_percent
+                .is_none_or(|n| (1..=100).contains(&n))
+            && d.auto_compact_token_limit
+                .zip(d.context_window.or(d.max_context_window))
+                .is_none_or(|(n, max)| n <= max)
+            && [
+                d.context_window,
+                d.max_context_window,
+                d.max_output_tokens,
+                d.auto_compact_token_limit,
+            ]
+            .into_iter()
+            .flatten()
+            .all(|n| (1..=MAX_TOKENS).contains(&n))
             && d.context_window
                 .zip(d.max_context_window)
                 .is_none_or(|(n, max)| n <= max)
@@ -175,6 +234,16 @@ impl Capabilities {
             supports_parallel_tool_calls: entry["supports_parallel_tool_calls"].as_bool(),
             supports_image_detail_original: entry["supports_image_detail_original"].as_bool(),
             support_verbosity: entry["support_verbosity"].as_bool(),
+            supports_reasoning_summaries: entry["supports_reasoning_summaries"].as_bool(),
+            default_reasoning_summary: Summary::deserialize(&entry["default_reasoning_summary"])
+                .ok(),
+            default_verbosity: Verbosity::deserialize(&entry["default_verbosity"]).ok(),
+            effective_context_window_percent: entry["effective_context_window_percent"]
+                .as_u64()
+                .filter(|n| (1..=100).contains(n))
+                .map(|n| n as u8),
+            auto_compact_token_limit: tokens("auto_compact_token_limit"),
+            prefer_websockets: entry["prefer_websockets"].as_bool(),
         };
         if matches!((details.context_window, details.max_context_window), (Some(n), Some(max)) if n > max)
         {
@@ -185,6 +254,7 @@ impl Capabilities {
         {
             details.max_output_tokens = None;
         }
+        details.discard_conflicts();
         let effort = |v: &Value| {
             v.as_str()
                 .filter(|s| s.len() <= 10)
@@ -207,7 +277,8 @@ impl Capabilities {
             details,
             efforts,
             default_effort,
-            fast: modes::fast(entry),
+            fast: modes::tier(entry, "fast"),
+            ultrafast: modes::tier(entry, "ultrafast"),
             minimal_client_version: entry["minimal_client_version"]
                 .as_str()
                 .filter(|v| version(v).is_some())

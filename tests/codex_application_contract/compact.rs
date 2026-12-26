@@ -44,7 +44,7 @@ pub(super) async fn create(
 ) -> impl IntoResponse {
     capture.lock().unwrap().requests.push((headers, body));
     let event = json!({"type":"response.completed","response":{"id":"resp_fixture","object":"response",
-        "status":"completed","model":"gpt-6.3-astra","output":[{"type":"message","role":"assistant",
+        "status":"completed","service_tier":"default","model":"gpt-6.3-astra","output":[{"type":"message","role":"assistant",
         "content":[{"type":"output_text","text":"continued"}]}],"usage":{"input_tokens":6,"output_tokens":1,"total_tokens":7}}});
     (
         [("content-type", "text/event-stream")],
@@ -98,6 +98,12 @@ async fn compact_oauth_round_trip_and_both_create_modes() {
             "{status} {text}"
         );
         assert_eq!(text.contains("event: response.completed"), stream, "{text}");
+        if !stream {
+            assert_eq!(
+                serde_json::from_str::<Value>(&text).unwrap()["service_tier"],
+                "default"
+            );
+        }
     }
     f.wait_balance(&id, 1).await;
     {

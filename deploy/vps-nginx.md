@@ -85,6 +85,20 @@ be validated before proxying.
    installation (1.19.5+ for `-e stderr`), OpenSSL and a matching dynamic HTTP
    njs module. Run `node deploy/nginx/check-headers.mjs` for offline header checks
    and `python3 deploy/nginx/check-example.py` for an isolated `nginx -t`.
+   With Python 3.10+ run `python3 deploy/nginx/check-example.py --codex-smoke`
+   to exercise the staged virtual host over TLS with a loopback fixture. It
+   checks `client_version`, all three speed spellings, SSE, compact, session
+   conflicts, response headers, a JSON 409 under inherited error interception,
+   and WebSocket upgrade, create, ping and error frames. No production key,
+   listener or upstream is used. This is not a test of the deployed site.
+
+   Keep `proxy_cache off` and `proxy_intercept_errors off` local to `/v1/models`,
+   `/v1/responses` and `/v1/responses/compact`, and `proxy_next_upstream off`
+   on both Responses locations. Preserve the query string and request body;
+   `service_tier` is a JSON field, not an HTTP header. Do not expand the header
+   allowlist to pass cookies. Check any outer CDN/WAF separately. Active Gateway
+   WebSocket turns send downstream Ping frames every 120s; that does not keep
+   an idle SSE stream alive or override upstream deadlines.
    The checker uses `nginx -V` to locate modules and identify omitted temp-path
    modules. Override with `--nginx /absolute/path/to/nginx` and
    `--njs-module /absolute/path/to/ngx_http_js_module.so` if needed. It checks

@@ -5,7 +5,20 @@ use super::*;
 // validating the origin, transport and exact upstream model in the route index.
 pub(crate) const ASTRA: &str = "gpt-6.3-astra";
 
+// Public model support only, not a promise of quota or a ChatGPT account grant.
+// https://developers.openai.com/api/docs/guides/ultrafast-mode
+pub(crate) const PUBLIC_ULTRAFAST: [&str; 4] =
+    ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6-astra", "gpt-6.1-sol"];
+
 impl Capabilities {
+    pub(crate) fn public_speed(model: &str) -> Option<Self> {
+        PUBLIC_ULTRAFAST.contains(&model).then(|| Self {
+            fast: Some(true),
+            ultrafast: Some(true),
+            ..Self::default()
+        })
+    }
+
     // Public Responses documents five fixed efforts, not Codex's Ultra.
     // https://developers.openai.com/api/docs/models/gpt-6.3-astra
     pub(crate) fn astra_fallback(preset: Option<&str>) -> Self {
@@ -22,6 +35,7 @@ impl Capabilities {
 
     pub(crate) fn with_official_defaults(mut self, slug: &str) -> Self {
         if slug == ASTRA {
+            self.ultrafast = Option::None;
             use Effort::*;
             if self.efforts.is_none() {
                 self.efforts = Some(vec![Low, Medium, High, Xhigh, Max, Ultra, Persistent]);
@@ -51,15 +65,15 @@ pub(crate) fn version(value: &str) -> Option<[u16; 3]> {
     parts.next().is_none().then_some(numbers)
 }
 
-pub(super) fn fast(entry: &Value) -> Option<bool> {
+pub(super) fn tier(entry: &Value, name: &str) -> Option<bool> {
     let contains = |v: &Value, service: bool| {
         v.as_array().is_some_and(|a| {
             a.len() <= 16
                 && a.iter().any(|tier| {
                     if service {
-                        tier["id"] == "priority"
+                        tier["id"] == name || (name == "fast" && tier["id"] == "priority")
                     } else {
-                        tier == "fast"
+                        tier == name
                     }
                 })
         })

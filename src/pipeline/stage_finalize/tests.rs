@@ -36,6 +36,24 @@ fn make_ctx() -> PipelineContext {
 }
 
 #[test]
+fn service_tier_trace_preserves_intent_without_inventing_upstream_evidence() {
+    let mut ctx = make_ctx();
+    ctx.canonical_req.endpoint_kind = EndpointKind::Responses;
+    ctx.canonical_req.raw_body = json!({"service_tier":"fast"});
+    assert!(build_route_trace_from_ctx(&ctx, None)
+        .get("actualServiceTier")
+        .is_none());
+    ctx.actual_service_tier = Some("default");
+    for trace in [
+        build_route_trace_from_ctx(&ctx, None),
+        build_route_trace_from_snapshot(&snapshot_request_audit(&ctx), None),
+    ] {
+        assert_eq!(trace["requestedServiceTier"], "fast");
+        assert_eq!(trace["actualServiceTier"], "default");
+    }
+}
+
+#[test]
 fn route_trace_stream_snapshot_owns_rejected_candidates_on_success_and_failure() {
     let mut ctx = make_ctx();
     ctx.rejected_candidates

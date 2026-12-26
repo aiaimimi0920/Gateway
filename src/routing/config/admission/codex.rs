@@ -2,7 +2,7 @@
 //! rotate credentials), inspect fallback accounts or promote a catalog ID.
 use super::*;
 use crate::protocol::chatgpt::codex_client::{
-    catalog::capabilities::{Capabilities, ASTRA},
+    catalog::capabilities::{Capabilities, ASTRA, PUBLIC_ULTRAFAST},
     BASE_URL,
 };
 use crate::routing::candidate::ProviderAccountPayload;
@@ -116,6 +116,22 @@ impl RouteConfigSnapshot {
                 continue;
             };
             let preset = provider.preset.as_deref();
+            if preset == Some("openai")
+                && p.uses_provider_default_account()
+                && official(preset, &p.payload)
+            {
+                for model in PUBLIC_ULTRAFAST {
+                    if p.supports_exact_model(model)
+                        && UpstreamClient::codex_responses_transport(&p.payload, model, Some(model))
+                    {
+                        index.entry(model.into()).or_default().push((
+                            pi,
+                            None,
+                            Capabilities::public_speed(model),
+                        ));
+                    }
+                }
+            }
             if p.uses_provider_default_account()
                 && p.supports_exact_model(ASTRA)
                 && (official(preset, &p.payload) || desktop_relay(&p.payload))
@@ -147,6 +163,24 @@ impl RouteConfigSnapshot {
                     continue;
                 }
                 let catalog = credential.codex_catalog.as_ref();
+                if preset == Some("openai") && catalog.is_none() {
+                    for model in PUBLIC_ULTRAFAST {
+                        if (p.supports_exact_model(model) || c.supports_exact_model(model))
+                            && candidates::credential_supports_model(c, Some(model), Some(model))
+                            && UpstreamClient::codex_responses_transport(
+                                &c.payload,
+                                model,
+                                Some(model),
+                            )
+                        {
+                            index.entry(model.into()).or_default().push((
+                                pi,
+                                Some(ci),
+                                Capabilities::public_speed(model),
+                            ));
+                        }
+                    }
+                }
                 if let Some(catalog) = catalog {
                     if !catalog.matches(preset, &c.payload) {
                         continue;

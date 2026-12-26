@@ -5,6 +5,7 @@ use std::sync::{
     Arc,
 };
 
+use crate::protocol::responses::service_tier::{actual, Report};
 use bytes::Bytes;
 use futures::{Stream, StreamExt};
 use serde_json::Value;
@@ -14,8 +15,16 @@ use super::observation::{BoundaryRule, ObservationLine, ObservationLines, SseFra
 pub(crate) fn tap<E: Send + 'static>(
     inner: Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>,
 ) -> (impl Stream<Item = Result<Bytes, E>> + Send, Arc<AtomicBool>) {
+    tap_with_tier(inner, None)
+}
+
+pub(super) fn tap_with_tier<E: Send + 'static>(
+    inner: Pin<Box<dyn Stream<Item = Result<Bytes, E>> + Send>>,
+    tier: Option<Report>,
+) -> (impl Stream<Item = Result<Bytes, E>> + Send, Arc<AtomicBool>) {
     let completed = Arc::new(AtomicBool::new(false));
     let mut capture = Capture {
+        tier,
         completed: Arc::clone(&completed),
         lines: ObservationLines::default(),
         parser: SseFrameBuffer::default(),
@@ -32,6 +41,7 @@ pub(crate) fn tap<E: Send + 'static>(
 }
 
 struct Capture {
+    tier: Option<Report>,
     completed: Arc<AtomicBool>,
     lines: ObservationLines,
     parser: SseFrameBuffer,
@@ -41,6 +51,9 @@ struct Capture {
 impl Capture {
     fn reject(&mut self) {
         self.untrusted = true;
+        if let Some(tier) = &self.tier {
+            *tier.lock() = None;
+        }
         self.completed.store(false, Ordering::Release);
     }
 
@@ -108,11 +121,17 @@ impl Capture {
                 "incomplete"
             };
             if value.pointer("/response/status").and_then(Value::as_str) == Some(expected) {
+                if let Some(tier) = &self.tier {
+                    *tier.lock() = actual(&value["response"]);
+                }
                 self.completed.store(true, Ordering::Release);
             } else {
                 self.reject();
             }
         } else if matches!(kind, "response.created" | "response.in_progress") {
+            if let Some(tier) = &self.tier {
+                *tier.lock() = None;
+            }
             self.completed.store(false, Ordering::Release);
         }
     }

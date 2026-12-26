@@ -144,6 +144,10 @@ fn snapshot_request_audit_inner(
             .as_ref()
             .map(|value| value.load(std::sync::atomic::Ordering::SeqCst)),
         observed_upstream_status: ctx.observed_upstream_status,
+        requested_service_tier: crate::protocol::responses::service_tier::requested(
+            &ctx.canonical_req,
+        ),
+        actual_service_tier: ctx.actual_service_tier,
         attempted_provider_ids: ctx.attempted_provider_ids(),
         rejected_candidates: ctx.rejected_candidates.clone(),
         protocol_family: protocol_family_name(ctx),

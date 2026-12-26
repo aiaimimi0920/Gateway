@@ -7,13 +7,24 @@ use super::{
     list_active_provider_credentials_for_accounts, map_db_error, GatewayProviderCredentialView,
 };
 use crate::error::GatewayError;
-use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
+use crate::protocol::chatgpt::codex_client::catalog::capabilities::{ASTRA, PUBLIC_ULTRAFAST};
 use crate::routing::call_flow::PreparedRoutePayload;
 use crate::routing::candidate::{ProviderExecutionMode, RouteCandidate};
 use crate::routing::config::HostedAstra;
 
+// Cheap prefilter only. Never grant capabilities without checking the prepared
+// credential, the exact destination and the complete, account-bound snapshot.
+pub(super) fn has_metadata(raw: &serde_json::Value, model: &str) -> bool {
+    model == ASTRA
+        || PUBLIC_ULTRAFAST.contains(&model)
+        || ["codex_catalog", "codexCatalog"]
+            .iter()
+            .any(|k| raw[*k]["models"].get(model).is_some())
+}
+
 pub(super) fn record_astra(
     routes: &mut HostedAstra,
+    model: &str,
     credential: &GatewayProviderCredentialView,
     prepared: Result<Option<PreparedRoutePayload>, GatewayError>,
     require_default_match: bool,
@@ -22,7 +33,7 @@ pub(super) fn record_astra(
         Ok(Some(route)) => route,
         Ok(None) => return,
         Err(_) => {
-            tracing::warn!("skipping invalid hosted Astra credential in model metadata");
+            tracing::warn!("skipping invalid hosted Codex credential in model metadata");
             return;
         }
     };
@@ -35,12 +46,13 @@ pub(super) fn record_astra(
                 .payload
                 .default_model
                 .as_deref()
-                .is_some_and(|v| v != ASTRA))
+                .is_some_and(|v| v != model))
     {
         return;
     }
     route.payload.credential_id = Some(credential.id.clone());
     routes.record(
+        model,
         &credential.provider_account_id,
         &credential.id,
         &credential.payload,
@@ -48,7 +60,7 @@ pub(super) fn record_astra(
     );
 }
 
-// Only a concrete, same-spelling Responses first hop can supply an Astra declaration.
+// Only a concrete, same-spelling Responses first hop can supply a declaration.
 // Keep this request-local: the shared access projection contains no account material.
 pub(super) fn astra_routes<'a>(
     model: Option<&str>,
@@ -56,9 +68,10 @@ pub(super) fn astra_routes<'a>(
     pools: &HashMap<String, Vec<GatewayProviderCredentialView>>,
 ) -> HostedAstra {
     let mut routes = HostedAstra::default();
-    if model != Some(ASTRA) {
+    routes.database_routes = true;
+    let Some(model) = model else {
         return routes;
-    }
+    };
     let credentials: HashMap<_, _> = pools
         .values()
         .flatten()
@@ -66,8 +79,8 @@ pub(super) fn astra_routes<'a>(
         .collect();
     for c in candidates {
         if c.model_fallback_hop != 0
-            || c.model_alias.as_deref() != Some(ASTRA)
-            || c.upstream_model.as_deref().is_some_and(|m| m != ASTRA)
+            || c.model_alias.as_deref() != Some(model)
+            || c.upstream_model.as_deref().is_some_and(|m| m != model)
             || c.resolved_execution_mode != ProviderExecutionMode::DirectHttp
             || !c
                 .supported_protocol_families
@@ -81,8 +94,10 @@ pub(super) fn astra_routes<'a>(
             .as_deref()
             .and_then(|id| credentials.get(id))
             .filter(|cred| cred.provider_account_id == c.provider_account_id)
+            .filter(|cred| has_metadata(&cred.payload, model))
         {
             routes.record(
+                model,
                 &c.provider_account_id,
                 &credential.id,
                 &credential.payload,

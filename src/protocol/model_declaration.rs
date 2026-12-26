@@ -6,6 +6,10 @@ use serde_json::Value;
 pub struct ModelDeclaration {
     pub value: String,
     pub source: ModelDeclarationSource,
+    // Buffered Responses can be repacked after SSE aggregation. Keep only the
+    // allowlisted tier reported with this model, never a caller-provided label.
+    #[serde(skip)]
+    pub(crate) service_tier: Option<&'static str>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,6 +31,7 @@ impl ModelDeclaration {
         Some(Self {
             value: bounded_model_label(value.as_str()?)?,
             source,
+            service_tier: None,
         })
     }
 }

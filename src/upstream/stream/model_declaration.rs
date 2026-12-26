@@ -143,6 +143,7 @@ impl ObservationState {
         self.declaration = Some(ModelDeclaration {
             value: raw.into_owned(),
             source,
+            service_tier: None,
         });
     }
 }

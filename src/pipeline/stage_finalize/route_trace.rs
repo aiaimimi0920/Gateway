@@ -22,7 +22,7 @@ pub(super) fn build_route_trace_from_ctx(
             )
         });
 
-    let raw = json!({
+    let mut raw = json!({
         "requestedProtocolFamily": protocol_family_name(ctx),
         "preMappedFromModel": ctx.pre_mapped_from_model.clone(),
         "debugForcedUpstreamProtocolFamily": ctx.forced_upstream_protocol,
@@ -64,6 +64,11 @@ pub(super) fn build_route_trace_from_ctx(
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
     });
+    record_tiers(
+        &mut raw,
+        crate::protocol::responses::service_tier::requested(&ctx.canonical_req),
+        ctx.actual_service_tier,
+    );
     if error.is_none() && ctx.selected_provider_id.is_some() {
         compact_completed_route_trace(raw)
     } else {
@@ -77,7 +82,7 @@ pub(super) fn build_route_trace_from_snapshot(
 ) -> Value {
     let failure_classification = error_summary
         .map(|summary| classify_provider_failure(None, Some("stream_failed"), Some(summary)));
-    let raw = json!({
+    let mut raw = json!({
         "requestedProtocolFamily": snapshot.protocol_family.clone(),
         "preMappedFromModel": snapshot.pre_mapped_from_model.clone(),
         "endpointKind": snapshot.endpoint_kind.clone(),
@@ -114,10 +119,24 @@ pub(super) fn build_route_trace_from_snapshot(
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
     });
+    record_tiers(
+        &mut raw,
+        snapshot.requested_service_tier,
+        snapshot.actual_service_tier,
+    );
     if error_summary.is_none() && snapshot.provider_account_id.is_some() {
         compact_completed_route_trace(raw)
     } else {
         raw
+    }
+}
+
+fn record_tiers(trace: &mut Value, requested: Option<&str>, actual: Option<&str>) {
+    if let Some(value) = requested {
+        trace["requestedServiceTier"] = json!(value);
+    }
+    if let Some(value) = actual {
+        trace["actualServiceTier"] = json!(value);
     }
 }
 

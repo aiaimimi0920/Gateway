@@ -163,7 +163,9 @@ pub async fn resolve_route_candidates_allowing_empty(
             &credential_map,
         );
         if !used_alias {
-            restrict_implicit_astra(pool, &mut hosted_astra).await?;
+            if let Some(model) = requested_model {
+                restrict_implicit_astra(pool, &mut hosted_astra, model).await?;
+            }
         }
     }
     Ok(ResolvedProjectRouteContext {
@@ -176,12 +178,12 @@ pub async fn resolve_route_candidates_allowing_empty(
 }
 
 // The generic project fallback copies the requested name into upstream_model.
-// That is routing information, not evidence the provider lists Astra.
+// That is routing information, not evidence the provider lists this model.
 async fn restrict_implicit_astra(
     pool: &PgPool,
     routes: &mut crate::routing::config::HostedAstra,
+    model: &str,
 ) -> Result<(), GatewayError> {
-    use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
     let ids = routes.providers_requiring_catalog();
     if ids.is_empty() {
         return Ok(());
@@ -192,7 +194,7 @@ async fn restrict_implicit_astra(
            AND (upstream_model IS NULL OR upstream_model = $2)",
     )
     .bind(ids)
-    .bind(ASTRA)
+    .bind(model)
     .fetch_all(pool)
     .await
     .map_err(map_db_error)?

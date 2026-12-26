@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "forced_responses.rs"]
+mod forced_responses;
+
 #[cfg(all(test, feature = "line-google-agent-platform-official"))]
 pub(super) fn vertex_express_unboxed_buffered_size(
     client: &UpstreamClient,
@@ -23,7 +26,7 @@ impl UpstreamClient {
         Box<impl std::future::Future<Output = Result<CanonicalRelayResponse, GatewayError>> + 'a>,
     > {
         // Construct the multi-provider future outside callers' poll frames. No task or cancellation owner changes.
-        Box::pin(self.execute_with_provider_account_id_inner(
+        Box::pin(self.execute_buffered_dispatch(
             provider_account_id,
             payload,
             req,
@@ -281,50 +284,10 @@ impl UpstreamClient {
                 .await;
         }
 
-        let force_streaming_responses_bridge =
-            payload.prefers_forced_streaming_responses(req.endpoint_kind);
-
-        if chatgpt_official_api_modular::supports_forced_streaming_accumulate(
-            payload,
-            req.endpoint_kind,
-        ) {
+        if payload.prefers_forced_streaming_responses(req.endpoint_kind) {
             return self
-                .execute_chatgpt_official_forced_streaming_accumulate(
-                    payload,
-                    req,
-                    model,
-                    extra_headers,
-                )
+                .execute_forced_responses(payload, req, model, extra_headers)
                 .await;
-        }
-
-        if force_streaming_responses_bridge {
-            let plan = Self::build_request_plan(payload, req, model, true)?;
-            let headers = build_inference_headers(payload, req, model, extra_headers);
-            let provider = &payload.adapter;
-
-            debug!(
-                url = %plan.url,
-                model,
-                endpoint = ?req.endpoint_kind,
-                "sending upstream request (openai-family text bridge: forced streaming + accumulate)"
-            );
-
-            let response = self
-                .send_profiled_plan_with_context(payload, &plan, headers, extra_headers)?
-                .send()
-                .await?;
-
-            if !response.status().is_success() {
-                return Err(crate::upstream::response_error::classify_response_error(
-                    response,
-                    provider,
-                    "upstream HTTP error body",
-                )
-                .await);
-            }
-
-            return responses::accumulate_responses_stream(response, model).await;
         }
 
         if gemini_api_modular::supports_forced_streaming_accumulate(payload.adapter.as_str()) {

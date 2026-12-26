@@ -38,7 +38,17 @@ pub fn build_request_plan(
         );
     }
     #[cfg(feature = "family-openai-compatible-official-api")]
-    openai_compatible_common::build_request_plan(payload, req, model, stream)
+    {
+        let mut plan = openai_compatible_common::build_request_plan(payload, req, model, stream)?;
+        if plan.response_kind == EndpointKind::Responses
+            && !payload.bridges_openai_responses_to_chat_completions(req.endpoint_kind)
+        {
+            if let Some(body) = &mut plan.body {
+                crate::protocol::responses::NativeModes::adapt_fast(req, &plan.url, body);
+            }
+        }
+        Ok(plan)
+    }
 }
 
 fn supports_request_plan_endpoint(endpoint_kind: EndpointKind) -> bool {

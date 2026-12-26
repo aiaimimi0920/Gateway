@@ -11,9 +11,9 @@ pub(super) struct Modes {
     #[serde(skip_serializing_if = "Option::is_none")]
     supports_desktop_persistent: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    additional_speed_tiers: Option<&'static [&'static str]>,
+    additional_speed_tiers: Option<Vec<&'static str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    service_tiers: Option<&'static [ServiceTier]>,
+    service_tiers: Option<Vec<ServiceTier>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     minimal_client_version: Option<String>,
 }
@@ -25,19 +25,39 @@ struct ServiceTier {
     description: &'static str,
 }
 
-const FAST: &[ServiceTier] = &[ServiceTier {
+const FAST: ServiceTier = ServiceTier {
     id: "priority",
     name: "Fast",
     description: "2x speed, increased usage",
-}];
+};
+const ULTRAFAST: ServiceTier = ServiceTier {
+    id: "ultrafast",
+    name: "Ultrafast",
+    description: "Highest speed, increased usage",
+};
 
 impl Modes {
     pub(super) fn from_rows(rows: &[&Capabilities]) -> Self {
         let fast = rows.iter().filter_map(|c| c.fast).min();
+        let ultrafast = rows.iter().filter_map(|c| c.ultrafast).min();
+        let tiers = fast.or(ultrafast).map(|_| {
+            let mut tiers = Vec::new();
+            if fast == Some(true) {
+                tiers.push(FAST);
+            }
+            if ultrafast == Some(true) {
+                tiers.push(ULTRAFAST);
+            }
+            tiers
+        });
         Self {
             supports_desktop_persistent: None,
-            additional_speed_tiers: fast.map(|yes| if yes { &["fast"][..] } else { &[][..] }),
-            service_tiers: fast.map(|yes| if yes { FAST } else { &[] }),
+            additional_speed_tiers: tiers.as_ref().map(|v| {
+                v.iter()
+                    .map(|t| if t.id == "priority" { "fast" } else { t.id })
+                    .collect()
+            }),
+            service_tiers: tiers,
             minimal_client_version: rows
                 .iter()
                 .filter_map(|c| c.minimal_client_version.as_ref())
@@ -53,10 +73,8 @@ impl PublicModel {
         hosted: &HostedAstra,
         groups: Option<&RouteAccountGroupConstraint>,
     ) -> Self {
-        if info.id != ASTRA {
-            return Self::project(info, &[]);
-        }
-        Self::declared(info, hosted.rows(groups))
+        let rows = hosted.rows(&info.id, groups);
+        Self::declared(info, rows)
     }
 
     pub(super) fn declared(info: ModelInfo, (rows, desktop): (Vec<&Capabilities>, bool)) -> Self {
@@ -64,8 +82,8 @@ impl PublicModel {
         if desktop && rows.is_empty() {
             // The loop is client-driven; do not imply server-side reasoning or a paid tier.
             model.modes.supports_desktop_persistent = Some(true);
-            model.modes.additional_speed_tiers = Some(&[]);
-            model.modes.service_tiers = Some(&[]);
+            model.modes.additional_speed_tiers = Some(vec![]);
+            model.modes.service_tiers = Some(vec![]);
         }
         model
     }

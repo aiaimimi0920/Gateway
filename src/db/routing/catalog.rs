@@ -1,5 +1,4 @@
 use super::*;
-use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
 use crate::routing::config::HostedAstra;
 
 pub async fn list_models_for_project(
@@ -75,17 +74,6 @@ pub(crate) async fn list_models_for_project_admitted(
             .await?;
     let mut defaults = HashMap::new();
     let mut accounts = HashMap::new();
-    let listed: HashSet<_> = capability_rows
-        .iter()
-        .filter(|r| r.model_code == ASTRA)
-        .map(|r| r.provider_account_id.as_str())
-        .chain(
-            alias_rows
-                .iter()
-                .filter(|r| r.enabled && r.alias == ASTRA)
-                .map(|r| r.provider_account_id.as_str()),
-        )
-        .collect();
     for provider_row in &provider_rows {
         if !provider_allowed_by_route_policy(
             provider_row,
@@ -99,11 +87,7 @@ pub(crate) async fn list_models_for_project_admitted(
         let Some(payload) = provider_payload_from_value(provider_row, &account_payload)? else {
             continue;
         };
-        if astra.is_some()
-            && credentials.pool(&provider_row.id).is_some()
-            && (listed.contains(provider_row.id.as_str())
-                || payload.default_model.as_deref() == Some(ASTRA))
-        {
+        if astra.is_some() && credentials.pool(&provider_row.id).is_some() {
             accounts.insert(provider_row.id.as_str(), (provider_row, account_payload));
         }
         defaults.insert(provider_row.id.clone(), payload.default_model);
@@ -130,41 +114,43 @@ pub(crate) async fn list_models_for_project_admitted(
         },
     );
     if let Some(routes) = astra {
-        let aliases = alias_rows
-            .iter()
-            .filter(|row| row.enabled && row.alias == ASTRA)
-            .collect::<Vec<_>>();
+        let mut aliases = HashMap::<_, Vec<_>>::new();
+        for row in alias_rows.iter().filter(|r| r.enabled) {
+            aliases.entry(row.alias.as_str()).or_default().push(row);
+        }
         let providers = entries
             .iter()
-            .filter(|(_, model, actual)| model == ASTRA && actual == ASTRA)
-            .map(|(p, _, _)| p.as_str())
+            .filter(|(_, model, actual)| model == actual)
+            .map(|(p, model, _)| (p.as_str(), model.as_str()))
             .collect::<BTreeSet<_>>();
-        for id in providers {
+        for (id, model) in providers {
             let Some((row, account)) = accounts.get(id) else {
                 continue;
             };
             // An explicit alias wins over project defaults; never use another account's default.
-            let alias = aliases.iter().find(|a| {
+            let alias = aliases.get(model).into_iter().flatten().find(|a| {
                 a.provider_account_id == id
-                    && a.upstream_model.as_deref().is_none_or(|m| m == ASTRA)
+                    && a.upstream_model.as_deref().is_none_or(|m| m == model)
             });
-            if !aliases.is_empty() && alias.is_none() {
+            if aliases.contains_key(model) && alias.is_none() {
                 continue;
             }
             let upstream = alias.and_then(|a| a.upstream_model.as_deref());
             for credential in credentials.pool(id).into_iter().flatten() {
-                if credential_payload_supports_model(&credential.payload, Some(ASTRA), upstream)
-                    && admit(id, Some(&credential.id), ASTRA)
+                if crate::db::model_catalog_admission::has_metadata(&credential.payload, model)
+                    && credential_payload_supports_model(&credential.payload, Some(model), upstream)
+                    && admit(id, Some(&credential.id), model)
                 {
                     let prepared = providers::prepare_credential(
                         row,
                         account,
                         credential,
-                        Some(ASTRA),
+                        Some(model),
                         upstream,
                     );
                     crate::db::model_catalog_admission::record_astra(
                         routes,
+                        model,
                         credential,
                         prepared,
                         alias.is_none(),

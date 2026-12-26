@@ -29,6 +29,93 @@ fn store() -> RouteConfigStore {
 }
 
 #[test]
+fn codex_modes_public_ultrafast_requires_official_origin_and_exact_listing() {
+    let model = "gpt-6.2-sol";
+    for (base, listing, allowed) in [
+        ("https://api.openai.com/v1", model, true),
+        ("https://api.openai.com/v1", "*", false),
+        ("https://fixture.invalid/v1", model, false),
+    ] {
+        let store = RouteConfigStore::from_document(serde_json::from_value(json!({"providers":[{
+            "id":"api","preset":"openai","base_url":base,"api_key":"fixture","supported_models":[listing]
+        }]})).unwrap()).unwrap();
+        let Some(candidate) = store.resolve_candidates(Some(model)).into_iter().next() else {
+            assert_eq!(listing, "*");
+            assert!(store
+                .snapshot()
+                .codex_declarations(model, None, None, &|_, _, _| true)
+                .0
+                .is_empty());
+            continue;
+        };
+        let req = responses::normalize_responses(
+            json!({"model":model,"input":"test","stream":true,"service_tier":"ultrafast"}),
+        )
+        .unwrap();
+        let mut ctx = PipelineContext::new(req, None);
+        ctx.cash_route_snapshot = Some(store.snapshot());
+        let result = validate_send(&ctx, &candidate, &candidate.payload, model, false);
+        assert_eq!(result.is_ok(), allowed, "{base} {listing} {result:?}");
+    }
+}
+
+#[test]
+fn codex_modes_ultrafast_requires_exact_credential_model_and_transport() {
+    let slug = "gpt-6.1-sol";
+    let raw = json!({"id":"sol","api_key":"fixture","headers":{"Chatgpt-Account-Id":"sol"},
+    "codex_catalog":{"account_digest":hex::encode(Sha256::digest("sol")),"models":{
+        (slug):{"details":{},"fast":false,"ultrafast":true},
+        (MODEL):{"details":{},"fast":true,"ultrafast":true}
+    }}});
+    let store = RouteConfigStore::from_document(serde_json::from_value(json!({"providers":[{
+        "id":"official","preset":"chatgpt-codex-oauth-official-api","supported_models":[slug,MODEL],
+        "base_url":crate::protocol::chatgpt::codex_client::BASE_URL,"credentials":[raw.clone()]
+    }]})).unwrap()).unwrap();
+    for (model, tier, allowed) in [
+        (slug, "ultrafast", true),
+        (slug, "priority", false),
+        (MODEL, "ultrafast", false),
+    ] {
+        let mut candidate = store.resolve_candidates(Some(model)).remove(0);
+        let req = responses::normalize_responses(
+            json!({"model":model,"input":[{"role":"user","content":"test"}],
+            "stream":true,"store":false,"service_tier":tier}),
+        )
+        .unwrap();
+        let mut ctx = PipelineContext::new(req, None);
+        ctx.cash_route_snapshot = Some(store.snapshot());
+        assert_eq!(
+            validate_send(&ctx, &candidate, &candidate.payload, model, false).is_ok(),
+            allowed
+        );
+        ctx.hosted_astra.database_routes = true;
+        assert!(validate_send(&ctx, &candidate, &candidate.payload, model, false).is_err());
+        // PostgreSQL identifies the concrete credential on both the route and its payload.
+        candidate.provider_credential_id = Some("sol".into());
+        candidate.payload.credential_id = Some("sol".into());
+        ctx.hosted_astra
+            .record(model, "official", "sol", &raw, &candidate.payload);
+        assert!(ctx
+            .hosted_astra
+            .lookup(model, &candidate, &candidate.payload)
+            .unwrap()
+            .0
+            .is_some());
+        assert_eq!(
+            validate_send(&ctx, &candidate, &candidate.payload, model, false).is_ok(),
+            allowed
+        );
+        let mut changed = candidate.payload.clone();
+        changed
+            .headers
+            .insert("Chatgpt-Account-Id".into(), "wrong".into());
+        assert!(validate_send(&ctx, &candidate, &changed, model, false).is_err());
+        candidate.model_fallback_hop = 1;
+        assert!(validate_send(&ctx, &candidate, &candidate.payload, model, false).is_err());
+    }
+}
+
+#[test]
 fn codex_modes_hosted_priority_and_persistent_require_the_same_verified_destination() {
     let store = store();
     let mut candidate = store
@@ -39,9 +126,14 @@ fn codex_modes_hosted_priority_and_persistent_require_the_same_verified_destinat
     candidate.provider_account_id = "pg-only".into();
     candidate.provider_credential_id = Some("pg-cred".into());
     candidate.payload.credential_id = Some("pg-cred".into());
-    for reasoning in [json!({"effort":"disabled"}), json!({"effort":"persistent"})] {
+    for (tier, reasoning) in [
+        ("priority", json!({"effort":"disabled"})),
+        ("priority", json!({"effort":"persistent"})),
+        ("fast", json!({"effort":"disabled"})),
+        ("fast", json!({"effort":"persistent"})),
+    ] {
         let req = responses::normalize_responses(json!({"model":MODEL,"stream":true,"store":false,
-            "input":[{"role":"user","content":"fixture"}],"service_tier":"priority", "reasoning":reasoning,
+            "input":[{"role":"user","content":"fixture"}],"service_tier":tier, "reasoning":reasoning,
             "client_metadata":{"x-codex-turn-metadata":{"reasoning_effort":"persistent"}}
         })).unwrap();
         let mut ctx = PipelineContext::new(req, None);
@@ -51,7 +143,7 @@ fn codex_modes_hosted_priority_and_persistent_require_the_same_verified_destinat
         };
         assert!(check(&ctx, &candidate.payload).is_err());
         ctx.hosted_astra
-            .record("pg-only", "pg-cred", &json!({}), &candidate.payload);
+            .record(MODEL, "pg-only", "pg-cred", &json!({}), &candidate.payload);
         check(&ctx, &candidate.payload).unwrap();
         let mut changed = candidate.payload.clone();
         changed
@@ -62,7 +154,7 @@ fn codex_modes_hosted_priority_and_persistent_require_the_same_verified_destinat
         changed.base_url = "https://api.openai.com/v1".into();
         assert!(check(&ctx, &changed).is_err());
         ctx.hosted_astra = Default::default();
-        ctx.hosted_astra.record("pg-only", "pg-cred", &json!({"codex_catalog":{
+        ctx.hosted_astra.record(MODEL, "pg-only", "pg-cred", &json!({"codex_catalog":{
             "account_digest":hex::encode(Sha256::digest("yes")),"models":{(MODEL):{"details":{},"fast":false}}
         }}), &candidate.payload);
         assert!(check(&ctx, &candidate.payload).is_err());
@@ -77,6 +169,8 @@ fn codex_modes_filter_aligned_rows_and_recheck_effective_transport() {
     assert_eq!(candidates.len(), 3);
     for mut body in [
         json!({"service_tier":"priority"}),
+        json!({"service_tier":"fast"}),
+        json!({"service_tier":"fast","reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}),
         json!({"reasoning":{"effort":"persistent"}}),
         json!({"reasoning":{"effort":"disabled"},"client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"}}),
         json!({"reasoning":{"effort":"disabled"},"input":[{"role":"developer","type":"message","content":[],
@@ -175,6 +269,7 @@ fn codex_modes_desktop_loop_without_catalog_is_not_a_server_mode_grant() {
     check(json!({}), relay, &relay.payload).unwrap();
     for extra in [
         json!({"service_tier":"priority"}),
+        json!({"service_tier":"fast"}),
         json!({"reasoning":{"effort":"persistent"}}),
         json!({"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}),
         json!({"input":[{"type":"clock_call"}]}),
@@ -198,17 +293,84 @@ fn codex_modes_reject_conflicting_public_effort_and_unverified_tiers() {
     .unwrap_err();
     assert_eq!(err.code.as_deref(), Some("conflicting_reasoning_modes"));
     let store = store();
-    for tier in ["fast", "ultrafast"] {
-        let req = responses::normalize_responses(
-            json!({"model":MODEL,"input":"test","service_tier":tier}),
-        )
-        .unwrap();
+    let req = responses::normalize_responses(
+        json!({"model":MODEL,"input":"test","service_tier":"ultrafast"}),
+    )
+    .unwrap();
+    let mut ctx = PipelineContext::new(req, None);
+    ctx.cash_route_snapshot = Some(store.snapshot());
+    let err =
+        retain_native_tools::<()>(&mut ctx, store.resolve_candidates(Some(MODEL)), None, None)
+            .unwrap_err();
+    assert_eq!(err.code.as_deref(), Some("responses_native_mode_required"));
+    assert!(err.message.contains("ultrafast"));
+}
+
+#[test]
+fn codex_modes_public_api_keeps_explicit_fast_spelling_and_no_default() {
+    let routes = RouteConfigStore::from_document(
+        serde_json::from_value(json!({"providers":[{
+            "id":"api","preset":"openai","base_url":"https://api.openai.com/v1",
+            "api_key":"fixture","supported_models":[MODEL]
+        }]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let candidate = routes.resolve_candidates(Some(MODEL)).remove(0);
+    for extra in [
+        json!({}),
+        json!({"service_tier":"fast"}),
+        json!({"service_tier":"priority"}),
+        json!({"service_tier":"fast","reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}),
+    ] {
+        let mut body =
+            json!({"model":MODEL,"input":[{"role":"user","content":"fixture"}],"stream":true});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let req = responses::normalize_responses(body.clone()).unwrap();
         let mut ctx = PipelineContext::new(req, None);
-        ctx.cash_route_snapshot = Some(store.snapshot());
-        let err =
-            retain_native_tools::<()>(&mut ctx, store.resolve_candidates(Some(MODEL)), None, None)
-                .unwrap_err();
-        assert_eq!(err.code.as_deref(), Some("responses_native_mode_required"));
+        ctx.cash_route_snapshot = Some(routes.snapshot());
+        validate_send(&ctx, &candidate, &candidate.payload, MODEL, false).unwrap();
+        let plan =
+            UpstreamClient::build_request_plan(&candidate.payload, &ctx.canonical_req, MODEL, true)
+                .unwrap();
+        assert_eq!(
+            plan.body.unwrap().get("service_tier"),
+            body.get("service_tier")
+        );
+    }
+}
+
+#[cfg(feature = "line-dots-cloud-session-api")]
+#[test]
+fn codex_modes_fast_keeps_dots_native_tier_separate() {
+    let routes = RouteConfigStore::from_document(
+        serde_json::from_value(json!({"providers":[{
+            "id":"dots", "preset":"dots", "base_url":dots::BASE_URL,
+            "explicit_credentials_only":true,"supported_models":["actual-model"],
+            "credentials":[{"id":"exact","api_key":"synthetic","supported_models":["actual-model"]}]
+        }]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let model = "actual-model";
+    let candidate = routes.resolve_candidates(Some(model)).remove(0);
+    for (tier, persistent, allowed) in [
+        ("fast", false, true),
+        ("fast", true, false),
+        ("ultrafast", false, true),
+        ("ultrafast", true, false),
+        ("priority", false, false),
+    ] {
+        let mut body = json!({"model":model,"service_tier":tier,"input":"fixture"});
+        if persistent {
+            body["reasoning"] = json!({"effort":"persistent"});
+        }
+        let mut ctx = PipelineContext::new(responses::normalize_responses(body).unwrap(), None);
+        ctx.cash_route_snapshot = Some(routes.snapshot());
+        let result = validate_send(&ctx, &candidate, &candidate.payload, model, false);
+        assert_eq!(result.is_ok(), allowed, "{result:?}");
     }
 }
 
@@ -236,7 +398,7 @@ fn codex_modes_fixed_effort_uses_declared_routes_but_keeps_ordinary_retry_policy
 #[test]
 fn codex_modes_do_not_infer_fast_or_persistent_from_user_content() {
     for tier in ["default", "auto", "flex"] {
-        let req=responses::normalize_responses(json!({"model":MODEL,"input":"/persistent", "service_tier":tier,
+        let req=responses::normalize_responses(json!({"model":MODEL,"input":"/fast /persistent", "service_tier":tier,
             "reasoning":{"effort":"ultra"}, "client_metadata":{"x-codex-turn-metadata":"{\"note\":\"persistent\"}"}})).unwrap();
         assert!(responses::NativeModes::requested(&req).is_none());
         assert!(crate::pipeline::request_budget::replay_safe(&req));

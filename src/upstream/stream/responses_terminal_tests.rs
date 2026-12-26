@@ -14,7 +14,7 @@ async fn completed_response_then_client_close_is_success() {
     let mut tracked = TrackedStream::new_with_error(pending, move |metrics, success| {
         *recorded.lock().unwrap() = Some((metrics.termination, success));
     })
-    .with_responses_terminal();
+    .with_responses_terminal(None);
     assert_eq!(tracked.next().await.unwrap().unwrap(), bytes);
     drop(tracked);
     assert_eq!(
@@ -34,7 +34,7 @@ async fn cancellation_without_terminal_keeps_existing_failure_semantics() {
         .chain(stream::pending()),
         move |metrics, success| *recorded.lock().unwrap() = Some((metrics.termination, success)),
     )
-    .with_responses_terminal();
+    .with_responses_terminal(None);
     tracked.next().await.unwrap().unwrap();
     drop(tracked);
     assert_eq!(
@@ -53,7 +53,7 @@ async fn transport_error_after_terminal_is_not_success_and_callback_fires_once()
             Err(std::io::Error::other("fixture")),
         ]),
         move |metrics, success| recorded.lock().unwrap().push((metrics.termination, success)),
-    ).with_responses_terminal();
+    ).with_responses_terminal(None);
     tracked.next().await.unwrap().unwrap();
     assert!(tracked.next().await.unwrap().is_err());
     drop(tracked);

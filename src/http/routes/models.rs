@@ -12,6 +12,7 @@ use serde::Serialize;
 
 use crate::http::extractors::OptionalBearerToken;
 use crate::http::request_headers::build_public_auth_request;
+#[cfg(test)]
 use crate::protocol::chatgpt::codex_client::catalog::capabilities::ASTRA;
 use crate::provider_runtime;
 use crate::routing::config::HostedAstra;
@@ -44,11 +45,6 @@ pub async fn handle_models(
     let admit = |p: &str, c: &str, m: &str| {
         crate::routing::admission::subject_allowed(&state, route, p, Some(c), m)
     };
-    let astra_groups = resolved
-        .hosted
-        .as_ref()
-        .and_then(|_| resolved.group_constraint.as_ref())
-        .map(|g| g.scoped_to_model(route, Some(ASTRA)));
     let data: Vec<_> = resolved
         .models
         .into_iter()
@@ -62,7 +58,11 @@ pub async fn handle_models(
                 };
             }
             if let Some(hosted) = &resolved.hosted {
-                return PublicModel::hosted(info, hosted, astra_groups.as_ref());
+                let groups = resolved
+                    .group_constraint
+                    .as_ref()
+                    .map(|g| g.scoped_to_model(route, Some(&info.id)));
+                return PublicModel::hosted(info, hosted, groups.as_ref());
             }
             let declarations = route.codex_declarations(
                 &info.id,

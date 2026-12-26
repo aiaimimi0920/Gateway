@@ -49,6 +49,7 @@ def quoted(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nginx", default="nginx")
+    parser.add_argument("--codex-smoke", action="store_true", help="Exercise the staged TLS proxy with a loopback fixture")
     parser.add_argument(
         "--njs-module",
         help="Absolute path of the installed HTTP njs module (default: detect from nginx -V).",
@@ -57,7 +58,7 @@ def main():
     try:
         options = nginx_options(args.nginx)
         module = find_module(args.njs_module, options)
-        check_example(args.nginx, module, options)
+        check_example(args.nginx, module, options, args.codex_smoke)
     except subprocess.CalledProcessError as error:
         detail = (error.stderr or "").strip()
         parser.error(f"{error}: {detail}" if detail else str(error))
@@ -65,7 +66,7 @@ def main():
         parser.error(str(error))
 
 
-def check_example(nginx, module, options):
+def check_example(nginx, module, options, codex_smoke=False):
     source = Path(__file__).resolve().parent
 
     # Use a private, fresh prefix even when run as root. Compiled-in temp paths
@@ -119,6 +120,9 @@ def check_example(nginx, module, options):
         subprocess.run(
             [nginx, "-t", "-e", "stderr", "-p", str(root), "-c", str(config)], check=True
         )
+        if codex_smoke:
+            from codex_smoke import run
+            run(nginx, root, config, cert)
 
 
 if __name__ == "__main__":
