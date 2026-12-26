@@ -14,7 +14,7 @@ pub(in crate::routing::config) type Index =
 fn official(preset: Option<&str>, payload: &ProviderAccountPayload) -> bool {
     let base = payload.base_url.trim_end_matches('/');
     let trusted = match preset {
-        Some("chatgpt-codex-oauth-official-api") => base == BASE_URL,
+        Some("chatgpt-codex-oauth-official-api" | "codex") => base == BASE_URL,
         Some("openai") => base == "https://api.openai.com/v1",
         _ => false,
     };
@@ -38,6 +38,58 @@ fn account(payload: &ProviderAccountPayload) -> Option<&str> {
 }
 
 impl RouteConfigSnapshot {
+    // Desktop drives the loop itself with effort=disabled. An authorized Codex
+    // relay may carry this wire shape without advertising a server-side mode.
+    // Never use this path for a stale/invalid catalog or a changed destination.
+    pub(crate) fn allows_desktop_loop(
+        &self,
+        candidate: &crate::routing::candidate::RouteCandidate,
+        payload: &ProviderAccountPayload,
+    ) -> bool {
+        use crate::protocol::request_profile::RequestClientProfile::CodexCli;
+        let original = &candidate.payload;
+        if original.credential_id != payload.credential_id
+            || original.base_url != payload.base_url
+            || account(original) != account(payload)
+            || original.responses_path != payload.responses_path
+            || !UpstreamClient::codex_responses_transport(original, ASTRA, Some(ASTRA))
+        {
+            return false;
+        }
+        let id = &candidate.provider_account_id;
+        if let Some(p) = self.provider(id) {
+            if p.model_map.contains_key(ASTRA) || p.model_map_targets.contains_key(ASTRA) {
+                return false;
+            }
+            let mut providers = self.document().providers.iter().filter(|p| &p.id == id);
+            let Some(provider) = providers.next() else {
+                return false;
+            };
+            if providers.next().is_some() {
+                return false;
+            }
+            if let Some(credential) = payload.credential_id.as_ref() {
+                let mut rows = provider
+                    .credentials
+                    .iter()
+                    .filter(|c| c.id.as_ref() == Some(credential));
+                if !rows.next().is_some_and(|c| c.codex_catalog.is_none()) || rows.next().is_some()
+                {
+                    return false;
+                }
+            } else if !p.uses_provider_default_account() {
+                return false;
+            }
+        } else if candidate.provider_credential_id.is_none()
+            || candidate.provider_credential_id != payload.credential_id
+        {
+            return false;
+        }
+        (original.request_client_profile == Some(CodexCli)
+            && payload.request_client_profile == Some(CodexCli))
+            || official(Some("codex"), payload)
+    }
+
     // Store only positions and normalized public metadata. A successful configuration
     // swap gets a new index; a failed or cancelled dry run cannot touch this one.
     fn codex_index(&self) -> Index {

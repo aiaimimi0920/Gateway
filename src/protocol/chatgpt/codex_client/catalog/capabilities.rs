@@ -82,7 +82,7 @@ impl Snapshot {
         let Some((_, account)) = accounts.next() else {
             return false;
         };
-        preset == Some("chatgpt-codex-oauth-official-api")
+        matches!(preset, Some("chatgpt-codex-oauth-official-api" | "codex"))
             && payload.base_url.trim_end_matches('/') == super::super::BASE_URL
             && accounts.next().is_none()
             && !account.is_empty()

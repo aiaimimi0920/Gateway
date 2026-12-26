@@ -13,8 +13,10 @@ use crate::{
 };
 
 pub(in crate::pipeline) fn mode_required() -> GatewayError {
-    GatewayError::bad_request("Persistent or Fast requires an authorized native Responses route advertising the requested mode. Fast uses service_tier=priority, not fast or ultrafast.")
-        .with_code("responses_native_mode_required")
+    GatewayError::bad_request(
+        "No authorized native Responses route can preserve the requested mode.",
+    )
+    .with_code("responses_native_mode_required")
 }
 
 // Ordinary fixed efforts do not change replay policy or require a second request plan.
@@ -95,21 +97,34 @@ fn validate_mode(
     model: &str,
     modes: responses::NativeModes,
 ) -> Result<(), GatewayError> {
-    use crate::protocol::chatgpt::codex_client::catalog::capabilities::Effort;
+    use crate::protocol::chatgpt::codex_client::catalog::capabilities::{Effort, ASTRA};
     let req = &ctx.canonical_req;
-    let caps = ctx
-        .cash_route_snapshot
-        .as_ref()
-        .and_then(|s| s.codex_mode_declaration(&candidate.provider_account_id, payload, model))
-        .ok_or_else(mode_required)?;
+    if modes.unsupported_tier {
+        return Err(GatewayError::bad_request(
+            "Fast uses service_tier=priority, not fast or ultrafast.",
+        )
+        .with_code("responses_native_mode_required"));
+    }
+    let snapshot = ctx.cash_route_snapshot.as_ref().ok_or_else(mode_required)?;
+    let supported =
+        match snapshot.codex_mode_declaration(&candidate.provider_account_id, payload, model) {
+            Some(caps) => {
+                (!modes.priority || caps.fast == Some(true))
+                    && (!modes.persistent
+                        || caps
+                            .efforts
+                            .as_ref()
+                            .is_some_and(|e| e.contains(&Effort::Persistent)))
+            }
+            None => {
+                modes.desktop_only
+                    && model == ASTRA
+                    && req.requested_model.as_deref() == Some(ASTRA)
+                    && snapshot.allows_desktop_loop(candidate, payload)
+            }
+        };
     if candidate.model_fallback_hop != 0
-        || modes.unsupported_tier
-        || (modes.priority && caps.fast != Some(true))
-        || (modes.persistent
-            && !caps
-                .efforts
-                .as_ref()
-                .is_some_and(|e| e.contains(&Effort::Persistent)))
+        || !supported
         || !UpstreamClient::codex_responses_transport(
             payload,
             model,
@@ -187,13 +202,23 @@ pub(in crate::pipeline) fn validate_native_tools(
     // lane may join this check; its Chat bridge cannot carry custom tools.
     let commandcode_responses = req.endpoint_kind == EndpointKind::Responses
         && commandcode::native_json::selected(payload, req);
-    if !commandcode_responses && !UpstreamClient::uses_native_codex(payload, req, model) {
+    if !commandcode_responses
+        && !(req.endpoint_kind == EndpointKind::Responses
+            && UpstreamClient::codex_responses_transport(
+                payload,
+                model,
+                req.requested_model.as_deref(),
+            ))
+    {
         return Err(native_tools_required());
     }
     // The transport can be native yet its planner may still repack or remove
     // fields. Allow model mapping and only the wire-safe replay normalization.
-    let plan = UpstreamClient::build_request_plan(payload, req, model, req.stream)?;
-    check_preserved(req, &plan, false)
+    let accumulating = !commandcode_responses
+        && !req.stream
+        && payload.prefers_forced_streaming_responses(req.endpoint_kind);
+    let plan = UpstreamClient::build_request_plan(payload, req, model, req.stream || accumulating)?;
+    check_preserved(req, &plan, accumulating)
 }
 
 fn check_preserved(

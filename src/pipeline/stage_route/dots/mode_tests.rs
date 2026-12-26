@@ -95,6 +95,62 @@ fn codex_modes_filter_aligned_rows_and_recheck_effective_transport() {
 }
 
 #[test]
+fn codex_modes_desktop_loop_without_catalog_is_not_a_server_mode_grant() {
+    let store = RouteConfigStore::from_document(serde_json::from_value(json!({"providers":[
+        {"id":"relay","adapter":"openai_compatible","base_url":"https://fixture.invalid/v1",
+         "request_client_profile":"codex_cli","responses_path":"/responses","api_key":"fixture","supported_models":[MODEL]},
+        {"id":"legacy","preset":"codex","base_url":crate::protocol::chatgpt::codex_client::BASE_URL,
+         "api_key":"fixture","supported_models":[MODEL]}
+    ]})).unwrap()).unwrap();
+    let snapshot = store.snapshot();
+    let candidates = store.resolve_candidates(Some(MODEL));
+    let relay = candidates
+        .iter()
+        .find(|c| c.provider_account_id == "relay")
+        .unwrap();
+    let legacy = candidates
+        .iter()
+        .find(|c| c.provider_account_id == "legacy")
+        .unwrap();
+    assert!(snapshot
+        .codex_mode_declaration("relay", &relay.payload, MODEL)
+        .is_none());
+    assert!(snapshot
+        .codex_mode_declaration("legacy", &legacy.payload, MODEL)
+        .is_some());
+    let check = |extra: Value, candidate: &RouteCandidate, payload: &ProviderAccountPayload| {
+        let mut body = json!({"model":MODEL,"stream":false,"reasoning":{"effort":"disabled"},
+            "client_metadata":{"x-codex-turn-metadata":{"reasoning_effort":"persistent"}},
+            "input":[{"role":"user","content":"test"}],"opaque":{"test":true}});
+        body.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let req = responses::normalize_responses(body).unwrap();
+        assert!(!crate::pipeline::request_budget::replay_safe(&req));
+        let mut ctx = PipelineContext::new(req, None);
+        ctx.cash_route_snapshot = Some(snapshot.clone());
+        validate_send(&ctx, candidate, payload, MODEL, false)
+    };
+    check(json!({}), relay, &relay.payload).unwrap();
+    for extra in [
+        json!({"service_tier":"priority"}),
+        json!({"reasoning":{"effort":"persistent"}}),
+        json!({"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}),
+        json!({"input":[{"type":"clock_call"}]}),
+        json!({"input":[{"type":"configuration_update","reasoning":{"effort":"persistent"}}]}),
+    ] {
+        assert!(check(extra.clone(), relay, &relay.payload).is_err());
+        check(extra, legacy, &legacy.payload).unwrap();
+    }
+    let mut changed = relay.payload.clone();
+    changed.base_url = "https://changed.invalid".into();
+    assert!(check(json!({}), relay, &changed).is_err());
+    let mut fallback = relay.clone();
+    fallback.model_fallback_hop = 1;
+    assert!(check(json!({}), &fallback, &fallback.payload).is_err());
+}
+
+#[test]
 fn codex_modes_reject_conflicting_public_effort_and_unverified_tiers() {
     let err = responses::normalize_responses(json!({"model":MODEL,"input":"test",
         "reasoning":{"effort":"high","experimental":{"persistent":{"deadline":"24h"}}}}))

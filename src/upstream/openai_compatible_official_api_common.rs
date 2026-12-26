@@ -22,7 +22,9 @@ pub fn build_request_plan(
         && payload.prefers_forced_streaming_responses(req.endpoint_kind)
         // Still accumulate SSE, but never rebuild an opaque window from messages.
         && !responses::has_compaction_input(req)
-        && !crate::upstream::client::UpstreamClient::uses_native_codex(payload, req, model);
+        && !crate::upstream::client::UpstreamClient::uses_native_codex(payload, req, model)
+        && responses::NativeModes::requested(req).is_none()
+        && !responses::has_desktop_tool_envelope(req);
     let responses_request_was_tool_injected = req.endpoint_kind == EndpointKind::Responses
         && req
             .raw_body

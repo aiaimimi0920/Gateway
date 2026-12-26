@@ -5,6 +5,7 @@ use serde_json::Value;
 #[derive(Clone, Copy, Default)]
 pub(crate) struct NativeModes {
     pub persistent: bool,
+    pub desktop_only: bool,
     pub priority: bool,
     pub unsupported_tier: bool,
 }
@@ -22,36 +23,47 @@ impl NativeModes {
         let unsupported_tier =
             matches!(tier, Some("fast" | "ultrafast")) && body["model"] == "gpt-6.3-astra";
         let reasoning = &body["reasoning"];
-        let persistent = reasoning["effort"] == "persistent"
+        let mut upstream = reasoning["effort"] == "persistent"
             || body["reasoning_effort"] == "persistent"
-            || experimental(reasoning)
-            || turn_is_persistent(&body["client_metadata"]["x-codex-turn-metadata"])
-            || body["input"].as_array().is_some_and(|items| {
-                items.iter().rev().any(|item| {
-                    match item["type"].as_str() {
-                        Some("configuration_update") => return experimental(&item["reasoning"]),
-                        Some(
-                            "reasoning_deadline"
-                            | "current_time_reminder"
-                            | "clock_call"
-                            | "clock_call_output",
-                        ) => return true,
-                        _ => {}
-                    }
-                    reasoning["effort"] == "disabled"
-                        && item["role"] == "developer"
-                        && item["internal_chat_message_metadata_passthrough"]["content_item_kinds"]
-                            .as_array()
-                            .is_some_and(|kinds| {
-                                kinds.iter().any(|k| {
-                                    k == "persistent_mode.instructions"
-                                        || k == "persistent_mode.turn_budget"
-                                })
-                            })
-                })
-            });
+            || experimental(reasoning);
+        let mut desktop = turn_is_persistent(&body["client_metadata"]["x-codex-turn-metadata"]);
+        // A desktop hint must never mask a server-side deadline or continuation.
+        for item in body["input"].as_array().into_iter().flatten().rev() {
+            if upstream {
+                break;
+            }
+            upstream = match item["type"].as_str() {
+                Some("configuration_update") => {
+                    experimental(&item["reasoning"]) || item["reasoning"]["effort"] == "persistent"
+                }
+                Some(
+                    "reasoning_deadline"
+                    | "current_time_reminder"
+                    | "clock_call"
+                    | "clock_call_output",
+                ) => true,
+                _ => false,
+            };
+            if !desktop && reasoning["effort"] == "disabled" && item["role"] == "developer" {
+                desktop = item["internal_chat_message_metadata_passthrough"]["content_item_kinds"]
+                    .as_array()
+                    .is_some_and(|kinds| {
+                        kinds.iter().any(|k| {
+                            k == "persistent_mode.instructions"
+                                || k == "persistent_mode.turn_budget"
+                        })
+                    });
+            }
+        }
+        let persistent = upstream || desktop;
         (persistent || priority || unsupported_tier).then_some(Self {
             persistent,
+            desktop_only: desktop
+                && !upstream
+                && reasoning["effort"] == "disabled"
+                && body.get("reasoning_effort").is_none()
+                && !priority
+                && !unsupported_tier,
             priority,
             unsupported_tier,
         })

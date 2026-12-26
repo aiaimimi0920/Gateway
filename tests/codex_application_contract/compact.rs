@@ -201,6 +201,63 @@ async fn compact_browser_tabs_after_an_existing_window_survive_trigger_and_repla
 }
 
 #[tokio::test]
+async fn desktop_goal_and_persistent_survive_without_tool_declarations() {
+    let f = Fixture::with_providers(json!([oauth()])).await;
+    let (id, token) = f
+        .key_with_policy(6, json!({"models":["gpt-6.3-astra"]}))
+        .await;
+    let mut run = desktop_goal();
+    run["name"] = json!("automation_run");
+    run["id"] = json!("fco_00000000-0000-4000-8000-000000000009");
+    let mut body = json!({"model":"gpt-6.3-astra", "input":[desktop_goal()], "stream":true});
+    for turn in 0..5 {
+        match turn {
+            1 => {
+                body["input"]
+                    .as_array_mut()
+                    .unwrap()
+                    .extend([run.clone(), json!({"role":"user","content":"continue"})]);
+                body["stream"] = json!(false);
+            }
+            2 => {
+                body["stream"] = json!(true);
+                body["reasoning"] = json!({"effort":"disabled"});
+                body["client_metadata"] =
+                    json!({"x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"});
+            }
+            3 => {
+                body.as_object_mut().unwrap().remove("stream");
+            }
+            4 => {
+                body.as_object_mut().unwrap().remove("client_metadata");
+                body["input"] = json!([{"role":"developer","type":"message","content":[],
+                    "internal_chat_message_metadata_passthrough":{"content_item_kinds":["persistent_mode.turn_budget"]}}]);
+            }
+            _ => {}
+        }
+        let reply = post(&f, &token, "", &body).await;
+        let status = reply.status();
+        let text = reply.text().await.unwrap();
+        assert!(status.is_success(), "turn {turn}: {status} {text}");
+        let c = f.capture.lock().unwrap();
+        assert_eq!(c.requests.len(), turn + 1);
+        let sent = &c.requests[turn].1;
+        assert_eq!(sent["stream"], true);
+        for key in [
+            "model",
+            "input",
+            "reasoning",
+            "client_metadata",
+            "service_tier",
+        ] {
+            assert_eq!(sent.get(key), body.get(key), "turn {turn}: {key}");
+        }
+    }
+    f.wait_balance(&id, 1).await;
+    f.stop().await;
+}
+
+#[tokio::test]
 async fn desktop_goal_after_tool_result_and_next_turn_preserve_native_input() {
     let f = Fixture::with_providers(json!([oauth()])).await;
     let (id, token) = f.key(3).await;

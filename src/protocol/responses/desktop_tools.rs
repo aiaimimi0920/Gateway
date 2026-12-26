@@ -12,6 +12,7 @@ pub(super) fn has_desktop_items(body: &serde_json::Value) -> bool {
                 item["type"].as_str(),
                 Some("additional_tools" | "custom_tool_call" | "custom_tool_call_output")
             ) || (item["type"] == "function_call" && item.get("namespace").is_some())
+                || (item["name"] == "goal_objective" && is_codex_standalone_context(item))
         })
     }) || body["tools"].as_array().is_some_and(|tools| {
         tools
@@ -36,12 +37,12 @@ pub(crate) fn is_codex_standalone_context(item: &serde_json::Value) -> bool {
         return false;
     };
     match (item["namespace"].as_str(), item["name"].as_str()) {
-        (Some("agent"), Some(name @ ("goal_objective" | "browser_tabs"))) => {
+        (Some("agent"), Some(name @ ("goal_objective" | "browser_tabs" | "automation_run"))) => {
             !output.is_empty()
                 // Older goal records also accept compact UUIDs. Tab snapshots use fco_<hyphenated UUID>.
                 && (name == "goal_objective" || id.len() == 36)
                 && uuid::Uuid::parse_str(id).is_ok()
-                && (fields.len() == 5
+                && ((fields.len() == 5 && name != "automation_run")
                     || (fields.len() == 6
                         && fields
                             .get("internal_chat_message_metadata_passthrough")

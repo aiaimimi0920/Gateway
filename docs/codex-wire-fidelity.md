@@ -41,7 +41,8 @@
 适用路径：入站 `/v1/responses`（HTTP buffered / SSE 及 Responses WebSocket），目标适配器为 `openai_compatible` Direct HTTP，指纹为 `codex_cli`（或对非 Claude 模型生效的 `auto`），参考基线为 Windows 原生 `Codex CLI 0.155.1`。
 
 ### HTTP 与 JSON 字节保留规则
-- Codex `/persistent` 是客户端模式，不是新 HTTP 路由。观测到 `reasoning.effort: "disabled"` 配合开发者消息的 `content_item_kinds`（`persistent_mode.instructions` 等），或 `client_metadata["x-codex-turn-metadata"]` 中的 `reasoning_effort: "persistent"`。不从用户文本猜模式，也不把 `/goal` 以外的孤立工具结果一律放行。
+- Codex `/persistent` 是客户端模式，不是新 HTTP 路由。`reasoning.effort: "disabled"` 配合开发者消息的 `content_item_kinds`（`persistent_mode.instructions` 或 `persistent_mode.turn_budget`），或配合 `client_metadata["x-codex-turn-metadata"]` 中的 `reasoning_effort: "persistent"`，表示桌面端控制循环。不从用户文本猜模式。
+- 仅上述桌面形态、精确的 `gpt-6.3-astra` 首跳且没有服务端持续推理或 Fast 请求时，缺少账号目录也可由已授权的 Codex 官方端点或明确配置 `codex_cli` 的原生 Responses 直连通道原样转发。该兼容路径不产生目录声明，不覆盖账号的否定声明或失效快照。旧 `codex` 预设与 `chatgpt-codex-oauth-official-api` 使用同一套官方源、账号和传输校验。
 - [公开 Responses 协议](https://developers.openai.com/api/docs/guides/persistent-reasoning) 用 `reasoning.experimental.persistent: {"deadline":"24h"}`，不能同时指定固定 `reasoning.effort`（`conflicting_reasoning_modes`）。续期 `configuration_update`、`reasoning_deadline`、时钟调用与结果、`current_time_reminder`、密文和 `response.incomplete` 的超时原因均属于原生上下文；不转换成普通聊天。上游截止时间不是 Gateway 超时配置，不改变已有等待、取消、压缩或代理超时，也不新增后台轮询服务。
 - Fast / Persistent 经授权和协议筛选后按实际凭据核对声明和请求计划；不能保留语义时在发送前返回 `responses_native_mode_required` 或更具体的协议错误，不切普通档、模型或重放已发送的生成。此类请求不使用下述可选搜索删减与重发；公开持续模式不因缺少 Codex 元数据被补入 `store: false` 等客户端缺省项。固定档位在有原生声明的 Astra 混合池中也按声明筛选，无法满足返回 `unsupported_reasoning_effort`。
 - 搜索能力缓存仅适用于普通 HTTP Responses，并按请求 query 隔离。已跟随重定向的 `400` 不学习、不因此重发，即使最终 URL 回到原址。缓存命中但调用方要求保留搜索时，只跳过该候选，后续候选仍须满足已有授权；WebSocket 与 compact 不读取或写入此缓存。
@@ -58,7 +59,7 @@
 - 没有合格通道时拒绝（`responses_native_compact_required` 或具体的协议/工具错误），不发送普通摘要。压缩只补允许的缺省项，不注入生成用 `store`、`stream`、`tools`、`include`。回包必须含带非空 `encrypted_content` 的 `compaction` 项；若带 `object`，必须为 `response.compaction`。不解密、不抽取重组，原样返回整个窗口与用量。
 - 按 [Compaction](https://developers.openai.com/api/docs/guides/compaction) 将完整 `output` 按原顺序作为下一次 `/responses` 的 `input`，再追加新问题。保留会话头、稳定前缀和缓存参数。含压缩项的续接也要求原生窗口能力，不经过消息重打包；非流式生成仍按原策略聚合 SSE。沿用既有会话亲和与授权策略，不将密文当作账号身份或权限依据。
 - Codex 桌面端会插入独立上下文：`agent.goal_objective` 表示目标，`agent.browser_tabs` 表示浏览器标签页。它们不是缺少 `call_id` 的工具结果。只识别五字段 `function_call_output`（`type`、`id` 为 `fco_` 加 UUID、`namespace`、`name`、非空文本 `output`）及可选的 `internal_chat_message_metadata_passthrough`，其中仅含 `turn_id`（带连字符的 UUID）和 `create_time`（非负数）。这些字段不用于认证、路由或绑定会话。
-- 含桌面工具的原生 `/responses` 保留上述上下文及元数据，不补 `call_id`、不改写成用户消息。原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。其他需要有损修复的工具历史仍拒绝转发。
+- 含桌面工具或独立 `agent.goal_objective` 的原生 `/responses` 保留上述上下文及元数据，不补 `call_id`、不改写成用户消息。`agent.automation_run` 只识别带上述轮次元数据和带连字符 UUID 的六字段记录，不把它当成目标。非流式请求如需聚合 SSE，只调整 `stream`，不从消息重建输入。原生 `/compact`、含 `input[].type = compaction_trigger` 的 `/responses` 及压缩窗口续接即使没有工具声明也保留原项和顺序。触发项不授予压缩能力，也不把生成请求改发到 `/compact`。其他需要有损修复的工具历史仍拒绝转发。
 
 **真实验收状态：已实现未实测。** 本地回环不能证明真实账号、模型资格或额度收益。另获授权后，以同一授权账号、模型、会话和固定合成前缀执行：预热 → 重复确认缓存命中 → 原生压缩 → 完整窗口追加问题，检查预先埋入的合成事实；用未压缩历史做对照。每步记录请求 ID、脱敏账号标识、实际模型、HTTP 状态、输入 / 缓存输入 / 输出 Token、耗时、可核对的额度前后读数与差值、回答是否正确；缺失或延迟的额度写“不可得”，不以 Token 倒推。分开比较压缩本身、下一请求以及两步合计。账号漂移或没有命中基线时单列，不能据此归因。按 [Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching)，压缩可能改变匹配前缀，不能保证命中或节省。客户端接入、部署均另验。
 
