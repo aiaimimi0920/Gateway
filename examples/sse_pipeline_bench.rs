@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! Isolated loopback benchmark of the real Gateway streaming pipeline.
 use std::net::SocketAddr;
 use std::path::PathBuf;
