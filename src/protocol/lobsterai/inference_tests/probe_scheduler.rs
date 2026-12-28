@@ -50,6 +50,12 @@ async fn results(f: &Fixture, expected: &str) {
         assert!(!raw.to_string().contains("private-upstream-error"));
     }
 }
+async fn slots(f: &Fixture) -> Vec<(String, i64)> {
+    sqlx::query_as("SELECT id, next FROM credential_test_slots ORDER BY id")
+        .fetch_all(&f.state.local_runtime.as_ref().unwrap().pool)
+        .await
+        .unwrap()
+}
 async fn wait_round(f: &Fixture, count: usize) {
     loop {
         let local = f.state.local_runtime.as_ref().unwrap();
@@ -91,15 +97,24 @@ async fn lobsterai_scheduler_real_timer_runs_independent_account_and_named_plans
         .await;
         let f = fixture(&peer, true).await;
         let revision = f.state.route_config.snapshot().revision().id().to_owned();
+        // 两个计划按各自领取时的整秒计算到期时间。先建好两个槽再启动 timer，
+        // 否则跨秒领取时，较早的计划可能在另一计划第二次执行前就已第三次到期。
+        let initial = super::super::transport::TEST_ORIGIN
+            .scope(peer.origin.clone(), Box::pin(sweep(&f.state)))
+            .await
+            .unwrap();
+        assert_eq!((initial.due_count, initial.passed_count), (2, 2));
+        results(&f, "passed").await;
+        wire(&peer, 2);
+        let first_slots = slots(&f).await;
+        assert_eq!(first_slots.len(), 2);
+        let skipped = sweep(&f.state).await.unwrap();
+        assert_eq!(skipped.due_count, 0);
+        assert_eq!(skipped.skipped_count, 2);
         let worker = Box::pin(
             super::super::transport::TEST_ORIGIN.scope(peer.origin.clone(), start(f.state.clone())),
         );
         let observe = Box::pin(async {
-            wait_round(&f, 2).await;
-            results(&f, "passed").await;
-            let skipped = sweep(&f.state).await.unwrap();
-            assert_eq!(skipped.due_count, 0);
-            assert_eq!(skipped.skipped_count, 2);
             // 不暂停时钟、不修改持久到期槽，等待真实 60 秒 tick。
             wait_round(&f, 4).await;
             f.state.shutdown.request("lobsterai-scheduler-finished");
@@ -109,6 +124,12 @@ async fn lobsterai_scheduler_real_timer_runs_independent_account_and_named_plans
         })
         .await
         .expect("real scheduler round or shutdown did not finish");
+        let next_slots = slots(&f).await;
+        assert_eq!(next_slots.len(), 2);
+        for ((id, first), (next_id, next)) in first_slots.iter().zip(&next_slots) {
+            assert_eq!(id, next_id);
+            assert!(*next >= *first + 60, "{id}: slot ran early");
+        }
         results(&f, "passed").await;
         wire(&peer, 4);
         let rows = f.audits(4).await;

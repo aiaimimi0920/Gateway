@@ -1,13 +1,6 @@
 //! 同一隔离存储关闭并重建 AppState，验证结果和到期槽不依赖旧内存。
 use super::*;
 
-async fn slots(f: &Fixture) -> Vec<(String, i64)> {
-    sqlx::query_as("SELECT id, next FROM credential_test_slots ORDER BY id")
-        .fetch_all(&f.state.local_runtime.as_ref().unwrap().pool)
-        .await
-        .unwrap()
-}
-
 async fn saved(f: &Fixture) -> Vec<Value> {
     let mut values = Vec::new();
     for plan in [None, Some("named")] {
