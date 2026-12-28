@@ -15,7 +15,7 @@ pub(crate) fn failure_outcome(error: &GatewayError) -> super::Outcome {
             crate::error::FallbackHint::FallbackProvider { .. }
         )
         && error.http_status.is_some_and(|status| {
-            crate::error::is_account_balance_rejection(status, &error.message)
+            crate::error::is_account_quota_failure(status, error.code.as_deref(), &error.message)
         })
     {
         return super::Outcome::BalanceUnavailable(error.upstream_retry_after_ms.unwrap_or(0));

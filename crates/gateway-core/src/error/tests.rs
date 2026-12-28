@@ -54,6 +54,62 @@ fn explicit_openai_quota_is_not_retried_as_rate_limit() {
 }
 
 #[test]
+fn insufficient_user_quota_cools_only_the_credential_without_retry_or_replay_grant() {
+    use crate::provider_failure::{
+        classify_provider_failure, ProviderFailureClass, ProviderFailureScope,
+    };
+
+    let body = r#"{"error":{"code":"insufficient_user_quota","message":"Quota unavailable","retry_after":10}}"#;
+    for status in [403, 429] {
+        let error =
+            classify_upstream_error(status, body, Some("relay")).with_retry_after_ms(Some(5000));
+        assert_eq!(error.kind, ErrorKind::InsufficientQuota);
+        assert_eq!(error.http_status, Some(status));
+        assert_eq!(error.code.as_deref(), Some("insufficient_user_quota"));
+        assert_eq!(error.upstream_retry_after_ms, None);
+        assert!(error.should_fallback());
+        assert!(!crate::retry::should_retry(
+            &error,
+            &crate::retry::RetryPolicy::default()
+        ));
+        assert!(!is_explicit_admission_rejection(&error));
+        let failure = classify_provider_failure(
+            error.http_status,
+            error.code.as_deref(),
+            Some(&error.message),
+        );
+        assert_eq!(failure.class, ProviderFailureClass::QuotaExhausted);
+        assert_eq!(failure.scope, ProviderFailureScope::Credential);
+        assert!(!failure.permanent);
+    }
+}
+
+#[test]
+fn insufficient_user_quota_requires_matching_status_and_exact_code() {
+    use crate::provider_failure::{classify_provider_failure, ProviderFailureClass};
+
+    for (status, code, expected) in [
+        (401, "insufficient_user_quota", ErrorKind::Authentication),
+        (
+            403,
+            "not_insufficient_user_quota",
+            ErrorKind::Authentication,
+        ),
+        (429, "rate_limit_exceeded", ErrorKind::RateLimit),
+    ] {
+        let body = serde_json::json!({"error":{"code":code,"message":"insufficient_user_quota"}});
+        let error = classify_upstream_error(status, &body.to_string(), None);
+        assert_eq!(error.kind, expected);
+        let failure = classify_provider_failure(
+            error.http_status,
+            error.code.as_deref(),
+            Some(&error.message),
+        );
+        assert_ne!(failure.class, ProviderFailureClass::QuotaExhausted);
+    }
+}
+
+#[test]
 fn provider_error_message_sanitizer_redacts_secrets_and_bounds_output() {
     let raw = format!(
         "invalid api key\nAuthorization: Bearer bearer-secret-value\nBasic dXNlcjpwYXNzd29yZA==\napi_key=sk-proj-super-secret\ntoken='plain-token-secret'\ntoken=Bearer bearer-assignment-secret\nCookie: session=private-session; csrftoken=private-cookie\njwt={TEST_JWT}\n{}",

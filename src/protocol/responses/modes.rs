@@ -4,7 +4,8 @@ use serde_json::Value;
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct NativeModes {
-    pub persistent: bool,
+    // Closed audit labels only. Presence, never the label, gates native routing.
+    pub persistent: Option<&'static str>,
     pub desktop_only: bool,
     pub priority: bool,
     pub ultrafast: bool,
@@ -26,6 +27,8 @@ impl NativeModes {
             || body["reasoning_effort"] == "persistent"
             || experimental(reasoning);
         let mut desktop = turn_is_persistent(&body["client_metadata"]["x-codex-turn-metadata"]);
+        let disabled = reasoning["effort"] == "disabled";
+        let mut budget_marker = false;
         // A desktop hint must never mask a server-side deadline or continuation.
         for item in body["input"].as_array().into_iter().flatten().rev() {
             if upstream {
@@ -43,23 +46,31 @@ impl NativeModes {
                 ) => true,
                 _ => false,
             };
-            if !desktop && reasoning["effort"] == "disabled" && item["role"] == "developer" {
-                desktop = item["internal_chat_message_metadata_passthrough"]["content_item_kinds"]
-                    .as_array()
-                    .is_some_and(|kinds| {
-                        kinds.iter().any(|k| {
-                            k == "persistent_mode.instructions"
-                                || k == "persistent_mode.turn_budget"
-                        })
-                    });
+            if disabled && !budget_marker && item["role"] == "developer" {
+                let kinds =
+                    &item["internal_chat_message_metadata_passthrough"]["content_item_kinds"];
+                for kind in kinds.as_array().into_iter().flatten() {
+                    if kind == "persistent_mode.turn_budget" {
+                        budget_marker = true;
+                        desktop = true;
+                        break;
+                    }
+                    desktop |= kind == "persistent_mode.instructions";
+                }
             }
         }
-        let persistent = upstream || desktop;
-        (persistent || priority || ultrafast).then_some(Self {
+        let persistent = if upstream {
+            Some("upstream")
+        } else if budget_marker {
+            Some("desktop_with_budget_marker")
+        } else {
+            desktop.then_some("desktop")
+        };
+        (persistent.is_some() || priority || ultrafast).then_some(Self {
             persistent,
             desktop_only: desktop
                 && !upstream
-                && reasoning["effort"] == "disabled"
+                && disabled
                 && body.get("reasoning_effort").is_none()
                 && !priority
                 && !ultrafast,

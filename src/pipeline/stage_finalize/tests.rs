@@ -54,6 +54,58 @@ fn service_tier_trace_preserves_intent_without_inventing_upstream_evidence() {
 }
 
 #[test]
+fn persistent_trace_reports_wire_markers_without_recording_content_or_replaying_history() {
+    let budget = json!({"role":"developer", "content":"private-timestamp",
+        "internal_chat_message_metadata_passthrough":{"content_item_kinds":["persistent_mode.turn_budget"]}});
+    for (body, expected) in [
+        (
+            json!({"reasoning":{"effort":"disabled"},
+            "client_metadata":{"x-codex-turn-metadata":{"reasoning_effort":"persistent"}}}),
+            Some("desktop"),
+        ),
+        (
+            json!({"reasoning":{"effort":"disabled"},"service_tier":"priority", "input":[budget],
+            "client_metadata":{"x-codex-turn-metadata":"{\"reasoning_effort\":\"persistent\"}"}}),
+            Some("desktop_with_budget_marker"),
+        ),
+        (
+            json!({"reasoning":{"effort":"disabled"}, "input":[{"type":"reasoning_deadline"},budget]}),
+            Some("upstream"),
+        ),
+        (
+            json!({"reasoning":{"experimental":{"persistent":{"deadline":"24h"}}}}),
+            Some("upstream"),
+        ),
+        (
+            json!({"reasoning":{"effort":"high"},"input":[budget]}),
+            None,
+        ),
+        (
+            json!({"reasoning":{"effort":"disabled"},"input":[{"role":"user","content":"persistent_mode.turn_budget"}]}),
+            None,
+        ),
+    ] {
+        let mut req = make_ctx().canonical_req;
+        req.endpoint_kind = EndpointKind::Responses;
+        req.raw_body = body;
+        let mut ctx = PipelineContext::new(req, None);
+        ctx.selected_provider_id = Some("fixture".into());
+        let snapshot = snapshot_request_audit_without_payload(&ctx);
+        for trace in [
+            build_route_trace_from_ctx(&ctx, None),
+            build_route_trace_from_snapshot(&snapshot, None),
+            build_route_trace_from_snapshot(&snapshot, Some("stream_failed")),
+        ] {
+            assert_eq!(
+                trace.get("requestedPersistentMode").and_then(Value::as_str),
+                expected
+            );
+            assert!(!trace.to_string().contains("private-timestamp"));
+        }
+    }
+}
+
+#[test]
 fn route_trace_stream_snapshot_owns_rejected_candidates_on_success_and_failure() {
     let mut ctx = make_ctx();
     ctx.rejected_candidates

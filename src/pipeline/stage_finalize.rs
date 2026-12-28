@@ -131,6 +131,7 @@ pub struct RequestAuditFinalizeSnapshot {
     pub cursor_remote_delivery_unknown: Option<bool>,
     pub(crate) observed_upstream_status: Option<Option<u16>>,
     pub(crate) requested_service_tier: Option<&'static str>,
+    pub(crate) requested_persistent_mode: Option<&'static str>,
     pub(crate) actual_service_tier: Option<&'static str>,
     pub attempted_provider_ids: Vec<String>,
     pub rejected_candidates: Vec<crate::routing::config::RejectedCandidate>,

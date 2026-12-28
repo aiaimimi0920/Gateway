@@ -79,6 +79,13 @@ pub(super) fn kind_from_body_keywords(body: &str) -> Option<ErrorKind> {
 // Public classification functions
 // ---------------------------------------------------------------------------
 
+/// Credential-wide cooldown evidence, not proof that execution never started.
+/// Only the separate admission checks may authorize a non-idempotent replay.
+pub fn is_account_quota_failure(status: u16, code: Option<&str>, message: &str) -> bool {
+    (matches!(status, 403 | 429) && code == Some("insufficient_user_quota"))
+        || super::is_account_balance_rejection(status, message)
+}
+
 /// Classify a raw upstream HTTP response into a [`GatewayError`].
 ///
 /// Resolution order: HTTP status → body keyword scan → `Unknown`.
@@ -151,9 +158,12 @@ pub fn classify_upstream_error(
                     | "organization_usage_limit_exceeded"
             )
         ))
-        || super::is_account_balance_rejection(status, raw_message.as_deref().unwrap_or(body))
-    {
-        // OpenAI quota refusal is not throttling: retrying cannot replenish credits.
+        || is_account_quota_failure(
+            status,
+            code.as_deref(),
+            raw_message.as_deref().unwrap_or(body),
+        ) {
+        // Quota refusal is not throttling: retrying cannot replenish credits.
         ErrorKind::InsufficientQuota
     } else if super::is_model_capacity(status, code.as_deref(), raw_message.as_deref()) {
         ErrorKind::ModelCapacity

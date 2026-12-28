@@ -82,6 +82,18 @@ fn codex_modes_hosted_dual_projection_is_scoped_and_private() {
         .account_group_constraint(Some("one"))
         .unwrap();
     let allowed = model(ASTRA, &hosted, Some(&group));
+    assert!(json!(&allowed).get("model_messages").is_none());
+    let native = row(&allowed);
+    let budget = &native["model_messages"]["persistent_turn_budget"];
+    assert_eq!(budget["budget_seconds"], 86_400);
+    assert!(budget["instructions"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
+    assert!(budget["deadline_template"]
+        .as_str()
+        .unwrap()
+        .contains("{{ deadline }}"));
+    assert!(budget.get("refresh_interval_seconds").is_none());
     for result in [json!(&allowed), row(&allowed)] {
         assert_eq!(
             result["supported_reasoning_levels"][6]["effort"],
@@ -98,12 +110,18 @@ fn codex_modes_hosted_dual_projection_is_scoped_and_private() {
     }
     let mixed = model(ASTRA, &hosted, None);
     for result in [json!(&mixed), row(&mixed)] {
+        assert!(result["model_messages"]
+            .get("persistent_turn_budget")
+            .is_none());
         assert_eq!(result["supported_reasoning_levels"], json!([]));
         assert_eq!(result["service_tiers"], json!([]));
         assert!(result.get("default_reasoning_level").is_none());
     }
     assert!(row(&model("alias", &hosted, None))
         .get("service_tiers")
+        .is_none());
+    assert!(row(&model("alias", &hosted, None))["model_messages"]
+        .get("persistent_turn_budget")
         .is_none());
 }
 
@@ -133,6 +151,9 @@ fn codex_modes_hosted_desktop_relay_is_not_an_official_or_stale_directory() {
         insert(&mut hosted, "one", base, raw);
         let m = model(ASTRA, &hosted, None);
         for result in [json!(&m), row(&m)] {
+            assert!(result["model_messages"]
+                .get("persistent_turn_budget")
+                .is_none());
             assert_eq!(result["supports_desktop_persistent"] == true, desktop);
             assert_ne!(result["additional_speed_tiers"], json!(["fast"]));
             assert!(!result.to_string().contains("\"effort\":\"persistent\""));

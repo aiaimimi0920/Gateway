@@ -1,6 +1,6 @@
 //! Opt-in Codex ModelsResponse alongside the ordinary authenticated OpenAI list.
 use super::*;
-use crate::protocol::chatgpt::codex_client::catalog::capabilities::{version, Capabilities};
+use crate::protocol::chatgpt::codex_client::catalog::capabilities::{version, Capabilities, ASTRA};
 use serde_json::{json, Value};
 
 #[cfg(test)]
@@ -120,6 +120,26 @@ pub(super) fn row(model: &PublicModel) -> Value {
         if let Value::Object(map) = fields {
             target.extend(map);
         }
+    }
+    // This is the client's root-turn clock, not an HTTP timeout or an upstream
+    // entitlement. Use only the visible intersection, never account-supplied text.
+    if model.info.id == ASTRA
+        && matches!(
+            &model.reasoning,
+            Some(ReasoningMetadata::OpenAi { supported_reasoning_levels, .. })
+                if supported_reasoning_levels.iter().any(|level| level.effort == "persistent")
+        )
+    {
+        row["model_messages"]["persistent_turn_budget"] = json!({
+            "budget_seconds": 86_400,
+            "instructions": concat!(
+                "You have up to 24 hours for this turn. Keep working while there are useful steps ",
+                "within the requested scope. Before finishing, check the remaining requirements ",
+                "and verify the result. For time-bound tasks, use the clock and honor the requested ",
+                "duration. Respect cancellation, authorization and the user's limits."
+            ),
+            "deadline_template": "Task deadline: {{ deadline }}."
+        });
     }
     row
 }

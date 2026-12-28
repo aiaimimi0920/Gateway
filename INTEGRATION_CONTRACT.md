@@ -138,6 +138,10 @@ No default service tier is added. A `client_version` query in version format
 also returns Codex `models[]` (`slug` = visible ID) next to `data[]`, with
 the same authorization, a neutral required instruction template and decoder
 defaults, not the upstream prompt. This is not another endpoint or entitlement.
+Only the exact `gpt-6.3-astra` row retaining `persistent` after capability
+intersection includes `model_messages.persistent_turn_budget` in `models[]`.
+Its 86,400 seconds define a fixed client root-turn deadline, not a minimum
+duration, an HTTP timeout, a rolling renewal or permission to replay requests.
 
 When only a compatible native `codex_cli` relay is available for Astra, both
 lists expose `supports_desktop_persistent: true` with empty speed lists. This
@@ -157,6 +161,9 @@ for CLI, desktop, continuation and isolated verification instructions.
 For Responses, `routeTrace.requestedServiceTier` records the recognized original
 spelling. `actualServiceTier` is independent evidence from a response body or
 validated terminal event, not a billing guarantee. Unknown values are omitted.
+`requestedPersistentMode` distinguishes `desktop`, `desktop_with_budget_marker`
+and `upstream` request shapes. A marker in history is not evidence of the
+active deadline, elapsed time or completion of a client turn.
 Gateway-generated WebSocket errors carry `status` and `error.type/code/message`.
 On `websocket_reconnect_required` or `native_stream_interrupted` establish a
 fresh connection; reconcile the prior turn before issuing another create.

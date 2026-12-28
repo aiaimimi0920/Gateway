@@ -37,6 +37,16 @@
 
 **开关验收**：用隔离的 `CODEX_HOME`、上述 Gateway 夹具目录和仅监听回环的模拟 Responses 服务，先发一条测试消息，再分别输入两次 `/fast`，每次切换后各发一条测试消息。实测 `0.155.1` 和 `0.180.0-alpha.5.1` 的三个主请求依次省略 `service_tier`、发送 `priority`、再次省略；不要把自动命名请求计入主请求。该检查只验证客户端开关和出站参数，不证明真实账号的加速或计费结果。
 
+#### Persistent 时间预算
+
+`supported_reasoning_levels` 只让客户端选到 Persistent。经准入并在交集中保留 `persistent` 的精确 `gpt-6.3-astra`，还会在 Codex `models[]` 的 `model_messages.persistent_turn_budget` 收到 86,400 秒预算和 `{{ deadline }}` 模板。Gateway 自带预算说明，不采集账号提示词。采用固定截止时间，不配置滚动续期；不会改变普通请求、默认推理档位、HTTP 超时或服务端资格。预算不是最短运行时间，更不是保活任务：目标达成、取消、需要用户操作或不可恢复的错误都可能使回合提前结束。
+
+静态 `model_catalog_json` 可以遮盖远端 URL。若静态文件保留原生模型模板，仅从受信任的 Gateway `models[]` 按精确 ID 合并上述预算子项，保留已有原生指令和用户自定上限，不从 `data[]` 或第三方补提示词。目录被替换后重新加载客户端并启动新的 Persistent 回合，检查同步器未丢弃该字段；已开始的回合不回填，也不自动重放。
+
+另设 `GATEWAY_TEST_CODEX` 为支持该字段的 Desktop 内置可执行文件，运行 `cargo test --locked --offline --no-default-features --features runtime-defaults --test suite_routing_and_console codex_modes_real_app_server_persistent_turn_budget -- --ignored --nocapture`。在隔离目录使用真实 `app-server`、只读 Gateway 目录和独立回环模拟 SSE，验证首请求 UTC 截止时间、工具后截止时间不变、独立 High 回合无预算。该测试不消耗上游额度，不等于真实运行 24 小时。
+
+`routeTrace.requestedPersistentMode` 仅记录识别到的请求形态：`desktop`、`desktop_with_budget_marker` 或 `upstream`。只读已有协议标记，不记录截止时间、内容或会话身份。标记可能来自历史，不能据此推断剩余时长或任务最终状态；单个 HTTP 流完成不代表整个回合结束。
+
 **回滚**：旧快照缺字段可直接读取。刷新并保存后，`codex_catalog` 可能包含 `fast`、`ultrafast`、摘要及压缩字段、`minimal_client_version` 和 `persistent` 枚举。旧版严格解码，回退前应恢复兼容的账号目录快照，不要回退整个凭据库或用旧令牌覆盖续期结果。
 
 ### OAuth 后台自动续期

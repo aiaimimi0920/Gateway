@@ -144,6 +144,7 @@ fn snapshot_request_audit_inner(
             .as_ref()
             .map(|value| value.load(std::sync::atomic::Ordering::SeqCst)),
         observed_upstream_status: ctx.observed_upstream_status,
+        requested_persistent_mode: ctx.request_budget.native_modes().and_then(|m| m.persistent),
         requested_service_tier: crate::protocol::responses::service_tier::requested(
             &ctx.canonical_req,
         ),

@@ -52,6 +52,22 @@ fn balance_failure_is_level_three_account_wide_and_does_not_poison_group() {
 }
 
 #[test]
+fn structured_user_quota_cools_the_credential_but_does_not_grant_replay() {
+    for status in [403, 429] {
+        let error = classify_upstream_error(
+            status,
+            r#"{"error":{"code":"insufficient_user_quota","message":"Quota unavailable"}}"#,
+            Some("site"),
+        );
+        assert!(matches!(
+            failure_outcome(&error),
+            Outcome::BalanceUnavailable(0)
+        ));
+        assert!(!crate::error::is_explicit_admission_rejection(&error));
+    }
+}
+
+#[test]
 fn local_denial_and_arbitrary_403_do_not_trip_balance_or_authorize_replay() {
     for error in [
         GatewayError::unauthorized("Insufficient account balance"),

@@ -1,4 +1,4 @@
-"""Opt-in companion to codex_modes_real_app_server_model_list. Never starts a turn."""
+"""Isolated app-server fixture. The model/list entry point never starts a turn."""
 import json
 import os
 from pathlib import Path
@@ -12,7 +12,7 @@ import time
 import urllib.request
 
 
-def probe(base, home):
+def probe(base, home, *, mock=None):
     if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/v1", base):
         raise ValueError("Expected the isolated Gateway loopback fixture")
     binary = Path(os.environ["GATEWAY_TEST_CODEX"])
@@ -29,6 +29,11 @@ def probe(base, home):
     version = subprocess.check_output([binary, "--version"], env=env, cwd=home, text=True, timeout=8).strip()
     config = 'model_provider="loopback"\ncheck_for_update_on_startup=false\n'
     legacy = version == "codex-cli 0.155.1"
+    if mock is not None and legacy:
+        raise ValueError("Persistent turn budgets require a newer Desktop app-server")
+    # Only the separate opt-in turn probe supplies a mock. Its POSTs must never
+    # reach the Rust server, even if more routes are added there in the future.
+    responses_base = base if mock is None else f"http://127.0.0.1:{mock.server_port}/v1"
     if legacy:
         # 0.155.1 doesn't fetch model_catalog_url for this provider. No merging,
         # repairs, cached templates, hard-coded capability data or local defaults.
@@ -39,12 +44,14 @@ def probe(base, home):
         config += 'model_catalog_json="catalog.json"\n'
     config += f'''[model_providers.loopback]
 name="OpenAI"
-base_url="{base}"
+base_url="{responses_base}"
 env_key="GATEWAY_FIXTURE_KEY"
 wire_api="responses"
 '''
     if not legacy:
         config += f'model_catalog_url="{base}/models"\n'
+    if mock is not None:
+        config += 'stream_max_retries=0\nrequest_max_retries=0\n'
     (home / "config.toml").write_text(config, encoding="utf-8")
     proc = subprocess.Popen([binary, "app-server", "--listen", "stdio://"], cwd=home, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -89,6 +96,8 @@ wire_api="responses"
         assert [r["id"] for r in sol["serviceTiers"]] == ["priority", "ultrafast"], sol.get("serviceTiers")
         assert sol.get("defaultServiceTier") is None
         print(version, "model/list: Gateway, seven efforts, Fast, Ultrafast, no default service tier")
+        if mock is not None:
+            mock.check_turns(home, call, pending)
     finally:
         proc.stdin.close()
         try:

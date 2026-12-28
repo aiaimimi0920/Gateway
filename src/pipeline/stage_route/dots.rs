@@ -85,7 +85,7 @@ pub(in crate::pipeline) fn validate_send(
     converts_tools: bool,
 ) -> Result<(), GatewayError> {
     if let Some(modes) = ctx.request_budget.native_modes() {
-        validate_mode(ctx, candidate, payload, model, modes)
+        validate_mode(ctx, candidate, payload, model, modes, native_window(ctx))
     } else if native_window(ctx) {
         validate_window(ctx, payload, model)
     } else if responses::has_desktop_tool_envelope(&ctx.canonical_req) {
@@ -104,6 +104,7 @@ fn validate_mode(
     payload: &ProviderAccountPayload,
     model: &str,
     modes: responses::NativeModes,
+    window: bool,
 ) -> Result<(), GatewayError> {
     use crate::protocol::chatgpt::codex_client::catalog::capabilities::{Effort, ASTRA};
     let req = &ctx.canonical_req;
@@ -119,8 +120,8 @@ fn validate_mode(
         && (req.raw_body["service_tier"] == "fast" || modes.ultrafast)
         && req.requested_model.as_deref() != Some(ASTRA)
         && model != ASTRA
-        && !modes.persistent
-        && !native_window(ctx)
+        && modes.persistent.is_none()
+        && !window
         && candidate.model_fallback_hop == 0
     {
         return dots::request::prepare(req, model).map(|_| ());
@@ -138,7 +139,7 @@ fn validate_mode(
         Some(caps) => {
             (!modes.priority || caps.fast == Some(true))
                 && (!modes.ultrafast || caps.ultrafast == Some(true))
-                && (!modes.persistent
+                && (modes.persistent.is_none()
                     || caps
                         .efforts
                         .as_ref()
@@ -166,7 +167,7 @@ fn validate_mode(
     let compact = ctx.native_wire.as_ref().is_some_and(|w| w.compact);
     let accumulating =
         !compact && !req.stream && payload.prefers_forced_streaming_responses(req.endpoint_kind);
-    let plan = if native_window(ctx) {
+    let plan = if window {
         UpstreamClient::plan_native_window(payload, req, model, compact)?
     } else {
         UpstreamClient::build_request_plan(payload, req, model, req.stream || accumulating)?
@@ -297,6 +298,8 @@ pub(super) fn retain_native_tools<T>(
     let mut projected = projected.into_iter().flatten();
     let mut kept = Vec::new();
     let mut kept_rows = Vec::new();
+    // Long Responses histories are shared by all candidates in this pass. Recheck
+    // at send time, not once per credential in this immutable candidate scan.
     let window = native_window(ctx);
     let modes = ctx.request_budget.native_modes();
     let mut rejection = None;
@@ -310,7 +313,7 @@ pub(super) fn retain_native_tools<T>(
             &ctx.canonical_req,
         );
         let result = if let Some(modes) = modes {
-            validate_mode(ctx, &candidate, &candidate.payload, model, modes)
+            validate_mode(ctx, &candidate, &candidate.payload, model, modes, window)
         } else if window {
             validate_window(ctx, &candidate.payload, model)
         } else {

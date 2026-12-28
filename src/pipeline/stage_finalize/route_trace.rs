@@ -64,8 +64,9 @@ pub(super) fn build_route_trace_from_ctx(
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
     });
-    record_tiers(
+    record_modes(
         &mut raw,
+        ctx.request_budget.native_modes().and_then(|m| m.persistent),
         crate::protocol::responses::service_tier::requested(&ctx.canonical_req),
         ctx.actual_service_tier,
     );
@@ -119,8 +120,9 @@ pub(super) fn build_route_trace_from_snapshot(
         "failureScope": failure_classification.as_ref().map(|value| value.scope_name()),
         "failurePermanent": failure_classification.as_ref().map(|value| value.permanent),
     });
-    record_tiers(
+    record_modes(
         &mut raw,
+        snapshot.requested_persistent_mode,
         snapshot.requested_service_tier,
         snapshot.actual_service_tier,
     );
@@ -131,7 +133,15 @@ pub(super) fn build_route_trace_from_snapshot(
     }
 }
 
-fn record_tiers(trace: &mut Value, requested: Option<&str>, actual: Option<&str>) {
+fn record_modes(
+    trace: &mut Value,
+    persistent: Option<&str>,
+    requested: Option<&str>,
+    actual: Option<&str>,
+) {
+    if let Some(value) = persistent {
+        trace["requestedPersistentMode"] = json!(value);
+    }
     if let Some(value) = requested {
         trace["requestedServiceTier"] = json!(value);
     }

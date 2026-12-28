@@ -400,10 +400,20 @@ async fn codex_modes_public_openai_origin_is_not_the_codex_ultra_catalog() {
     }
 }
 
-// Only a loopback GET route is mounted. No completion endpoint or user profile.
 #[tokio::test]
 #[ignore = "requires GATEWAY_TEST_CODEX and an installed Codex app-server"]
 async fn codex_modes_real_app_server_model_list() {
+    run_codex_probe("tests/python/codex_model_list_probe.py").await;
+}
+
+#[tokio::test]
+#[ignore = "requires GATEWAY_TEST_CODEX with Persistent turn budget support; mock Responses only"]
+async fn codex_modes_real_app_server_persistent_turn_budget() {
+    run_codex_probe("tests/python/codex_persistent_probe.py").await;
+}
+
+// Only the loopback catalog is exposed. Never mount the Gateway generation routes.
+async fn run_codex_probe(script: &str) {
     let fixture = codex_fixture();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -412,7 +422,7 @@ async fn codex_modes_real_app_server_model_list() {
         axum::Router::new().route_service("/v1/models", axum::routing::get_service(router));
     let task = tokio::spawn(async move { axum::serve(listener, read_only).await.unwrap() });
     let result = tokio::process::Command::new("python")
-        .args(["-B", "tests/python/codex_model_list_probe.py", &base])
+        .args(["-B", script, &base])
         .env(
             "GATEWAY_FIXTURE_KEY",
             fixture.state.config.gateway_api_key.as_deref().unwrap(),
