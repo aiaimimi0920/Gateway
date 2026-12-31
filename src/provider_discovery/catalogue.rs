@@ -36,6 +36,7 @@ pub(super) async fn load(
     client: &rquest::Client,
     source: &str,
     key: &str,
+    account: Option<&crate::routing::candidate::ProviderAccountPayload>,
 ) -> anyhow::Result<Vec<String>> {
     let specs = [
         (P::ChatCompletions, "/models"),
@@ -51,6 +52,12 @@ pub(super) async fn load(
     let mut succeeded = std::collections::HashSet::new();
     {
         for (protocol, path) in specs {
+            if account
+                .and_then(|p| p.call_flow)
+                .is_some_and(|flow| !flow.call_adapter.allows(protocol))
+            {
+                continue;
+            }
             let bases = if protocol == P::DashscopeText {
                 let root = source.trim_end_matches('/');
                 let root = root
@@ -83,8 +90,18 @@ pub(super) async fn load(
                             token,
                         )]);
                     }
-                    let Ok(response) = registry::authenticate(request, protocol, key).send().await
-                    else {
+                    let request = if account.is_some() && protocol.routing_ready() {
+                        let config = super::request_identity::ProbeConfig { key, account };
+                        let Ok(headers) =
+                            super::request_identity::catalogue_headers(protocol, &base, config)
+                        else {
+                            break;
+                        };
+                        request.headers(headers)
+                    } else {
+                        registry::authenticate(request, protocol, key)
+                    };
+                    let Ok(response) = request.send().await else {
                         break;
                     };
                     if !response.status().is_success() {

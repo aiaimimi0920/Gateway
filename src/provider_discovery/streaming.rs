@@ -1,6 +1,6 @@
 //! Bounded standard SSE discovery. A successful HTTP status or partial text alone
 //! cannot establish protocol support. Never persist upstream event contents.
-use super::{registry, request_identity, DiscoveredProtocol as P};
+use super::{registry, DiscoveredProtocol as P};
 use crate::protocol::stream_decode::{BoundedSseDecoder, DecodeStep};
 use futures::StreamExt;
 use serde_json::Value;
@@ -10,23 +10,6 @@ const FRAME_LIMIT: usize = 65_536;
 
 pub(super) fn supports(protocol: P) -> bool {
     matches!(protocol, P::ChatCompletions | P::Responses | P::Messages)
-}
-
-pub(super) fn request(
-    client: &rquest::Client,
-    endpoint: &str,
-    protocol: P,
-    model: &str,
-    key: &str,
-) -> rquest::RequestBuilder {
-    let (_, mut body) = registry::request(protocol, model);
-    body["stream"] = Value::Bool(true);
-    let mut headers = request_identity::headers(protocol, key);
-    headers.insert(
-        "accept",
-        rquest::header::HeaderValue::from_static("text/event-stream"),
-    );
-    client.post(endpoint).headers(headers).json(&body)
 }
 
 #[derive(Default)]
@@ -40,6 +23,7 @@ enum Outcome {
     Complete,
     Invalid,
     Restricted,
+    TooSmall,
 }
 
 fn nonempty(value: &Value) -> bool {
@@ -60,6 +44,9 @@ impl Evidence {
         };
         if super::failure::client_restricted_json(&body) {
             return Outcome::Restricted;
+        }
+        if super::failure::request_too_small_json(&body) {
+            return Outcome::TooSmall;
         }
         let kind = body
             .get("type")
@@ -120,6 +107,7 @@ pub(super) enum StreamEvidence {
     Supported,
     Invalid,
     ClientRestricted,
+    RequestTooSmall,
 }
 
 pub(super) async fn has_reply(
@@ -139,6 +127,9 @@ pub(super) async fn has_reply(
         return Ok(match super::transport::read_json(response).await {
             Ok(body) if super::failure::client_restricted_json(&body) => {
                 StreamEvidence::ClientRestricted
+            }
+            Ok(body) if super::failure::request_too_small_json(&body) => {
+                StreamEvidence::RequestTooSmall
             }
             _ => StreamEvidence::Invalid,
         });
@@ -163,6 +154,7 @@ pub(super) async fn has_reply(
                     Outcome::Complete => return Ok(StreamEvidence::Supported),
                     Outcome::Invalid => return Ok(StreamEvidence::Invalid),
                     Outcome::Restricted => return Ok(StreamEvidence::ClientRestricted),
+                    Outcome::TooSmall => return Ok(StreamEvidence::RequestTooSmall),
                 },
             }
         }

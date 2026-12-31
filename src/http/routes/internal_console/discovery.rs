@@ -47,7 +47,7 @@ pub async fn discover_account(
         .try_acquire()
         .map_err(|_| GatewayError::conflict("Discovery is busy; try again shortly."))?;
     let snapshot = state.route_config.snapshot();
-    let (base, key, models) = if let Some(id) = body.credential_id {
+    let (base, key, models, account) = if let Some(id) = body.credential_id {
         let target = snapshot
             .select_credential_probe_target(&id)
             .ok_or_else(|| GatewayError::not_found("Credential not found."))?;
@@ -120,7 +120,7 @@ pub async fn discover_account(
                 .as_deref()
                 .unwrap_or(&provider.base_url)
                 .to_owned(),
-            target.payload.api_key,
+            target.payload.api_key.clone(),
             if !body.models.is_empty() {
                 body.models
             } else if !cred.supported_models.is_empty() {
@@ -128,19 +128,21 @@ pub async fn discover_account(
             } else {
                 provider.supported_models.clone()
             },
+            Some(target.payload),
         )
     } else {
         (
             body.base_url.unwrap_or_default(),
             body.api_key.unwrap_or_default(),
             body.models,
+            None,
         )
     };
     let result = if body.catalog_only {
-        crate::provider_discovery::read_account_models(base.trim(), key.trim())
+        crate::provider_discovery::read_account_models_with_payload(base.trim(), key.trim(), account.as_ref())
             .await.map(|models| serde_json::json!({"catalog":{"models":models},"revision":snapshot.revision().id()}))
     } else {
-        crate::provider_discovery::discover_with_models(base.trim(), key.trim(), &models)
+        crate::provider_discovery::discover_with_account(base.trim(), key.trim(), &models, account.as_ref())
             .await.map(|discovery| serde_json::json!({"discovery":discovery,"revision":snapshot.revision().id()}))
     };
     let result = result.map_err(|error| {

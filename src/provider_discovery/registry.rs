@@ -41,7 +41,10 @@ pub struct ProtocolProbe {
 }
 
 pub fn request(protocol: P, model: &str) -> (String, Value) {
-    let prompt = "Reply with only OK.";
+    request_with_prompt(protocol, model, "Reply with only OK.")
+}
+
+pub(super) fn request_with_prompt(protocol: P, model: &str, prompt: &str) -> (String, Value) {
     let encoded: String = url::form_urlencoded::byte_serialize(model.as_bytes())
         .collect::<String>()
         .replace('+', "%20");

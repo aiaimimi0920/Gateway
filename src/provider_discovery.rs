@@ -6,6 +6,8 @@ mod catalogue;
 mod endpoint_candidates;
 mod failure;
 pub use failure::DiscoveryFailure;
+#[cfg(test)]
+mod compatibility_tests;
 pub mod job;
 pub mod model_catalog;
 mod openrouter;
@@ -191,6 +193,14 @@ pub async fn discover(url: &str, key: &str) -> anyhow::Result<CredentialDiscover
 
 /// Directory metadata only. This must never invoke generation or assert protocol support.
 pub async fn read_account_models(url: &str, key: &str) -> anyhow::Result<Vec<String>> {
+    read_account_models_with_payload(url, key, None).await
+}
+
+pub(crate) async fn read_account_models_with_payload(
+    url: &str,
+    key: &str,
+    account: Option<&ProviderAccountPayload>,
+) -> anyhow::Result<Vec<String>> {
     transport::checked_url(url)?;
     validate_key(key)?;
     let client = crate::http_client::builder()
@@ -200,7 +210,7 @@ pub async fn read_account_models(url: &str, key: &str) -> anyhow::Result<Vec<Str
     if openrouter::matches(url) {
         openrouter::load(&client, key).await
     } else {
-        catalogue::load(&client, url, key).await
+        catalogue::load(&client, url, key, account).await
     }
 }
 
@@ -218,6 +228,17 @@ pub async fn discover_with_models(
     key: &str,
     models: &[String],
 ) -> anyhow::Result<CredentialDiscovery> {
+    discover_with_account(url, key, models, None).await
+}
+
+/// Discovery for a saved account uses its effective runtime call-flow and
+/// authentication. URL/key remain the authoritative original values.
+pub(crate) async fn discover_with_account(
+    url: &str,
+    key: &str,
+    models: &[String],
+    account: Option<&ProviderAccountPayload>,
+) -> anyhow::Result<CredentialDiscovery> {
     validate_key(key)?;
     // Candidate/page/sample counts bound the job. A whole-job timeout would steal
     // a later request's budget while earlier aliases or protocols were running.
@@ -228,5 +249,5 @@ pub async fn discover_with_models(
                 && !m.chars().any(char::is_control)),
         "Invalid discovery model candidates."
     );
-    transport::discover(url, key, models).await
+    transport::discover(url, key, models, account).await
 }

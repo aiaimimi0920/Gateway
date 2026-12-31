@@ -1,11 +1,11 @@
-//! Probe identity follows each wire format and keeps account authentication unchanged.
+//! Directory uses ordinary authentication; inference uses runtime profile selection.
 use axum::{extract::Request, http::StatusCode, routing::any, Json, Router};
 use neuro_gateway::provider_discovery::{discover, DiscoveredProtocol};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
 #[tokio::test]
-async fn directory_and_openai_probes_use_codex_while_messages_uses_claude() {
+async fn directory_and_probes_keep_auth_and_use_runtime_auto_profile() {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let captured = calls.clone();
     let upstream = Router::new().fallback(any(move |request: Request| {
@@ -19,18 +19,17 @@ async fn directory_and_openai_probes_use_codex_while_messages_uses_claude() {
                     .unwrap_or("")
             };
             let path = request.uri().path();
-            let codex = header("user-agent").starts_with("codex_exec/")
-                && header("originator") == "codex_exec"
-                && header("authorization") == "Bearer selected-key"
+            let bearer = header("authorization") == "Bearer selected-key"
                 && headers.get_all("authorization").iter().count() == 1
                 && headers.get_all("content-type").iter().count() == 1
-                && uuid::Uuid::parse_str(header("x-codex-window-id")).is_ok()
-                && header("x-api-key").is_empty()
-                && header("x-app").is_empty();
+                && header("x-api-key").is_empty();
+            let directory =
+                bearer && header("originator").is_empty() && header("x-codex-window-id").is_empty();
             let claude = header("user-agent").starts_with("claude-cli/")
                 && header("x-app") == "cli"
                 && header("x-stainless-lang") == "js"
-                && header("x-stainless-runtime") == "node"
+                && header("x-stainless-runtime") == "node";
+            let messages = claude
                 && header("anthropic-version") == "2023-06-01"
                 && header("x-api-key") == "selected-key"
                 && headers.get_all("x-api-key").iter().count() == 1
@@ -39,12 +38,14 @@ async fn directory_and_openai_probes_use_codex_while_messages_uses_claude() {
                 && header("originator").is_empty()
                 && header("x-codex-window-id").is_empty();
             let body = match path {
-                "/v1/models" if codex => json!({"data":[{"id":"claude-format-fixture"}]}),
-                "/v1/chat/completions" if codex => {
+                "/v1/models" if directory => json!({"data":[{"id":"claude-format-fixture"}]}),
+                "/v1/chat/completions" if bearer && claude => {
                     json!({"choices":[{"message":{"content":"OK"}}]})
                 }
-                "/v1/responses" if codex => json!({"output":[{"content":[{"text":"OK"}]}]}),
-                "/v1/messages" if claude => json!({"content":[{"type":"text","text":"OK"}]}),
+                "/v1/responses" if bearer && claude => {
+                    json!({"output":[{"content":[{"text":"OK"}]}]})
+                }
+                "/v1/messages" if messages => json!({"content":[{"type":"text","text":"OK"}]}),
                 _ => {
                     return (
                         StatusCode::FORBIDDEN,
@@ -90,14 +91,9 @@ async fn directory_and_openai_probes_use_codex_while_messages_uses_claude() {
         .map(|(_, id)| id)
         .filter(|id| !id.is_empty())
         .collect();
-    assert_eq!(contexts.len(), 3);
-    assert_eq!(
-        contexts
-            .iter()
-            .collect::<std::collections::HashSet<_>>()
-            .len(),
-        contexts.len(),
-        "each probe must own a fresh request context"
+    assert!(
+        contexts.is_empty(),
+        "discovery must not fabricate CLI window IDs"
     );
     assert!(!serde_json::to_string(&result)
         .unwrap()

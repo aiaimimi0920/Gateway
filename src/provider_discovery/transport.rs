@@ -53,6 +53,7 @@ pub(super) async fn discover(
     url: &str,
     key: &str,
     hints: &[String],
+    account: Option<&crate::routing::candidate::ProviderAccountPayload>,
 ) -> anyhow::Result<CredentialDiscovery> {
     checked_url(url)?;
     let client = crate::http_client::builder()
@@ -74,20 +75,24 @@ pub(super) async fn discover(
             .await
             .map_err(|_| super::DiscoveryFailure::Catalogue)?
     } else {
-        catalogue::load(&client, url, key).await?
+        catalogue::load(&client, url, key, account).await?
     };
-    let candidates = if is_openrouter {
+    let mut candidates = if is_openrouter {
         vec![DiscoveredProtocol::ChatCompletions]
     } else {
         registry::ALL.to_vec()
     };
+    if let Some(flow) = account.and_then(|p| p.call_flow) {
+        candidates.retain(|protocol| flow.call_adapter.allows(*protocol));
+    }
+    let config = super::request_identity::ProbeConfig { key, account };
     let mut results = stream::iter(candidates.into_iter().enumerate().map(|(index, protocol)| {
         let client = &client;
         let models = &models;
         async move {
             (
                 index,
-                probe_protocol(client, url, models, key, protocol).await,
+                probe_protocol(client, url, models, config, protocol).await,
             )
         }
     }))
@@ -127,11 +132,37 @@ pub(super) async fn discover(
     })
 }
 
+const SHORT_PROMPT: &str = "Reply with only OK.";
+// A meaningful ordinary request, not random padding or a guessed minimum size.
+const NORMAL_PROMPT: &str = "A development team maintains a JSON-over-HTTP service that discovers which AI inference protocols an upstream provider supports. Some providers return an ordinary JSON model catalogue, some support stream-only inference, and some return a JSON error despite a successful HTTP status. Design a small test matrix to distinguish protocol compatibility, authentication denial, invalid requests, rate limiting, and incomplete event streams. Describe how to preserve a manually selected protocol when verification is inconclusive, bound network requests, and avoid exposing secrets in logs. Return a short practical engineering recommendation in three bullets. Do not call tools.";
+const MAX_ATTEMPTS: usize = 24;
+
+fn supported(protocol: DiscoveredProtocol, base: &str, model: &str) -> ProtocolCapability {
+    ProtocolCapability {
+        protocol,
+        api_base: base.to_owned(),
+        verified_models: vec![model.to_owned()],
+        failed_models: Vec::new(),
+    }
+}
+
+fn mode_fallback(attempt: &ProbeAttempt) -> bool {
+    matches!(attempt.http_status, Some(400 | 406 | 415 | 422))
+        || attempt.status == "invalid_response"
+}
+
+fn denied(attempt: &ProbeAttempt) -> bool {
+    matches!(
+        attempt.status.as_str(),
+        "client_restricted" | "site_access_denied"
+    ) || matches!(attempt.http_status, Some(401 | 403 | 429))
+}
+
 async fn probe_protocol(
     client: &rquest::Client,
     url: &str,
     models: &[String],
-    key: &str,
+    config: super::request_identity::ProbeConfig<'_>,
     protocol: DiscoveredProtocol,
 ) -> (Option<ProtocolCapability>, ProtocolProbe) {
     let mut report = ProtocolProbe {
@@ -142,212 +173,174 @@ async fn probe_protocol(
     };
     let ordered = super::sampling::models(models, protocol);
     let bases = registry::bases(url, protocol).unwrap_or_default();
-    // Reserve every original non-streaming candidate inside the existing
-    // 24-attempt contract. Optional SSE requests must not crowd them out.
-    let mut streaming_budget = 24usize.saturating_sub(bases.len() * ordered.len().min(3));
+    // Reserve a slot for every original candidate. Only spare slots may
+    // be consumed by normal-size and streaming retries.
+    let mut extras = MAX_ATTEMPTS.saturating_sub(bases.len() * ordered.len().min(3));
+    let mut normal_json_used = false;
+    let mut normal_sse_used = false;
     let operation = async {
         'bases: for base in bases {
             for model in ordered.iter().take(3) {
-                if report.attempts.len() >= 24 {
+                if report.attempts.len() >= MAX_ATTEMPTS {
                     break 'bases;
                 }
-                let (path, body) = registry::request(protocol, model);
-                let endpoint = format!("{base}{path}");
-                let request =
-                    registry::authenticate(client.post(&endpoint).json(&body), protocol, key);
-                let mut attempt = ProbeAttempt {
-                    endpoint,
-                    model: Some((*model).clone()),
-                    status: "pending".into(),
-                    http_status: None,
-                    streaming: false,
-                };
+                let mut attempt =
+                    probe_once(client, &base, model, config, protocol, false, SHORT_PROMPT).await;
                 report.attempts.push(attempt.clone());
-                match request.send().await {
-                    Ok(response) => {
-                        let status = response.status().as_u16();
-                        attempt.http_status = Some(status);
-                        attempt.status = match status {
-                            401 => "authentication_required",
-                            403 => "access_denied",
-                            404 | 405 => "not_found",
-                            429 => "rate_limited",
-                            200..=299 => "invalid_response",
-                            _ => "rejected",
-                        }
-                        .into();
-                        if status == 403 {
-                            match super::failure::rejected(response).await {
-                                super::DiscoveryFailure::CatalogueHttp {
-                                    client_restricted: true,
-                                    ..
-                                } => {
-                                    attempt.status = "client_restricted".into();
-                                    *report.attempts.last_mut().unwrap() = attempt;
-                                    return None;
-                                }
-                                super::DiscoveryFailure::CatalogueHttp {
-                                    site_blocked: true,
-                                    ..
-                                } => {
-                                    attempt.status = "site_access_denied".into();
-                                    *report.attempts.last_mut().unwrap() = attempt;
-                                    return None;
-                                }
-                                _ => {
-                                    *report.attempts.last_mut().unwrap() = attempt;
-                                    continue;
-                                }
-                            }
-                        }
-                        if (200..300).contains(&status) {
-                            match read_json(response).await {
-                                Ok(body) if super::failure::client_restricted_json(&body) => {
-                                    attempt.status = "client_restricted".into();
-                                    *report.attempts.last_mut().unwrap() = attempt;
-                                    return None;
-                                }
-                                Ok(body) if registry::has_reply(protocol, &body) => {
-                                    attempt.status = "supported".into();
-                                    *report.attempts.last_mut().unwrap() = attempt;
-                                    report.status = "supported".into();
-                                    return Some(ProtocolCapability {
-                                        protocol,
-                                        api_base: base,
-                                        verified_models: vec![(*model).clone()],
-                                        failed_models: Vec::new(),
-                                    });
-                                }
-                                Err(error)
-                                    if error
-                                        .downcast_ref::<rquest::Error>()
-                                        .is_some_and(|e| e.is_timeout()) =>
-                                {
-                                    attempt.status = "timeout".into();
-                                }
-                                _ => {}
-                            }
-                        } else if matches!(status, 400 | 406 | 415 | 422)
-                            && streaming::supports(protocol)
-                        {
-                            if matches!(
-                                super::failure::rejected(response).await,
-                                super::DiscoveryFailure::CatalogueHttp {
-                                    client_restricted: true,
-                                    ..
-                                }
-                            ) {
-                                attempt.status = "client_restricted".into();
-                                *report.attempts.last_mut().unwrap() = attempt;
-                                return None;
-                            }
-                        }
-                        let try_sse = streaming::supports(protocol)
-                            && report.attempts.len() < 24
-                            && streaming_budget > 0
-                            && (matches!(status, 400 | 406 | 415 | 422)
-                                || attempt.status == "invalid_response");
-                        *report.attempts.last_mut().unwrap() = attempt;
-                        if try_sse {
-                            streaming_budget -= 1;
-                            let stream_attempt =
-                                probe_stream(client, &base, model, key, protocol).await;
-                            let supported = stream_attempt.status == "supported";
-                            let stop = matches!(
-                                stream_attempt.status.as_str(),
-                                "client_restricted" | "site_access_denied"
-                            );
-                            let denied_or_limited =
-                                matches!(stream_attempt.http_status, Some(401 | 403 | 429));
-                            report.attempts.push(stream_attempt);
-                            if supported {
-                                report.status = "supported".into();
-                                return Some(ProtocolCapability {
-                                    protocol,
-                                    api_base: base,
-                                    verified_models: vec![(*model).clone()],
-                                    failed_models: Vec::new(),
-                                });
-                            }
-                            // A mode fallback is not an authorization fallback.
-                            if stop || denied_or_limited {
-                                return None;
-                            }
-                        }
-                        // Aggregators can return 401/403 for a model's upstream channel,
-                        // even though the same account works with another catalogue model.
-                        if matches!(status, 405 | 429) {
-                            break;
-                        }
+                let too_small = attempt.status == "request_too_small";
+                if too_small && !normal_json_used && extras > 0 {
+                    normal_json_used = true;
+                    extras = extras.saturating_sub(1);
+                    attempt =
+                        probe_once(client, &base, model, config, protocol, false, NORMAL_PROMPT)
+                            .await;
+                    report.attempts.push(attempt.clone());
+                }
+                if attempt.status == "supported" {
+                    return Some(supported(protocol, &base, model));
+                }
+                if matches!(
+                    attempt.status.as_str(),
+                    "client_restricted" | "site_access_denied"
+                ) {
+                    return None;
+                }
+                if denied(&attempt) {
+                    // Never retry a rejected request in a different mode.
+                    if attempt.http_status == Some(429) {
+                        return None;
                     }
-                    Err(error) => {
-                        attempt.status = "transport_error".into();
-                        if error.is_timeout() {
-                            attempt.status = "timeout".into();
-                        }
-                        *report.attempts.last_mut().unwrap() = attempt;
-                        break;
+                    continue;
+                }
+                if streaming::supports(protocol)
+                    && report.attempts.len() < MAX_ATTEMPTS
+                    && mode_fallback(&attempt)
+                    && extras > 0
+                {
+                    extras = extras.saturating_sub(1);
+                    let normal = too_small && !normal_sse_used;
+                    normal_sse_used |= normal;
+                    let mut streamed = probe_once(
+                        client,
+                        &base,
+                        model,
+                        config,
+                        protocol,
+                        true,
+                        if normal { NORMAL_PROMPT } else { SHORT_PROMPT },
+                    )
+                    .await;
+                    report.attempts.push(streamed.clone());
+                    if streamed.status == "request_too_small"
+                        && !normal_sse_used
+                        && extras > 0
+                    {
+                        normal_sse_used = true;
+                        extras = extras.saturating_sub(1);
+                        streamed =
+                            probe_once(client, &base, model, config, protocol, true, NORMAL_PROMPT)
+                                .await;
+                        report.attempts.push(streamed.clone());
                     }
+                    if streamed.status == "supported" {
+                        return Some(supported(protocol, &base, model));
+                    }
+                    if denied(&streamed) {
+                        return None;
+                    }
+                }
+                if matches!(attempt.status.as_str(), "transport_error" | "timeout")
+                    || attempt.http_status == Some(405)
+                {
+                    break;
                 }
             }
         }
         None
     };
     let capability = operation.await;
-    if capability.is_none() && report.attempts.iter().any(|a| a.status == "timeout") {
+    if capability.is_some() {
+        report.status = "supported".into();
+    } else if report.attempts.iter().any(|a| a.status == "timeout") {
         report.status = "timeout".into();
     }
     (capability, report)
 }
 
-async fn probe_stream(
+async fn probe_once(
     client: &rquest::Client,
     base: &str,
     model: &str,
-    key: &str,
+    config: super::request_identity::ProbeConfig<'_>,
     protocol: DiscoveredProtocol,
+    stream: bool,
+    prompt: &str,
 ) -> ProbeAttempt {
     let (path, _) = registry::request(protocol, model);
-    let endpoint = format!("{base}{path}");
-    let request = streaming::request(client, &endpoint, protocol, model, key);
     let mut attempt = ProbeAttempt {
-        endpoint,
+        endpoint: format!("{base}{path}"),
         model: Some(model.to_owned()),
         status: "pending".into(),
         http_status: None,
-        streaming: true,
+        streaming: stream,
     };
+    let request =
+        match super::request_identity::build(client, base, model, protocol, config, stream, prompt)
+        {
+            Ok(request) => request,
+            Err(_) => {
+                attempt.status = "request_plan_rejected".into();
+                return attempt;
+            }
+        };
     match request.send().await {
         Ok(response) => {
             let status = response.status().as_u16();
             attempt.http_status = Some(status);
-            attempt.status = match status {
-                401 => "authentication_required",
-                403 => match super::failure::rejected(response).await {
-                    super::DiscoveryFailure::CatalogueHttp {
-                        client_restricted: true,
-                        ..
-                    } => "client_restricted",
-                    super::DiscoveryFailure::CatalogueHttp {
-                        site_blocked: true, ..
-                    } => "site_access_denied",
-                    _ => "access_denied",
-                },
-                404 | 405 => "not_found",
-                429 => "rate_limited",
-                200..=299 => match streaming::has_reply(response, protocol).await {
-                    Ok(streaming::StreamEvidence::Supported) => "supported",
-                    Ok(streaming::StreamEvidence::ClientRestricted) => "client_restricted",
-                    Err(error)
-                        if error
-                            .downcast_ref::<rquest::Error>()
-                            .is_some_and(|e| e.is_timeout()) =>
-                    {
-                        "timeout"
+            attempt.status = if (200..300).contains(&status) {
+                if stream {
+                    match streaming::has_reply(response, protocol).await {
+                        Ok(streaming::StreamEvidence::Supported) => "supported",
+                        Ok(streaming::StreamEvidence::ClientRestricted) => "client_restricted",
+                        Ok(streaming::StreamEvidence::RequestTooSmall) => "request_too_small",
+                        Err(error) if is_timeout(&error) => "timeout",
+                        _ => "invalid_response",
                     }
-                    _ => "invalid_response",
-                },
-                _ => "rejected",
+                } else {
+                    match read_json(response).await {
+                        Ok(body) if super::failure::client_restricted_json(&body) => {
+                            "client_restricted"
+                        }
+                        Ok(body) if super::failure::request_too_small_json(&body) => {
+                            "request_too_small"
+                        }
+                        Ok(body) if registry::has_reply(protocol, &body) => "supported",
+                        Err(error) if is_timeout(&error) => "timeout",
+                        _ => "invalid_response",
+                    }
+                }
+            } else {
+                match status {
+                    401 => "authentication_required",
+                    403 | 400 | 406 | 415 | 422 => match super::failure::rejected(response).await {
+                        super::DiscoveryFailure::CatalogueHttp {
+                            client_restricted: true,
+                            ..
+                        } => "client_restricted",
+                        super::DiscoveryFailure::CatalogueHttp {
+                            site_blocked: true, ..
+                        } => "site_access_denied",
+                        super::DiscoveryFailure::CatalogueHttp {
+                            request_too_small: true,
+                            ..
+                        } => "request_too_small",
+                        _ if status == 403 => "access_denied",
+                        _ => "rejected",
+                    },
+                    404 | 405 => "not_found",
+                    429 => "rate_limited",
+                    _ => "rejected",
+                }
             }
             .into();
         }
@@ -357,8 +350,14 @@ async fn probe_stream(
             } else {
                 "transport_error"
             }
-            .into()
+            .into();
         }
     }
     attempt
+}
+
+fn is_timeout(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<rquest::Error>()
+        .is_some_and(|e| e.is_timeout())
 }

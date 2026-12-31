@@ -48,7 +48,7 @@ struct Target {
     credential: String,
     job: DiscoveryJob,
     base: String,
-    key: String,
+    payload: crate::routing::candidate::ProviderAccountPayload,
 }
 
 fn next(state: &AppState) -> Option<Target> {
@@ -80,7 +80,7 @@ fn next(state: &AppState) -> Option<Target> {
                     .as_ref()
                     .unwrap_or(&provider.base_url)
                     .clone(),
-                key: target.payload.api_key,
+                payload: target.payload,
             });
         }
     }
@@ -164,13 +164,21 @@ fn current(state: &AppState, target: &Target) -> bool {
         && credential.discovery_job.as_ref() == Some(&target.job)
         && same_target(
             credential.base_url.as_deref().unwrap_or(&provider.base_url),
-            &payload.payload.api_key,
+            &payload.payload,
             target,
         )
 }
 
-fn same_target(base: &str, key: &str, target: &Target) -> bool {
-    base.trim_end_matches('/') == target.base.trim_end_matches('/') && key == target.key.as_str()
+fn same_target(
+    base: &str,
+    payload: &crate::routing::candidate::ProviderAccountPayload,
+    target: &Target,
+) -> bool {
+    base.trim_end_matches('/') == target.base.trim_end_matches('/')
+        && serde_json::to_value(payload)
+            .ok()
+            .zip(serde_json::to_value(&target.payload).ok())
+            .is_some_and(|(current, previous)| current == previous)
 }
 
 async fn discover_current(
@@ -181,7 +189,12 @@ async fn discover_current(
     if !current(state, target) {
         return None;
     }
-    let request = super::discover(&target.base, &target.key);
+    let request = super::discover_with_account(
+        &target.base,
+        &target.payload.api_key,
+        &[],
+        Some(&target.payload),
+    );
     tokio::pin!(request);
     loop {
         tokio::select! {
@@ -217,7 +230,7 @@ async fn save(state: &AppState, target: &Target, result: Option<&CredentialDisco
             return true;
         };
         let base = credential.base_url.as_deref().unwrap_or(&provider.base_url);
-        let unchanged = same_target(base, &current.payload.api_key, target);
+        let unchanged = same_target(base, &current.payload, target);
         let mut document = snapshot.document().clone();
         if !job::merge(
             &mut document,
