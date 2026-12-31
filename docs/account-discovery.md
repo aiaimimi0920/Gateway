@@ -11,6 +11,7 @@
 - **十二项探测协议**：同源去重探测 `Chat Completions`、`Responses`、`Anthropic Messages`、`Gemini GenerateContent`、`Gemini Interactions`、`Ollama Chat`、`Ollama Generate`、`Cohere Chat v2`、`Bedrock Converse`（Bearer）、`Legacy Completions`、`DashScope 文本`、`DashScope 多模态`，并合并标准及 `/openai`、`/claude`、`/anthropic`、`/gemini` 别名模型目录（分页最多 4 页、总目录 ≤2,048 项）。
 - **发现与自动路由分离**：`protocols` 记录真实生成通过的端点与样本模型；`probes[].routing_ready` 标识通用自动出口已接通的协议（当前为 `Chat`、`Responses`、`Messages` 及两类 `DashScope`）。同协议优先直通并保留未知扩展字段，有损状态参数（如 `previous_response_id`、非 function 工具）禁止跨协议静默降级。
 - **流式验证**：Chat Completions、Responses 和 Anthropic Messages 优先进行非流式验证；遇到参数/内容协商拒绝（400/406/415/422）或 2xx 非有效生成响应，可尝试同端点标准 SSE。每协议共最多 24 次请求，单流不超过 1 MiB、单帧不超过 64 KiB。成功须收到真实文本和协议终态；HTTP 200、部分文本、错误事件或截断流不代表可用。尝试记录通过可选 `streaming` 字段标注；401/403/429 不触发流式回退，明确客户端限制仍按拒绝处理。
+- **请求兼容性与真实调用一致性**：遇到明确的 `request_too_small` 时，在原候选请求的保留预算之外有界尝试正常、有实际语义的验证请求；重试仍受每协议 24 次上限约束，不把请求大小拒绝判定为协议不支持。已保存的通用直连账号由实际调用的协议归一化、适配器、请求规划和认证头构建逻辑准备探测请求；禁止跨源、跨协议冒认和替代尚无探测支持的专用执行器，保持访问限制与原配置不变。
 - **安全与生命周期**：`POST /v1/internal/gateway/console/account-discovery` 与按需查看密钥接口 `/credential-api-key` 均要求有效管理会话、`x-secret-grant` 与 `no-store`；探测禁重定向、单请求上限 600s / 1 MiB，写回绑定服务商 ID、账号 ID、任务 ID 与地址/密钥摘要。
 
 ---
