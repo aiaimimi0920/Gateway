@@ -23,6 +23,16 @@ it("retains the bounded expanded alias attempt history", () => {
   expect(accountDiscoverySchema.safeParse({ ...body, probes: [{ ...body.probes[0], attempts: [...attempts, attempts[0]] }] }).success).toBe(false);
 });
 
+it("preserves the optional streaming probe evidence", () => {
+  const attempts = [
+    { endpoint: "https://fixture.test/v1/responses", model: "model-a", status: "rejected", http_status: 400 },
+    { endpoint: "https://fixture.test/v1/responses", model: "model-a", status: "supported", http_status: 200, streaming: true },
+  ];
+  const value = accountDiscoverySchema.parse({ ...discovery, probes: [{ protocol: "responses", routing_ready: true, status: "supported", attempts }] });
+  expect(value.probes?.[0].attempts[0].streaming).toBeUndefined();
+  expect(value.probes?.[0].attempts[1].streaming).toBe(true);
+});
+
 it("preserves extended inventory outcomes without claiming routing readiness", () => {
   const names = ["chat_completions", "responses", "messages", "gemini_generate_content", "gemini_interactions",
     "ollama_chat", "ollama_generate", "cohere_chat", "bedrock_converse", "completions", "dashscope_text", "dashscope_multimodal"];

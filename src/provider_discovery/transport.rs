@@ -1,7 +1,7 @@
 //! Same-origin discovery, bounded requests, explicit outcomes; no upstream error bodies persist.
 use super::{
-    catalogue, registry, CredentialDiscovery, DiscoveredProtocol, ProbeAttempt, ProtocolCapability,
-    ProtocolProbe,
+    catalogue, registry, streaming, CredentialDiscovery, DiscoveredProtocol, ProbeAttempt,
+    ProtocolCapability, ProtocolProbe,
 };
 use futures::{stream, StreamExt};
 use serde_json::Value;
@@ -141,9 +141,16 @@ async fn probe_protocol(
         attempts: Vec::new(),
     };
     let ordered = super::sampling::models(models, protocol);
+    let bases = registry::bases(url, protocol).unwrap_or_default();
+    // Reserve every original non-streaming candidate inside the existing
+    // 24-attempt contract. Optional SSE requests must not crowd them out.
+    let mut streaming_budget = 24usize.saturating_sub(bases.len() * ordered.len().min(3));
     let operation = async {
-        for base in registry::bases(url, protocol).unwrap_or_default() {
+        'bases: for base in bases {
             for model in ordered.iter().take(3) {
+                if report.attempts.len() >= 24 {
+                    break 'bases;
+                }
                 let (path, body) = registry::request(protocol, model);
                 let endpoint = format!("{base}{path}");
                 let request =
@@ -153,6 +160,7 @@ async fn probe_protocol(
                     model: Some((*model).clone()),
                     status: "pending".into(),
                     http_status: None,
+                    streaming: false,
                 };
                 report.attempts.push(attempt.clone());
                 match request.send().await {
@@ -194,6 +202,11 @@ async fn probe_protocol(
                         }
                         if (200..300).contains(&status) {
                             match read_json(response).await {
+                                Ok(body) if super::failure::client_restricted_json(&body) => {
+                                    attempt.status = "client_restricted".into();
+                                    *report.attempts.last_mut().unwrap() = attempt;
+                                    return None;
+                                }
                                 Ok(body) if registry::has_reply(protocol, &body) => {
                                     attempt.status = "supported".into();
                                     *report.attempts.last_mut().unwrap() = attempt;
@@ -214,8 +227,53 @@ async fn probe_protocol(
                                 }
                                 _ => {}
                             }
+                        } else if matches!(status, 400 | 406 | 415 | 422)
+                            && streaming::supports(protocol)
+                        {
+                            if matches!(
+                                super::failure::rejected(response).await,
+                                super::DiscoveryFailure::CatalogueHttp {
+                                    client_restricted: true,
+                                    ..
+                                }
+                            ) {
+                                attempt.status = "client_restricted".into();
+                                *report.attempts.last_mut().unwrap() = attempt;
+                                return None;
+                            }
                         }
+                        let try_sse = streaming::supports(protocol)
+                            && report.attempts.len() < 24
+                            && streaming_budget > 0
+                            && (matches!(status, 400 | 406 | 415 | 422)
+                                || attempt.status == "invalid_response");
                         *report.attempts.last_mut().unwrap() = attempt;
+                        if try_sse {
+                            streaming_budget -= 1;
+                            let stream_attempt =
+                                probe_stream(client, &base, model, key, protocol).await;
+                            let supported = stream_attempt.status == "supported";
+                            let stop = matches!(
+                                stream_attempt.status.as_str(),
+                                "client_restricted" | "site_access_denied"
+                            );
+                            let denied_or_limited =
+                                matches!(stream_attempt.http_status, Some(401 | 403 | 429));
+                            report.attempts.push(stream_attempt);
+                            if supported {
+                                report.status = "supported".into();
+                                return Some(ProtocolCapability {
+                                    protocol,
+                                    api_base: base,
+                                    verified_models: vec![(*model).clone()],
+                                    failed_models: Vec::new(),
+                                });
+                            }
+                            // A mode fallback is not an authorization fallback.
+                            if stop || denied_or_limited {
+                                return None;
+                            }
+                        }
                         // Aggregators can return 401/403 for a model's upstream channel,
                         // even though the same account works with another catalogue model.
                         if matches!(status, 405 | 429) {
@@ -240,4 +298,67 @@ async fn probe_protocol(
         report.status = "timeout".into();
     }
     (capability, report)
+}
+
+async fn probe_stream(
+    client: &rquest::Client,
+    base: &str,
+    model: &str,
+    key: &str,
+    protocol: DiscoveredProtocol,
+) -> ProbeAttempt {
+    let (path, _) = registry::request(protocol, model);
+    let endpoint = format!("{base}{path}");
+    let request = streaming::request(client, &endpoint, protocol, model, key);
+    let mut attempt = ProbeAttempt {
+        endpoint,
+        model: Some(model.to_owned()),
+        status: "pending".into(),
+        http_status: None,
+        streaming: true,
+    };
+    match request.send().await {
+        Ok(response) => {
+            let status = response.status().as_u16();
+            attempt.http_status = Some(status);
+            attempt.status = match status {
+                401 => "authentication_required",
+                403 => match super::failure::rejected(response).await {
+                    super::DiscoveryFailure::CatalogueHttp {
+                        client_restricted: true,
+                        ..
+                    } => "client_restricted",
+                    super::DiscoveryFailure::CatalogueHttp {
+                        site_blocked: true, ..
+                    } => "site_access_denied",
+                    _ => "access_denied",
+                },
+                404 | 405 => "not_found",
+                429 => "rate_limited",
+                200..=299 => match streaming::has_reply(response, protocol).await {
+                    Ok(streaming::StreamEvidence::Supported) => "supported",
+                    Ok(streaming::StreamEvidence::ClientRestricted) => "client_restricted",
+                    Err(error)
+                        if error
+                            .downcast_ref::<rquest::Error>()
+                            .is_some_and(|e| e.is_timeout()) =>
+                    {
+                        "timeout"
+                    }
+                    _ => "invalid_response",
+                },
+                _ => "rejected",
+            }
+            .into();
+        }
+        Err(error) => {
+            attempt.status = if error.is_timeout() {
+                "timeout"
+            } else {
+                "transport_error"
+            }
+            .into()
+        }
+    }
+    attempt
 }

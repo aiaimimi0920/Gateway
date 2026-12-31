@@ -31,8 +31,8 @@ impl fmt::Display for DiscoveryFailure {
                 for (index, probe) in probes.iter().enumerate() {
                     if index > 0 { write!(f, "; ")?; }
                     let outcomes = probe.attempts.iter().map(|a| match a.http_status {
-                        Some(code) => format!("HTTP {code} {}", a.status),
-                        None => a.status.clone(),
+                        Some(code) => format!("HTTP {code} {}{}", a.status, if a.streaming { " (SSE)" } else { "" }),
+                        None => format!("{}{}", a.status, if a.streaming { " (SSE)" } else { "" }),
                     }).collect::<BTreeSet<_>>();
                     write!(f, "{}: {}", probe.protocol.family(), outcomes.into_iter().collect::<Vec<_>>().join(", "))?;
                 }
@@ -47,6 +47,10 @@ impl fmt::Display for DiscoveryFailure {
     }
 }
 impl std::error::Error for DiscoveryFailure {}
+
+pub(super) fn client_restricted_json(value: &serde_json::Value) -> bool {
+    value.pointer("/error/code").and_then(|c| c.as_str()) == Some("client_not_allowed")
+}
 
 /// Inspect a small error envelope only for known denial codes. Never expose upstream text.
 pub(super) async fn rejected(response: rquest::Response) -> DiscoveryFailure {
@@ -69,9 +73,12 @@ pub(super) async fn rejected(response: rquest::Response) -> DiscoveryFailure {
             });
     // Some relays append SSE after a JSON error. Match only the known restriction;
     // arbitrary upstream text, model IDs and secrets never enter public diagnostics.
-    let client_restricted = status == 403
+    let client_restricted = (status == 403
         && String::from_utf8_lossy(&bytes)
-            .contains("This account only allows Codex official clients");
+            .contains("This account only allows Codex official clients"))
+        || serde_json::from_slice::<serde_json::Value>(&bytes)
+            .ok()
+            .is_some_and(|v| client_restricted_json(&v));
     DiscoveryFailure::CatalogueHttp {
         status,
         site_blocked,

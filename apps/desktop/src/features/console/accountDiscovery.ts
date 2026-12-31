@@ -14,7 +14,7 @@ export const accountDiscoverySchema = z.object({
   })).max(12).optional(),
   probes: z.array(z.object({ protocol: discoveryProtocol, routing_ready: z.boolean().default(false),
     status: z.string(), attempts: z.array(z.object({ endpoint: z.string(), model: z.string().nullable(),
-      status: z.string(), http_status: z.number().optional(), })).max(24),
+      status: z.string(), http_status: z.number().optional(), streaming: z.boolean().optional(), })).max(24),
   })).max(12).optional(),
 });
 export type AccountDiscovery = z.infer<typeof accountDiscoverySchema>;

@@ -13,6 +13,7 @@ mod registry;
 mod request_identity;
 mod sampling;
 mod selection;
+mod streaming;
 #[cfg(test)]
 mod tests;
 mod transport;
