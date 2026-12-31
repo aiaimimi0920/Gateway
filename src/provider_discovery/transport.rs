@@ -231,10 +231,7 @@ async fn probe_protocol(
                     )
                     .await;
                     report.attempts.push(streamed.clone());
-                    if streamed.status == "request_too_small"
-                        && !normal_sse_used
-                        && extras > 0
-                    {
+                    if streamed.status == "request_too_small" && !normal_sse_used && extras > 0 {
                         normal_sse_used = true;
                         extras = extras.saturating_sub(1);
                         streamed =
