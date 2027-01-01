@@ -43,8 +43,8 @@ const reviewExpires = Date.parse("2027-01-05T00:00:00Z");
 // result. Check the target as data; do not invoke Cargo on untrusted PRs.
 const graphInputs = {
   ".cargo/config.toml": "e0d77d59abd51e0a09c6e6cca1a07ce10af4eed1049b4f03d1ab1adf6d693bfe",
-  "apps/desktop/src-tauri/Cargo.toml": "8f9220c4e8537350aebd7472853883da36d5f139e84b212299a9687bf923642d",
-  [desktopLock]: "8edcadd5d63002fbd12d5ae74de8a89803af3976676101aa183d6f116aef9fc7",
+  "apps/desktop/src-tauri/Cargo.toml": "3c3e000fe3f241190930e09e3e4bcdd84714508104140716280eb9dcc5e2dc24",
+  [desktopLock]: "aa9f299708e36dbab0f33095c54e22b360f6bfb72b60f239fb242605947f5465",
   "crates/gateway-local-data/Cargo.toml": "072be686e347ccbb224e386a4f0b9114f8e36251278400d94733b1b2ddf23d0c",
 };
 const configRoots = [".", "apps", "apps/desktop", "apps/desktop/src-tauri", "crates", "crates/gateway-local-data"];
