@@ -18,6 +18,39 @@ fn row(payload: Value) -> GatewayProviderRouteRow {
     }
 }
 
+#[cfg(feature = "line-cloudflare-workers-ai")]
+#[test]
+fn projected_cloudflare_pool_is_not_an_executable_default() {
+    use crate::server_storage::projection_payloads::compile_projection;
+    let base = format!(
+        "https://api.cloudflare.com/client/v4/accounts/{}/ai/v1",
+        "a".repeat(32)
+    );
+    let document = serde_json::from_value(json!({"providers":[{
+        "id":"cf", "preset":"cloudflare-workers-ai", "base_url":"",
+        "explicit_credentials_only":true,
+        "credentials":[{"id":"cf-one", "base_url":base, "api_key":"fixture-token",
+            "supported_models":["@cf/meta/llama-contract"]}]
+    }]}))
+    .unwrap();
+    let projection = compile_projection(&document).unwrap();
+    let projected = &projection.providers[0];
+    let account = &projected.account_payload;
+    let provider = row(account.clone());
+    assert!(provider_payload_from_value(&provider, account)
+        .unwrap()
+        .is_none());
+    let mut merged =
+        merge_provider_account_and_credential_payloads(account, &projected.credentials[0].payload);
+    let restored = provider_payload_from_value(&provider, &merged)
+        .unwrap()
+        .unwrap();
+    assert_eq!(restored.base_url, base);
+    assert_eq!(restored.api_key, "fixture-token");
+    merged["base_url"] = json!("https://foreign.invalid/v1");
+    assert!(provider_payload_from_value(&provider, &merged).is_err());
+}
+
 #[tokio::test]
 async fn call_flow_hosted_builder_uses_effective_adapter_before_model_policy() {
     let raw = json!({"adapter":"openai_compatible","base_url":"https://fixture.test","api_key":"fixture",

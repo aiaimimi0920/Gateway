@@ -100,6 +100,17 @@ pub(super) fn provider_payload_from_value(
             return Ok(None);
         }
     };
+    // An unbound account pool is not an executable default. The catalog still
+    // reads its capabilities; concrete credentials are merged and validated
+    // before routing. Never borrow one account's target for another.
+    if payload.base_url.is_empty()
+        && matches!(
+            payload_value["preset"].as_str(),
+            Some(crate::protocol::cloudflare_workers_ai::PRESET | "qwen-official-api")
+        )
+    {
+        return Ok(None);
+    }
     payload.adapter = canonicalize_adapter_name(&row.adapter);
     payload.execution_mode = parse_execution_mode(&row.execution_mode).or(payload.execution_mode);
     if let Some(endpoint_execution_modes) = &row.endpoint_execution_modes {

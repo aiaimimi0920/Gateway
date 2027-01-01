@@ -31,6 +31,42 @@ mod search_tools;
 #[cfg(feature = "family-openai-compatible-official-api")]
 mod workbuddy;
 
+#[test]
+fn postgres_adoption_starts_its_own_sequence_but_rejects_stale_replays() {
+    let document: RouteConfigYaml = serde_json::from_value(json!({"providers":[]})).unwrap();
+    let store = RouteConfigStore::from_unchecked_document(
+        document.clone(),
+        ActiveConfigSource::Redis,
+        RevisionActor::Bootstrap,
+        170,
+        None,
+        None,
+    )
+    .unwrap();
+    let validated = validate_route_document(document).unwrap();
+    let revision = |sequence| {
+        RevisionMetadata::from_validated(
+            sequence,
+            None,
+            RevisionActor::ManagementToken,
+            OffsetDateTime::now_utc(),
+            None,
+            &validated,
+        )
+    };
+    let install = |sequence, source| {
+        store.install_external_validated(validated.clone(), revision(sequence), source)
+    };
+    assert!(install(1, ActiveConfigSource::Redis).is_err());
+    assert!(install(1, ActiveConfigSource::Recovered).is_err());
+    let first = install(1, ActiveConfigSource::Database).unwrap();
+    assert_eq!(first.source(), ActiveConfigSource::Database);
+    assert_eq!(first.revision().sequence(), 1);
+    install(2, ActiveConfigSource::Database).unwrap();
+    assert!(install(1, ActiveConfigSource::Database).is_err());
+    assert_eq!(store.snapshot().revision().sequence(), 2);
+}
+
 fn make_store_from_yaml(yaml: &str) -> RouteConfigStore {
     let config: RouteConfigYaml = serde_yaml::from_str(yaml).expect("parse yaml");
     RouteConfigStore::from_unchecked_document(

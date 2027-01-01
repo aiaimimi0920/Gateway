@@ -3,7 +3,7 @@
 use crate::error::GatewayError;
 use crate::protocol::registry::{
     ANTHROPIC_MESSAGES_FAMILY, BEDROCK_CONVERSE_FAMILY, COHERE_CHAT_FAMILY,
-    GEMINI_GENERATE_CONTENT_FAMILY, OPENAI_CHAT_FAMILY, OPENAI_RESPONSES_FAMILY, SEARCH_API_FAMILY,
+    GEMINI_GENERATE_CONTENT_FAMILY, OPENAI_CHAT_FAMILY, OPENAI_RESPONSES_FAMILY,
 };
 use crate::routing::candidate::{canonicalize_adapter_name, ProviderExecutionMode};
 use crate::routing::config::{
@@ -373,6 +373,18 @@ fn derive_capabilities(
     for model_code in models {
         let upstream_model = raw.model_map.get(&model_code).cloned();
         for endpoint_kind in &endpoint_kinds {
+            if matches!(*endpoint_kind, "search" | "fetch") {
+                let operation = upstream_model
+                    .as_deref()
+                    .unwrap_or(&model_code)
+                    .rsplit('-')
+                    .next();
+                if matches!(operation, Some("search" | "fetch" | "research" | "balance"))
+                    && operation != Some(*endpoint_kind)
+                {
+                    continue;
+                }
+            }
             capabilities.insert(ProjectedCapability {
                 model_code: model_code.clone(),
                 endpoint_kind: endpoint_kind.to_string(),
@@ -387,6 +399,18 @@ fn derive_endpoint_kinds(
     raw: &ProviderConfigYaml,
     compiled: &CompiledProvider,
 ) -> Vec<&'static str> {
+    if crate::protocol::registry::is_search_protocol_family(&compiled.protocol_family) {
+        // Vendor-specific search families must keep the existing (model, endpoint)
+        // keys used by access bundles, not fall through to chat completions.
+        let mut endpoints = Vec::new();
+        if compiled.payload.search_path.is_some() {
+            endpoints.push("search");
+        }
+        if compiled.payload.fetch_path.is_some() {
+            endpoints.push("fetch");
+        }
+        return endpoints;
+    }
     let mut kinds = BTreeSet::new();
     let discovered: Vec<crate::provider_discovery::DiscoveredProtocol> = compiled
         .credential_pool
@@ -473,10 +497,6 @@ fn push_family_endpoints(kinds: &mut BTreeSet<&'static str>, family: &str) {
         }
         COHERE_CHAT_FAMILY | "dashscope_text" | "dashscope_multimodal" => {
             kinds.insert("chat_completions");
-        }
-        SEARCH_API_FAMILY => {
-            kinds.insert("search");
-            kinds.insert("fetch");
         }
         _ => {
             kinds.insert("chat_completions");

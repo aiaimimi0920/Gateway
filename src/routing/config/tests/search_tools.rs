@@ -1,6 +1,31 @@
 //! Generic tools must resolve to concrete, authorized operations before ranking.
 use super::*;
 
+#[cfg(feature = "runtime-defaults")]
+#[test]
+fn projected_search_families_preserve_bundle_endpoint_keys() {
+    for preset in ["you", "exa", "linkup", "tavily", "websearchapi"] {
+        let document = serde_json::from_value(json!({"providers":[{
+            "id":preset, "preset":preset, "base_url":"https://example.com",
+            "supported_models":[format!("{preset}-search"),format!("{preset}-fetch")],
+            "credentials":[{"id":"fixture", "api_key":"synthetic"}]
+        }]}))
+        .unwrap();
+        let projection =
+            crate::server_storage::projection_payloads::compile_projection(&document).unwrap();
+        let caps = &projection.providers[0].capabilities;
+        assert_eq!(caps.len(), 2, "{preset}: {caps:?}");
+        for operation in ["search", "fetch"] {
+            assert!(
+                caps.iter()
+                    .any(|cap| cap.model_code == format!("{preset}-{operation}")
+                        && cap.endpoint_kind == operation),
+                "{preset}: {caps:?}"
+            );
+        }
+    }
+}
+
 fn tool_store() -> RouteConfigStore {
     make_store_from_yaml(
         r#"

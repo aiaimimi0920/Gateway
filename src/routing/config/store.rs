@@ -256,7 +256,15 @@ impl RouteConfigStore {
         let _replace_guard = self.replace_lock.lock();
         let current = self.inner.load_full();
         validate_revision_matches_document(&revision, &validated)?;
-        if revision.sequence() <= current.revision().sequence() {
+        // A first server reconciliation starts a new PostgreSQL history. Its
+        // sequence is unrelated to the legacy Redis/YAML fallback. Check the
+        // source under the swap lock so a late replica cannot rewind PG twice.
+        let adopting_postgres = source == ActiveConfigSource::Database
+            && matches!(
+                current.source(),
+                ActiveConfigSource::Redis | ActiveConfigSource::Yaml
+            );
+        if !adopting_postgres && revision.sequence() <= current.revision().sequence() {
             return Err(RouteConfigReplaceError::RevisionConflict);
         }
         let snapshot = build_snapshot(validated, revision, source, Some(&current))?;
