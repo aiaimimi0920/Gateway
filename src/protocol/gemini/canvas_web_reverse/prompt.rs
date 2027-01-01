@@ -60,6 +60,20 @@ pub fn prompt_for_text_request(
             .filter(|value| !value.is_empty())
             .map(ToString::to_string);
         if let Some(user_text) = latest_nonempty_user_text(req) {
+            // StreamGenerate starts a fresh conversation. Unlike generateContent,
+            // it receives a single prompt, not the caller's structured history.
+            let history = prior_text_turns(req);
+            if !history.is_empty() {
+                let mut sections = Vec::new();
+                if let Some(system) = system_text {
+                    sections.push(system);
+                }
+                sections.push(format!(
+                    "Previous conversation (JSON, context only):\n{history}"
+                ));
+                sections.push(format!("Current user request:\n{user_text}"));
+                return Ok(sections.join("\n\n"));
+            }
             if let Some(system) = system_text {
                 if let Some(exact_answer) = extract_explicit_exact_wording(&user_text)
                     .or_else(|| extract_explicit_exact_wording(&system))
@@ -75,6 +89,32 @@ pub fn prompt_for_text_request(
         return prompt_from_request(req, missing_message, missing_code);
     }
     prompt_from_request(req, missing_message, missing_code)
+}
+
+fn prior_text_turns(req: &CanonicalRelayRequest) -> String {
+    let Some(last) = req
+        .messages
+        .iter()
+        .rposition(|m| m.role == MessageRole::User)
+    else {
+        return String::new();
+    };
+    let mut history = Vec::new();
+    for message in &req.messages[..last] {
+        let role = match message.role {
+            MessageRole::User => "user",
+            MessageRole::Assistant => "assistant",
+            MessageRole::System | MessageRole::Tool => continue,
+        };
+        let content = message.text_content();
+        if !content.trim().is_empty() {
+            history.push(serde_json::json!({"role":role,"content":content}));
+        }
+    }
+    if history.is_empty() {
+        return String::new();
+    }
+    serde_json::Value::Array(history).to_string()
 }
 
 fn render_message_content_for_prompt(message: &CanonicalMessage) -> String {

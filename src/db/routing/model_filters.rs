@@ -90,6 +90,22 @@ pub(super) fn credential_payload_supports_model(
         return false;
     }
 
+    // An explicit selection, even an empty one, replaces inherited defaults.
+    // In particular a template's default_model must not reopen a deselected model.
+    if credential_payload["explicit_model_selection"].as_bool() == Some(true)
+        || credential_payload["explicitModelSelection"].as_bool() == Some(true)
+    {
+        let mut selected = Vec::new();
+        if let Some(models) = credential_payload
+            .get("supported_models")
+            .or_else(|| credential_payload.get("supportedModels"))
+        {
+            collect_model_hint_values(models, &mut selected);
+        }
+        return model_candidates
+            .iter()
+            .any(|model| selected.contains(model));
+    }
     let allow_list = read_model_allow_list_from_payload(credential_payload);
     if allow_list.is_empty() {
         return true;

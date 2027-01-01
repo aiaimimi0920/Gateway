@@ -202,6 +202,7 @@ can reject malformed requests first. Never send secrets in query strings.
 | Gemini API-key discovery, counting, and generation | `GET /v1beta/models` (`pageSize` / `pageToken`), `GET /v1beta/models/{model}`, and `POST /v1/models/{model}:generateContent`, `:streamGenerateContent`, `:countTokens` (also `/v1beta`). Maps `X-Goog-Api-Key` to `X-Api-Key` as a Gateway credential, allows `alt=sse` on generation only, and rejects URL API keys. |
 | CommandCode | `POST /v1/systemone` (and `X-Cmd-Zdr: 1` on `/v1/systemone` or `POST /v1/responses`). Malformed, repeated, or unsupported `X-Cmd-Zdr` headers fail closed with `400`. |
 | Realtime and Gemini Live | `GET /v1/realtime` and `v1alpha` / `v1beta` `BidiGenerateContent` WebSocket paths. `auth_request` verifies a valid Gateway key via `/v1/models` before returning HTTP `101`. |
+| Web search | Authenticated `POST /v1/search` only, with `model: "search"` or a dedicated operation and `query`. Verify returned sources and audit attribution. No streaming, public Fetch, Research or management routes. |
 | Catalog, embeddings, images, audio | Explicit locations for `/v1/models`, `/v1/embeddings`, `/v1/images/generations`, `/v1/images/edits`, `/v1/audio/transcriptions`, and `/v1/audio/speech`. `/ui/`, `/healthz`, and internal routes return `404`. |
 
 ## HTTP 429 at the Nginx edge with no Gateway request log

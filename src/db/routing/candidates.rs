@@ -115,22 +115,27 @@ pub async fn resolve_route_candidates_allowing_empty(
 
     let used_alias = !candidates.is_empty();
     if !used_alias {
+        let models =
+            implicit_models::ImplicitModels::load(pool, requested_model, endpoint_kind).await?;
         for provider_row in eligible_provider_rows {
+            let Some(target) = models.target(&provider_row.id) else {
+                continue;
+            };
             let provider_candidates = build_route_candidates_for_provider(
                 &provider_row,
                 credential_map.get(provider_row.id.as_str()),
                 endpoint_kind,
                 requested_model.map(str::to_string),
-                None,
+                target,
                 -100,
                 1,
             )
             .await?;
             for candidate in provider_candidates {
                 let default_model = candidate
-                    .payload
-                    .default_model
+                    .upstream_model
                     .clone()
+                    .or_else(|| candidate.payload.default_model.clone())
                     .or_else(|| requested_model.map(str::to_string));
                 if !route_policy_allows_models(
                     Some(&route_policy.config),

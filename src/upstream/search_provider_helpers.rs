@@ -63,8 +63,7 @@ pub(crate) fn build_search_provider_request_plan(
             let path = require_search_api_path(payload, EndpointKind::Search)?;
             let query_field = payload.search_query_field.as_deref().unwrap_or("q");
             let mut body = search_api::pack_search(req, query_field);
-            if req.requested_model.as_deref() == Some("search")
-                && payload.default_model.as_deref() == Some("linkup-search")
+            if payload.default_model.as_deref() == Some("linkup-search")
                 && path == "/v1/search"
                 && query_field == "q"
             {

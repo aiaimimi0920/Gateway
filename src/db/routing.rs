@@ -28,6 +28,7 @@ mod aliases;
 mod candidates;
 mod catalog;
 mod catalog_selection;
+mod implicit_models;
 mod model_filters;
 mod normalization;
 mod policies;

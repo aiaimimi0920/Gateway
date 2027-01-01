@@ -62,6 +62,22 @@ pub(crate) fn effective_family(payload: &ProviderAccountPayload, legacy: &str) -
     }
 }
 
+// Unset template variables are deliberately left intact by config loading.
+// They are not credentials. In particular, do not expand arbitrary PG values
+// against the server environment or send them literally as upstream secrets.
+pub(crate) fn unresolved_auth(payload: &ProviderAccountPayload) -> bool {
+    let placeholder = |value: &str| {
+        value
+            .trim()
+            .strip_prefix("${")
+            .and_then(|s| s.strip_suffix('}'))
+            .is_some_and(|name| {
+                !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+    };
+    placeholder(&payload.api_key) || payload.auth_token.as_deref().is_some_and(placeholder)
+}
+
 pub(crate) fn prepare_route_payload(
     mut payload: ProviderAccountPayload,
     raw: Option<&Value>,
@@ -81,6 +97,9 @@ pub(crate) fn prepare_route_payload(
         payload = effective;
     }
     let payload = prepare_owned(payload)?;
+    if unresolved_auth(&payload) {
+        return Ok(None);
+    }
     let adapter = canonicalize_adapter_name(&payload.adapter);
     let protocol_family = dim_family
         .map(str::to_owned)

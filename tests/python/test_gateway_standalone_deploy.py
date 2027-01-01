@@ -14,6 +14,17 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class GatewayStandaloneDeployTests(unittest.TestCase):
+    def test_public_search_is_exact_post_only_and_does_not_retry(self):
+        nginx = (GATEWAY_ROOT / "deploy/nginx/gateway-vps.conf").read_text(encoding="utf-8")
+        block = nginx.split("location = /v1/search {", 1)[1].split("\n    }", 1)[0]
+        for directive in ("if ($request_method != POST) { return 405; }",
+                          "proxy_pass http://127.0.0.1:4200/v1/search;",
+                          "include /etc/nginx/snippets/gateway-api-headers.conf;",
+                          "proxy_cache off;", "proxy_next_upstream off;"):
+            self.assertIn(directive, block)
+        for private in ("/v1/fetch", "/v1/research", "/v1/internal/"):
+            self.assertNotIn(f"location = {private}", nginx)
+
     def test_large_body_profile_is_scoped_to_responses_and_compact(self):
         deploy = GATEWAY_ROOT / "deploy"
         nginx = (deploy / "nginx/gateway-vps.conf").read_text(encoding="utf-8")

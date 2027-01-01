@@ -126,6 +126,23 @@ fn credential_model_allow_list_matches_alias_or_upstream_model() {
 }
 
 #[test]
+fn explicit_empty_credential_never_inherits_a_model() {
+    let payload = serde_json::json!({"supported_models":[], "explicit_model_selection":true, "default_model":"other"});
+    for name in ["other", "command-a"] {
+        assert!(!credential_payload_supports_model(
+            &payload,
+            Some(name),
+            None
+        ));
+    }
+    assert!(credential_payload_supports_model(
+        &serde_json::json!({}),
+        Some("legacy"),
+        None
+    ));
+}
+
+#[test]
 fn credential_model_block_list_overrides_allow_list() {
     let payload = serde_json::json!({
         "supportedModels": ["qwen3.5-35b-a3b"],

@@ -1,6 +1,29 @@
 use super::*;
 
 #[test]
+fn text_prompt_replays_prior_turns_once_and_keeps_latest_instruction_last() {
+    let req = crate::protocol::openai::normalize_chat_completions(json!({
+        "model":"gemini-2.5-flash", "stream":true,
+        "messages":[
+            {"role":"system","content":"Be concise."},
+            {"role":"user","content":"Label is XQ912. Reply with exactly: ACK"},
+            {"role":"assistant","content":"Acknowledged"},
+            {"role":"user","content":"Read the label."}
+        ]
+    }))
+    .unwrap();
+    let prompt = prompt_for_text_request(&req, "missing", "missing_code").unwrap();
+    assert!(prompt.starts_with("Be concise."));
+    assert!(prompt.ends_with("Current user request:\nRead the label."));
+    for text in ["Be concise.", "XQ912", "Acknowledged", "Read the label."] {
+        assert_eq!(prompt.matches(text).count(), 1);
+    }
+    assert!(prompt.find("XQ912").unwrap() < prompt.find("Acknowledged").unwrap());
+    assert!(prompt.contains(r#""role":"assistant""#));
+    assert!(!prompt.contains("Return exactly this text"));
+}
+
+#[test]
 fn text_prompt_injects_tool_xml_for_required_tool_requests() {
     let req = CanonicalRelayRequest {
         protocol_family: ProtocolFamily::OpenAi,

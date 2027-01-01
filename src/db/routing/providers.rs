@@ -26,6 +26,7 @@ pub(super) async fn fetch_active_provider_rows(
           payload_object_key
         from gateway_provider_accounts
         where status = 'active'
+          and archived_at is null
           and (cooldown_until is null or cooldown_until <= now())
         order by created_at asc
         "#,
@@ -195,6 +196,9 @@ pub(super) async fn build_route_candidates_for_provider(
                 continue;
             };
             payload.credential_id = Some(credential.id.clone());
+            if !payload.supports_search_endpoint(endpoint_kind) {
+                continue;
+            }
             candidates.push(RouteCandidate {
                 provider_account_id: provider_row.id.clone(),
                 provider_credential_id: Some(credential.id.clone()),
@@ -246,6 +250,9 @@ pub(super) async fn build_route_candidates_for_provider(
     else {
         return Ok(Vec::new());
     };
+    if !payload.supports_search_endpoint(endpoint_kind) {
+        return Ok(Vec::new());
+    }
     candidates.push(RouteCandidate {
         provider_account_id: provider_row.id.clone(),
         provider_credential_id: None,

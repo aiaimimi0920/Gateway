@@ -13,6 +13,7 @@ use std::sync::Arc;
 use tracing::{debug, warn};
 
 use crate::error::GatewayError;
+use crate::protocol::canonical::EndpointKind;
 use crate::routing::candidate::RouteCandidate;
 use crate::routing::config::RouteAccountGroupConstraint;
 use crate::routing::protocol_resolution::route_policy_family_matches_candidate;
@@ -207,6 +208,21 @@ async fn run_inner(
             ctx.route_policy_config = Some(route_context.route_policy_config.clone());
             selection_strategy = route_context.selection_strategy;
             let resolved_count = route_context.candidates.len();
+            // Only an explicit virtual tool operation requests pool failover.
+            // Never turn a named provider request or a Redis origin into a grant.
+            if all_candidates.is_empty()
+                && matches!(
+                    (model, ctx.canonical_req.endpoint_kind),
+                    (Some("search"), EndpointKind::Search) | (Some("fetch"), EndpointKind::Fetch)
+                )
+            {
+                ctx.explicit_fallback_provider_ids = route_context
+                    .candidates
+                    .iter()
+                    .filter(|c| c.payload.canonical_adapter() == "search_api_compatible")
+                    .map(|c| c.provider_account_id.clone())
+                    .collect();
+            }
             all_candidates.extend(route_context.candidates);
             resolved_count > 0
         } else {
@@ -253,6 +269,8 @@ async fn run_inner(
         }
     }
 
+    // A YAML fallback must not reintroduce unconfigured templates skipped by PG.
+    all_candidates.retain(|c| !crate::routing::call_flow::unresolved_auth(&c.payload));
     // Redis and PostgreSQL candidates are Hop 0 concrete accounts; YAML fallback
     // hops (`model_fallback_hop > 0`) were already scoped per hop.
     all_candidates =

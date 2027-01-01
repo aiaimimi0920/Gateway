@@ -52,6 +52,33 @@ fn projected_cloudflare_pool_is_not_an_executable_default() {
 }
 
 #[tokio::test]
+async fn unresolved_templates_are_not_executable_hosted_credentials() {
+    for (key, token, allowed) in [
+        ("${UNSET_KEY}", None, false),
+        ("", Some("${UNSET_TOKEN}"), false),
+        ("fixture", None, true),
+        ("", None, true),
+    ] {
+        let provider = row(
+            json!({"adapter":"openai_compatible","base_url":"https://fixture.test",
+            "api_key":key,"auth_token":token}),
+        );
+        let candidates = build_route_candidates_for_provider(
+            &provider,
+            None,
+            EndpointKind::ChatCompletions,
+            Some("fixture".into()),
+            None,
+            1,
+            1,
+        )
+        .await
+        .unwrap();
+        assert_eq!(!candidates.is_empty(), allowed);
+    }
+}
+
+#[tokio::test]
 async fn call_flow_hosted_builder_uses_effective_adapter_before_model_policy() {
     let raw = json!({"adapter":"openai_compatible","base_url":"https://fixture.test","api_key":"fixture",
         "call_flow":{"call_adapter":"anthropic","fingerprint_adapter":"claude_cli","special_adapter":"none"},

@@ -125,6 +125,23 @@ mod tests {
     }
 
     #[test]
+    fn linkup_direct_search_defaults_preserve_caller_options() {
+        let request = search_api::normalize_search(json!({
+            "model":"linkup-search", "query":"Rust", "depth":"deep"
+        }))
+        .unwrap();
+        let plan = crate::upstream::search_provider_helpers::build_search_provider_request_plan(
+            &payload("linkup"),
+            &request,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.body.unwrap(),
+            json!({"q":"Rust", "depth":"deep", "outputType":"searchResults"})
+        );
+    }
+
+    #[test]
     fn search_tools_linkup_pool_adds_required_search_defaults() {
         let request =
             search_api::normalize_search(json!({"model":"search", "query":"Rust"})).unwrap();
