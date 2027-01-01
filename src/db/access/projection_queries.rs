@@ -21,6 +21,7 @@ pub(super) async fn load_provider_candidate_meta_map(
         from gateway_provider_accounts
         where id = any($1)
           and status = 'active'
+          and archived_at is null
         "#,
     )
     .bind(provider_account_ids)

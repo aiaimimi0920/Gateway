@@ -273,7 +273,10 @@ fn build_projected_credential(
         } else {
             &compiled_provider.supported_models
         };
-        if !effective_models.is_empty() {
+        if compiled_cred.explicit_model_selection {
+            obj.insert("explicit_model_selection".into(), Value::Bool(true));
+        }
+        if !effective_models.is_empty() || compiled_cred.explicit_model_selection {
             obj.insert(
                 "supported_models".into(),
                 serde_json::to_value(effective_models).unwrap_or(Value::Null),

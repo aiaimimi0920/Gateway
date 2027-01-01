@@ -18,7 +18,7 @@ async fn reply(
     captures.lock().unwrap().push((path.clone(), body.clone()));
     if body.to_string().contains("Reply with only OK.") {
         return (
-            StatusCode::BAD_REQUEST,
+            StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({"error":{"code":"request_too_small","message":"private detail"}})),
         )
             .into_response();

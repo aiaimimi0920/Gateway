@@ -439,6 +439,8 @@ class GatewayStandaloneRepositoryContractTests(GatewayRepositoryTextFixture, uni
                 "deploy/docker-deploy.sh": b"#!/usr/bin/env bash\n",
                 "deploy/docker-entrypoint.sh": b"#!/usr/bin/env sh\n",
             }
+            for schema in (GATEWAY_ROOT / "deploy/postgres/initdb").glob("*.sql"):
+                fixture_files[f"deploy/postgres/initdb/{schema.name}"] = schema.read_bytes()
             for relative_path, payload in fixture_files.items():
                 destination = fixture_root / pathlib.PurePosixPath(relative_path)
                 destination.parent.mkdir(parents=True, exist_ok=True)

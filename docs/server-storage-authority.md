@@ -137,10 +137,12 @@ gateway reconcile-storage --apply --routes-file /data/routes.yaml > reconcile-ap
 ### 3.7 兼容性与回滚方案
 
 - **数据层回滚（保留历史审计与账单）**：
-  若对账结果不符合预期，可直接使用迁移生成的 `backupId` 执行事务回滚：
+  仅在备份状态为 `applied` 且迁移后的路由状态、身份映射、业务投影和授权包条目未变时，才可使用迁移生成的 `backupId` 执行事务回滚：
   ```bash
   gateway reconcile-storage --rollback <backup_id>
   ```
   或调用 `POST /v1/internal/gateway/server-storage/reconcile/rollback`（需 `X-Secret-Grant`）。回滚会将 `gateway_provider_accounts`、`gateway_provider_credentials`、`gateway_provider_capability_catalog`、`gateway_platform_access_catalog`、`gateway_model_aliases` 及路由权威状态原子恢复到迁移前快照，**完整保留历史 `gateway_request_audits`、访问密钥、授权包与余额记录**，并自动清理 Redis 缓存。
+  缺少 `appliedDigest` 的旧备份或迁移后发生变更时，自动回滚会返回 `migration_rollback_conflict`。请保留现场及对象存储历史版本，在隔离库恢复并核对差异，不要覆盖后续写入。已回滚的备份不能再次使用。
+- **写入入口**：已关联的账号修改、删除及凭证删除通过路由编辑器完成，避免旧管理接口的修改在下一次投影时丢失。对象存储按内容分版本写入，不能在事务提交前覆盖或删除旧对象；清理时须排除现有数据和可恢复备份引用的版本。
 - **二进制回退兼容性**：
   `013-gateway-server-route-authority.sql` 为纯加法表结构，未修改或删除任何既有列。如需回退到旧版本 Gateway 二进制，**保留新增的 4 张表和数据即可，不要删库或清空数据卷**；旧版只读既有业务表，完全兼容。极端情况下也可使用步骤 3.1 的 `pg_dump` 文件整库恢复。

@@ -105,7 +105,7 @@ pub async fn update_provider_credential(
     provider_credential_id: &str,
     input: UpsertProviderCredentialInput,
 ) -> Result<GatewayProviderCredentialView, GatewayError> {
-    super::snapshot_update::update(pool, provider_credential_id, None, input).await
+    super::snapshot_update::update(pool, provider_credential_id, None, input, None).await
 }
 
 pub async fn delete_provider_credential(

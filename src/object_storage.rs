@@ -65,6 +65,28 @@ pub fn build_gateway_provider_credential_object_key(provider_credential_id: &str
     format!("ai-gateway/provider-credential/{provider_credential_id}.json")
 }
 
+/// SQL rollback cannot undo a PUT or DELETE. Stage replacements under a new key;
+/// old versions may still be referenced by live rows or migration backups.
+pub(crate) async fn stage_provider_payload(
+    id: &str,
+    payload: &serde_json::Value,
+    storage_mode: &str,
+    existing_object_key: Option<&str>,
+    object_key: fn(&str) -> String,
+) -> Result<(Option<serde_json::Value>, Option<String>), GatewayError> {
+    use sha2::{Digest, Sha256};
+    if storage_mode == "inline" {
+        return Ok((Some(payload.clone()), None));
+    }
+    let bytes = serde_json::to_vec(&(id, payload))
+        .map_err(|e| GatewayError::server_error(e.to_string()))?;
+    let key = object_key(&hex::encode(Sha256::digest(bytes)));
+    if existing_object_key != Some(key.as_str()) {
+        gateway_object_storage()?.put_json(&key, payload).await?;
+    }
+    Ok((None, Some(key)))
+}
+
 pub fn build_gateway_analysis_export_prefix(export_id: &str) -> String {
     format!("ai-gateway/analysis-exports/{export_id}")
 }

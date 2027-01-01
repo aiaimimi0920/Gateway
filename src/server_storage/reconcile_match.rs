@@ -73,8 +73,19 @@ pub(super) fn match_provider(
         }
     }
 
+    // A shared API origin is not an identity: adopting it also inherits its grants.
     let target_url = normalize_base_url(&provider.base_url);
-    if !target_url.is_empty() {
+    let account_key = static_key_fingerprint(
+        Some(&provider.base_url),
+        payload_secret_str(&provider.account_payload, &["api_key", "apiKey"]),
+    );
+    let keys: BTreeSet<&str> = provider
+        .credentials
+        .iter()
+        .filter_map(|c| c.static_fingerprint.as_deref())
+        .chain(account_key.as_deref())
+        .collect();
+    if !target_url.is_empty() && !keys.is_empty() {
         let matches: Vec<String> = pg_accounts
             .values()
             .filter(|row| row.adapter == provider.adapter)
@@ -87,16 +98,30 @@ pub(super) fn match_provider(
                     .as_deref()
                     == Some(target_url.as_str())
             })
+            .filter(|row| {
+                let credentials = pg_creds_by_account.get(&row.id).into_iter().flatten();
+                std::iter::once(&row.payload)
+                    .chain(credentials.map(|c| &c.payload))
+                    .any(|payload| {
+                        let base = payload_secret_str(payload, &["base_url", "baseUrl"])
+                            .unwrap_or(&target_url);
+                        static_key_fingerprint(
+                            Some(base),
+                            payload_secret_str(payload, &["api_key", "apiKey"]),
+                        )
+                        .is_some_and(|fp| keys.contains(fp.as_str()))
+                    })
+            })
             .map(|row| row.id.clone())
             .collect();
         if matches.len() == 1 {
             return (
                 Some(matches[0].clone()),
-                "adapter_and_base_url".into(),
+                "verified_static_key".into(),
                 Vec::new(),
             );
         } else if matches.len() > 1 {
-            return (None, "ambiguous_adapter_and_base_url".into(), matches);
+            return (None, "ambiguous_static_key".into(), matches);
         }
     }
 
@@ -197,16 +222,18 @@ pub(super) fn adopt_pg_credential_into_document(
     };
     for (idx, cred) in provider.credentials.iter_mut().enumerate() {
         if effective_credential_id(&provider.id, idx, cred) == route_credential_id {
-            if let Some(api_key) = payload_secret_str(pg_payload, &["api_key", "apiKey"]) {
-                cred.api_key = Some(api_key.to_string());
-            }
-            if let Some(refresh) =
-                payload_secret_str(pg_payload, &["refresh_token", "refreshToken"])
-            {
-                cred.refresh_token = Some(refresh.to_string());
-            }
-            if let Some(expires) = payload_secret_str(pg_payload, &["expires_at", "expiresAt"]) {
-                cred.expires_at = Some(expires.to_string());
+            // Replace the whole authentication tuple. A missing refresh token must
+            // not be resurrected from the losing side on the next projection.
+            let field = |keys: &[&str]| payload_secret_str(pg_payload, keys).map(str::to_owned);
+            cred.api_key = field(&["api_key", "apiKey"]);
+            cred.refresh_token = field(&["refresh_token", "refreshToken"]);
+            cred.auth_token = field(&["auth_token", "authToken"]);
+            cred.expires_at = field(&["expires_at", "expiresAt"]);
+            cred.accio_sgcookie = field(&["accio_sgcookie", "accioSgcookie"]);
+            cred.headers
+                .retain(|key, _| !key.eq_ignore_ascii_case("chatgpt-account-id"));
+            if let Some(id) = super::identity::payload_header_ci(pg_payload, "chatgpt-account-id") {
+                cred.headers.insert("chatgpt-account-id".into(), id);
             }
             break;
         }

@@ -2,7 +2,6 @@
 //! and invalidates access projections so no split-brain can emerge from either write direction.
 
 use super::identity::{extract_effective_expiry, payload_secret_str, pg_auth_material_digest};
-use super::schema::authority_schema_ready;
 use crate::console::document::validate_route_document;
 use crate::console::redis_store::{RouteConfigRedisRevision, RouteConfigRedisStore};
 use crate::console::revision::{RevisionActor, RevisionMetadata};
@@ -12,8 +11,24 @@ use crate::error::GatewayError;
 use crate::routing::config::{effective_credential_id, RouteConfigYaml};
 use deadpool_redis::Pool as RedisPool;
 use serde_json::Value;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 use time::OffsetDateTime;
+
+/// Destructive legacy operations cannot be represented by the refresh writer.
+/// Refuse them before touching folder-sync files or deleting serving rows.
+pub(crate) async fn require_unlinked(
+    pool: &PgPool,
+    kind: &str,
+    id: &str,
+) -> Result<(), GatewayError> {
+    if super::schema::authority_schema_ready(pool).await? && sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM gateway_route_config_identity_links WHERE entity_kind = $1 AND CASE WHEN $1 = 'provider' THEN pg_account_id ELSE pg_credential_id END = $2)"
+    ).bind(kind).bind(id).fetch_one(pool).await.map_err(map_db_error)? {
+        return Err(GatewayError::conflict("This identity is managed by route configuration; edit it in the route editor")
+            .with_code("route_authority_managed_identity"));
+    }
+    Ok(())
+}
 
 /// Bump access projection versions in PostgreSQL and clear Redis projection caches.
 /// Called after direct PG provider-account or provider-credential mutations.
@@ -28,23 +43,32 @@ pub async fn invalidate_access_projections(
     Ok(())
 }
 
-/// Project a direct PG credential update (e.g. from `/provider-credentials/:id` or keepalive refresh)
-/// back into `gateway_route_config_state` when the credential is linked to the active route authority.
-pub async fn sync_pg_credential_update_to_route_authority(
-    pg_pool: &PgPool,
-    redis_pool: &RedisPool,
+/// Authority writes lock state before credentials. Resolve the owning namespace
+/// from the PG identity, not from a hard-coded keepalive default.
+pub(crate) async fn lock_credential_authority(
+    tx: &mut Transaction<'_, Postgres>,
+    id: &str,
+    account: &str,
+) -> Result<Option<String>, GatewayError> {
+    let links = sqlx::query("SELECT l.namespace, l.pg_account_id FROM gateway_route_config_identity_links l JOIN gateway_route_config_state s ON s.namespace = l.namespace WHERE l.entity_kind = 'credential' AND l.pg_credential_id = $1 ORDER BY l.namespace LIMIT 2 FOR UPDATE OF s")
+        .bind(id).fetch_all(&mut **tx).await.map_err(map_db_error)?;
+    match links.as_slice() {
+        [] => Ok(None),
+        [row] if row.get::<String, _>("pg_account_id") == account => Ok(Some(row.get("namespace"))),
+        _ => Err(GatewayError::conflict(
+            "Credential authority is ambiguous or belongs to another account",
+        )),
+    }
+}
+
+pub(crate) async fn sync_credential_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
     namespace: &str,
     pg_credential_id: &str,
     updated_payload: &Value,
     updated_status: &str,
     message: &str,
-) -> Result<bool, GatewayError> {
-    invalidate_access_projections(pg_pool, redis_pool).await?;
-    if !authority_schema_ready(pg_pool).await? {
-        return Ok(false);
-    }
-
-    let mut tx = pg_pool.begin().await.map_err(map_db_error)?;
+) -> Result<RouteConfigRedisRevision, GatewayError> {
     let link = sqlx::query(
         r#"
         SELECT route_provider_id, route_credential_id, credential_version
@@ -55,13 +79,12 @@ pub async fn sync_pg_credential_update_to_route_authority(
     )
     .bind(namespace)
     .bind(pg_credential_id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(map_db_error)?;
 
     let Some(link) = link else {
-        tx.commit().await.map_err(map_db_error)?;
-        return Ok(false);
+        return Err(GatewayError::conflict("Credential identity link changed"));
     };
     let route_provider_id: String = link.get("route_provider_id");
     let route_credential_id: String = link.get("route_credential_id");
@@ -76,13 +99,12 @@ pub async fn sync_pg_credential_update_to_route_authority(
         "#,
     )
     .bind(namespace)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut **tx)
     .await
     .map_err(map_db_error)?;
 
     let Some(state_row) = state_row else {
-        tx.commit().await.map_err(map_db_error)?;
-        return Ok(false);
+        return Err(GatewayError::conflict("Route authority changed"));
     };
     let parent_rev: String = state_row.get("active_revision_id");
     let sequence: i64 = state_row.get("sequence");
@@ -91,6 +113,12 @@ pub async fn sync_pg_credential_update_to_route_authority(
         GatewayError::server_error(format!("parse route authority document: {error}"))
     })?;
 
+    super::reconcile_match::adopt_pg_credential_into_document(
+        &mut document,
+        &route_provider_id,
+        &route_credential_id,
+        updated_payload,
+    );
     let mut changed = false;
     if let Some(provider) = document
         .providers
@@ -99,20 +127,9 @@ pub async fn sync_pg_credential_update_to_route_authority(
     {
         for (idx, cred) in provider.credentials.iter_mut().enumerate() {
             if effective_credential_id(&provider.id, idx, cred) == route_credential_id {
-                if let Some(api_key) = payload_secret_str(updated_payload, &["api_key", "apiKey"]) {
-                    cred.api_key = Some(api_key.to_string());
+                if matches!(updated_status, "active" | "disabled" | "archived") {
+                    cred.enabled = Some(updated_status == "active");
                 }
-                if let Some(refresh) =
-                    payload_secret_str(updated_payload, &["refresh_token", "refreshToken"])
-                {
-                    cred.refresh_token = Some(refresh.to_string());
-                }
-                if let Some(expires) =
-                    payload_secret_str(updated_payload, &["expires_at", "expiresAt"])
-                {
-                    cred.expires_at = Some(expires.to_string());
-                }
-                cred.enabled = Some(updated_status == "active");
                 changed = true;
                 break;
             }
@@ -120,8 +137,9 @@ pub async fn sync_pg_credential_update_to_route_authority(
     }
 
     if !changed {
-        tx.commit().await.map_err(map_db_error)?;
-        return Ok(false);
+        return Err(GatewayError::conflict(
+            "Linked credential is no longer present in the route document",
+        ));
     }
 
     let validated = validate_route_document(document).map_err(|diag| {
@@ -160,7 +178,7 @@ pub async fn sync_pg_credential_update_to_route_authority(
     .bind(meta.document_digest())
     .bind(meta.yaml_digest())
     .bind(now)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(map_db_error)?;
 
@@ -183,7 +201,7 @@ pub async fn sync_pg_credential_update_to_route_authority(
     .bind(meta.document_digest())
     .bind(meta.yaml_digest())
     .bind(now)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(map_db_error)?;
 
@@ -207,16 +225,22 @@ pub async fn sync_pg_credential_update_to_route_authority(
     .bind(&digest)
     .bind(expires_at)
     .bind(now)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(map_db_error)?;
 
-    bump_all_access_projection_versions(&mut tx, now).await?;
-    tx.commit().await.map_err(map_db_error)?;
+    RouteConfigRedisRevision::new(meta, validated.document().clone())
+        .map_err(|e| GatewayError::server_error(e.to_string()))
+}
 
+pub(crate) async fn publish_credential_revision(
+    redis_pool: &RedisPool,
+    namespace: &str,
+    rev: RouteConfigRedisRevision,
+) {
     if let Ok(redis_store) = RouteConfigRedisStore::new(namespace) {
-        if let Ok(rev) = RouteConfigRedisRevision::new(meta.clone(), validated.document().clone()) {
-            let _ = redis_store.store_revision(redis_pool, &rev).await;
+        if redis_store.store_revision(redis_pool, &rev).await.is_ok() {
+            let meta = rev.metadata();
             if let Ok(mut conn) = redis_pool.get().await {
                 let _: Result<(), _> = redis::cmd("SET")
                     .arg(redis_store.keys().active_revision_key())
@@ -231,5 +255,26 @@ pub async fn sync_pg_credential_update_to_route_authority(
             }
         }
     }
-    Ok(true)
+}
+
+pub(crate) fn set_refresh_field(
+    map: &mut serde_json::Map<String, Value>,
+    snake: &str,
+    camel: &str,
+    value: &str,
+) {
+    let field = if map.contains_key(snake) {
+        map.remove(camel);
+        snake
+    } else {
+        camel
+    };
+    map.insert(field.to_owned(), Value::String(value.to_owned()));
+}
+
+#[test]
+fn refresh_replaces_snake_case_without_leaving_stale_aliases() {
+    let mut payload = serde_json::json!({"api_key":"old", "apiKey":"older"});
+    set_refresh_field(payload.as_object_mut().unwrap(), "api_key", "apiKey", "new");
+    assert_eq!(payload, serde_json::json!({"api_key":"new"}));
 }

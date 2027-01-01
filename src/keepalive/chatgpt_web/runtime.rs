@@ -232,21 +232,16 @@ pub(in crate::keepalive) async fn persist_chatgpt_web_runtime_refresh(
                 }
                 let mut updated_payload = existing.payload.clone();
                 if let Some(map) = updated_payload.as_object_mut() {
-                    map.insert(
-                        "apiKey".to_string(),
-                        Value::String(refreshed.api_key.clone()),
-                    );
+                    use crate::server_storage::reverse_sync::set_refresh_field;
+                    set_refresh_field(map, "api_key", "apiKey", &refreshed.api_key);
                     if let Some(expires_at) = refreshed.expires_at.as_ref() {
-                        map.insert("expiresAt".to_string(), Value::String(expires_at.clone()));
+                        set_refresh_field(map, "expires_at", "expiresAt", expires_at);
                     }
                     if let Some(refresh_token) = refreshed.refresh_token.as_ref() {
-                        map.insert(
-                            "refreshToken".to_string(),
-                            Value::String(refresh_token.clone()),
-                        );
+                        set_refresh_field(map, "refresh_token", "refreshToken", refresh_token);
                     }
                     if let Some(id_token) = refreshed.id_token.as_ref() {
-                        map.insert("idToken".to_string(), Value::String(id_token.clone()));
+                        set_refresh_field(map, "id_token", "idToken", id_token);
                     }
                     let headers_value = map
                         .entry("headers".to_string())
@@ -284,7 +279,7 @@ pub(in crate::keepalive) async fn persist_chatgpt_web_runtime_refresh(
                     provider_account_id: existing.provider_account_id.clone(),
                     label: existing.label.clone(),
                     status: Some(existing.status.clone()),
-                    payload: updated_payload.clone(),
+                    payload: updated_payload,
                     source_kind: Some(existing.source_kind.clone()),
                     source_path: existing.source_path.clone(),
                     source_hash: existing.source_hash.clone(),
@@ -292,26 +287,17 @@ pub(in crate::keepalive) async fn persist_chatgpt_web_runtime_refresh(
                     sync_state: Some(existing.sync_state.clone()),
                     sync_error: existing.sync_error.clone(),
                 };
-                match db::provider_credentials::update_provider_credential_from_snapshot(
+                match db::provider_credentials::update_authoritative_snapshot(
                     pg_pool,
+                    redis_pool,
+                    "ChatGPT Web runtime token refresh",
                     credential_id,
                     &snapshot,
                     update_input,
                 )
                 .await
                 {
-                    Ok(saved) => {
-                        let _ = crate::server_storage::reverse_sync::sync_pg_credential_update_to_route_authority(
-                            pg_pool,
-                            redis_pool,
-                            "default",
-                            saved.id.as_str(),
-                            &saved.payload,
-                            saved.status.as_str(),
-                            "ChatGPT Web runtime token refresh",
-                        )
-                        .await;
-                    }
+                    Ok(_) => {}
                     Err(error) => {
                         warn!(
                             provider_credential_id = %credential_id,
@@ -329,6 +315,7 @@ pub(in crate::keepalive) async fn persist_chatgpt_web_runtime_refresh(
                     error = %error,
                     "failed to load ChatGPT Web credential before persisting refreshed runtime material"
                 );
+                return;
             }
         }
     }

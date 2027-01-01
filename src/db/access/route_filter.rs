@@ -62,6 +62,16 @@ fn read_model_allow_list_from_payload(payload: &Value) -> Vec<String> {
         return Vec::new();
     };
     let mut values = Vec::new();
+    if object
+        .get("explicit_model_selection")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        if let Some(models) = object.get("supported_models") {
+            collect_model_hint_values(models, &mut values);
+        }
+        return values;
+    }
     for key in [
         "supportedModels",
         "supported_models",
@@ -127,7 +137,10 @@ pub(super) fn credential_payload_supports_route_row(
 
     let allow_list = read_model_allow_list_from_payload(credential_payload);
     if allow_list.is_empty() {
-        return true;
+        return credential_payload
+            .get("explicit_model_selection")
+            .and_then(Value::as_bool)
+            != Some(true);
     }
 
     model_candidates

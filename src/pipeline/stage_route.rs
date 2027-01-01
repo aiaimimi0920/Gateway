@@ -321,6 +321,7 @@ async fn run_inner(
         all_candidates,
         None::<Vec<crate::db::ProjectedPlatformAccessRow>>,
         ctx.forced_upstream_protocol.as_deref(),
+        |_| {},
     )
     .0;
     if all_candidates.is_empty() && ctx.forced_upstream_protocol.is_some() {

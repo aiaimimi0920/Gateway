@@ -55,20 +55,12 @@ pub(super) async fn persist_payload_for_account(
     storage_mode: &str,
     existing_object_key: Option<&str>,
 ) -> Result<(Option<Value>, Option<String>), GatewayError> {
-    if storage_mode == "inline" {
-        if let Some(existing_object_key) = existing_object_key {
-            gateway_object_storage()?
-                .delete_object(existing_object_key)
-                .await?;
-        }
-        return Ok((Some(payload.clone()), None));
-    }
-
-    let object_key = existing_object_key
-        .map(str::to_string)
-        .unwrap_or_else(|| build_gateway_provider_account_object_key(provider_account_id));
-    gateway_object_storage()?
-        .put_json(&object_key, payload)
-        .await?;
-    Ok((None, Some(object_key)))
+    crate::object_storage::stage_provider_payload(
+        provider_account_id,
+        payload,
+        storage_mode,
+        existing_object_key,
+        build_gateway_provider_account_object_key,
+    )
+    .await
 }

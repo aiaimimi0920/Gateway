@@ -60,8 +60,13 @@ fn call_flow_candidate_pairs_preserve_projection_alignment_and_route_policy() {
             Some(json!({"call_adapter":"anthropic","special_adapter":"none"})),
         ),
     ];
-    let (prepared, rows) =
-        finalize_candidate_pairs_for_request(&req, candidates.clone(), Some(vec![1, 2, 3]), None);
+    let (prepared, rows) = finalize_candidate_pairs_for_request(
+        &req,
+        candidates.clone(),
+        Some(vec![1, 2, 3]),
+        None,
+        |_| {},
+    );
     assert_eq!(rows.unwrap(), [3, 1]);
     assert_eq!(
         prepared
@@ -77,12 +82,15 @@ fn call_flow_candidate_pairs_preserve_projection_alignment_and_route_policy() {
     let allowed = filter_candidates_by_route_policy_family(prepared, Some(&policy));
     assert_eq!(allowed.len(), 1);
     assert_eq!(allowed[0].adapter, "anthropic_compatible");
+    let mut rejected = 0;
     let (_, rows) = finalize_candidate_pairs_for_request(
         &req,
         candidates,
         Some(vec![1, 2, 3]),
         Some("openai_chat"),
+        |_| rejected += 1,
     );
+    assert_eq!(rejected, 2);
     assert_eq!(rows.unwrap(), [1]);
 }
 

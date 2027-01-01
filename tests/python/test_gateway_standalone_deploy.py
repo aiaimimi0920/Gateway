@@ -14,6 +14,22 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class GatewayStandaloneDeployTests(unittest.TestCase):
+    def test_large_body_profile_is_scoped_to_responses_and_compact(self):
+        deploy = GATEWAY_ROOT / "deploy"
+        nginx = (deploy / "nginx/gateway-vps.conf").read_text(encoding="utf-8")
+        limits = [line.strip() for line in nginx.splitlines()
+                  if line.strip().startswith("client_max_body_size ")]
+        self.assertCountEqual(limits, ["client_max_body_size 32m;"] + ["client_max_body_size 128m;"] * 2)
+        self.assertIn("client_max_body_size 32m;", nginx.split("    location ", 1)[0])
+        for path in ("/v1/responses", "/v1/responses/compact"):
+            block = nginx.split(f"location = {path} {{", 1)[1].split("\n    }", 1)[0]
+            self.assertIn("client_max_body_size 128m;", block)
+
+        example = (deploy / ".env.example").read_text(encoding="utf-8").splitlines()
+        for key, mib in [("MAX_REQUEST_BODY_BYTES", 128), ("MAX_BODY_RESPONSES", 128),
+                         ("MAX_BODY_CHAT_COMPLETIONS", 50)]:
+            self.assertIn(f"# GATEWAY_{key}={mib * 1024 * 1024}", example)
+
     def test_springbok_ssh_bootstrap_is_complete_and_pinned(self):
         deploy = GATEWAY_ROOT / "deploy"
         profile = json.loads((deploy / "springbok.ssh.json").read_text(encoding="utf-8"))

@@ -273,6 +273,30 @@ and [request rate limiting](https://nginx.org/en/docs/http/ngx_http_limit_req_mo
 
 ## Large requests fail at Nginx while small requests work
 
+For `413`, check the Nginx error log for `client intended to send too large body`
+before looking for a Gateway audit. The template keeps the server limit at
+32 MiB but permits 128 MiB on the exact `/v1/responses` and
+`/v1/responses/compact` locations. This is a serialized request size, not a
+token limit. Both layers must admit the request: Gateway defaults to 50 MiB.
+For unmanaged Compose, enable the three settings together in the deployment
+environment (see [the example](.env.example)) and recreate only Gateway:
+
+```dotenv
+GATEWAY_MAX_REQUEST_BODY_BYTES=134217728
+GATEWAY_MAX_BODY_CHAT_COMPLETIONS=52428800
+GATEWAY_MAX_BODY_RESPONSES=134217728
+```
+
+The chat setting pins the fallback used by other inference families. Preserve
+any stricter site-specific limits. For SpringBok SSH deployments with persistent
+objects at `/data/objects`, use `set-request-body-limits` on the original
+instance (`responsesMiB: 128`, or `50` to restore the default). This recreates
+only Gateway, not Nginx. Never edit the tracked `.env` or checks by hand.
+Check memory, concurrency and request-buffer disk space first. Test
+both locations anonymously with a valid JSON body above 50 MiB (expect JSON
+`401`), then verify 128 MiB + 1 byte is rejected with `413` and the 32 MiB
+limit still applies to chat. A `100 Continue` alone proves only header admission.
+
 A common Nginx failure after root-run syntax tests is `500 text/html` on prompts
 large enough to spill to disk (depending on `client_body_buffer_size`), while tiny requests still succeed
 and no audit row reaches Gateway (`open() "/var/lib/nginx/body/..." failed (13: Permission denied)`).

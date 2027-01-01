@@ -16,7 +16,7 @@ use neuro_gateway::db::{
 };
 use neuro_gateway::routing::config::RouteConfigYaml;
 use neuro_gateway::server_storage::{
-    apply_reconciliation, ReconcileConflictPolicy, ReconcileRequest,
+    apply_reconciliation, preview_reconciliation, ReconcileConflictPolicy, ReconcileRequest,
 };
 use serde_json::json;
 use time::OffsetDateTime;
@@ -178,6 +178,25 @@ async fn reconcile_keeps_newer_pg_token_and_blocks_ambiguous_static_conflict() {
         .unwrap()
         .unwrap();
     assert_eq!(stored.payload["api_key"], newer_pg_token);
+    let preview = preview_reconciliation(&pg, "default", &yaml_doc, &req)
+        .await
+        .unwrap();
+    assert!(preview.already_in_sync);
+    let repeat = apply_reconciliation(&pg, &redis, "default", &yaml_doc, &req)
+        .await
+        .unwrap();
+    assert!(repeat.already_in_sync && repeat.backup_id.is_none());
+    assert_eq!(repeat.resulting_revision_id, applied.resulting_revision_id);
+    let mut invalid = req.clone();
+    invalid
+        .provider_overrides
+        .insert(yaml_doc.providers[0].id.clone(), "missing-id".into());
+    assert!(
+        !preview_reconciliation(&pg, "default", &yaml_doc, &invalid)
+            .await
+            .unwrap()
+            .can_apply
+    );
 }
 
 #[tokio::test]

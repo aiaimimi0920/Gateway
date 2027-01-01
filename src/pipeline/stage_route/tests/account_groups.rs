@@ -178,6 +178,7 @@ model_routes: []
         &constraint,
         vec![outside, live],
         vec!["outside-row", "live-row"],
+        |_| {},
     );
 
     assert_eq!(candidates.len(), 1);

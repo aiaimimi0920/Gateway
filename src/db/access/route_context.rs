@@ -128,8 +128,12 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
         .into_iter()
         .collect::<Vec<_>>();
     let provider_meta = load_provider_candidate_meta_map(pool, &provider_account_ids).await?;
-    let provider_status_diag =
-        load_provider_status_diagnostics(pool, &provider_account_ids).await?;
+    let missing_ids = provider_account_ids
+        .iter()
+        .filter(|id| !provider_meta.contains_key(*id))
+        .cloned()
+        .collect::<Vec<_>>();
+    let provider_status_diag = load_provider_status_diagnostics(pool, &missing_ids).await?;
     let credential_map = load_provider_credential_map_for_rows(pool, &provider_account_ids).await?;
     let accounts_with_credentials =
         load_provider_accounts_with_any_credentials(pool, &provider_account_ids).await?;
@@ -151,6 +155,11 @@ pub(crate) async fn resolve_access_key_route_context_with_reservation(
         let diag_label = provider_status_diag
             .get(&row.provider_account_id)
             .map(|p| p.label.as_str())
+            .or_else(|| {
+                provider_meta
+                    .get(&row.provider_account_id)
+                    .map(|p| p.label.as_str())
+            })
             .unwrap_or(&row.provider_account_id);
         let resolved_model = row
             .upstream_model

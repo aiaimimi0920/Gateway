@@ -17,6 +17,7 @@ AISTUDIO_LICENSES = {
 }
 PACKAGE_DOCUMENTATION = (
     "docs/key-cash-billing.md",
+    "docs/server-storage-authority.md",
     "docs/provider-accio-db-refresh.md",
     "docs/providers/commandcode-server-probe-audit-contract.md",
     "docs/licenses/loom-tray-MIT.txt",

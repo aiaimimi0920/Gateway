@@ -6,7 +6,7 @@ use crate::error::GatewayError;
 use crate::object_storage::gateway_object_storage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, Row};
+use sqlx::{FromRow, PgConnection, Row};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -175,7 +175,7 @@ pub(crate) struct LinkRaw {
 }
 
 pub(crate) async fn load_pg_accounts_hydrated(
-    pool: &PgPool,
+    pool: &mut PgConnection,
 ) -> Result<Vec<PgAccountLoaded>, GatewayError> {
     let rows = sqlx::query_as::<_, PgAccountRaw>(
         "SELECT id, adapter, payload_inline, payload_object_key FROM gateway_provider_accounts ORDER BY created_at ASC",
@@ -189,7 +189,7 @@ pub(crate) async fn load_pg_accounts_hydrated(
             row.payload_inline.map(|j| j.0),
             row.payload_object_key.as_deref(),
         )
-        .await;
+        .await?;
         out.push(PgAccountLoaded {
             id: row.id,
             adapter: row.adapter,
@@ -200,7 +200,7 @@ pub(crate) async fn load_pg_accounts_hydrated(
 }
 
 pub(crate) async fn load_pg_credentials_hydrated(
-    pool: &PgPool,
+    pool: &mut PgConnection,
 ) -> Result<Vec<PgCredentialLoaded>, GatewayError> {
     let rows = sqlx::query_as::<_, PgCredentialRaw>(
         r#"
@@ -219,7 +219,7 @@ pub(crate) async fn load_pg_credentials_hydrated(
             row.payload_inline.map(|j| j.0),
             row.payload_object_key.as_deref(),
         )
-        .await;
+        .await?;
         out.push(PgCredentialLoaded {
             id: row.id,
             provider_account_id: row.provider_account_id,
@@ -232,25 +232,25 @@ pub(crate) async fn load_pg_credentials_hydrated(
     Ok(out)
 }
 
-async fn hydrate_payload(inline: Option<Value>, object_key: Option<&str>) -> Value {
+async fn hydrate_payload(
+    inline: Option<Value>,
+    object_key: Option<&str>,
+) -> Result<Value, GatewayError> {
     if let Some(value) = inline {
-        return value;
+        return Ok(value);
     }
     if let Some(key) = object_key {
-        if let Ok(storage) = gateway_object_storage() {
-            if let Ok(value) = storage.read_json(key).await {
-                return value;
-            }
-        }
+        return gateway_object_storage()?.read_json(key).await;
     }
-    Value::Object(serde_json::Map::new())
+    Ok(Value::Object(serde_json::Map::new()))
 }
 
 pub(crate) async fn load_links_optional(
-    pool: &PgPool,
+    pool: &mut PgConnection,
     namespace: &str,
+    schema_ready: bool,
 ) -> Result<Vec<LinkRaw>, GatewayError> {
-    if !super::schema::authority_schema_ready(pool).await? {
+    if !schema_ready {
         return Ok(Vec::new());
     }
     sqlx::query_as::<_, LinkRaw>(
@@ -267,7 +267,7 @@ pub(crate) async fn load_links_optional(
 }
 
 pub(crate) async fn load_access_key_visibility(
-    pool: &PgPool,
+    pool: &mut PgConnection,
 ) -> Result<Vec<AccessKeyVisibilitySummary>, GatewayError> {
     let rows = sqlx::query(
         r#"

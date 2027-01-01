@@ -5,11 +5,12 @@ use super::*;
 #[cfg(test)]
 mod call_flow_tests;
 
-pub(super) fn finalize_candidate_pairs_for_request<T: Clone>(
+pub(super) fn finalize_candidate_pairs_for_request<T>(
     req: &crate::protocol::canonical::CanonicalRelayRequest,
     candidates: Vec<RouteCandidate>,
     projected_rows: Option<Vec<T>>,
     forced: Option<&str>,
+    mut rejected: impl FnMut(&RouteCandidate),
 ) -> (Vec<RouteCandidate>, Option<Vec<T>>) {
     let mut same_family = Vec::new();
     let mut others = Vec::new();
@@ -18,6 +19,7 @@ pub(super) fn finalize_candidate_pairs_for_request<T: Clone>(
             for (mut candidate, row) in candidates.into_iter().zip(rows.into_iter()) {
                 let Some(is_same_family) = crate::routing::protocol_resolution::finalize_candidate_protocol_family_with_override(&mut candidate, req, forced)
                 else {
+                    rejected(&candidate);
                     continue;
                 };
                 if is_same_family {
@@ -36,6 +38,7 @@ pub(super) fn finalize_candidate_pairs_for_request<T: Clone>(
             for mut candidate in candidates {
                 let Some(is_same_family) = crate::routing::protocol_resolution::finalize_candidate_protocol_family_with_override(&mut candidate, req, forced)
                 else {
+                    rejected(&candidate);
                     continue;
                 };
                 if is_same_family {

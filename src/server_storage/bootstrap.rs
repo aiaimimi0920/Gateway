@@ -1,7 +1,7 @@
 //! Startup route-config resolution for Server mode with PostgreSQL authority.
 
 use super::reconcile::ReconcileRequest;
-use super::reconcile_apply::apply_reconciliation;
+use super::reconcile_apply::apply_locked;
 use super::schema::{authority_schema_ready, count_pg_provider_accounts, load_pg_active_revision};
 use crate::console::redis_store::RouteConfigRedisStore;
 use crate::routing::config::{ActiveConfigSource, RouteConfigStore};
@@ -21,9 +21,9 @@ pub async fn load_server_postgres_route_config(
         Err(error) => {
             tracing::warn!(
                 error = %error.message,
-                "Failed to probe PostgreSQL route authority schema; loading legacy route config"
+                "Failed to probe PostgreSQL route authority schema; refusing stale routes"
             );
-            return load_route_config_from_path(redis_pool, yaml_path, namespace).await;
+            return RouteConfigStore::new();
         }
     };
 
@@ -52,6 +52,7 @@ pub async fn load_server_postgres_route_config(
                         code = error.code(),
                         "Failed to compile authoritative PostgreSQL route config: {error}"
                     );
+                    return RouteConfigStore::new();
                 }
             }
         }
@@ -59,13 +60,19 @@ pub async fn load_server_postgres_route_config(
         Err(error) => {
             tracing::warn!(
                 error = %error.message,
-                "Failed to load authoritative PostgreSQL route config; falling back to legacy load"
+                "Failed to load authoritative PostgreSQL route config; refusing stale routes"
             );
-            return load_route_config_from_path(redis_pool, yaml_path, namespace).await;
+            return RouteConfigStore::new();
         }
     }
 
-    let existing_pg_accounts = count_pg_provider_accounts(pg_pool).await.unwrap_or(0);
+    let existing_pg_accounts = match count_pg_provider_accounts(pg_pool).await {
+        Ok(count) => count,
+        Err(error) => {
+            tracing::error!(error = %error.message, "Cannot verify empty server storage; bootstrap skipped");
+            return RouteConfigStore::new();
+        }
+    };
     if existing_pg_accounts > 0 {
         tracing::warn!(
             existing_pg_accounts,
@@ -83,7 +90,7 @@ pub async fn load_server_postgres_route_config(
                 source_label: Some(format!("bootstrap:{}", yaml_path.display())),
                 ..Default::default()
             };
-            match apply_reconciliation(pg_pool, redis_pool, namespace, &doc, &req).await {
+            match apply_locked(pg_pool, redis_pool, namespace, &doc, &req, true).await {
                 Ok(report) => {
                     tracing::info!(
                         providers = report.counts.yaml_providers,
@@ -91,20 +98,20 @@ pub async fn load_server_postgres_route_config(
                         namespace,
                         "Bootstrapped empty PostgreSQL server storage from initial YAML"
                     );
-                    if let Ok(Some(revision)) = load_pg_active_revision(pg_pool, namespace).await {
-                        if let Ok(store) = revision.into_store(ActiveConfigSource::Database) {
-                            return store;
-                        }
-                    }
                 }
                 Err(error) => {
                     tracing::warn!(
                         error = %error.message,
-                        "Initial PostgreSQL bootstrap from YAML failed; continuing with in-memory YAML"
+                        "Initial PostgreSQL bootstrap did not apply; checking for a concurrent winner"
                     );
                 }
             }
-            return yaml_store;
+            if let Ok(Some(revision)) = load_pg_active_revision(pg_pool, namespace).await {
+                if let Ok(store) = revision.into_store(ActiveConfigSource::Database) {
+                    return store;
+                }
+            }
+            tracing::error!(namespace, "No usable PostgreSQL revision after bootstrap");
         }
     }
 

@@ -256,6 +256,7 @@ $documentationPayload = [ordered]@{
 foreach ($document in @(
     "docs/licenses/aistudio-waa/NOTICE.md",
     "docs/key-cash-billing.md",
+    "docs/server-storage-authority.md",
     "docs/provider-accio-db-refresh.md",
     "docs/providers/commandcode-server-probe-audit-contract.md"
 )) {
@@ -290,7 +291,8 @@ $deployPayloadRelativePaths = @(
     "postgres\initdb\009-gateway-sap-response-mutations.sql",
     "postgres\initdb\010-gateway-sap-response-route-pins.sql",
     "postgres\initdb\011-gateway-sap-response-recovery.sql",
-    "postgres\initdb\012-gateway-sap-probe-evidence.sql"
+    "postgres\initdb\012-gateway-sap-probe-evidence.sql",
+    "postgres\initdb\013-gateway-server-route-authority.sql"
 )
 foreach ($requiredDirectory in @($manifestsSource, $scriptsSource, $deploySource, $toolsSource)) {
     if (-not (Test-Path -LiteralPath $requiredDirectory -PathType Container)) {

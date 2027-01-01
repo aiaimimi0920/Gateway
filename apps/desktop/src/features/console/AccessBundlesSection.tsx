@@ -13,6 +13,8 @@ import {
 } from "./accessKeysTypes";
 import { accessStatusTone, formatCount, formatText } from "./accessWorkspaceFormatting";
 
+const PAGE_SIZE = 120;
+
 export type AccessBundlesSectionProps = {
   t: TranslateFn;
   editorLocked: boolean;
@@ -51,10 +53,14 @@ export function AccessBundlesSection({
   const [selectedBundleId, setSelectedBundleId] = useState<string>("");
   const [selectedAccessIds, setSelectedAccessIds] = useState<string[]>([]);
   const [itemFilter, setItemFilter] = useState<string>("");
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const grantsLocked = editorLocked || savingBundleItems;
   const platformAccessRows = catalog.data?.platformAccessRows ?? [];
   const bundleItems = catalog.data?.bundleItems ?? [];
 
   const selectBundleForEdit = (bundleId: string) => {
+    setItemFilter("");
+    setVisibleCount(PAGE_SIZE);
     setSelectedBundleId(bundleId);
     setSelectedAccessIds(
       bundleItems
@@ -63,28 +69,31 @@ export function AccessBundlesSection({
     );
   };
 
-  const filteredAccessOptions = useMemo(() => {
+  const { options, total } = useMemo(() => {
+    if (!selectedBundleId) return { options: [], total: 0 };
     const q = itemFilter.trim().toLowerCase();
     const selectedSet = new Set(selectedAccessIds);
-    return platformAccessRows
-      .filter((row) => row.status === "active" && row.enabledForSale)
-      .filter(
-        (row) =>
-          !q ||
-          row.providerAccountId.toLowerCase().includes(q) ||
-          row.modelCode.toLowerCase().includes(q) ||
-          row.endpointKind.toLowerCase().includes(q),
-      )
-      .sort((a, b) => Number(selectedSet.has(b.id)) - Number(selectedSet.has(a.id)))
-      .slice(0, 120)
-      .map((row) => ({
-        value: row.id,
-        label: `${row.providerAccountId} · ${row.modelCode} (${row.endpointKind})`,
-      }));
-  }, [itemFilter, platformAccessRows, selectedAccessIds]);
+    const selected: { value: string; label: string }[] = [];
+    const available: typeof selected = [];
+    const inactive = t("不可用，可移除", "Unavailable, can be removed");
+    for (const row of platformAccessRows) {
+      const checked = selectedSet.delete(row.id);
+      const active = row.status === "active" && row.enabledForSale;
+      if (!checked && !active) continue;
+      const label = `${row.providerAccountId} · ${row.modelCode} (${row.endpointKind})`;
+      if (q && !label.toLowerCase().includes(q) && !row.id.toLowerCase().includes(q)) continue;
+      (checked ? selected : available).push({ value: row.id, label: active ? label : `${label} · ${inactive}` });
+    }
+    // A grant can outlive its catalog row. Keep it visible and removable.
+    for (const id of selectedSet) {
+      if (!q || id.toLowerCase().includes(q)) selected.push({ value: id, label: `${id} · ${inactive}` });
+    }
+    const matches = selected.concat(available);
+    return { options: matches.slice(0, visibleCount), total: matches.length };
+  }, [itemFilter, platformAccessRows, selectedAccessIds, selectedBundleId, t, visibleCount]);
 
   const handleVisibleAccessChange = (nextVisibleValues: string[]) => {
-    const visibleIds = new Set(filteredAccessOptions.map((option) => option.value));
+    const visibleIds = new Set(options.map((option) => option.value));
     const preservedHidden = selectedAccessIds.filter((id) => !visibleIds.has(id));
     const nextVisible = nextVisibleValues.filter((id) => visibleIds.has(id));
     setSelectedAccessIds([...preservedHidden, ...nextVisible]);
@@ -109,7 +118,7 @@ export function AccessBundlesSection({
             cell: (bundle: ConsoleAccessBundle) => (
               <Button
                 compact
-                disabled={editorLocked}
+                disabled={grantsLocked || selectedBundleId === bundle.id}
                 onClick={() => selectBundleForEdit(bundle.id)}
                 type="button"
               >
@@ -218,20 +227,34 @@ export function AccessBundlesSection({
           <div className="nt-access-fields">
             <Field label={t("筛选", "Filter")}>
               <Input
-                onChange={(event) => setItemFilter(event.target.value)}
+                disabled={grantsLocked}
+                onChange={(event) => {
+                  setItemFilter(event.target.value);
+                  setVisibleCount(PAGE_SIZE);
+                }}
                 placeholder={t("服务商 / 模型 / 协议", "Provider / model / endpoint")}
                 value={itemFilter}
               />
             </Field>
           </div>
+          <Notice>{t(
+            "OpenAI 兼容模型保存时会自动补齐关联协议。要撤销授权，请取消该服务商下此模型的全部关联协议。",
+            "Saving an OpenAI-compatible model adds related endpoints. To revoke access, deselect all related endpoints for that provider and model.",
+          )}</Notice>
           <CheckboxGroup
+            disabled={grantsLocked}
             label={`${t("模型与服务商", "Models & providers")} (${selectedAccessIds.length})`}
             orientation="vertical"
-            options={filteredAccessOptions}
+            options={options}
             values={selectedAccessIds}
             onValuesChange={handleVisibleAccessChange}
           />
           <div className="nt-access-actions">
+            {total > options.length && (
+              <Button disabled={grantsLocked} onClick={() => setVisibleCount((count) => count + PAGE_SIZE)} type="button">
+                {t("显示更多", "Show more")} ({options.length}/{total})
+              </Button>
+            )}
             <Button
               variant="primary"
               loading={savingBundleItems}

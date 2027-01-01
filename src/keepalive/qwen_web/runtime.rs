@@ -70,12 +70,10 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
                 }
                 let mut updated_payload = existing.payload.clone();
                 if let Some(map) = updated_payload.as_object_mut() {
-                    map.insert(
-                        "apiKey".to_string(),
-                        Value::String(refreshed.api_key.clone()),
-                    );
+                    use crate::server_storage::reverse_sync::set_refresh_field;
+                    set_refresh_field(map, "api_key", "apiKey", &refreshed.api_key);
                     if let Some(expires_at) = refreshed.expires_at.as_ref() {
-                        map.insert("expiresAt".to_string(), Value::String(expires_at.clone()));
+                        set_refresh_field(map, "expires_at", "expiresAt", expires_at);
                     }
                     let headers_value = map
                         .entry("headers".to_string())
@@ -120,26 +118,17 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
                     sync_state: Some(existing.sync_state.clone()),
                     sync_error: existing.sync_error.clone(),
                 };
-                match db::provider_credentials::update_provider_credential_from_snapshot(
+                match db::provider_credentials::update_authoritative_snapshot(
                     pg_pool,
+                    redis_pool,
+                    "Qwen Web runtime token refresh",
                     credential_id,
                     &snapshot,
                     update_input,
                 )
                 .await
                 {
-                    Ok(saved) => {
-                        let _ = crate::server_storage::reverse_sync::sync_pg_credential_update_to_route_authority(
-                            pg_pool,
-                            redis_pool,
-                            "default",
-                            saved.id.as_str(),
-                            &saved.payload,
-                            saved.status.as_str(),
-                            "Qwen Web runtime token refresh",
-                        )
-                        .await;
-                    }
+                    Ok(_) => {}
                     Err(error) => {
                         warn!(
                             provider_credential_id = %credential_id,
@@ -157,6 +146,7 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
                     error = %error,
                     "failed to load Qwen Web credential before persisting refreshed runtime material"
                 );
+                return;
             }
         }
     }

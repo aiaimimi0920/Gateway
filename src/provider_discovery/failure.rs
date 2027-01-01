@@ -72,28 +72,23 @@ pub(super) async fn rejected(response: rquest::Response) -> DiscoveryFailure {
         }
         bytes.extend_from_slice(&chunk);
     }
+    let envelope = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
     let site_blocked = status == 403
-        && serde_json::from_slice::<serde_json::Value>(&bytes)
-            .ok()
-            .is_some_and(|v| {
-                v.get("cloudflare_error").and_then(|v| v.as_bool()) == Some(true)
-                    && v.get("error_code").and_then(|v| v.as_u64()) == Some(1010)
-            });
+        && envelope.as_ref().is_some_and(|v| {
+            v.get("cloudflare_error").and_then(|v| v.as_bool()) == Some(true)
+                && v.get("error_code").and_then(|v| v.as_u64()) == Some(1010)
+        });
     // Some relays append SSE after a JSON error. Match only the known restriction;
     // arbitrary upstream text, model IDs and secrets never enter public diagnostics.
     let client_restricted = (status == 403
         && String::from_utf8_lossy(&bytes)
             .contains("This account only allows Codex official clients"))
-        || serde_json::from_slice::<serde_json::Value>(&bytes)
-            .ok()
-            .is_some_and(|v| client_restricted_json(&v));
+        || envelope.as_ref().is_some_and(client_restricted_json);
     DiscoveryFailure::CatalogueHttp {
         status,
         site_blocked,
         client_restricted,
-        request_too_small: status == 400
-            && serde_json::from_slice::<serde_json::Value>(&bytes)
-                .ok()
-                .is_some_and(|v| request_too_small_json(&v)),
+        request_too_small: matches!(status, 400 | 406 | 415 | 422)
+            && envelope.as_ref().is_some_and(request_too_small_json),
     }
 }

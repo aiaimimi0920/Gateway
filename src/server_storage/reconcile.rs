@@ -18,7 +18,7 @@ pub use super::reconcile_models::{
 use crate::db::format_timestamp;
 use crate::error::GatewayError;
 use crate::routing::config::RouteConfigYaml;
-use sqlx::PgPool;
+use sqlx::PgConnection;
 use std::collections::{BTreeSet, HashMap};
 use time::OffsetDateTime;
 
@@ -29,17 +29,18 @@ pub(super) struct PlannedReconciliation {
 }
 
 pub(super) async fn build_reconciliation_plan(
-    pool: &PgPool,
+    pool: &mut PgConnection,
     namespace: &str,
     document: &RouteConfigYaml,
     request: &ReconcileRequest,
     dry_run: bool,
+    schema_ready: bool,
 ) -> Result<PlannedReconciliation, GatewayError> {
     let now = OffsetDateTime::now_utc();
     let compiled = compile_projection(document)?;
     let pg_accounts = load_pg_accounts_hydrated(pool).await?;
     let pg_creds = load_pg_credentials_hydrated(pool).await?;
-    let links = load_links_optional(pool, namespace).await?;
+    let links = load_links_optional(pool, namespace, schema_ready).await?;
     let visibility = load_access_key_visibility(pool).await?;
 
     let pg_account_map: HashMap<String, &PgAccountLoaded> =
@@ -121,7 +122,17 @@ pub(super) async fn build_reconciliation_plan(
 
         let action = if let Some(ref pg_id) = matched_id {
             counts.providers_matched += 1;
-            matched_pg_account_ids.insert(pg_id.clone());
+            if !matched_pg_account_ids.insert(pg_id.clone())
+                || provider_links
+                    .iter()
+                    .any(|(route, target)| target == pg_id && route != &provider.route_provider_id)
+            {
+                counts.blocking_conflicts += 1;
+                warnings.push(format!(
+                    "PostgreSQL account '{}' is already mapped to another provider",
+                    pg_id
+                ));
+            }
             explicit_map
                 .provider_id_to_pg_account_id
                 .insert(provider.route_provider_id.clone(), pg_id.clone());
@@ -168,6 +179,56 @@ pub(super) async fn build_reconciliation_plan(
         }
     }
 
+    // Reconciliation is not a deletion API. An incomplete YAML export must
+    // not silently archive a linked account or credential still in service.
+    if schema_ready {
+        let missing: bool = sqlx::query_scalar(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM gateway_route_config_identity_links l
+                JOIN gateway_provider_accounts a ON a.id = l.pg_account_id AND a.archived_at IS NULL
+                LEFT JOIN gateway_provider_credentials c ON c.id = l.pg_credential_id
+                WHERE l.namespace = $1 AND (
+                    (l.entity_kind = 'provider' AND NOT (l.pg_account_id = ANY($2))) OR
+                    (l.entity_kind = 'credential' AND c.archived_at IS NULL AND NOT (l.pg_credential_id = ANY($3)))
+                )
+            )"#,
+        ).bind(namespace)
+          .bind(matched_pg_account_ids.iter().map(String::as_str).collect::<Vec<_>>())
+          .bind(explicit_map.credential_key_to_pg_credential_id.values().map(String::as_str).collect::<Vec<_>>())
+          .fetch_one(&mut *pool).await.map_err(crate::db::map_db_error)?;
+        if missing {
+            counts.blocking_conflicts += 1;
+            warnings.push("Reconciliation would remove or remap an existing identity; use the route editor for removals".into());
+        }
+    }
+    for (route, target) in &request.provider_overrides {
+        if explicit_map.provider_id_to_pg_account_id.get(route) != Some(target) {
+            counts.blocking_conflicts += 1;
+            warnings.push(format!("Invalid provider override for '{}'", route));
+        }
+    }
+    let mut matched_credentials = BTreeSet::new();
+    let mut matched_paths = HashMap::new();
+    for (key, target) in &explicit_map.credential_key_to_pg_credential_id {
+        matched_paths.insert(format!("{}/{}", key.0, key.1), target);
+        if !matched_credentials.insert(target)
+            || cred_links
+                .iter()
+                .any(|(route, id)| id == target && route != key)
+        {
+            counts.blocking_conflicts += 1;
+            warnings.push(format!(
+                "PostgreSQL credential '{}' is already mapped to another credential",
+                target
+            ));
+        }
+    }
+    for (route, target) in &request.credential_overrides {
+        if matched_paths.get(route).copied() != Some(target) {
+            counts.blocking_conflicts += 1;
+            warnings.push(format!("Invalid credential override for '{}'", route));
+        }
+    }
     let pg_only_account_ids: Vec<String> = pg_accounts
         .iter()
         .filter(|a| !matched_pg_account_ids.contains(&a.id))

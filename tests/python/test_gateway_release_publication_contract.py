@@ -174,6 +174,7 @@ class GatewayReleasePublicationContractTests(ReleasePublicationFixture, unittest
                         "deploy/docker-compose.yml",
                         "deploy/docker-deploy.sh",
                         "deploy/docker-entrypoint.sh",
+                        *(f"deploy/postgres/initdb/{path.name}" for path in (GATEWAY_ROOT / "deploy/postgres/initdb").glob("*.sql")),
                         "tools/deploy-gateway-docker.ps1",
                     )
                 ),

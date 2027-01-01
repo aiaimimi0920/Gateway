@@ -221,7 +221,7 @@ async fn reconcile_resolves_vmjcv222_split_brain_and_serves_new_token_over_sse()
     .await
     .unwrap();
 
-    let (_bundle_id, key_id, codex_key_token) = provision_bundle_and_key(
+    let (bundle_id, key_id, codex_key_token) = provision_bundle_and_key(
         &pg,
         &redis,
         "codex-bundle",
@@ -455,11 +455,62 @@ async fn reconcile_resolves_vmjcv222_split_brain_and_serves_new_token_over_sse()
     );
 
     // 6. Rollback restores pre-migration PG state while preserving historical audits & access keys.
+    let old_label: String =
+        sqlx::query_scalar("SELECT label FROM gateway_provider_accounts WHERE id = $1")
+            .bind(&pg_chatgpt.id)
+            .fetch_one(&pg)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE gateway_provider_accounts SET label = 'later edit' WHERE id = $1")
+        .bind(&pg_chatgpt.id)
+        .execute(&pg)
+        .await
+        .unwrap();
+    assert!(rollback_reconciliation(&pg, &redis, "default", &backup_id)
+        .await
+        .is_err());
+    sqlx::query(
+        "UPDATE gateway_provider_accounts SET label = $2 WHERE id = $1 AND label = 'later edit'",
+    )
+    .bind(&pg_chatgpt.id)
+    .bind(old_label)
+    .execute(&pg)
+    .await
+    .unwrap();
+    let added: String = sqlx::query_scalar(
+        "INSERT INTO gateway_access_bundle_items (bundle_id, platform_access_id, created_at)
+         SELECT $1, pa.id, now() FROM gateway_platform_access_catalog pa
+         JOIN gateway_provider_capability_catalog pc ON pc.id = pa.provider_capability_id
+         WHERE pc.provider_account_id = 'custom-api-7' LIMIT 1 RETURNING platform_access_id",
+    )
+    .bind(&bundle_id)
+    .fetch_one(&pg)
+    .await
+    .unwrap();
+    let conflict = rollback_reconciliation(&pg, &redis, "default", &backup_id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        conflict.code.as_deref(),
+        Some("migration_rollback_conflict")
+    );
+    let removed = sqlx::query(
+        "DELETE FROM gateway_access_bundle_items WHERE bundle_id = $1 AND platform_access_id = $2",
+    )
+    .bind(&bundle_id)
+    .bind(added)
+    .execute(&pg)
+    .await
+    .unwrap();
+    assert_eq!(removed.rows_affected(), 1);
     let rb = rollback_reconciliation(&pg, &redis, "default", &backup_id)
         .await
         .unwrap();
     assert_eq!(rb.restored_accounts, 3);
     assert_eq!(rb.restored_credentials, 1);
+    assert!(rollback_reconciliation(&pg, &redis, "default", &backup_id)
+        .await
+        .is_err());
     let audit_preserved: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM gateway_request_audits WHERE id = 'ea1f5663-ad53-455f-b7ac-ecb5038bd468')",
     )

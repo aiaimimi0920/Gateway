@@ -300,41 +300,48 @@ pub async fn apply_provider_credential_model_states_to_candidates(
     pool: &PgPool,
     candidates: &mut [RouteCandidate],
 ) -> Result<(), GatewayError> {
-    for candidate in candidates {
-        let Some(model) = candidate
-            .upstream_model
-            .as_deref()
-            .or(candidate.model_alias.as_deref())
-        else {
-            continue;
-        };
-        let id = provider_credential_model_state_id(
-            &candidate.provider_account_id,
-            candidate.provider_credential_id.as_deref(),
-            candidate
-                .payload
-                .credential_id
+    let ids: Vec<_> = candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(index, candidate)| {
+            let model = candidate
+                .upstream_model
                 .as_deref()
-                .or(candidate.provider_credential_id.as_deref()),
-            Some(candidate.protocol_profile.as_str()),
-            model,
-        );
-        let state = sqlx::query_as::<_, CandidateModelStateRow>(
-            r#"
-            select status, failure_count, cooldown_until
+                .or(candidate.model_alias.as_deref())?;
+            let id = provider_credential_model_state_id(
+                &candidate.provider_account_id,
+                candidate.provider_credential_id.as_deref(),
+                candidate
+                    .payload
+                    .credential_id
+                    .as_deref()
+                    .or(candidate.provider_credential_id.as_deref()),
+                Some(candidate.protocol_profile.as_str()),
+                model,
+            );
+            Some((index, id))
+        })
+        .collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let states = sqlx::query_as::<_, CandidateModelStateRow>(
+        r#"
+            select id, status, failure_count, cooldown_until
             from gateway_provider_credential_model_states
-            where id = $1
-            limit 1
+            where id = ANY($1)
             "#,
-        )
-        .bind(id)
-        .fetch_optional(pool)
-        .await
-        .map_err(map_db_error)?;
-
-        let Some(state) = state else {
+    )
+    .bind(ids.iter().map(|(_, id)| id.as_str()).collect::<Vec<_>>())
+    .fetch_all(pool)
+    .await
+    .map_err(map_db_error)?;
+    let by_id: std::collections::HashMap<_, _> = states.iter().map(|s| (&s.id, s)).collect();
+    for (index, id) in ids {
+        let Some(state) = by_id.get(&id) else {
             continue;
         };
+        let candidate = &mut candidates[index];
 
         if let Some(cooldown_until) = state.cooldown_until.map(format_timestamp) {
             if matches!(state.status.as_str(), "cooling" | "blocked") {
@@ -386,6 +393,7 @@ pub fn provider_credential_model_state_id(
 
 #[derive(Debug, Clone, FromRow)]
 struct CandidateModelStateRow {
+    id: String,
     status: String,
     failure_count: i32,
     cooldown_until: Option<OffsetDateTime>,

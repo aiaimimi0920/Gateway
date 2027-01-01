@@ -8,47 +8,14 @@ use crate::db::map_db_error;
 use crate::error::GatewayError;
 use crate::object_storage::{
     build_gateway_provider_account_object_key, build_gateway_provider_credential_object_key,
-    choose_provider_payload_storage_mode, gateway_object_storage,
+    choose_provider_payload_storage_mode, stage_provider_payload,
 };
 use crate::routing::candidate::ProviderExecutionMode;
-use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{Postgres, Transaction};
 use std::collections::{BTreeMap, HashMap};
 use time::OffsetDateTime;
 use uuid::Uuid;
-
-async fn persist_account_payload(
-    pg_account_id: &str,
-    payload: &Value,
-    existing_object_key: Option<&str>,
-) -> Result<(Option<Value>, Option<String>, &'static str), GatewayError> {
-    let storage_mode = choose_provider_payload_storage_mode(payload);
-    if storage_mode == "inline" {
-        return Ok((Some(payload.clone()), None, "inline"));
-    }
-    let key = existing_object_key
-        .map(str::to_string)
-        .unwrap_or_else(|| build_gateway_provider_account_object_key(pg_account_id));
-    gateway_object_storage()?.put_json(&key, payload).await?;
-    Ok((None, Some(key), storage_mode))
-}
-
-async fn persist_credential_payload(
-    pg_cred_id: &str,
-    payload: &Value,
-    existing_object_key: Option<&str>,
-) -> Result<(Option<Value>, Option<String>, &'static str), GatewayError> {
-    let storage_mode = choose_provider_payload_storage_mode(payload);
-    if storage_mode == "inline" {
-        return Ok((Some(payload.clone()), None, "inline"));
-    }
-    let key = existing_object_key
-        .map(str::to_string)
-        .unwrap_or_else(|| build_gateway_provider_credential_object_key(pg_cred_id));
-    gateway_object_storage()?.put_json(&key, payload).await?;
-    Ok((None, Some(key), storage_mode))
-}
 
 pub(crate) async fn upsert_pg_provider_account(
     tx: &mut Transaction<'_, Postgres>,
@@ -57,10 +24,13 @@ pub(crate) async fn upsert_pg_provider_account(
     existing: Option<&ExistingPgAccountRow>,
     now: OffsetDateTime,
 ) -> Result<(), GatewayError> {
-    let (payload_inline, payload_object_key, storage_mode) = persist_account_payload(
+    let storage_mode = choose_provider_payload_storage_mode(&provider.account_payload);
+    let (payload_inline, payload_object_key) = stage_provider_payload(
         pg_account_id,
         &provider.account_payload,
+        storage_mode,
         existing.and_then(|e| e.payload_object_key.as_deref()),
+        build_gateway_provider_account_object_key,
     )
     .await?;
     let label: String = provider.label.trim().chars().take(120).collect();
@@ -116,6 +86,9 @@ pub(crate) async fn upsert_pg_provider_account(
           payload_content_type = 'application/json',
           storage_mode = EXCLUDED.storage_mode,
           archived_at = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE gateway_provider_accounts.archived_at END,
+          cooldown_until = CASE WHEN EXCLUDED.status = 'active' AND gateway_provider_accounts.status = 'disabled' THEN NULL ELSE gateway_provider_accounts.cooldown_until END,
+          last_error = CASE WHEN EXCLUDED.status = 'active' AND gateway_provider_accounts.status = 'disabled' THEN NULL ELSE gateway_provider_accounts.last_error END,
+          failure_count = CASE WHEN EXCLUDED.status = 'active' AND gateway_provider_accounts.status = 'disabled' THEN 0 ELSE gateway_provider_accounts.failure_count END,
           updated_at = EXCLUDED.updated_at
         "#,
     )
@@ -148,16 +121,19 @@ pub(crate) async fn upsert_pg_provider_credential(
     rotated: bool,
     now: OffsetDateTime,
 ) -> Result<(), GatewayError> {
-    let (payload_inline, payload_object_key, storage_mode) = persist_credential_payload(
+    let storage_mode = choose_provider_payload_storage_mode(&cred.payload);
+    let (payload_inline, payload_object_key) = stage_provider_payload(
         pg_cred_id,
         &cred.payload,
+        storage_mode,
         existing.and_then(|e| e.payload_object_key.as_deref()),
+        build_gateway_provider_credential_object_key,
     )
     .await?;
     let reset_health = rotated && cred.status == "active";
     let reenabled = existing.is_some_and(|e| e.status == "disabled") && cred.status == "active";
 
-    sqlx::query(
+    let written = sqlx::query(
         r#"
         INSERT INTO gateway_provider_credentials (
           id, provider_account_id, label, status,
@@ -171,7 +147,6 @@ pub(crate) async fn upsert_pg_provider_credential(
           $8, $8, NULL
         )
         ON CONFLICT (id) DO UPDATE SET
-          provider_account_id = EXCLUDED.provider_account_id,
           label = EXCLUDED.label,
           status = CASE
             WHEN EXCLUDED.status = 'disabled' THEN 'disabled'
@@ -187,6 +162,7 @@ pub(crate) async fn upsert_pg_provider_credential(
           failure_count = CASE WHEN $9 OR $10 THEN 0 ELSE gateway_provider_credentials.failure_count END,
           archived_at = CASE WHEN EXCLUDED.status = 'active' THEN NULL ELSE gateway_provider_credentials.archived_at END,
           updated_at = EXCLUDED.updated_at
+        WHERE gateway_provider_credentials.provider_account_id = EXCLUDED.provider_account_id
         "#,
     )
     .bind(pg_cred_id)
@@ -202,6 +178,11 @@ pub(crate) async fn upsert_pg_provider_credential(
     .execute(&mut **tx)
     .await
     .map_err(map_db_error)?;
+    if written.rows_affected() != 1 {
+        return Err(GatewayError::conflict(
+            "Credential belongs to another provider account",
+        ));
+    }
     Ok(())
 }
 
@@ -333,6 +314,7 @@ pub(crate) async fn sync_provider_capabilities(
 
 pub(crate) async fn sync_model_aliases(
     tx: &mut Transaction<'_, Postgres>,
+    namespace: &str,
     aliases: &[ProjectedAlias],
     resolved_provider_pg_ids: &HashMap<String, String>,
     now: OffsetDateTime,
@@ -347,6 +329,25 @@ pub(crate) async fn sync_model_aliases(
             );
         }
     }
+    // Retire only global mappings still matching the previous route document.
+    // Project-specific aliases and independently edited PostgreSQL targets survive.
+    let (names, accounts): (Vec<_>, Vec<_>) = desired
+        .keys()
+        .map(|(alias, account)| (alias.as_str(), account.as_str()))
+        .unzip();
+    sqlx::query(r#"
+        UPDATE gateway_model_aliases a SET enabled = false, updated_at = $4
+        FROM gateway_route_config_state s
+        JOIN gateway_route_config_revisions r ON r.namespace = s.namespace AND r.revision_id = s.parent_revision_id
+        JOIN gateway_route_config_identity_links l ON l.namespace = s.namespace AND l.entity_kind = 'provider'
+        WHERE s.namespace = $1 AND l.pg_account_id = a.provider_account_id
+          AND a.project_id IS NULL AND a.scope_type = 'global' AND a.enabled
+          AND r.document_json->'aliases'->>a.alias = a.upstream_model
+          AND r.document_json->'providers' @> jsonb_build_array(jsonb_build_object('id', l.route_provider_id))
+          AND NOT EXISTS (SELECT 1 FROM unnest($2::text[], $3::text[]) d(name, account)
+                          WHERE d.name = a.alias AND d.account = a.provider_account_id)
+    "#).bind(namespace).bind(names).bind(accounts).bind(now)
+        .execute(&mut **tx).await.map_err(map_db_error)?;
     for ((alias, pg_account_id), upstream_model) in &desired {
         let existing_id: Option<String> = sqlx::query_scalar(
             r#"

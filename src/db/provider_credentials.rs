@@ -24,6 +24,7 @@ pub use payload::merge_provider_account_and_credential_payloads;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 pub(crate) use snapshot_update::get_provider_credential_for_update;
+pub(crate) use snapshot_update::update_authoritative_snapshot;
 pub use snapshot_update::update_provider_credential_from_snapshot;
 use sqlx::types::Json;
 use sqlx::FromRow;

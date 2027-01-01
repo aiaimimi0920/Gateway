@@ -80,7 +80,10 @@ async fn http_sse_diagnostics_cover_401_403_fallback_cooling_and_protocol_mismat
                 "base_url": base_url,
                 "responses_path": "/responses",
                 "supported_models": ["model-fb"],
-                "credentials": [{"id":"c-ok","api_key":"key-ok","supported_models":["model-fb"],"enabled":true}]
+                "credentials": [
+                    {"id":"c-ok","api_key":"key-ok","supported_models":["model-fb"],"enabled":true},
+                    {"id":"c-empty","api_key":"never-use","model_selection":{"manual":[],"fetched":[]},"enabled":true}
+                ]
             },
             {
                 "id": "prov-search-only",
@@ -97,13 +100,35 @@ async fn http_sse_diagnostics_cover_401_403_fallback_cooling_and_protocol_mismat
     }))
     .unwrap();
     let rev0 = state.route_config.snapshot().revision().id().to_string();
+    // Adding providers at the same origin must not adopt the existing account.
+    let mut one = doc.clone();
+    one.providers.truncate(1);
+    one.aliases.insert("retired".into(), "model-fb".into());
+    let initial = state
+        .route_config_runtime
+        .as_ref()
+        .unwrap()
+        .commit_document(&rev0, one, Some("seed shared origin".into()))
+        .await
+        .unwrap();
     state
         .route_config_runtime
         .as_ref()
         .unwrap()
-        .commit_document(&rev0, doc, Some("seed diagnostic providers".into()))
+        .commit_document(
+            initial.revision().id(),
+            doc,
+            Some("seed diagnostic providers".into()),
+        )
         .await
         .unwrap();
+
+    let retired: bool =
+        sqlx::query_scalar("SELECT enabled FROM gateway_model_aliases WHERE alias = 'retired'")
+            .fetch_one(&pg)
+            .await
+            .unwrap();
+    assert!(!retired);
 
     // Order prov-401 (300) -> prov-403 (200) -> prov-ok (100) so SSE request walks 401 -> 403 -> 200 OK.
     sqlx::query(
@@ -126,8 +151,48 @@ async fn http_sse_diagnostics_cover_401_403_fallback_cooling_and_protocol_mismat
         .fetch_all(&pg)
         .await
         .unwrap();
-    let (_b, _k, token) =
+    let (_b, key_id, token) =
         provision_bundle_and_key(&pg, &redis, "diag-bundle", "diag-key", &pa_ids).await;
+
+    let context = neuro_gateway::db::access::resolve_access_key_route_context(
+        &pg,
+        &redis,
+        &key_id,
+        "model-fb",
+        neuro_gateway::protocol::canonical::EndpointKind::Responses,
+        1,
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(context.route_candidates.len(), 3);
+    for candidate in &context.route_candidates {
+        let id = neuro_gateway::db::provider_credential_model_state_id(
+            &candidate.provider_account_id,
+            candidate.provider_credential_id.as_deref(),
+            None,
+            Some(&candidate.protocol_profile),
+            "model-fb",
+        );
+        sqlx::query("INSERT INTO gateway_provider_credential_model_states (id, provider_account_id, provider_credential_id, provider_credential_ref, protocol_profile, model, status, failure_count, created_at, updated_at) VALUES ($1, $2, $3, $3, $4, 'model-fb', 'blocked', 1, now(), now())")
+            .bind(id).bind(&candidate.provider_account_id).bind(&candidate.provider_credential_id).bind(&candidate.protocol_profile)
+            .execute(&pg).await.unwrap();
+    }
+    let (blocked, body) = send_post_json(
+        &state,
+        "/v1/responses",
+        &token,
+        json!({"model":"model-fb","input":"blocked","stream":true}),
+    )
+    .await;
+    assert_eq!(blocked, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert!(
+        body.contains("authorized_candidates_cooling") && !body.contains("prov-ok"),
+        "{body}"
+    );
+    assert!(mock.recorded_calls().is_empty());
+    sqlx::query("UPDATE gateway_provider_credential_model_states SET status = 'cooling', cooldown_until = now() - interval '1 minute' WHERE model = 'model-fb'")
+        .execute(&pg).await.unwrap();
 
     // 1. 401 -> 403 -> compliant fallback to prov-ok over real SSE!
     let (s_fb, b_fb) = send_post_json(
@@ -205,6 +270,43 @@ async fn http_sse_diagnostics_cover_401_403_fallback_cooling_and_protocol_mismat
         "{b_unsync}"
     );
 
+    // A direct rotation updates both stores, while linked deletion must use the route editor.
+    use axum::{body::Body, http::Request};
+    use tower::ServiceExt;
+    let path = "/v1/internal/gateway/provider-credentials/c-ok";
+    let auth = format!("Bearer {}", harness::TEST_MGMT_TOKEN);
+    let router = neuro_gateway::http::router::build_router(state.clone());
+    let request = Request::put(path)
+        .header("authorization", &auth)
+        .header("content-type", "application/json")
+        .body(Body::from(
+            json!({"payload":{"api_key":"test-rotation"}}).to_string(),
+        ))
+        .unwrap();
+    assert_eq!(
+        router.clone().oneshot(request).await.unwrap().status(),
+        StatusCode::OK
+    );
+    let doc = sqlx::query_scalar::<_, sqlx::types::Json<RouteConfigYaml>>(
+        "SELECT document_json FROM gateway_route_config_state WHERE namespace='default'",
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap()
+    .0;
+    let provider = doc.providers.iter().find(|p| p.id == "prov-ok").unwrap();
+    assert_eq!(
+        provider.credentials[0].api_key.as_deref(),
+        Some("test-rotation")
+    );
+    let request = Request::delete(path)
+        .header("authorization", &auth)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(
+        router.oneshot(request).await.unwrap().status(),
+        StatusCode::CONFLICT
+    );
     server.abort();
     let _ = std::fs::remove_dir_all(&dir);
 }

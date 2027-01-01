@@ -3,9 +3,9 @@
 use super::projection::project_document_in_tx;
 use super::reconcile::build_reconciliation_plan;
 use super::reconcile_backup::{
-    capture_backup_snapshot, prune_post_migration_rows, restore_capabilities,
-    restore_model_aliases, restore_platform_access, restore_provider_accounts,
-    restore_provider_credentials, MigrationBackupSnapshot,
+    capture_backup_snapshot, lock_projection_tables, projection_digest, prune_post_migration_rows,
+    restore_capabilities, restore_model_aliases, restore_platform_access,
+    restore_provider_accounts, restore_provider_credentials, MigrationBackupSnapshot,
 };
 use super::reconcile_models::{
     load_access_key_visibility, ReconcileRequest, ReconciliationReport, RollbackResult,
@@ -30,28 +30,34 @@ pub async fn preview_reconciliation(
     document: &RouteConfigYaml,
     request: &ReconcileRequest,
 ) -> Result<ReconciliationReport, GatewayError> {
+    let ready = authority_schema_ready(pg_pool).await?;
+    let mut tx = pg_pool.begin().await.map_err(map_db_error)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
     let mut planned =
-        build_reconciliation_plan(pg_pool, namespace, document, request, true).await?;
-    if authority_schema_ready(pg_pool).await? {
+        build_reconciliation_plan(&mut tx, namespace, document, request, true, ready).await?;
+    if ready {
         if let Ok(validated) = validate_route_document(planned.merged_document.clone()) {
             let current_digest: Option<String> = sqlx::query_scalar(
                 "SELECT document_digest FROM gateway_route_config_state WHERE namespace = $1",
             )
             .bind(namespace)
-            .fetch_optional(pg_pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(map_db_error)?;
             if current_digest.as_deref() == Some(validated.document_digest())
                 && planned.report.counts.providers_to_create == 0
                 && planned.report.counts.credentials_to_create == 0
                 && planned.report.counts.credentials_promote_yaml == 0
-                && planned.report.counts.credentials_keep_pg == 0
                 && planned.report.counts.blocking_conflicts == 0
             {
                 planned.report.already_in_sync = true;
             }
         }
     }
+    tx.commit().await.map_err(map_db_error)?;
     Ok(planned.report)
 }
 
@@ -62,27 +68,23 @@ pub async fn apply_reconciliation(
     document: &RouteConfigYaml,
     request: &ReconcileRequest,
 ) -> Result<ReconciliationReport, GatewayError> {
+    apply_locked(pg_pool, redis_pool, namespace, document, request, false).await
+}
+
+pub(super) async fn apply_locked(
+    pg_pool: &PgPool,
+    redis_pool: &RedisPool,
+    namespace: &str,
+    document: &RouteConfigYaml,
+    request: &ReconcileRequest,
+    bootstrap: bool,
+) -> Result<ReconciliationReport, GatewayError> {
     if !authority_schema_ready(pg_pool).await? {
         return Err(GatewayError::service_unavailable(
             "PostgreSQL migration 013-gateway-server-route-authority.sql must be applied before reconciliation",
         )
         .with_code("server_route_authority_migration_required"));
     }
-
-    let mut planned =
-        build_reconciliation_plan(pg_pool, namespace, document, request, false).await?;
-    if !planned.report.can_apply {
-        return Err(GatewayError::conflict(format!(
-            "Reconciliation has {} blocking conflict(s); inspect preview report and supply explicit overrides or conflictPolicy",
-            planned.report.counts.blocking_conflicts
-        ))
-        .with_code("reconciliation_conflicts_present"));
-    }
-
-    let validated = validate_route_document(planned.merged_document.clone()).map_err(|diag| {
-        GatewayError::bad_request(format!("Merged route document failed validation: {diag}"))
-            .with_code("console_route_validation_failed")
-    })?;
 
     let mut tx = pg_pool.begin().await.map_err(map_db_error)?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtext('gateway_route_config:' || $1))")
@@ -104,6 +106,30 @@ pub async fn apply_reconciliation(
     .await
     .map_err(map_db_error)?;
 
+    lock_projection_tables(&mut tx).await?;
+    if bootstrap
+        && (existing_state.is_some()
+            || sqlx::query_scalar::<_, bool>(
+                "SELECT EXISTS(SELECT 1 FROM gateway_provider_accounts)",
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(map_db_error)?)
+    {
+        return Err(GatewayError::conflict("Server storage is no longer empty"));
+    }
+    let mut planned =
+        build_reconciliation_plan(&mut tx, namespace, document, request, false, true).await?;
+    if !planned.report.can_apply {
+        return Err(GatewayError::conflict(format!(
+            "Reconciliation has {} blocking conflict(s); inspect preview report and supply explicit overrides or conflictPolicy",
+            planned.report.counts.blocking_conflicts
+        )).with_code("reconciliation_conflicts_present"));
+    }
+    let validated = validate_route_document(planned.merged_document.clone()).map_err(|diag| {
+        GatewayError::bad_request(format!("Merged route document failed validation: {diag}"))
+            .with_code("console_route_validation_failed")
+    })?;
     let (parent_rev, next_seq, existing_digest) = match existing_state {
         Some(row) => (
             Some(row.get::<String, _>("active_revision_id")),
@@ -117,7 +143,6 @@ pub async fn apply_reconciliation(
         && planned.report.counts.providers_to_create == 0
         && planned.report.counts.credentials_to_create == 0
         && planned.report.counts.credentials_promote_yaml == 0
-        && planned.report.counts.credentials_keep_pg == 0
     {
         tx.commit().await.map_err(map_db_error)?;
         planned.report.already_in_sync = true;
@@ -130,25 +155,8 @@ pub async fn apply_reconciliation(
     let backup_snapshot = capture_backup_snapshot(&mut tx, namespace).await?;
     let summary_json = serde_json::to_value(&planned.report)
         .map_err(|error| GatewayError::server_error(error.to_string()))?;
-    let snapshot_json = serde_json::to_value(&backup_snapshot)
+    let mut snapshot_json = serde_json::to_value(&backup_snapshot)
         .map_err(|error| GatewayError::server_error(error.to_string()))?;
-
-    sqlx::query(
-        r#"
-        INSERT INTO gateway_route_config_migration_backups (
-          id, namespace, source_label, status, summary_json, snapshot_json, created_at, applied_at
-        ) VALUES ($1, $2, $3, 'applied', $4, $5, $6, $6)
-        "#,
-    )
-    .bind(&backup_id)
-    .bind(namespace)
-    .bind(&planned.report.source_label)
-    .bind(sqlx::types::Json(&summary_json))
-    .bind(sqlx::types::Json(&snapshot_json))
-    .bind(now)
-    .execute(&mut *tx)
-    .await
-    .map_err(map_db_error)?;
 
     let metadata = RevisionMetadata::from_validated(
         next_seq,
@@ -230,7 +238,24 @@ pub async fn apply_reconciliation(
         now,
     )
     .await?;
-
+    snapshot_json["appliedDigest"] = Value::String(projection_digest(&mut tx, namespace).await?);
+    sqlx::query(
+        r#"
+        INSERT INTO gateway_route_config_migration_backups (
+          id, namespace, source_label, status, summary_json, snapshot_json, created_at, applied_at
+        ) VALUES ($1, $2, $3, 'applied', $4, $5, $6, $6)
+        "#,
+    )
+    .bind(&backup_id)
+    .bind(namespace)
+    .bind(&planned.report.source_label)
+    .bind(sqlx::types::Json(&summary_json))
+    .bind(sqlx::types::Json(&snapshot_json))
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(map_db_error)?;
+    planned.report.access_key_visibility = load_access_key_visibility(&mut tx).await?;
     tx.commit().await.map_err(map_db_error)?;
 
     if let Ok(redis_store) = RouteConfigRedisStore::new(namespace) {
@@ -268,7 +293,6 @@ pub async fn apply_reconciliation(
 
     planned.report.backup_id = Some(backup_id);
     planned.report.resulting_revision_id = Some(metadata.id().to_string());
-    planned.report.access_key_visibility = load_access_key_visibility(pg_pool).await?;
     Ok(planned.report)
 }
 
@@ -304,7 +328,23 @@ pub async fn rollback_reconciliation(
     .map_err(map_db_error)?
     .ok_or_else(|| GatewayError::not_found(format!("Migration backup '{backup_id}' not found")))?;
 
+    if row.get::<String, _>("status") != "applied" {
+        return Err(GatewayError::conflict("Migration backup is not active"));
+    }
+    sqlx::query("SELECT 1 FROM gateway_route_config_state WHERE namespace = $1 FOR UPDATE")
+        .bind(namespace)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_db_error)?;
+    lock_projection_tables(&mut tx).await?;
     let snapshot_val: sqlx::types::Json<Value> = row.get("snapshot_json");
+    let current = projection_digest(&mut tx, namespace).await?;
+    if snapshot_val.0["appliedDigest"].as_str() != Some(current.as_str()) {
+        return Err(GatewayError::conflict(
+            "Cannot verify unchanged migration state; automatic rollback refused",
+        )
+        .with_code("migration_rollback_conflict"));
+    }
     let snapshot: MigrationBackupSnapshot =
         serde_json::from_value(snapshot_val.0).map_err(|error| {
             GatewayError::server_error(format!("corrupt migration backup snapshot: {error}"))

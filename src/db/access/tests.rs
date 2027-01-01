@@ -332,6 +332,19 @@ fn expand_projection_rows_with_aliases_ignores_provider_mismatch() {
 }
 
 #[test]
+fn explicit_selection_cannot_be_widened_by_default_or_empty_list() {
+    let row = make_projection_row("alias", Some("upstream"));
+    for models in [vec![], vec!["other"]] {
+        let payload = serde_json::json!({"explicit_model_selection":true, "supported_models": models, "default_model":"alias"});
+        assert!(!credential_payload_supports_route_row(&payload, &row));
+    }
+    assert!(credential_payload_supports_route_row(
+        &serde_json::json!({"supported_models":[]}),
+        &row
+    ));
+}
+
+#[test]
 fn credential_route_row_filter_honors_supported_models() {
     let row = make_projection_row("qwen3.5-35b-a3b", Some("astron-code-latest"));
     let payload = serde_json::json!({

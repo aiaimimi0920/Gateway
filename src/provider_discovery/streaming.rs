@@ -32,8 +32,13 @@ fn nonempty(value: &Value) -> bool {
 
 impl Evidence {
     fn frame(&mut self, protocol: P, frame: &crate::protocol::sse_parse::SseFrame) -> Outcome {
+        let failure_event = matches!(
+            frame.event_name.as_deref(),
+            Some("error" | "response.failed" | "response.incomplete")
+        );
         if frame.data == "[DONE]" {
-            return if protocol == P::ChatCompletions && self.text && self.finished {
+            return if !failure_event && protocol == P::ChatCompletions && self.text && self.finished
+            {
                 Outcome::Complete
             } else {
                 Outcome::Invalid
@@ -53,7 +58,7 @@ impl Evidence {
             .and_then(Value::as_str)
             .or(frame.event_name.as_deref())
             .unwrap_or_default();
-        if frame.event_name.as_deref() == Some("error")
+        if failure_event
             || body.get("error").is_some_and(|v| !v.is_null())
             || matches!(kind, "error" | "response.failed" | "response.incomplete")
         {
@@ -236,6 +241,28 @@ mod tests {
                 assert!(error.contains("client_restricted"));
                 assert!(!error.contains("private"));
             }
+        }
+    }
+
+    #[test]
+    fn failure_events_cannot_be_overridden_by_success_data() {
+        let mut evidence = Evidence {
+            text: true,
+            finished: true,
+        };
+        for (protocol, event, data) in [
+            (P::ChatCompletions, "error", "[DONE]"),
+            (
+                P::Responses,
+                "response.failed",
+                r#"{"type":"response.completed","response":{"status":"completed"}}"#,
+            ),
+        ] {
+            let frame = crate::protocol::sse_parse::SseFrame {
+                event_name: Some(event.into()),
+                data: data.into(),
+            };
+            assert!(matches!(evidence.frame(protocol, &frame), Outcome::Invalid));
         }
     }
 

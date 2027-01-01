@@ -90,6 +90,8 @@ class ReleasePublicationFixture:
             "deploy/docker-deploy.sh": b"#!/usr/bin/env bash\n",
             "deploy/docker-entrypoint.sh": b"#!/usr/bin/env sh\n",
         }
+        for schema in (GATEWAY_ROOT / "deploy/postgres/initdb").glob("*.sql"):
+            files[f"deploy/postgres/initdb/{schema.name}"] = schema.read_bytes()
         for relative_path, payload in files.items():
             destination = fixture_root / pathlib.PurePosixPath(relative_path)
             destination.parent.mkdir(parents=True, exist_ok=True)

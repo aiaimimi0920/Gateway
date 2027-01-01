@@ -7,8 +7,7 @@ use super::identity::{pg_auth_material_digest, short_digest};
 pub use super::projection_matching::ExplicitIdentityMap;
 use super::projection_matching::{
     load_existing_pg_accounts, load_existing_pg_credentials, load_identity_links,
-    read_cred_payload_opt, resolve_pg_account_id, resolve_pg_credential_id, upsert_identity_link,
-    IdentityLinkRow,
+    read_cred_payload_opt, upsert_identity_link, IdentityLinkRow,
 };
 use super::projection_payloads::compile_projection;
 use super::projection_sql::{
@@ -66,16 +65,35 @@ pub async fn project_document_in_tx(
     let mut outcome = ProjectionOutcome::default();
     let mut resolved_provider_pg_ids: HashMap<String, String> = HashMap::new();
     let mut seen_route_providers = BTreeSet::new();
+    // A shared adapter, origin or secret is not an identity. Only reconciliation
+    // may adopt an existing unlinked row, after validating its match plan.
+    let mut owners: HashMap<_, _> = provider_links
+        .values()
+        .map(|l| (l.pg_account_id.clone(), l.route_provider_id.clone()))
+        .collect();
+    let mut occupied_creds: BTreeSet<_> = existing_credentials
+        .values()
+        .flatten()
+        .map(|c| c.id.clone())
+        .collect();
 
     for provider in &compiled.providers {
         seen_route_providers.insert(provider.route_provider_id.clone());
-        let pg_account_id = resolve_pg_account_id(
-            provider,
-            &provider_links,
-            &existing_accounts,
-            &existing_credentials,
-            explicit,
-        );
+        let route_id = &provider.route_provider_id;
+        let mapped = explicit
+            .provider_id_to_pg_account_id
+            .get(route_id)
+            .or_else(|| provider_links.get(route_id).map(|l| &l.pg_account_id));
+        let pg_account_id = mapped.unwrap_or(route_id).clone();
+        if (mapped.is_none() && existing_accounts.contains_key(&pg_account_id))
+            || owners
+                .insert(pg_account_id.clone(), route_id.clone())
+                .is_some_and(|old| old != *route_id)
+        {
+            return Err(GatewayError::conflict(
+                "Provider identity is already in use; reconcile storage before saving",
+            ));
+        }
         let existing_account = existing_accounts.get(&pg_account_id);
         upsert_pg_provider_account(tx, &pg_account_id, provider, existing_account, now).await?;
         upsert_identity_link(
@@ -105,21 +123,25 @@ pub async fn project_document_in_tx(
 
         for cred in &provider.credentials {
             seen_route_creds.insert(cred.route_credential_id.clone());
-            let prior_link = cred_links.get(&(
-                provider.route_provider_id.clone(),
-                cred.route_credential_id.clone(),
-            ));
-            let pg_cred_id = resolve_pg_credential_id(
-                &provider.route_provider_id,
-                cred,
-                prior_link,
-                account_creds,
-                explicit,
-            );
+            let key = (route_id.clone(), cred.route_credential_id.clone());
+            let prior_link = cred_links.get(&key);
+            let pg_cred_id = explicit
+                .credential_key_to_pg_credential_id
+                .get(&key)
+                .or_else(|| prior_link.and_then(|l| l.pg_credential_id.as_ref()))
+                .cloned()
+                .unwrap_or_else(|| {
+                    // YAML IDs are provider-scoped; PostgreSQL IDs are global.
+                    if occupied_creds.insert(cred.route_credential_id.clone()) {
+                        cred.route_credential_id.clone()
+                    } else {
+                        uuid::Uuid::new_v4().to_string()
+                    }
+                });
             let existing_cred = account_creds.iter().find(|row| row.id == pg_cred_id);
             let prev_digest = match existing_cred {
                 Some(row) => read_cred_payload_opt(row)
-                    .await
+                    .await?
                     .map(|v| pg_auth_material_digest(&v)),
                 None => prior_link.and_then(|l| l.auth_material_digest.clone()),
             };
@@ -147,9 +169,13 @@ pub async fn project_document_in_tx(
             )
             .await?;
 
-            if rotated && cred.status == "active" {
+            if (rotated || existing_cred.is_some_and(|row| row.status == "disabled"))
+                && cred.status == "active"
+            {
                 any_cred_rotated = true;
-                outcome.rotated_credential_ids.push(pg_cred_id.clone());
+                if rotated {
+                    outcome.rotated_credential_ids.push(pg_cred_id.clone());
+                }
                 clear_auth_blocked_model_states(tx, &pg_account_id, &pg_cred_id, now).await?;
                 tracing::info!(
                     provider_account_id = %pg_account_id,
@@ -227,8 +253,14 @@ pub async fn project_document_in_tx(
         }
     }
 
-    outcome.alias_synced_count =
-        sync_model_aliases(tx, &compiled.aliases, &resolved_provider_pg_ids, now).await?;
+    outcome.alias_synced_count = sync_model_aliases(
+        tx,
+        namespace,
+        &compiled.aliases,
+        &resolved_provider_pg_ids,
+        now,
+    )
+    .await?;
 
     bump_all_access_projection_versions(tx, now).await?;
     Ok(outcome)

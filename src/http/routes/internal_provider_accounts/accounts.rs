@@ -117,6 +117,12 @@ pub async fn update_provider_account(
         implementation_lines::ensure_protocol_profile_compiled(protocol_profile)?;
     }
     let pg_pool = required_pg_pool(state.as_ref())?;
+    crate::server_storage::reverse_sync::require_unlinked(
+        pg_pool,
+        "provider",
+        provider_account_id.trim(),
+    )
+    .await?;
     let provider_account =
         db::update_provider_account(pg_pool, provider_account_id.trim(), into_input(body)).await?;
     let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
@@ -150,6 +156,12 @@ pub async fn delete_provider_account(
         let pg_pool = pg_pool.clone();
         async move {
             let provider_account_id = provider_account_id.trim();
+            crate::server_storage::reverse_sync::require_unlinked(
+                &pg_pool,
+                "provider",
+                provider_account_id,
+            )
+            .await?;
             let provider_account = db::get_provider_account(&pg_pool, provider_account_id)
                 .await?
                 .ok_or_else(|| GatewayError::not_found("Provider account 不存在"))?;

@@ -122,8 +122,10 @@ pub async fn update_provider_credential(
         .unwrap_or_else(|| existing.payload.clone());
     let normalized_payload =
         normalize_provider_credential_payload_for_storage(&provider_account, &next_payload);
-    let updated = db::provider_credentials::update_provider_credential_from_snapshot(
+    let updated = db::provider_credentials::update_authoritative_snapshot(
         pg_pool,
+        &state.redis_pool,
+        "Sync direct PostgreSQL provider credential update",
         provider_credential_id.trim(),
         &snapshot,
         db::UpsertProviderCredentialInput {
@@ -157,16 +159,6 @@ pub async fn update_provider_credential(
         updated.id.as_str(),
     )
     .await?;
-    let _ = crate::server_storage::reverse_sync::sync_pg_credential_update_to_route_authority(
-        pg_pool,
-        &state.redis_pool,
-        &state.config.console.redis_namespace,
-        updated.id.as_str(),
-        &updated.payload,
-        updated.status.as_str(),
-        "Sync direct PostgreSQL provider credential update",
-    )
-    .await;
     Ok(Json(serde_json::json!({
         "providerCredential": build_provider_credential_response(
             state.as_ref(),
@@ -190,6 +182,12 @@ pub async fn delete_provider_credential(
         let state = Arc::clone(&state);
         let pg_pool = pg_pool.clone();
         async move {
+            crate::server_storage::reverse_sync::require_unlinked(
+                &pg_pool,
+                "credential",
+                provider_credential_id.trim(),
+            )
+            .await?;
             let existing = db::get_provider_credential(&pg_pool, provider_credential_id.trim())
                 .await?
                 .ok_or_else(|| GatewayError::not_found("Provider credential 不存在"))?;

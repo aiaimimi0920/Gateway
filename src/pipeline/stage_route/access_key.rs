@@ -2,8 +2,7 @@
 //! and precise failure classification.
 
 use super::account_group::{
-    account_group_candidates_unavailable_error, build_rejected_summary,
-    filter_candidate_pairs_by_account_group,
+    account_group_candidates_unavailable_error, filter_candidate_pairs_by_account_group,
 };
 use super::candidate_policy::finalize_candidate_pairs_for_request;
 use super::{dots, rejections, reservation, smart};
@@ -68,22 +67,31 @@ pub(super) async fn resolve_and_select(
         .map(|row| row.provider_account_id.clone())
         .collect();
 
-    let pre_group_candidates = route_context.route_candidates.clone();
+    let had_group_input = !route_context.route_candidates.is_empty();
     let (route_candidates, projected_candidates) = filter_candidate_pairs_by_account_group(
         account_group_constraint,
         route_context.route_candidates,
         route_context.candidates,
+        |candidate| {
+            push_stage_rejection(
+                &mut ctx.rejected_candidates,
+                candidate,
+                "account_group",
+                "account_group_restricted",
+            )
+        },
     );
-    for candidate in &pre_group_candidates {
-        if !route_candidates.iter().any(|kept| {
-            kept.provider_account_id == candidate.provider_account_id
-                && kept.provider_credential_id == candidate.provider_credential_id
-        }) {
-            push_stage_rejection(ctx, candidate, "account_group", "account_group_restricted");
+    if had_group_input && route_candidates.is_empty() {
+        if key_groups.is_some() {
+            return Err(crate::access_key_groups::denied());
+        }
+        if let Some(error) = account_group_candidates_unavailable_error(
+            account_group_constraint,
+            Some(requested_model),
+        ) {
+            return Err(error);
         }
     }
-
-    let had_authorized_candidates = !route_candidates.is_empty();
     let (route_candidates, projected_candidates) = if mimo::has_plan(&route_candidates) {
         route_candidates
             .into_iter()
@@ -119,84 +127,59 @@ pub(super) async fn resolve_and_select(
             ctx,
             &diag,
             requested_model,
-            account_group_constraint,
             key_groups.is_some(),
-            had_authorized_candidates,
         ));
     }
 
-    if reserve_auto_route && dots_pin.is_none() && !native_required {
-        reservation::reserve(ctx, state, projected_candidates.first()).await?;
-    }
-
-    let pre_protocol = route_candidates.clone();
     let finalized = finalize_candidate_pairs_for_request(
         &ctx.canonical_req,
         route_candidates,
         Some(projected_candidates),
         ctx.forced_upstream_protocol.as_deref(),
-    );
-    let mut candidates = finalized.0;
-    let mut rows = finalized
-        .1
-        .expect("hosted candidates carry their projection");
-    for dropped in &pre_protocol {
-        if !candidates.iter().any(|kept| {
-            kept.provider_account_id == dropped.provider_account_id
-                && kept.provider_credential_id == dropped.provider_credential_id
-        }) {
+        |candidate| {
             push_stage_rejection(
-                ctx,
-                dropped,
+                &mut ctx.rejected_candidates,
+                candidate,
                 "protocol_resolution",
                 "protocol_not_supported",
-            );
-        }
+            )
+        },
+    );
+    let mut candidates = finalized.0;
+    let rows = finalized
+        .1
+        .expect("hosted candidates carry their projection");
+    if candidates.is_empty() && ctx.forced_upstream_protocol.is_some() {
+        return Err(GatewayError::bad_request(
+            "No eligible account supports the forced upstream protocol for this request.",
+        )
+        .with_code("debug_upstream_protocol_unavailable"));
     }
 
-    // Apply persisted per-(provider, credential, model) health states consistently with local/project paths.
-    if !candidates.is_empty() {
-        let before_health = candidates.clone();
-        if let Err(error) = crate::db::apply_provider_credential_model_states_to_candidates(
-            pg_pool,
-            &mut candidates,
-        )
-        .await
-        {
-            warn!(
-                req_id = %ctx.req_id,
-                error = %error,
-                "failed to apply provider credential-model health states on access-key route"
-            );
-        } else {
-            let kept_keys: Vec<(String, Option<String>)> = candidates
-                .iter()
-                .map(|c| {
-                    (
-                        c.provider_account_id.clone(),
-                        c.provider_credential_id.clone(),
-                    )
-                })
-                .collect();
-            let mut aligned_rows = Vec::with_capacity(candidates.len());
-            for (orig_cand, orig_row) in before_health.into_iter().zip(rows.into_iter()) {
-                if kept_keys.contains(&(
-                    orig_cand.provider_account_id.clone(),
-                    orig_cand.provider_credential_id.clone(),
-                )) {
-                    aligned_rows.push(orig_row);
-                } else {
-                    push_stage_rejection(
-                        ctx,
-                        &orig_cand,
-                        "model_health",
-                        "credential_model_unavailable",
-                    );
-                }
+    // State loading annotates candidates in place. Keep the billing row paired even
+    // when one credential appears under multiple upstream models.
+    crate::db::apply_provider_credential_model_states_to_candidates(pg_pool, &mut candidates)
+        .await?;
+    let now = time::OffsetDateTime::now_utc();
+    let (candidates, rows) = candidates
+        .into_iter()
+        .zip(rows)
+        .filter(|(candidate, _)| {
+            let cooling = candidate.cooldown_until.as_deref().is_some_and(|until| {
+                time::OffsetDateTime::parse(until, &time::format_description::well_known::Rfc3339)
+                    .is_ok_and(|expiry| expiry > now)
+            });
+            if cooling {
+                push_stage_rejection(
+                    &mut ctx.rejected_candidates,
+                    candidate,
+                    "model_health",
+                    "credential_model_unavailable",
+                );
             }
-            rows = aligned_rows;
-        }
-    }
+            !cooling
+        })
+        .unzip();
 
     (ctx.candidates, ctx.projected_access_candidates) = if native_required {
         let (candidates, rows) = dots::retain_native_tools(ctx, candidates, Some(rows), dots_pin)?;
@@ -212,18 +195,8 @@ pub(super) async fn resolve_and_select(
     };
     if let Some(pin) = dots_pin {
         dots::retain_projected(ctx, pin)?;
-        if reserve_auto_route && !native_required {
-            let first = ctx.projected_access_candidates.first().cloned();
-            reservation::reserve(ctx, state, first.as_ref()).await?;
-        }
     }
     if ctx.candidates.is_empty() {
-        if ctx.forced_upstream_protocol.is_some() {
-            return Err(GatewayError::bad_request(
-                "No eligible account supports the forced upstream protocol for this request.",
-            )
-            .with_code("debug_upstream_protocol_unavailable"));
-        }
         warn!(
             req_id = %ctx.req_id,
             model = requested_model,
@@ -235,36 +208,35 @@ pub(super) async fn resolve_and_select(
             ctx,
             &diag,
             requested_model,
-            account_group_constraint,
             key_groups.is_some(),
-            had_authorized_candidates,
         ));
     }
-    if reserve_auto_route && native_required {
+    ctx.route_selection_strategy = Some("access_catalog".to_string());
+    smart::apply(ctx, state).await?;
+    if reserve_auto_route {
         let first = ctx.projected_access_candidates.first().cloned();
         reservation::reserve(ctx, state, first.as_ref()).await?;
     }
-    ctx.route_selection_strategy = Some("access_catalog".to_string());
-    smart::apply(ctx, state).await
+    Ok(())
 }
 
 fn push_stage_rejection(
-    ctx: &mut PipelineContext,
+    rejected: &mut Vec<RejectedCandidate>,
     candidate: &crate::routing::candidate::RouteCandidate,
     stage: &str,
     reason: &str,
 ) {
-    if ctx.rejected_candidates.len() >= 100 {
+    if rejected.len() >= 100 {
         return;
     }
     let item = RejectedCandidate::from_candidate(candidate, reason).with_stage(stage);
-    if !ctx.rejected_candidates.iter().any(|prev| {
+    if !rejected.iter().any(|prev| {
         prev.provider_account_id == item.provider_account_id
             && prev.real_credential_ref == item.real_credential_ref
             && prev.stage == item.stage
             && prev.reason == item.reason
     }) {
-        ctx.rejected_candidates.push(item);
+        rejected.push(item);
     }
 }
 
@@ -272,51 +244,28 @@ fn classify_empty_access_candidates(
     ctx: &PipelineContext,
     diag: &db::AccessRouteDiagnostics,
     requested_model: &str,
-    account_group_constraint: &RouteAccountGroupConstraint,
     has_key_groups: bool,
-    had_authorized_candidates: bool,
 ) -> GatewayError {
-    let summary = build_rejected_summary(&ctx.rejected_candidates);
-    let suffix = if summary.is_empty() {
-        String::new()
-    } else {
-        format!(" {summary}")
-    };
-
-    if has_key_groups && !had_authorized_candidates && diag.total_projected_rows_for_endpoint > 0 {
-        if ctx
-            .rejected_candidates
-            .iter()
-            .any(|r| r.reason == "account_group_restricted")
-        {
-            return crate::access_key_groups::denied();
-        }
-    }
-    if let Some(error) =
-        account_group_candidates_unavailable_error(account_group_constraint, Some(requested_model))
-    {
-        return error;
-    }
-
+    // Account IDs, credential references and bundle membership belong in audit only.
     // 1. Zero rows in access projection for this (model, endpoint_kind).
     if diag.total_projected_rows_for_endpoint == 0 {
         if diag.other_endpoint_authorized {
             return GatewayError::bad_request(format!(
-                "Model '{}' is authorized for this key, but not for endpoint '{:?}'.{suffix}",
+                "Model '{}' is authorized for this key, but not for endpoint '{:?}'.",
                 requested_model, ctx.canonical_req.endpoint_kind
             ))
             .with_code("protocol_not_supported");
         }
         if !diag.unsynced_catalog_providers.is_empty() {
             return GatewayError::service_unavailable(format!(
-                "Authorized provider capability catalog for model '{}' is disabled or unsynced ({:?}).{suffix}",
-                requested_model, diag.unsynced_catalog_providers
+                "Authorized provider capability catalog for model '{}' is disabled or unsynced.",
+                requested_model
             ))
             .with_code("provider_catalog_not_synced");
         }
         let mut err = GatewayError::unauthorized(format!(
-            "Access key is not authorized for model '{}' (activeBundles={}).{suffix}",
-            requested_model, diag.key_has_active_bundles
+            "Access key is not authorized for model '{}'.",
+            requested_model
         ));
         err.http_status = Some(403);
         return err.with_code("access_key_not_authorized");
@@ -326,6 +275,8 @@ fn classify_empty_access_candidates(
     let reasons: Vec<&str> = ctx
         .rejected_candidates
         .iter()
+        // Credentials outside the model allow-list were never eligible for this request.
+        .filter(|r| r.reason != "model_not_supported")
         .map(|r| r.reason.as_str())
         .collect();
     let all_in =
@@ -333,14 +284,14 @@ fn classify_empty_access_candidates(
 
     if all_in(&["access_balance_exhausted"]) {
         return GatewayError::quota_exceeded(format!(
-            "Access key balance is insufficient for model '{}'.{suffix}",
+            "Access key balance is insufficient for model '{}'.",
             requested_model
         ))
         .with_code("access_balance_exhausted");
     }
     if all_in(&["credential_token_expired", "oauth_reauthorization_required"]) {
         return GatewayError::service_unavailable(format!(
-            "Authorized credentials for model '{}' have expired tokens and require reauthorization.{suffix}",
+            "Authorized credentials for model '{}' have expired tokens and require reauthorization.",
             requested_model
         ))
         .with_code("credential_token_expired");
@@ -351,7 +302,7 @@ fn classify_empty_access_candidates(
         "provider_not_found",
     ]) {
         return GatewayError::service_unavailable(format!(
-            "All authorized accounts for model '{}' are disabled.{suffix}",
+            "All authorized accounts for model '{}' are disabled.",
             requested_model
         ))
         .with_code("authorized_candidates_disabled");
@@ -366,7 +317,7 @@ fn classify_empty_access_candidates(
         "upstream_balance_unavailable",
     ]) {
         return GatewayError::service_unavailable(format!(
-            "All authorized accounts for model '{}' are temporarily cooling or circuit-broken.{suffix}",
+            "All authorized accounts for model '{}' are temporarily cooling or circuit-broken.",
             requested_model
         ))
         .with_code("authorized_candidates_cooling");
@@ -377,28 +328,28 @@ fn classify_empty_access_candidates(
         "responses_native_tools_required",
     ]) {
         return GatewayError::bad_request(format!(
-            "No authorized candidate for model '{}' supports the requested protocol or endpoint.{suffix}",
+            "No authorized candidate for model '{}' supports the requested protocol or endpoint.",
             requested_model
         ))
         .with_code("protocol_not_supported");
     }
     if all_in(&["upstream_client_restricted", "credential_auth_policy"]) {
         let mut err = GatewayError::unauthorized(format!(
-            "All authorized candidates for model '{}' are restricted by upstream client policy.{suffix}",
+            "All authorized candidates for model '{}' are restricted by upstream client policy.",
             requested_model
         ));
         err.http_status = Some(403);
         return err.with_code("upstream_client_restricted");
     }
-    if has_key_groups && had_authorized_candidates {
-        return GatewayError::service_unavailable(format!(
-            "Authorized upstream accounts are disabled or temporarily unavailable.{suffix}"
-        ))
+    if has_key_groups {
+        return GatewayError::service_unavailable(
+            "Authorized upstream accounts are disabled or temporarily unavailable.",
+        )
         .with_code("authorized_candidates_unavailable");
     }
 
-    GatewayError::quota_exceeded(format!(
-        "当前 key 没有可用的访问候选 (model='{}').{suffix}",
+    GatewayError::service_unavailable(format!(
+        "当前 key 没有可用的访问候选 (model='{}').",
         requested_model
     ))
     .with_code("access_candidates_exhausted")

@@ -96,10 +96,17 @@ pub(super) fn filter_candidate_pairs_by_account_group<T>(
     constraint: &RouteAccountGroupConstraint,
     candidates: Vec<RouteCandidate>,
     rows: Vec<T>,
+    mut rejected: impl FnMut(&RouteCandidate),
 ) -> (Vec<RouteCandidate>, Vec<T>) {
     candidates
         .into_iter()
         .zip(rows)
-        .filter(|(candidate, _)| constraint.allows_candidate(candidate))
+        .filter(|(candidate, _)| {
+            let allowed = constraint.allows_candidate(candidate);
+            if !allowed {
+                rejected(candidate);
+            }
+            allowed
+        })
         .unzip()
 }

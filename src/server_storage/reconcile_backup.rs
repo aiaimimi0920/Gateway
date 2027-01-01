@@ -4,6 +4,7 @@ use crate::db::map_db_error;
 use crate::error::GatewayError;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -15,6 +16,36 @@ pub(crate) struct MigrationBackupSnapshot {
     pub provider_capabilities: Vec<Value>,
     pub platform_access: Vec<Value>,
     pub model_aliases: Vec<Value>,
+}
+
+// A rollback restores complete tables. Reject it if *any* row in that scope
+// changed after migration, including independent admin writes and other namespaces.
+pub(crate) async fn lock_projection_tables(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(), GatewayError> {
+    sqlx::query("LOCK TABLE gateway_provider_accounts, gateway_provider_credentials, gateway_provider_capability_catalog, gateway_platform_access_catalog, gateway_model_aliases, gateway_access_bundle_items IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut **tx).await.map_err(map_db_error)?;
+    Ok(())
+}
+
+pub(crate) async fn projection_digest(
+    tx: &mut Transaction<'_, Postgres>,
+    namespace: &str,
+) -> Result<String, GatewayError> {
+    let mut snapshot = capture_backup_snapshot(tx, namespace).await?;
+    // A successful verification request touches these timestamps without
+    // changing the credential. Still compare status, failures and all payloads.
+    for credential in &mut snapshot.provider_credentials {
+        if let Some(row) = credential.as_object_mut() {
+            row.remove("last_health_check_at");
+            row.remove("updated_at");
+        }
+    }
+    // Pruning a platform access row cascades to grants added since migration.
+    let grants = dump_rows(tx, "SELECT to_jsonb(t) FROM gateway_access_bundle_items t ORDER BY bundle_id, platform_access_id").await?;
+    let bytes = serde_json::to_vec(&(snapshot, grants))
+        .map_err(|e| GatewayError::server_error(e.to_string()))?;
+    Ok(hex::encode(Sha256::digest(bytes)))
 }
 
 pub(crate) async fn capture_backup_snapshot(
@@ -33,28 +64,28 @@ pub(crate) async fn capture_backup_snapshot(
         route_state: route_state.map(|j| j.0),
         identity_links: dump_rows_filtered(
             tx,
-            "SELECT to_jsonb(t) FROM gateway_route_config_identity_links t WHERE namespace = $1",
+            "SELECT to_jsonb(t) FROM gateway_route_config_identity_links t WHERE namespace = $1 ORDER BY entity_kind, route_provider_id, route_credential_id",
             namespace,
         )
         .await?,
-        provider_accounts: dump_rows(tx, "SELECT to_jsonb(t) FROM gateway_provider_accounts t")
+        provider_accounts: dump_rows(tx, "SELECT to_jsonb(t) FROM gateway_provider_accounts t ORDER BY id")
             .await?,
         provider_credentials: dump_rows(
             tx,
-            "SELECT to_jsonb(t) FROM gateway_provider_credentials t",
+            "SELECT to_jsonb(t) FROM gateway_provider_credentials t ORDER BY id",
         )
         .await?,
         provider_capabilities: dump_rows(
             tx,
-            "SELECT to_jsonb(t) FROM gateway_provider_capability_catalog t",
+            "SELECT to_jsonb(t) FROM gateway_provider_capability_catalog t ORDER BY id",
         )
         .await?,
         platform_access: dump_rows(
             tx,
-            "SELECT to_jsonb(t) FROM gateway_platform_access_catalog t",
+            "SELECT to_jsonb(t) FROM gateway_platform_access_catalog t ORDER BY id",
         )
         .await?,
-        model_aliases: dump_rows(tx, "SELECT to_jsonb(t) FROM gateway_model_aliases t").await?,
+        model_aliases: dump_rows(tx, "SELECT to_jsonb(t) FROM gateway_model_aliases t ORDER BY id").await?,
     })
 }
 
@@ -139,6 +170,7 @@ pub(crate) async fn restore_provider_accounts(
               status = EXCLUDED.status,
               payload_inline = EXCLUDED.payload_inline,
               payload_object_key = EXCLUDED.payload_object_key,
+              payload_content_type = EXCLUDED.payload_content_type,
               storage_mode = EXCLUDED.storage_mode,
               cooldown_until = EXCLUDED.cooldown_until,
               last_error = EXCLUDED.last_error,
@@ -172,6 +204,7 @@ pub(crate) async fn restore_provider_credentials(
               status = EXCLUDED.status,
               payload_inline = EXCLUDED.payload_inline,
               payload_object_key = EXCLUDED.payload_object_key,
+              payload_content_type = EXCLUDED.payload_content_type,
               storage_mode = EXCLUDED.storage_mode,
               cooldown_until = EXCLUDED.cooldown_until,
               last_error = EXCLUDED.last_error,
