@@ -3,7 +3,7 @@
 use crate::error::GatewayError;
 use crate::protocol::registry::{
     ANTHROPIC_MESSAGES_FAMILY, BEDROCK_CONVERSE_FAMILY, COHERE_CHAT_FAMILY,
-    GEMINI_GENERATE_CONTENT_FAMILY, OPENAI_CHAT_FAMILY, OPENAI_RESPONSES_FAMILY,
+    GEMINI_GENERATE_CONTENT_FAMILY, OPENAI_CHAT_FAMILY, OPENAI_RESPONSES_FAMILY, SEARCH_API_FAMILY,
 };
 use crate::routing::candidate::{canonicalize_adapter_name, ProviderExecutionMode};
 use crate::routing::config::{
@@ -402,6 +402,13 @@ fn derive_endpoint_kinds(
     if crate::protocol::registry::is_search_protocol_family(&compiled.protocol_family) {
         // Vendor-specific search families must keep the existing (model, endpoint)
         // keys used by access bundles, not fall through to chat completions.
+        // Legacy generic search accounts can omit paths and use runtime defaults.
+        if compiled.protocol_family == SEARCH_API_FAMILY
+            && compiled.payload.search_path.is_none()
+            && compiled.payload.fetch_path.is_none()
+        {
+            return vec!["search", "fetch"];
+        }
         let mut endpoints = Vec::new();
         if compiled.payload.search_path.is_some() {
             endpoints.push("search");
