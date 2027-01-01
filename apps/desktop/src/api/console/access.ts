@@ -28,6 +28,7 @@ type ConsoleAccessApi = Pick<
   | "deleteAccessKey"
   | "getAccessKeyBalance"
   | "createAccessBundle"
+  | "replaceAccessBundleItems"
   | "inspectAccessAffinity"
   | "resetAccessAffinity"
   | "rotateApiAccess"
@@ -107,6 +108,16 @@ export function createConsoleAccessApi(
           method: "POST",
           managementToken,
           body: input,
+        },
+      ),
+    replaceAccessBundleItems: (managementToken, bundleId, platformAccessIds) =>
+      client.request(
+        `${INTERNAL_ROOT}/access/bundles/${encodeURIComponent(bundleId)}/items/replace`,
+        z.array(z.unknown()),
+        {
+          method: "POST",
+          managementToken,
+          body: { platformAccessIds },
         },
       ),
     inspectAccessAffinity: (managementToken, params) =>

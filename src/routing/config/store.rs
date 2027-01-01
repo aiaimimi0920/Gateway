@@ -226,7 +226,9 @@ impl RouteConfigStore {
     ) -> Result<Self, RouteConfigReplaceError> {
         if !matches!(
             source,
-            ActiveConfigSource::Redis | ActiveConfigSource::Recovered
+            ActiveConfigSource::Redis
+                | ActiveConfigSource::Recovered
+                | ActiveConfigSource::Database
         ) {
             return Err(RouteConfigReplaceError::ExternalSourceUnsupported);
         }
@@ -245,7 +247,9 @@ impl RouteConfigStore {
     ) -> Result<Arc<RouteConfigSnapshot>, RouteConfigReplaceError> {
         if !matches!(
             source,
-            ActiveConfigSource::Redis | ActiveConfigSource::Recovered
+            ActiveConfigSource::Redis
+                | ActiveConfigSource::Recovered
+                | ActiveConfigSource::Database
         ) {
             return Err(RouteConfigReplaceError::ExternalSourceUnsupported);
         }

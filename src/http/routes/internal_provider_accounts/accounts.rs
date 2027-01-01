@@ -75,8 +75,13 @@ pub async fn create_provider_account(
     if let Some(protocol_profile) = body.protocol_profile.as_deref() {
         implementation_lines::ensure_protocol_profile_compiled(protocol_profile)?;
     }
-    let provider_account =
-        db::create_provider_account(required_pg_pool(state.as_ref())?, into_input(body)).await?;
+    let pg_pool = required_pg_pool(state.as_ref())?;
+    let provider_account = db::create_provider_account(pg_pool, into_input(body)).await?;
+    let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
+        pg_pool,
+        &state.redis_pool,
+    )
+    .await;
     provider_sync::set_cached_provider_payload(
         &state.redis_pool,
         &provider_account.id,
@@ -111,12 +116,14 @@ pub async fn update_provider_account(
     if let Some(protocol_profile) = body.protocol_profile.as_deref() {
         implementation_lines::ensure_protocol_profile_compiled(protocol_profile)?;
     }
-    let provider_account = db::update_provider_account(
-        required_pg_pool(state.as_ref())?,
-        provider_account_id.trim(),
-        into_input(body),
+    let pg_pool = required_pg_pool(state.as_ref())?;
+    let provider_account =
+        db::update_provider_account(pg_pool, provider_account_id.trim(), into_input(body)).await?;
+    let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
+        pg_pool,
+        &state.redis_pool,
     )
-    .await?;
+    .await;
     provider_sync::set_cached_provider_payload(
         &state.redis_pool,
         provider_account_id.trim(),
@@ -167,6 +174,11 @@ pub async fn delete_provider_account(
             }
 
             db::delete_provider_account(&pg_pool, provider_account_id).await?;
+            let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
+                &pg_pool,
+                &state.redis_pool,
+            )
+            .await;
             provider_sync::delete_cached_provider_payload(&state.redis_pool, provider_account_id)
                 .await
                 .map_err(|error| {

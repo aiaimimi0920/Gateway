@@ -35,10 +35,17 @@ pub(super) fn build_rejected_summary(
         .take(limit)
         .map(|r| {
             let cred = r.real_credential_ref.as_deref().unwrap_or("<default>");
-            format!(
-                "{}({}) cred={} reason={}",
-                r.provider_account_id, r.provider_label, cred, r.reason
-            )
+            if let Some(stage) = r.stage.as_deref() {
+                format!(
+                    "{}({}) cred={} stage={} reason={}",
+                    r.provider_account_id, r.provider_label, cred, stage, r.reason
+                )
+            } else {
+                format!(
+                    "{}({}) cred={} reason={}",
+                    r.provider_account_id, r.provider_label, cred, r.reason
+                )
+            }
         })
         .collect();
     let overflow = if rejected.len() > limit {

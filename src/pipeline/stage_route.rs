@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use tracing::{debug, warn};
 
-use crate::db;
 use crate::error::GatewayError;
 use crate::routing::candidate::RouteCandidate;
 use crate::routing::config::RouteAccountGroupConstraint;
@@ -22,6 +21,7 @@ use crate::state::AppState;
 use super::stage_route_health::collect_candidate_health_snapshots;
 use super::{CredentialSource, PipelineContext};
 
+mod access_key;
 mod account_group;
 mod candidate_policy;
 pub(super) mod dots;
@@ -37,7 +37,7 @@ pub(crate) use candidate_policy::{
 
 use account_group::{
     account_group_candidates_unavailable_error, build_rejected_summary,
-    filter_candidate_pairs_by_account_group, map_account_group_selection_error,
+    map_account_group_selection_error,
 };
 use candidate_policy::{
     filter_candidates_by_route_policy_family, finalize_candidate_pairs_for_request,
@@ -84,7 +84,6 @@ async fn run_inner(
     super::pre_model_mapping::apply(ctx, state).await?;
     crate::routing::config::cursor::local_auto::reject(&ctx.canonical_req)?;
     let requested_model = ctx.canonical_req.requested_model.clone();
-    use crate::protocol::{mimo, opencode};
     let model = requested_model.as_deref();
     let requested_account_group_id = ctx.account_group_id.clone();
     let route_snapshot = state.route_config.snapshot();
@@ -154,166 +153,20 @@ async fn run_inner(
         .as_ref()
         .and_then(|session| session.access_key_id.as_deref())
         .filter(|_| local_access_key_id.is_none())
+        .map(str::to_owned)
     {
-        let Some(pg_pool) = &state.pg_pool else {
-            return Err(GatewayError::service_unavailable(
-                "统一 access key 路由依赖 PostgreSQL",
-            ));
-        };
-        let requested_model = model
-            .ok_or_else(|| GatewayError::bad_request("当前请求缺少模型标识，无法匹配访问表"))?;
-        let estimated =
-            crate::redis::usage_tracking::estimate_token_count(&ctx.canonical_req.messages_text())
-                .max(1);
-        let route_context = db::access::resolve_access_key_route_context_with_reservation(
-            pg_pool,
-            &state.redis_pool,
-            access_key_id,
-            requested_model,
-            ctx.canonical_req.endpoint_kind,
-            estimated,
-            ctx.canonical_req.explicit_session_key.as_deref(),
-            ctx.quota_credential_id.as_deref(),
-        )
-        .await?;
-        // These rows come from the authenticated key's validated access projection.
-        ctx.hosted_astra = route_context.hosted_astra;
-        ctx.explicit_fallback_provider_ids = route_context
-            .candidates
-            .iter()
-            .map(|row| row.provider_account_id.clone())
-            .collect();
-        let (route_candidates, projected_candidates) = filter_candidate_pairs_by_account_group(
+        return Box::pin(access_key::resolve_and_select(
+            ctx,
+            state,
+            &access_key_id,
+            model,
             &account_group_constraint,
-            route_context.route_candidates,
-            route_context.candidates,
-        );
-        let had_authorized_candidates = !route_candidates.is_empty();
-        // Bind billing before admission/reservation, while rows and candidates are aligned.
-        let (route_candidates, projected_candidates) = if mimo::has_plan(&route_candidates) {
-            route_candidates
-                .into_iter()
-                .zip(projected_candidates)
-                .filter(|(c, _)| mimo::not_metered(c))
-                .unzip()
-        } else {
-            (route_candidates, projected_candidates)
-        };
-        let (route_candidates, projected_candidates) = if opencode::has_go_plan(&route_candidates) {
-            route_candidates
-                .into_iter()
-                .zip(projected_candidates)
-                .filter(|(c, _)| opencode::not_metered(c))
-                .unzip()
-        } else {
-            (route_candidates, projected_candidates)
-        };
-        let (route_candidates, projected_candidates) = if native_required {
-            (route_candidates, projected_candidates)
-        } else {
-            rejections::retain_queueable_pairs(
-                ctx,
-                state,
-                route_candidates,
-                projected_candidates,
-                requested_model,
-            )
-        };
-        if route_candidates.is_empty() {
-            if key_groups.is_some() {
-                return Err(if had_authorized_candidates {
-                    let rejected_summary = build_rejected_summary(&ctx.rejected_candidates);
-                    GatewayError::service_unavailable(format!(
-                        "Authorized upstream accounts are disabled or temporarily unavailable. {}",
-                        rejected_summary
-                    ))
-                    .with_code("authorized_candidates_unavailable")
-                } else {
-                    crate::access_key_groups::denied()
-                });
-            }
-            if let Some(error) = account_group_candidates_unavailable_error(
-                &account_group_constraint,
-                Some(requested_model),
-            ) {
-                return Err(error);
-            }
-            return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
-                .with_code("access_candidates_exhausted"));
-        }
-        if reserve_auto_route && dots_pin.is_none() && !native_required {
-            reservation::reserve(ctx, state, projected_candidates.first()).await?;
-        }
-        let finalized = finalize_candidate_pairs_for_request(
-            &ctx.canonical_req,
-            route_candidates,
-            Some(projected_candidates),
-            ctx.forced_upstream_protocol.as_deref(),
-        );
-        let candidates = finalized.0;
-        let rows = finalized
-            .1
-            .expect("hosted candidates carry their projection");
-        (ctx.candidates, ctx.projected_access_candidates) = if native_required {
-            // Protocol discovery can rewrite the payload, so only check the
-            // finalized candidate and reserve against its matching access row.
-            let (candidates, rows) =
-                dots::retain_native_tools(ctx, candidates, Some(rows), dots_pin.as_ref())?;
-            rejections::retain_queueable_pairs(
-                ctx,
-                state,
-                candidates,
-                rows.expect("hosted candidates carry their projection"),
-                requested_model,
-            )
-        } else {
-            (candidates, rows)
-        };
-        if let Some(pin) = &dots_pin {
-            dots::retain_projected(ctx, pin)?;
-            if reserve_auto_route && !native_required {
-                let first = ctx.projected_access_candidates.first().cloned();
-                reservation::reserve(ctx, state, first.as_ref()).await?;
-            }
-        }
-        if ctx.candidates.is_empty() {
-            if ctx.forced_upstream_protocol.is_some() {
-                return Err(GatewayError::bad_request(
-                    "No eligible account supports the forced upstream protocol for this request.",
-                )
-                .with_code("debug_upstream_protocol_unavailable"));
-            }
-            let projected_candidate_debug = ctx
-                .projected_access_candidates
-                .iter()
-                .map(|row| {
-                    format!(
-                        "platformAccessId={} providerAccountId={} modelCode={} endpointKind={} upstreamModel={}",
-                        row.platform_access_id,
-                        row.provider_account_id,
-                        row.model_code,
-                        row.endpoint_kind,
-                        row.upstream_model.as_deref().unwrap_or("<none>")
-                    )
-                })
-                .collect::<Vec<_>>();
-            warn!(
-                req_id = %ctx.req_id,
-                model = requested_model,
-                endpoint_kind = ?ctx.canonical_req.endpoint_kind,
-                projected_candidate_count = projected_candidate_debug.len(),
-                projected_candidates = ?projected_candidate_debug,
-                "all projected access candidates were filtered out after protocol-family finalization"
-            );
-            return Err(GatewayError::quota_exceeded("当前 key 没有可用的访问候选")
-                .with_code("access_candidates_exhausted"));
-        }
-        if reserve_auto_route && native_required {
-            let first = ctx.projected_access_candidates.first().cloned();
-            reservation::reserve(ctx, state, first.as_ref()).await?;
-        }
-        ctx.route_selection_strategy = Some("access_catalog".to_string());
-        return smart::apply(ctx, state).await;
+            &key_groups,
+            dots_pin.as_ref(),
+            native_required,
+            reserve_auto_route,
+        ))
+        .await;
     }
 
     // ── Phase 1: Try Redis credential resolution ─────────────────────────

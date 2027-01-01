@@ -90,6 +90,8 @@ export function ConsoleIndependentWorkspace({
         onBundleDraftChange={access.setBundleDraft}
         onCreateBundle={access.createBundle}
         creatingBundle={access.creatingBundle}
+        onReplaceBundleItems={access.replaceBundleItems}
+        savingBundleItems={access.savingBundleItems}
         affinityDraft={access.affinityDraft}
         onAffinityDraftChange={access.setAffinityDraft}
         onInspectAffinity={access.inspectAffinity}

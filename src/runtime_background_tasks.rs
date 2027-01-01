@@ -21,6 +21,7 @@ pub(crate) enum Worker {
     PoolAutomation,
     SiteHealth,
     Discovery,
+    RouteAuthoritySync,
     #[cfg(feature = "copilot-sdk-runtime")]
     CopilotCatalog,
 }

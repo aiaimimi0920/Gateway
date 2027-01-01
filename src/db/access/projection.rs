@@ -11,7 +11,7 @@ fn access_projection_cache_key(access_key_id: &str) -> String {
     keys::access_projection_key(access_key_id)
 }
 
-pub(super) async fn clear_access_projection_cache(
+pub(crate) async fn clear_access_projection_cache(
     redis_pool: &RedisPool,
 ) -> Result<(), GatewayError> {
     let mut conn = match redis_pool.get().await {
@@ -246,10 +246,21 @@ pub(super) async fn get_or_rebuild_access_projection(
     redis_pool: &RedisPool,
     access_key: &AccessKeyAuthRecord,
 ) -> Result<CachedAccessProjection, GatewayError> {
+    let (projection, _) =
+        get_or_rebuild_access_projection_with_status(pool, redis_pool, access_key).await?;
+    Ok(projection)
+}
+
+pub(super) async fn get_or_rebuild_access_projection_with_status(
+    pool: &PgPool,
+    redis_pool: &RedisPool,
+    access_key: &AccessKeyAuthRecord,
+) -> Result<(CachedAccessProjection, bool), GatewayError> {
     if let Some(projection) = get_cached_access_projection(redis_pool, access_key).await? {
-        return Ok(projection);
+        return Ok((projection, true));
     }
-    rebuild_access_projection(pool, redis_pool, access_key).await
+    let projection = rebuild_access_projection(pool, redis_pool, access_key).await?;
+    Ok((projection, false))
 }
 
 #[cfg(test)]

@@ -5,7 +5,7 @@
   "repository": "ghcr.io/aiaimimi0920/gateway",
   "source": "aiaimimi0920/Gateway",
   "commit": "bb6bce1a5eedcbf52d8bae9d89eb497b4d70aba0",
-  "bundleDigest": "sha256:445dc5ef64aa73242607350f161c8b3d2c92cc636af3d18ff0413ff5e60457fe",
+  "bundleDigest": "sha256:c73abd5b8d599686c8cf83af95c6ad8baf5b6118bc303a75df3efe99456d4186",
   "dependencies": {
     "postgres": "docker.io/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
     "redis": "docker.io/library/redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
@@ -23,6 +23,7 @@
     "postgres/initdb/009-gateway-sap-response-mutations.sql",
     "postgres/initdb/010-gateway-sap-response-route-pins.sql",
     "postgres/initdb/011-gateway-sap-response-recovery.sql",
-    "postgres/initdb/012-gateway-sap-probe-evidence.sql"
+    "postgres/initdb/012-gateway-sap-probe-evidence.sql",
+    "postgres/initdb/013-gateway-server-route-authority.sql"
   ]
 }

@@ -3,6 +3,7 @@
 use crate::http::routes::{
     internal_account_groups, internal_browser_executor, internal_console,
     internal_provider_accounts, internal_requests, internal_routing, internal_runtime,
+    internal_server_storage,
 };
 use crate::state::AppState;
 use axum::{
@@ -166,6 +167,22 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
         .route(
             "/v1/internal/gateway/readiness",
             get(internal_runtime::get_gateway_readiness),
+        )
+        .route(
+            "/v1/internal/gateway/server-storage/status",
+            get(internal_server_storage::get_server_storage_status),
+        )
+        .route(
+            "/v1/internal/gateway/server-storage/reconcile/preview",
+            post(internal_server_storage::preview_server_storage_reconcile),
+        )
+        .route(
+            "/v1/internal/gateway/server-storage/reconcile/apply",
+            post(internal_server_storage::apply_server_storage_reconcile),
+        )
+        .route(
+            "/v1/internal/gateway/server-storage/reconcile/rollback",
+            post(internal_server_storage::rollback_server_storage_reconcile),
         )
         .route(
             "/v1/internal/gateway/operations/summary",

@@ -145,6 +145,12 @@ pub struct PipelineContext {
     pub route_policy_config: Option<crate::db::GatewayRoutePolicyConfig>,
     /// Queue selection strategy resolved from the active route policy.
     pub route_selection_strategy: Option<String>,
+    /// Non-secret authority source label used to resolve route candidates.
+    pub route_authority_source: Option<String>,
+    /// Access key projection version observed during routing.
+    pub access_projection_version: Option<String>,
+    /// Whether the Redis access projection cache served this routing lookup.
+    pub access_projection_cache_hit: Option<bool>,
     /// Number of provider attempts performed in stage_send.
     pub route_attempt_count: Arc<AtomicU32>,
     /// Unique provider accounts that received at least one admitted outbound attempt,
@@ -300,6 +306,9 @@ impl PipelineContext {
             request_audit_id: None,
             route_policy_config: None,
             route_selection_strategy: None,
+            route_authority_source: None,
+            access_projection_version: None,
+            access_projection_cache_hit: None,
             route_attempt_count: Arc::new(AtomicU32::new(0)),
             attempted_provider_ids: Arc::new(Mutex::new(Vec::new())),
             last_provider_attempt: Default::default(),

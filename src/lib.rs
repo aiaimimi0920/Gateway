@@ -69,6 +69,7 @@ pub use gateway_core::retry;
 pub use gateway_provider_kit as provider_kit;
 pub mod routing;
 pub mod runtime;
+pub mod server_storage;
 pub mod site_health;
 pub mod splitter;
 pub mod state;

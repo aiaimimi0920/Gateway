@@ -5,6 +5,7 @@ import type { TranslateFn } from "./operations-contracts";
 import {
   compactFailureSummary,
   rejectionReason,
+  rejectionStageLabel,
   type RequestOrigin,
 } from "./operationsRequestOrigin";
 import "./OperationsHoverDetail.css";
@@ -181,8 +182,11 @@ export function RequestProviderCell({
                     <li key={index}>
                       <strong>{candidate.provider}</strong> ·{" "}
                       {t("账号：", "Account: ")}
-                      {candidate.account ?? missing} ·{" "}
-                      {rejectionReason(candidate.reason, t)}
+                      {candidate.account ?? missing}
+                      {candidate.stage
+                        ? ` · [${rejectionStageLabel(candidate.stage, t)}]`
+                        : ""}{" "}
+                      · {rejectionReason(candidate.reason, t)}
                     </li>
                   ))}
                 </ul>
@@ -285,6 +289,22 @@ export function RequestStatusCell({
                   </dd>
                 </div>
               )}
+              {origin.authoritySource && (
+                <div>
+                  <dt>{t("权威源", "Authority")}</dt>
+                  <dd>
+                    <code>{origin.authoritySource}</code>
+                  </dd>
+                </div>
+              )}
+              {origin.routeRevision && (
+                <div>
+                  <dt>{t("配置版本", "Revision")}</dt>
+                  <dd>
+                    <code>{origin.routeRevision}</code>
+                  </dd>
+                </div>
+              )}
               {origin.terminationReason && (
                 <div>
                   <dt>{t("终止原因", "Termination")}</dt>
@@ -328,8 +348,11 @@ export function RequestStatusCell({
                     <li key={index}>
                       <strong>{candidate.provider}</strong> ·{" "}
                       {t("账号：", "Account: ")}
-                      {candidate.account ?? missing} ·{" "}
-                      {rejectionReason(candidate.reason, t)}
+                      {candidate.account ?? missing}
+                      {candidate.stage
+                        ? ` · [${rejectionStageLabel(candidate.stage, t)}]`
+                        : ""}{" "}
+                      · {rejectionReason(candidate.reason, t)}
                     </li>
                   ))}
                 </ul>

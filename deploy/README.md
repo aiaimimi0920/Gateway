@@ -172,6 +172,19 @@ cancel/delete claims. A missing migration is reported as recovery unavailable,
 not as an empty queue. Existing live-owner refunds can still use direct unsent
 knowledge, but a failed proof write cannot authorize future automatic refunds.
 
+Server-mode unified PostgreSQL route authority and YAML/PostgreSQL reconciliation
+require the additive `postgres/initdb/013-gateway-server-route-authority.sql`
+extension. Apply it transactionally after schema-owner review before upgrading
+existing Server deployments; startup performs no PostgreSQL DDL. New standalone
+Compose volumes initialize it automatically. It adds
+`gateway_route_config_state`, `gateway_route_config_revisions`,
+`gateway_route_config_identity_links`, and
+`gateway_route_config_migration_backups`, enabling PostgreSQL to serve as the
+single authoritative store for Server-mode providers, credentials, model
+capabilities, routes, and revision history while keeping Redis as cache/pubsub
+and `/data/routes.yaml` as a non-authoritative mirror/export. Keep these tables
+in place on binary rollback. See [Server storage architecture & VPS migration](../docs/server-storage-authority.md).
+
 ## Quick Start
 
 For existing PostgreSQL data, review the [schema and migration instructions](#postgresql-and-the-gateway-schema) first.

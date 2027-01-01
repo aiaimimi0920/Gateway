@@ -27,11 +27,11 @@ impl RouteConfigRedisStoreError {
         }
     }
 
-    pub(super) fn unavailable(message: impl Into<String>) -> Self {
+    pub(crate) fn unavailable(message: impl Into<String>) -> Self {
         Self::new("console_redis_unavailable", message)
     }
 
-    pub(super) fn invalid_state(message: impl Into<String>) -> Self {
+    pub(crate) fn invalid_state(message: impl Into<String>) -> Self {
         Self::new("console_redis_invalid_state", message)
     }
 

@@ -88,6 +88,8 @@ export type UseAccessDataResult = {
   setBundleDraft: (next: AccessBundleDraft) => void;
   createBundle: () => void;
   creatingBundle: boolean;
+  replaceBundleItems: (bundleId: string, platformAccessIds: string[]) => Promise<boolean>;
+  savingBundleItems: boolean;
 
   affinityDraft: AccessAffinityDraft;
   setAffinityDraft: (next: AccessAffinityDraft) => void;
@@ -134,6 +136,7 @@ export function useAccessData({
     ...ACCESS_DEFAULT_BUNDLE_DRAFT,
   });
   const [creatingBundle, setCreatingBundle] = useState(false);
+  const [savingBundleItems, setSavingBundleItems] = useState(false);
 
   const [affinityDraft, setAffinityDraft] = useState<AccessAffinityDraft>({
     ...ACCESS_DEFAULT_AFFINITY_DRAFT,
@@ -235,6 +238,26 @@ export function useAccessData({
       }
     })();
   }, [api, bundleDraft, loadCatalog, managementToken]);
+
+  const replaceBundleItems = useCallback(
+    async (bundleId: string, platformAccessIds: string[]) => {
+      if (!managementToken || typeof api.replaceAccessBundleItems !== "function") {
+        return false;
+      }
+      setSavingBundleItems(true);
+      try {
+        await api.replaceAccessBundleItems(managementToken, bundleId, platformAccessIds);
+        await loadCatalog();
+        return true;
+      } catch (cause) {
+        setCatalog((current) => ({ ...current, error: errorMessage(cause) }));
+        return false;
+      } finally {
+        setSavingBundleItems(false);
+      }
+    },
+    [api, loadCatalog, managementToken],
+  );
 
   /** Both affinity calls are Redis-only, so they work without Postgres. */
   const affinityParams = useCallback(() => {
@@ -424,6 +447,8 @@ export function useAccessData({
     setBundleDraft,
     createBundle,
     creatingBundle,
+    replaceBundleItems,
+    savingBundleItems,
     affinityDraft,
     setAffinityDraft,
     inspectAffinity,

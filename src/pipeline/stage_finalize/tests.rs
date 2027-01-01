@@ -114,6 +114,7 @@ fn route_trace_stream_snapshot_owns_rejected_candidates_on_success_and_failure()
             provider_label: "Unsent".into(),
             real_credential_ref: Some("exact-ref".into()),
             resolved_model: Some("upstream-model".into()),
+            stage: None,
             reason: "upstream_credential_unavailable".into(),
         });
     let expected = build_route_trace_from_ctx(&ctx, None)["rejectedCandidates"].clone();

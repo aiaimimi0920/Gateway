@@ -35,6 +35,12 @@ mod request_body_metrics_contract;
 mod request_client_profiles_runtime_contract;
 #[path = "consolidated_suites/runtime_and_storage/router_layer_contract.rs"]
 mod router_layer_contract;
+#[path = "consolidated_suites/runtime_and_storage/server_storage_authority_contract.rs"]
+mod server_storage_authority_contract;
+#[path = "consolidated_suites/runtime_and_storage/server_storage_diagnostics_contract.rs"]
+mod server_storage_diagnostics_contract;
+#[path = "consolidated_suites/runtime_and_storage/server_storage_reconcile_contract.rs"]
+mod server_storage_reconcile_contract;
 #[path = "consolidated_suites/runtime_and_storage/site_health_group_runtime_contract.rs"]
 mod site_health_group_runtime_contract;
 #[path = "consolidated_suites/runtime_and_storage/site_health_runtime_contract.rs"]

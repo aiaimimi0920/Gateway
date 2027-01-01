@@ -32,6 +32,11 @@ pub(super) fn build_route_trace_from_ctx(
             .map(|v| v.load(std::sync::atomic::Ordering::SeqCst)),
         "candidateCount": ctx.candidates.len(),
         "routeRevision": ctx.cash_route_snapshot.as_ref().map(|snapshot| snapshot.revision().id()),
+        "authoritySource": ctx.route_authority_source.clone().or_else(|| {
+            ctx.cash_route_snapshot.as_ref().map(|s| format!("{:?}", s.source()).to_ascii_lowercase())
+        }),
+        "projectionVersion": ctx.access_projection_version.clone(),
+        "projectionCacheHit": ctx.access_projection_cache_hit,
         "rejectedCandidates": ctx.rejected_candidates,
         "attemptedProviderIds": attempted_provider_ids,
         "selectedPipelineMode": ctx.selected_execution_mode.clone(),

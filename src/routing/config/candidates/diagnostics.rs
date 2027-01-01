@@ -10,6 +10,8 @@ pub struct RejectedCandidate {
     pub provider_label: String,
     pub real_credential_ref: Option<String>,
     pub resolved_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
     pub reason: String,
 }
 
@@ -23,6 +25,30 @@ impl RejectedCandidate {
                 .clone()
                 .or_else(|| candidate.payload.credential_id.clone()),
             resolved_model: candidate.upstream_model.clone(),
+            stage: None,
+            reason: reason.into(),
+        }
+    }
+
+    pub(crate) fn with_stage(mut self, stage: &str) -> Self {
+        self.stage = Some(stage.into());
+        self
+    }
+
+    pub(crate) fn from_access_filter(
+        provider_account_id: impl Into<String>,
+        provider_label: impl Into<String>,
+        real_credential_ref: Option<String>,
+        resolved_model: Option<String>,
+        stage: &str,
+        reason: &str,
+    ) -> Self {
+        Self {
+            provider_account_id: provider_account_id.into(),
+            provider_label: provider_label.into(),
+            real_credential_ref,
+            resolved_model,
+            stage: Some(stage.into()),
             reason: reason.into(),
         }
     }
@@ -51,6 +77,7 @@ pub(super) fn collect(
                 provider_label: provider.label.clone(),
                 real_credential_ref: Some(id.into()),
                 resolved_model: translated.or(model).map(str::to_owned),
+                stage: Some("route_config_selection".into()),
                 reason: reason.into(),
             });
         }

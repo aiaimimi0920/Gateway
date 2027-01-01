@@ -48,24 +48,26 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
     let merged_headers =
         merge_qwen_web_runtime_headers(&payload.headers, refreshed.cookie_header.as_deref());
 
-    if let Some(credential_id) = payload.credential_id.as_deref() {
-        let _ = credential_cache::write_back_runtime_material(
-            redis_pool,
-            credential_id,
-            Some(refreshed.api_key.as_str()),
-            Some(&merged_headers),
-            None,
-            payload.session_auth.as_ref(),
-            payload.keepalive.as_ref(),
-            refreshed.expires_at.as_deref(),
-            payload.runtime_state_object_key.as_deref(),
-        )
-        .await;
-    }
-
     if let (Some(pg_pool), Some(credential_id)) = (pg_pool, payload.credential_id.as_deref()) {
-        match db::get_provider_credential(pg_pool, credential_id).await {
-            Ok(Some(existing)) => {
+        match db::provider_credentials::get_provider_credential_for_update(pg_pool, credential_id)
+            .await
+        {
+            Ok(Some((snapshot, existing))) => {
+                let existing_exp =
+                    crate::server_storage::identity::pg_payload_expiry(&existing.payload);
+                let incoming_exp = crate::server_storage::identity::extract_effective_expiry(
+                    refreshed.expires_at.as_deref(),
+                    Some(refreshed.api_key.as_str()),
+                );
+                if let (Some(cur), Some(inc)) = (existing_exp, incoming_exp) {
+                    if inc < cur {
+                        warn!(
+                            provider_credential_id = %credential_id,
+                            "skipping stale Qwen Web runtime refresh: PostgreSQL holds newer credential expiry"
+                        );
+                        return;
+                    }
+                }
                 let mut updated_payload = existing.payload.clone();
                 if let Some(map) = updated_payload.as_object_mut() {
                     map.insert(
@@ -118,14 +120,34 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
                     sync_state: Some(existing.sync_state.clone()),
                     sync_error: existing.sync_error.clone(),
                 };
-                if let Err(error) =
-                    db::update_provider_credential(pg_pool, credential_id, update_input).await
+                match db::provider_credentials::update_provider_credential_from_snapshot(
+                    pg_pool,
+                    credential_id,
+                    &snapshot,
+                    update_input,
+                )
+                .await
                 {
-                    warn!(
-                        provider_credential_id = %credential_id,
-                        error = %error,
-                        "failed to persist refreshed Qwen Web credential payload to Postgres"
-                    );
+                    Ok(saved) => {
+                        let _ = crate::server_storage::reverse_sync::sync_pg_credential_update_to_route_authority(
+                            pg_pool,
+                            redis_pool,
+                            "default",
+                            saved.id.as_str(),
+                            &saved.payload,
+                            saved.status.as_str(),
+                            "Qwen Web runtime token refresh",
+                        )
+                        .await;
+                    }
+                    Err(error) => {
+                        warn!(
+                            provider_credential_id = %credential_id,
+                            error = %error,
+                            "failed to persist refreshed Qwen Web credential payload to Postgres (CAS)"
+                        );
+                        return;
+                    }
                 }
             }
             Ok(None) => {}
@@ -137,5 +159,20 @@ pub(in crate::keepalive) async fn persist_qwen_web_runtime_refresh(
                 );
             }
         }
+    }
+
+    if let Some(credential_id) = payload.credential_id.as_deref() {
+        let _ = credential_cache::write_back_runtime_material(
+            redis_pool,
+            credential_id,
+            Some(refreshed.api_key.as_str()),
+            Some(&merged_headers),
+            None,
+            payload.session_auth.as_ref(),
+            payload.keepalive.as_ref(),
+            refreshed.expires_at.as_deref(),
+            payload.runtime_state_object_key.as_deref(),
+        )
+        .await;
     }
 }

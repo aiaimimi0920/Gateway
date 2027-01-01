@@ -403,6 +403,32 @@ impl RouteConfigRuntime {
         ))
     }
 
+    pub fn new_server_postgres(
+        route_config: Arc<RouteConfigStore>,
+        console: &ConsoleConfig,
+        pg_pool: sqlx::PgPool,
+        redis_pool: Pool,
+        writable: bool,
+    ) -> Result<Self, RouteConfigRuntimeError> {
+        let persistence = RouteConfigPersistence::new(&console.state_dir, &console.routes_file)
+            .map_err(RouteConfigRuntimeError::from_persistence)?;
+        let redis_store = RouteConfigRedisStore::new(console.redis_namespace.clone())
+            .map_err(RouteConfigRuntimeError::from_redis)?;
+        let backend: Arc<dyn RouteConfigRedisBackend> =
+            Arc::new(crate::server_storage::PostgresRouteConfigBackend::new(
+                pg_pool,
+                redis_pool,
+                redis_store,
+                console.redis_namespace.clone(),
+            ));
+        Ok(Self::with_backend(
+            route_config,
+            persistence,
+            backend,
+            writable,
+        ))
+    }
+
     pub fn with_backend(
         route_config: Arc<RouteConfigStore>,
         persistence: RouteConfigPersistence,

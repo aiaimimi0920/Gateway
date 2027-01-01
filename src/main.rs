@@ -1,4 +1,5 @@
 use neuro_gateway::config::{Config, GatewayRuntimeRole};
+mod cli_reconcile;
 mod local_installation;
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -175,6 +176,16 @@ fn main() -> anyhow::Result<()> {
             }
         }
         std::process::exit(2);
+    }
+    if let Some(result) = cli_reconcile::maybe_run_reconcile_cli() {
+        match result {
+            Ok(0) => return Ok(()),
+            Ok(code) => std::process::exit(code),
+            Err(error) => {
+                eprintln!("reconcile-storage failed: {error}");
+                std::process::exit(1);
+            }
+        }
     }
     if maybe_handle_meta_cli() {
         return Ok(());

@@ -111,6 +111,12 @@ pub async fn get_route_config(
         &request,
         required_console_management_token(token.as_deref(), &headers)?,
     )?;
+    if state.local_runtime.is_none() && state.pg_pool.is_some() {
+        let _ = Box::pin(crate::server_storage::sync_worker::reconcile_if_behind(
+            state.as_ref(),
+        ))
+        .await;
+    }
     let snapshot = state.route_config.snapshot();
     let revision_id = snapshot.revision().id();
     if if_none_match_matches(&headers, revision_id) {

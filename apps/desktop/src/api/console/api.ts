@@ -334,6 +334,11 @@ export type ConsoleApi = {
     managementToken: string,
     input: ConsoleAccessBundleInput,
   ): Promise<ConsoleAccessBundle>;
+  replaceAccessBundleItems?(
+    managementToken: string,
+    bundleId: string,
+    platformAccessIds: string[],
+  ): Promise<unknown>;
   /** Redis-only, so it stays usable when Postgres is unconfigured. */
   inspectAccessAffinity?(
     managementToken: string,

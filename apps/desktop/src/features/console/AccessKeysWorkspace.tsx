@@ -66,6 +66,8 @@ export function AccessKeysWorkspace({
   onBundleDraftChange,
   onCreateBundle,
   creatingBundle,
+  onReplaceBundleItems,
+  savingBundleItems,
   affinityDraft,
   onAffinityDraftChange,
   onInspectAffinity,
@@ -153,6 +155,8 @@ export function AccessKeysWorkspace({
               itemCountByBundle={itemCountByBundle}
               onBundleDraftChange={onBundleDraftChange}
               onCreateBundle={onCreateBundle}
+              onReplaceBundleItems={onReplaceBundleItems}
+              savingBundleItems={savingBundleItems}
               onToggle={toggleSection}
               open={openSections.includes("bundles")}
               t={t}

@@ -114,6 +114,28 @@ pub async fn build_app_state(config: Config) -> anyhow::Result<Arc<AppState>> {
     }
     let route_config_runtime = Arc::new(if local_console {
         RouteConfigRuntime::new_local(&config.console)?
+    } else if let Some(pg_pool_ref) = pg_pool.as_ref() {
+        let route_config = Arc::new(
+            Box::pin(
+                crate::server_storage::bootstrap::load_server_postgres_route_config(
+                    pg_pool_ref,
+                    &redis_pool,
+                    &config.console.routes_file,
+                    &config.console.redis_namespace,
+                ),
+            )
+            .await,
+        );
+        RouteConfigRuntime::new_server_postgres(
+            Arc::clone(&route_config),
+            &config.console,
+            pg_pool_ref.clone(),
+            redis_pool.clone(),
+            !matches!(
+                config.runtime_role,
+                crate::config::GatewayRuntimeRole::Worker
+            ),
+        )?
     } else {
         let route_config = Arc::new(
             load_route_config_from_path(
@@ -305,6 +327,11 @@ pub fn spawn_background_tasks(app_state: &Arc<AppState>) {
         crate::credential_pool_automation::start_credential_pool_automation_task(Arc::clone(
             app_state,
         )),
+    );
+    tasks.spawn(
+        Worker::RouteAuthoritySync,
+        &app_state.shutdown,
+        crate::server_storage::sync_worker::start_route_authority_sync_task(Arc::clone(app_state)),
     );
 }
 

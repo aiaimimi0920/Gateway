@@ -1,5 +1,6 @@
+import { useMemo, useState } from "react";
 import { Layers } from "lucide-react";
-import { Badge, Button, DataTable, EmptyState, Field, Input, Notice, Panel, type TableColumn } from "@neuro/ui";
+import { Badge, Button, CheckboxGroup, DataTable, EmptyState, Field, Input, Notice, Panel, type TableColumn } from "@neuro/ui";
 
 import type { ConsoleAccessBundle, ConsoleAccessCatalog } from "../../api/contracts";
 import { Section } from "./AccessWorkspacePrimitives";
@@ -20,6 +21,8 @@ export type AccessBundlesSectionProps = {
   onBundleDraftChange: (next: AccessBundleDraft) => void;
   onCreateBundle: () => void;
   creatingBundle: boolean;
+  onReplaceBundleItems?: (bundleId: string, platformAccessIds: string[]) => Promise<boolean>;
+  savingBundleItems?: boolean;
   bundleFormIncomplete: boolean;
   bundles: ConsoleAccessBundle[];
   itemCountByBundle: Map<string, number>;
@@ -36,6 +39,8 @@ export function AccessBundlesSection({
   onBundleDraftChange,
   onCreateBundle,
   creatingBundle,
+  onReplaceBundleItems,
+  savingBundleItems = false,
   bundleFormIncomplete,
   bundles,
   itemCountByBundle,
@@ -43,6 +48,48 @@ export function AccessBundlesSection({
   onToggle,
   open,
 }: AccessBundlesSectionProps) {
+  const [selectedBundleId, setSelectedBundleId] = useState<string>("");
+  const [selectedAccessIds, setSelectedAccessIds] = useState<string[]>([]);
+  const [itemFilter, setItemFilter] = useState<string>("");
+  const platformAccessRows = catalog.data?.platformAccessRows ?? [];
+  const bundleItems = catalog.data?.bundleItems ?? [];
+
+  const selectBundleForEdit = (bundleId: string) => {
+    setSelectedBundleId(bundleId);
+    setSelectedAccessIds(
+      bundleItems
+        .filter((item) => item.bundleId === bundleId)
+        .map((item) => item.platformAccessId),
+    );
+  };
+
+  const filteredAccessOptions = useMemo(() => {
+    const q = itemFilter.trim().toLowerCase();
+    const selectedSet = new Set(selectedAccessIds);
+    return platformAccessRows
+      .filter((row) => row.status === "active" && row.enabledForSale)
+      .filter(
+        (row) =>
+          !q ||
+          row.providerAccountId.toLowerCase().includes(q) ||
+          row.modelCode.toLowerCase().includes(q) ||
+          row.endpointKind.toLowerCase().includes(q),
+      )
+      .sort((a, b) => Number(selectedSet.has(b.id)) - Number(selectedSet.has(a.id)))
+      .slice(0, 120)
+      .map((row) => ({
+        value: row.id,
+        label: `${row.providerAccountId} · ${row.modelCode} (${row.endpointKind})`,
+      }));
+  }, [itemFilter, platformAccessRows, selectedAccessIds]);
+
+  const handleVisibleAccessChange = (nextVisibleValues: string[]) => {
+    const visibleIds = new Set(filteredAccessOptions.map((option) => option.value));
+    const preservedHidden = selectedAccessIds.filter((id) => !visibleIds.has(id));
+    const nextVisible = nextVisibleValues.filter((id) => visibleIds.has(id));
+    setSelectedAccessIds([...preservedHidden, ...nextVisible]);
+  };
+
   const patchBundle = (patch: Partial<AccessBundleDraft>) =>
     onBundleDraftChange({ ...bundleDraft, ...patch });
   const columns: TableColumn<ConsoleAccessBundle>[] = [
@@ -54,6 +101,26 @@ export function AccessBundlesSection({
     { key: "status", header: t("状态", "Status"), cell: (bundle) => <Badge tone={accessStatusTone(bundle.status)}>{formatText(bundle.status)}</Badge> },
     { key: "billing", header: t("计费", "Billing"), cell: (bundle) => formatText(bundle.billingMode) },
     { key: "rows", header: t("售卖行", "Access rows"), cell: (bundle) => formatCount(itemCountByBundle.get(bundle.id) ?? 0) },
+    ...(onReplaceBundleItems
+      ? [
+          {
+            key: "actions",
+            header: t("授权", "Grant"),
+            cell: (bundle: ConsoleAccessBundle) => (
+              <Button
+                compact
+                disabled={editorLocked}
+                onClick={() => selectBundleForEdit(bundle.id)}
+                type="button"
+              >
+                {selectedBundleId === bundle.id
+                  ? t("编辑中", "Editing")
+                  : t("配置", "Configure")}
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -141,6 +208,53 @@ export function AccessBundlesSection({
           </div>
         )}
       </Panel>
+
+      {onReplaceBundleItems && selectedBundleId ? (
+        <Panel className="nt-access-card">
+          <h3>
+            {t("授权目录", "Authorized catalog")} ·{" "}
+            {bundles.find((b) => b.id === selectedBundleId)?.displayName ?? selectedBundleId}
+          </h3>
+          <div className="nt-access-fields">
+            <Field label={t("筛选", "Filter")}>
+              <Input
+                onChange={(event) => setItemFilter(event.target.value)}
+                placeholder={t("服务商 / 模型 / 协议", "Provider / model / endpoint")}
+                value={itemFilter}
+              />
+            </Field>
+          </div>
+          <CheckboxGroup
+            label={`${t("模型与服务商", "Models & providers")} (${selectedAccessIds.length})`}
+            orientation="vertical"
+            options={filteredAccessOptions}
+            values={selectedAccessIds}
+            onValuesChange={handleVisibleAccessChange}
+          />
+          <div className="nt-access-actions">
+            <Button
+              variant="primary"
+              loading={savingBundleItems}
+              disabled={editorLocked || savingBundleItems}
+              onClick={() => {
+                void onReplaceBundleItems(selectedBundleId, selectedAccessIds).then((ok) => {
+                  if (ok) setSelectedBundleId("");
+                });
+              }}
+              type="button"
+            >
+              {t("保存授权", "Save grants")}
+            </Button>
+            <Button
+              disabled={savingBundleItems}
+              onClick={() => setSelectedBundleId("")}
+              type="button"
+            >
+              {t("取消", "Cancel")}
+            </Button>
+          </div>
+        </Panel>
+      ) : null}
     </Section>
   );
 }

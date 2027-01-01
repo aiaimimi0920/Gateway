@@ -9,7 +9,7 @@ use crate::console::document::validate_route_document;
 use crate::console::persistence::TransactionRecord;
 use crate::console::redis_store::RouteConfigRedisRevision;
 use crate::console::revision::RevisionMetadata;
-use crate::routing::config::{ActiveConfigSource, RouteConfigYaml};
+use crate::routing::config::RouteConfigYaml;
 use std::fs;
 use time::OffsetDateTime;
 
@@ -71,7 +71,11 @@ impl RouteConfigCoordinator {
             return Ok(());
         }
         self.route_config
-            .install_external_validated(validated, metadata, ActiveConfigSource::Recovered)
+            .install_external_validated(
+                validated,
+                metadata,
+                crate::routing::config::ActiveConfigSource::Recovered,
+            )
             .map(|_| ())
             .map_err(RouteConfigRuntimeError::from_replace)
     }

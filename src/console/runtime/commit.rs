@@ -224,7 +224,7 @@ impl RouteConfigCoordinator {
             )
             .map_err(RouteConfigRuntimeError::from_persistence)?;
 
-        match self
+        let activation = match self
             .redis
             .activate_revision_locked(
                 &guard,
@@ -234,19 +234,36 @@ impl RouteConfigCoordinator {
                 &activated,
             )
             .await
-            .map_err(RouteConfigRuntimeError::from_redis)?
         {
+            Ok(outcome) => outcome,
+            Err(error) => {
+                return self
+                    .resolve_failed_activation(
+                        &guard,
+                        &yaml_replaced,
+                        RouteConfigRuntimeError::from_redis(error),
+                        Some("backend_activation_rejected"),
+                    )
+                    .await;
+            }
+        };
+
+        match activation {
             RouteConfigRedisActivationOutcome::Activated
             | RouteConfigRedisActivationOutcome::AlreadyActive => {
                 self.finish_commit(&guard, prepared.tx_id(), validated, revision)
             }
             RouteConfigRedisActivationOutcome::RevisionConflict { actual } => {
-                self.resolve_failed_activation(&guard, &yaml_replaced,
+                self.resolve_revision_conflict(
+                    &guard,
+                    &yaml_replaced,
                     RouteConfigRuntimeError::revision_conflict(format!(
-                    "Gateway console Redis active revision conflict: expected '{}', actual '{}'",
-                    expected_revision,
-                    actual.unwrap_or_else(|| "<none>".to_string())
-                )), Some("redis_revision_conflict")).await
+                        "Gateway console Redis active revision conflict: expected '{}', actual '{}'",
+                        expected_revision,
+                        actual.unwrap_or_else(|| "<none>".to_string())
+                    )),
+                )
+                .await
             }
             RouteConfigRedisActivationOutcome::PreparedTransactionMismatch => {
                 self.resolve_failed_activation(&guard, &yaml_replaced, RouteConfigRuntimeError::new(

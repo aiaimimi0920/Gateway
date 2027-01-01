@@ -244,6 +244,8 @@ export type AccessKeysWorkspaceProps = {
   onBundleDraftChange: (next: AccessBundleDraft) => void;
   onCreateBundle: () => void;
   creatingBundle: boolean;
+  onReplaceBundleItems?: (bundleId: string, platformAccessIds: string[]) => Promise<boolean>;
+  savingBundleItems?: boolean;
   affinityDraft: AccessAffinityDraft;
   onAffinityDraftChange: (next: AccessAffinityDraft) => void;
   onInspectAffinity: () => void;

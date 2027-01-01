@@ -11,6 +11,7 @@ const text = (value: unknown) =>
 export type RejectedCandidateOrigin = {
   provider: string;
   account: string | null;
+  stage: string | null;
   reason: string;
 };
 
@@ -22,6 +23,9 @@ export type RequestOrigin = {
   failureClass: string | null;
   terminationReason: string | null;
   networkCategory: string | null;
+  authoritySource: string | null;
+  routeRevision: string | null;
+  projectionVersion: string | null;
   attemptCount: number | null;
   attempts: string[];
   noSend: boolean;
@@ -42,7 +46,14 @@ export function requestOrigin(row: ConsoleRequestAudit): RequestOrigin {
         text(candidate.providerLabel) ?? text(candidate.providerAccountId);
       const reason = text(candidate.reason);
       return provider && reason
-        ? [{ provider, account: text(candidate.realCredentialRef), reason }]
+        ? [
+            {
+              provider,
+              account: text(candidate.realCredentialRef),
+              stage: text(candidate.stage),
+              reason,
+            },
+          ]
         : [];
     });
   const providerId = text(selected.providerAccountId) ?? row.providerAccountId;
@@ -70,6 +81,9 @@ export function requestOrigin(row: ConsoleRequestAudit): RequestOrigin {
     failureClass: text(trace.failureClass),
     terminationReason: text(trace.terminationReason),
     networkCategory: text(trace.networkCategory),
+    authoritySource: text(trace.authoritySource),
+    routeRevision: text(trace.routeRevision),
+    projectionVersion: text(trace.projectionVersion),
     attemptCount,
     attempts: Array.isArray(trace.attemptedProviderIds)
       ? trace.attemptedProviderIds
@@ -105,8 +119,34 @@ export function rejectionReason(reason: string, t: TranslateFn) {
       "账号模型被临时限制",
       "Account model temporarily restricted",
     ],
+    access_balance_exhausted: ["访问密钥额度不足", "Access key balance exhausted"],
+    provider_not_found: ["服务商记录缺失", "Provider record missing"],
+    provider_payload_missing: ["服务商配置缺失", "Provider payload missing"],
+    provider_cooling: ["服务商冷却中", "Provider cooling"],
+    credential_cooling: ["凭据冷却中", "Credential cooling"],
+    credential_token_expired: ["凭据令牌已过期", "Credential token expired"],
+    protocol_not_supported: ["所需协议不支持", "Protocol not supported"],
+    upstream_client_restricted: ["上游客户端接入受限", "Upstream client restricted"],
+    account_group_restricted: ["权益组未包含此账号", "Excluded by entitlement group"],
+    provider_catalog_not_synced: ["模型能力目录未同步", "Capability catalog unsynced"],
+    config_publication_inconsistent: ["配置发布/缓存不一致", "Config publication mismatch"],
   };
   return labels[reason] ? t(...labels[reason]) : reason;
+}
+
+export function rejectionStageLabel(stage: string, t: TranslateFn) {
+  const labels: Record<string, [string, string]> = {
+    access_projection: ["访问目录", "Access catalog"],
+    access_balance: ["余额检查", "Balance"],
+    provider_status: ["服务商状态", "Provider status"],
+    credential_pool: ["凭据池", "Credential pool"],
+    credential_filter: ["模型过滤", "Model filter"],
+    protocol_resolution: ["协议匹配", "Protocol"],
+    account_group: ["权益组", "Entitlement group"],
+    model_health: ["模型健康", "Model health"],
+    route_config_selection: ["路由筛选", "Route selection"],
+  };
+  return labels[stage] ? t(...labels[stage]) : stage;
 }
 
 function knownFailureLabel(origin: RequestOrigin, t: TranslateFn): string | null {
@@ -134,6 +174,16 @@ function knownFailureLabel(origin: RequestOrigin, t: TranslateFn): string | null
     return t(...byClass[origin.failureClass]);
   }
   const byCode: Record<string, [string, string]> = {
+    access_key_not_authorized: ["密钥未授权模型", "Model not authorized for key"],
+    provider_catalog_not_synced: ["能力目录未同步", "Capability catalog unsynced"],
+    access_balance_exhausted: ["访问额度不足", "Access balance exhausted"],
+    credential_token_expired: ["凭据已过期", "Credential expired"],
+    authorized_candidates_disabled: ["已授权账号已停用", "Authorized accounts disabled"],
+    authorized_candidates_cooling: ["已授权账号冷却中", "Authorized accounts cooling"],
+    protocol_not_supported: ["协议不支持", "Protocol unsupported"],
+    upstream_client_restricted: ["上游接入受限", "Upstream client restricted"],
+    config_publication_inconsistent: ["配置版本不一致", "Config version mismatch"],
+    access_candidates_exhausted: ["无可用访问候选", "No available access candidates"],
     authorized_candidates_unavailable: ["无可用账号", "No available account"],
     rate_limit_exceeded: ["速率限制", "Rate limited"],
     too_many_requests: ["速率限制", "Rate limited"],

@@ -46,7 +46,9 @@ mod models;
 pub(crate) mod pinned_route;
 mod projection;
 mod projection_queries;
+mod route_candidates;
 mod route_context;
+mod route_diagnostics;
 mod route_filter;
 mod sticky;
 mod views;
@@ -75,16 +77,17 @@ pub use keys::{
 pub use memberships::replace_access_key_aggregate_memberships;
 pub use models::{
     AccessBalanceDecision, AccessKeyAuthRecord, AccessKeyBalanceAdjustInput,
-    AggregateMembershipInput, DeleteAccessBundleResult, DeleteAccessKeyResult,
-    GatewayAccessBundleItemView, GatewayAccessBundleView, GatewayAccessCandidatePreviewView,
-    GatewayAccessCatalogView, GatewayAccessKeyAggregateMembershipView, GatewayAccessKeyBalanceView,
+    AccessRouteDiagnostics, AggregateMembershipInput, DeleteAccessBundleResult,
+    DeleteAccessKeyResult, GatewayAccessBundleItemView, GatewayAccessBundleView,
+    GatewayAccessCandidatePreviewView, GatewayAccessCatalogView,
+    GatewayAccessKeyAggregateMembershipView, GatewayAccessKeyBalanceView,
     GatewayAccessKeyBundleBindingView, GatewayAccessKeyView, GatewayAccessRouteDecisionPreviewView,
     GatewayAccessStickyAffinityView, GatewayPlatformAccessView, GatewayProviderCapabilityView,
     ProjectedPlatformAccessRow, ResolvedAccessKeyRouteContext, UpsertAccessBundleInput,
     UpsertAccessKeyInput, UpsertPlatformAccessInput, UpsertProviderCapabilityInput,
 };
 pub use projection::list_models_for_access_key;
-pub(crate) use projection::list_models_for_access_key_admitted;
+pub(crate) use projection::{clear_access_projection_cache, list_models_for_access_key_admitted};
 pub use route_context::resolve_access_key_route_context;
 pub(crate) use route_context::resolve_access_key_route_context_with_reservation;
 pub use sticky::{

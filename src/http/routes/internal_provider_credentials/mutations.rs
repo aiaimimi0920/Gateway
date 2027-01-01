@@ -157,6 +157,16 @@ pub async fn update_provider_credential(
         updated.id.as_str(),
     )
     .await?;
+    let _ = crate::server_storage::reverse_sync::sync_pg_credential_update_to_route_authority(
+        pg_pool,
+        &state.redis_pool,
+        &state.config.console.redis_namespace,
+        updated.id.as_str(),
+        &updated.payload,
+        updated.status.as_str(),
+        "Sync direct PostgreSQL provider credential update",
+    )
+    .await;
     Ok(Json(serde_json::json!({
         "providerCredential": build_provider_credential_response(
             state.as_ref(),
@@ -203,6 +213,11 @@ pub async fn delete_provider_credential(
                 provider_credential_id.trim(),
             )
             .await?;
+            let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
+                &pg_pool,
+                &state.redis_pool,
+            )
+            .await;
             Ok(Json(serde_json::json!({
                 "success": true,
                 "providerCredentialId": provider_credential_id.trim(),
@@ -248,5 +263,10 @@ async fn create_provider_credential_inner(
         },
     )
     .await?;
+    let _ = crate::server_storage::reverse_sync::invalidate_access_projections(
+        pg_pool,
+        &state.redis_pool,
+    )
+    .await;
     build_provider_credential_response(state, &provider_account.payload, created, true).await
 }

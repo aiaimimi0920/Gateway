@@ -294,6 +294,18 @@ pub struct ProjectedPlatformAccessRow {
     pub routing_priority: i32,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct AccessRouteDiagnostics {
+    pub projection_version: String,
+    pub projection_cache_hit: bool,
+    pub total_projected_rows_for_model: usize,
+    pub total_projected_rows_for_endpoint: usize,
+    pub key_has_active_bundles: bool,
+    pub other_endpoint_authorized: bool,
+    pub unsynced_catalog_providers: Vec<String>,
+    pub rejected_candidates: Vec<crate::routing::config::RejectedCandidate>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedAccessKeyRouteContext {
     pub(crate) hosted_astra: crate::routing::config::HostedAstra,
@@ -304,6 +316,7 @@ pub struct ResolvedAccessKeyRouteContext {
     pub selected: Option<ProjectedPlatformAccessRow>,
     pub candidates: Vec<ProjectedPlatformAccessRow>,
     pub route_candidates: Vec<RouteCandidate>,
+    pub diagnostics: AccessRouteDiagnostics,
 }
 
 #[derive(Debug, Clone)]
