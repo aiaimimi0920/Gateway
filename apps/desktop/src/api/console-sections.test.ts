@@ -99,6 +99,7 @@ describe("console API sections", () => {
       "deleteAccessKey",
       "getAccessKeyBalance",
       "createAccessBundle",
+      "replaceAccessBundleItems",
       "inspectAccessAffinity",
       "resetAccessAffinity",
       "rotateApiAccess",
@@ -127,6 +128,24 @@ describe("console API sections", () => {
         options: {
           method: "DELETE",
           managementToken: "management-token",
+        },
+      },
+    ]);
+  });
+
+  it("replaces bundle items through the encoded management path", async () => {
+    const { client, requests } = createRecordingClient();
+    const api = createConsoleApi(client);
+
+    await api.replaceAccessBundleItems!("management-token", "bundle/one", ["access-1"]);
+
+    expect(requests).toEqual([
+      {
+        path: "/v1/internal/gateway/access/bundles/bundle%2Fone/items/replace",
+        options: {
+          method: "POST",
+          managementToken: "management-token",
+          body: { platformAccessIds: ["access-1"] },
         },
       },
     ]);
