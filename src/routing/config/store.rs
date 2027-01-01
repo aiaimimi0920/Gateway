@@ -257,12 +257,15 @@ impl RouteConfigStore {
         let current = self.inner.load_full();
         validate_revision_matches_document(&revision, &validated)?;
         // A first server reconciliation starts a new PostgreSQL history. Its
-        // sequence is unrelated to the legacy Redis/YAML fallback. Check the
-        // source under the swap lock so a late replica cannot rewind PG twice.
+        // sequence is unrelated to the legacy Redis/YAML fallback, including
+        // a committed journal snapshot recovered when Redis was empty. Check
+        // the source under the swap lock so a late replica cannot rewind PG twice.
         let adopting_postgres = source == ActiveConfigSource::Database
             && matches!(
                 current.source(),
-                ActiveConfigSource::Redis | ActiveConfigSource::Yaml
+                ActiveConfigSource::Redis
+                    | ActiveConfigSource::Yaml
+                    | ActiveConfigSource::Recovered
             );
         if !adopting_postgres && revision.sequence() <= current.revision().sequence() {
             return Err(RouteConfigReplaceError::RevisionConflict);

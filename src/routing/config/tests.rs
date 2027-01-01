@@ -33,10 +33,20 @@ mod workbuddy;
 
 #[test]
 fn postgres_adoption_starts_its_own_sequence_but_rejects_stale_replays() {
+    for source in [
+        ActiveConfigSource::Redis,
+        ActiveConfigSource::Yaml,
+        ActiveConfigSource::Recovered,
+    ] {
+        assert_postgres_adoption(source);
+    }
+}
+
+fn assert_postgres_adoption(source: ActiveConfigSource) {
     let document: RouteConfigYaml = serde_json::from_value(json!({"providers":[]})).unwrap();
     let store = RouteConfigStore::from_unchecked_document(
         document.clone(),
-        ActiveConfigSource::Redis,
+        source,
         RevisionActor::Bootstrap,
         170,
         None,
