@@ -71,11 +71,11 @@ class Instance:
                        "WHEN OLD.payload IS NEW.payload BEGIN "
                        "UPDATE bench_counts SET n=n+1 WHERE k='balance_identical'; END")
 
-    def reconcile(self, expected, prepaid, counts):
+    def reconcile(self, expected, prepaid, counts, *, attempts=1):
         with contextlib.closing(self.db()) as db:
             n, ok = db.execute("SELECT count(*),coalesce(sum(status='completed' AND "
-                "json_extract(payload,'$.routeTrace.routeAttemptCount')=1 AND json_extract(payload,'$.accessKeyId')=?),0) "
-                "FROM request_audits",(self.key_id,)).fetchone()
+                "json_extract(payload,'$.routeTrace.routeAttemptCount')=? AND json_extract(payload,'$.accessKeyId')=?),0) "
+                "FROM request_audits",(attempts, self.key_id)).fetchone()
             balance = json.loads(db.execute("SELECT payload FROM local_balance_accounts WHERE id=?",
                                             (self.key_id,)).fetchone()[0])
             pending = db.execute("SELECT coalesce(sum(pending),0) FROM local_balance_inflight").fetchone()[0]
@@ -91,7 +91,8 @@ class Instance:
 
 
 @contextlib.contextmanager
-def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True, prepare=None, tls=False):
+def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True, prepare=None, tls=False,
+             responses_transport=None):
     SCRATCH_ROOT.mkdir(exist_ok=True)
     temp_parent = Path(temp_parent).resolve(strict=True)
     if not temp_parent.is_relative_to(SCRATCH_ROOT):
@@ -121,6 +122,13 @@ def instance(exe, up_port, timing, temp_parent, fault_port=None, *, desktop=True
             NO_PROXY="*", HTTP_PROXY="", HTTPS_PROXY="", ALL_PROXY="",
             GATEWAY_PROVIDER_CREDENTIAL_REFRESH_ENABLED="false",GATEWAY_CREDENTIAL_STOCK_MONITOR_ENABLED="false",
             GATEWAY_CREDENTIAL_POOL_AUTOMATION_ENABLED="false",GATEWAY_PERF_STAGE_TIMING=str(int(timing)))
+        for key, value in (responses_transport or {}).items():
+            if key not in {"GATEWAY_RESPONSES_WS_DELTA_TARGETS", "GATEWAY_RESPONSES_ZSTD_TARGETS",
+                           "GATEWAY_RESPONSES_ZSTD_MIN_BYTES", "GATEWAY_MAX_BODY_RESPONSES",
+                           "GATEWAY_MAX_REQUEST_BODY_BYTES", "GATEWAY_MAX_BODY_CHAT_COMPLETIONS",
+                           "GATEWAY_UPSTREAM_TIMEOUT_SECS", "CODEX_CA_CERTIFICATE"}:
+                raise ValueError("unexpected transport override")
+            env[key] = str(value)
         gw = Instance(port, token, root)
         if prepare is not None:
             prepare(gw)

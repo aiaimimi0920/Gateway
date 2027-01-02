@@ -49,6 +49,9 @@ pub async fn begin_request_audit(ctx: &mut PipelineContext, state: &Arc<AppState
 
     match crate::local_runtime::audits::create(state, input).await {
         Ok(request_audit_id) => {
+            if let Some(meter) = &ctx.traffic {
+                meter.bind(&request_audit_id);
+            }
             ctx.request_audit_id = Some(request_audit_id);
             crate::debug_audit::bind(ctx);
         }
@@ -77,6 +80,7 @@ fn snapshot_request_audit_inner(
     include_archive_payload: bool,
 ) -> RequestAuditFinalizeSnapshot {
     RequestAuditFinalizeSnapshot {
+        traffic: None,
         cash_credential_id: ctx
             .selected_provider_credential_id
             .clone()

@@ -11,6 +11,7 @@ import type { AccountsLedgerPilotAccount } from "./accountCardTypes";
 import type { ProviderAggregateMetrics } from "./providerCardMetrics";
 import type { CardModelTraffic } from "./cardModelTraffic";
 import type { ProviderRequestClientProfile, RequestClientProfile } from "./requestClientProfile";
+import type { TransportEdit, TransportPolicy } from "./responsesTransportPolicy";
 import type { ProviderPoolView } from "./providerPoolView";
 
 export type TranslateFn = (zh: string, en: string) => string;
@@ -35,6 +36,7 @@ export type AccountsLedgerPilotCategory = {
 
 export type AccountsLedgerPilotSection = {
   requestClientProfile?: ProviderRequestClientProfile;
+  responsesTransport?: TransportPolicy;
   providerId: string;
   providerIds: string[];
   providerLabel: string;
@@ -121,6 +123,7 @@ export type AccountsLedgerWorkspaceProps = {
   onUpdateProviderStorageConnection?: (providerId: string, target: StorageTarget, connection: StorageConnection, secrets: StorageSecretChanges) => boolean;
   onUpdateProviderPoolMinSize?: (providerId: string, nextMinSize: number) => void;
   onUpdateProviderRequestClientProfile?: (providerId: string, profile: RequestClientProfile) => void;
+  onUpdateResponsesTransport?: (providerId: string, edit: TransportEdit) => void;
   onUpdateProviderStoragePath?: (providerId: string, path: string) => boolean;
   onUpdateProviderArchivePath?: (providerId: string, path: string) => boolean;
   onUpdateProviderPoolTargetSize: (providerId: string, nextTargetSize: number) => void;

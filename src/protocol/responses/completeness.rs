@@ -70,13 +70,15 @@ impl<E: From<ProtocolStreamError>> Stream for CompletionStream<E> {
                         DecodeStep::Error(error) => Some(error),
                         DecodeStep::NeedInput => break,
                     };
-                    if let Some(error) = error {
+                    if let Some(mut error) = error {
+                        let remaining = self.decoder.unread_bytes();
                         self.clear();
                         if error.is_upstream_failure() {
-                            // Preserve the upstream failure event on the wire before marking
-                            // accounting failed. Never synthesize a successful completion.
+                            // Deliver exactly through the original failure event. Never
+                            // expose a contradictory success appended to the same chunk.
+                            error.forwarded_responses_failure = true;
                             self.pending_error = Some(error);
-                            return Poll::Ready(Some(Ok(bytes)));
+                            return Poll::Ready(Some(Ok(bytes.slice(..bytes.len() - remaining))));
                         }
                         return Poll::Ready(Some(Err(error.into())));
                     }

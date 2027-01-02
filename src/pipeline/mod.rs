@@ -158,6 +158,7 @@ pub struct PipelineContext {
     pub attempted_provider_ids: Arc<Mutex<Vec<String>>>,
     /// Last admitted send, including failed candidates; never a synthetic winner.
     last_provider_attempt: attempt_audit::LastAttempt,
+    pub(crate) traffic: Option<crate::traffic::Meter>,
     luma_generation_audit: Option<crate::protocol::luma_agents::generation_audit::GenerationAudit>,
     /// Finalization waits for remote IPC send receipts and child cleanup after cancellation.
     cursor_remote_settled: Option<tokio::sync::watch::Receiver<bool>>,
@@ -312,6 +313,7 @@ impl PipelineContext {
             route_attempt_count: Arc::new(AtomicU32::new(0)),
             attempted_provider_ids: Arc::new(Mutex::new(Vec::new())),
             last_provider_attempt: Default::default(),
+            traffic: crate::traffic::current(),
             luma_generation_audit: None,
             cursor_remote_settled: None,
             cursor_remote_uncertain: None,

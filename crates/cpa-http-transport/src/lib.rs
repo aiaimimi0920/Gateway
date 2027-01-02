@@ -16,6 +16,7 @@ mod initialization;
 pub use initialization::Initialization;
 mod pool;
 mod response;
+pub use response::ResponseObserver;
 mod wire;
 #[cfg(test)]
 mod wire_edge_tests;
@@ -112,9 +113,10 @@ impl Client {
     /// The enclosing request owner may own the lifetime; cancellation still drops the pool lease.
     pub async fn send_with_deadline(
         &self,
-        request: rquest::Request,
+        mut request: rquest::Request,
         deadline: Option<Instant>,
     ) -> Result<rquest::Response> {
+        let observer = request.extensions_mut().remove::<ResponseObserver>();
         let uri = request.uri().clone();
         let method = request.method().clone();
         let host = uri.host().ok_or(Error::Target)?;
@@ -158,7 +160,9 @@ impl Client {
                 .map_err(|_| Error::Timeout)??,
             None => send.await?,
         };
-        Ok(response::adapt(response, uri, method, lease, deadline))
+        Ok(response::adapt(
+            response, uri, method, lease, deadline, observer,
+        ))
     }
 }
 

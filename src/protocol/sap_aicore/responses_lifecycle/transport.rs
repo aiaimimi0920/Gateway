@@ -1,5 +1,6 @@
 //! Prepare before claiming a send. Once execute is entered, no error is proof of non-delivery.
 use super::{evidence::Evidence, failure, RequestPlan};
+use crate::traffic::profiled::{self, Budget};
 use crate::{
     error::GatewayError, routing::candidate::ProviderAccountPayload,
     upstream::client::UpstreamClient,
@@ -24,6 +25,7 @@ impl From<GatewayError> for DispatchError {
 pub(super) struct Prepared {
     http: rquest::Client,
     request: rquest::Request,
+    timeout: std::time::Duration,
 }
 
 pub(super) struct Received {
@@ -88,7 +90,11 @@ impl Prepared {
         let request = builder
             .build()
             .map_err(|_| failure("sap_aicore_stored_request_unavailable"))?;
-        Ok(Self { http, request })
+        Ok(Self {
+            http,
+            request,
+            timeout: client.timeout,
+        })
     }
 
     async fn execute(self, observed_status: &mut Option<u16>) -> Result<Received, Evidence> {
@@ -110,9 +116,8 @@ impl Prepared {
         observed_status: &mut Option<u16>,
     ) -> Result<rquest::Response, Evidence> {
         crate::debug_audit::prepared(&self.request);
-        let response = self
-            .http
-            .execute(self.request)
+        let builder = rquest::RequestBuilder::from_parts(self.http, self.request);
+        let response = profiled::send(builder, Budget::Total(self.timeout))
             .await
             .map(crate::debug_audit::response)
             .map_err(|_| Evidence::failed(failure("sap_aicore_transport_failed"), None))?;

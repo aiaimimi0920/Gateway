@@ -1,0 +1,30 @@
+.neuro-root .n-dialog.nt-operations-drawer.nt-traffic-drawer { width: min(880px, 100vw); }
+.neuro-root .n-dialog.nt-operations-drawer.nt-traffic-drawer > .n-dialog-title { padding-right: 42px; }
+.nt-traffic { display: grid; min-width: 0; gap: 14px; font-variant-numeric: tabular-nums; }
+.nt-traffic > * { min-width: 0; }
+.nt-traffic p { margin: 0; line-height: 1.6; color: var(--n-muted); }
+.nt-traffic-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.nt-traffic-filters { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); }
+.nt-traffic-filters > * { min-width: 0; max-width: 100%; }
+.nt-traffic-directions { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: 10px; background: var(--n-panel); border: 1px solid var(--n-line); }
+.nt-traffic-directions dt { color: var(--n-muted); }
+.nt-traffic-directions dd { margin: 5px 0 0; font-size: 17px; font-weight: 600; }
+.nt-traffic-egress { display: grid; gap: 7px; }
+.nt-traffic-egress strong { margin-right: auto; }
+.nt-traffic-egress span { white-space: nowrap; }
+.nt-traffic-split { height: 6px; border-radius: 3px; overflow: hidden; background: var(--n-muted); }
+.nt-traffic-split span { display: block; height: 100%; background: var(--n-signal); }
+.nt-traffic-totals { display: flex; flex-wrap: wrap; gap: 10px 24px; color: var(--n-muted); }
+.nt-traffic-totals b { color: var(--n-text); }
+.nt-traffic-scroll { overflow: auto; max-height: 46dvh; border: 1px solid var(--n-line); border-radius: 8px; }
+.nt-traffic-scroll table { border-spacing: 0; width: 100%; font-size: 12px; text-align: right; }
+.nt-traffic-scroll :is(td, th) { padding: 10px; white-space: nowrap; border-bottom: 1px solid var(--n-line); }
+.nt-traffic-scroll tbody tr:last-child > * { border-bottom: 0; }
+.nt-traffic-scroll th:first-child { text-align: left; min-width: 86px; max-width: 160px; white-space: normal; overflow-wrap: anywhere; }
+.nt-traffic-scroll thead th { position: sticky; top: 0; background: var(--n-panel); color: var(--n-muted); z-index: 1; }
+.nt-traffic-scroll tbody tr:hover { background: var(--n-hover); }
+.nt-traffic-scroll td { position: relative; }
+.nt-traffic-bar { display: block; position: absolute; bottom: 3px; right: 0; height: 2px; border-radius: 1px; background: var(--n-signal); }
+@media (max-width: 640px) {
+  .nt-traffic-directions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

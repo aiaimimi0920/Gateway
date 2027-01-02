@@ -7,6 +7,7 @@ import {
 } from "./operations-contracts";
 import { OperationsRequestPanels } from "./OperationsRequestPanels";
 import { DebugAuditDialog } from "./DebugAuditDialog";
+import { NetworkTrafficDialog } from "./NetworkTrafficDialog";
 import { OperationsAnomalyPanels } from "./OperationsAnomalyPanels";
 import {
   OperationsLoadDialog,
@@ -172,6 +173,7 @@ export function OperationsWorkspace({
           }
           toolbarTrailing={
             <>
+              <NetworkTrafficDialog t={t} />
               <DebugAuditDialog t={t} locked={editorLocked} />
               <OperationsLoadDialog
                 t={t}

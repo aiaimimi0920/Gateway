@@ -103,6 +103,22 @@
   display: none;
 }
 
+.nt-responses-transport {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.nt-responses-transport summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.nt-responses-transport p {
+  margin: 4px 0 8px;
+  color: var(--n-muted);
+}
+.nt-responses-transport label + label {
+  margin-top: 6px;
+}
+
 .nt-pool-row {
   display: flex;
   align-items: center;

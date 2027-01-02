@@ -11,6 +11,7 @@ use super::*;
 use crate::protocol::{
     claude_wire, codex_wire::NativeRequestWire, request_profile::RequestClientProfile,
 };
+use crate::traffic::profiled::{self, Budget};
 
 const MAX_TOKEN_COUNT_RESPONSE_BYTES: usize = 1024 * 1024;
 
@@ -60,7 +61,7 @@ impl UpstreamClient {
 
         crate::debug_audit::plan(plan.body.as_ref());
         crate::debug_audit::profiled(&builder);
-        let response = match builder.send().await {
+        let response = match profiled::send(builder, Budget::Total(self.timeout)).await {
             Ok(resp) => crate::debug_audit::response(resp),
             Err(err) => return (None, Err(classify_network_error(&err, Some(&adapter)))),
         };
@@ -213,7 +214,7 @@ impl UpstreamClient {
 
         crate::debug_audit::plan(plan.body.as_ref());
         crate::debug_audit::profiled(&builder);
-        let response = match builder.send().await {
+        let response = match profiled::send(builder, Budget::Total(self.timeout)).await {
             Ok(resp) => crate::debug_audit::response(resp),
             Err(err) => return (None, Err(classify_network_error(&err, Some(&adapter)))),
         };

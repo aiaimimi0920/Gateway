@@ -103,8 +103,16 @@ impl LocalRuntime {
     pub async fn finalize_audit(
         &self,
         id: &str,
-        mut input: FinalizeRequestAuditInput,
+        input: FinalizeRequestAuditInput,
     ) -> Result<(), GatewayError> {
+        self.finalize_if_running(id, input).await.map(|_| ())
+    }
+
+    async fn finalize_if_running(
+        &self,
+        id: &str,
+        mut input: FinalizeRequestAuditInput,
+    ) -> Result<bool, GatewayError> {
         let begin = span(Stage::AuditBegin);
         let pool = span(Stage::AuditPool);
         let mut conn = self.pool.acquire().await.map_err(storage_error)?;
@@ -125,6 +133,7 @@ impl LocalRuntime {
         .await
         .map_err(storage_error)?;
         // Stream terminal hooks and cancellation may race; the first terminal result owns the row.
+        let updated = payload.is_some();
         if let Some(payload) = payload {
             let mut row = decode(&payload)?;
             row.status = input.status;
@@ -152,6 +161,17 @@ impl LocalRuntime {
             row.resolved_model = input.resolved_model.or(row.resolved_model);
             row.model_alias = input.model_alias.or(row.model_alias);
             crate::luma_reconciliation::preserve(row.route_trace.as_ref(), &mut input.route_trace);
+            if let (Some(traffic), Some(trace)) = (
+                row.route_trace
+                    .as_ref()
+                    .and_then(|v| v.get("networkTraffic")),
+                input
+                    .route_trace
+                    .as_mut()
+                    .and_then(serde_json::Value::as_object_mut),
+            ) {
+                trace.insert("networkTraffic".into(), traffic.clone());
+            }
             row.route_trace = input.route_trace.or(row.route_trace);
             row.response_id = input.response_id.unwrap_or(row.response_id);
             row.updated_at = timestamp();
@@ -165,7 +185,8 @@ impl LocalRuntime {
                 .map_err(storage_error)?;
         }
         let _commit = span(Stage::AuditCommit);
-        tx.commit().await.map_err(storage_error)
+        tx.commit().await.map_err(storage_error)?;
+        Ok(updated)
     }
 }
 
@@ -197,12 +218,28 @@ pub async fn finalize(
     id: &str,
     input: FinalizeRequestAuditInput,
 ) -> Result<(), GatewayError> {
-    if let Some(local) = &state.local_runtime {
-        return local.finalize_audit(id, input).await;
+    finalize_with_traffic(state, id, input, None).await
+}
+
+pub(crate) async fn finalize_with_traffic(
+    state: &crate::state::AppState,
+    id: &str,
+    mut input: FinalizeRequestAuditInput,
+    traffic: Option<&crate::traffic::Handoff>,
+) -> Result<(), GatewayError> {
+    let pending = traffic.and_then(|handoff| handoff.merge(id, &mut input.route_trace));
+    let updated = if let Some(local) = &state.local_runtime {
+        local.finalize_if_running(id, input).await?
+    } else {
+        let pool = state.pg_pool.as_ref().ok_or_else(|| {
+            GatewayError::service_unavailable("Request audit storage unavailable")
+        })?;
+        crate::db::request_audits::finalize_if_running(pool, id, input).await?
+    };
+    if updated {
+        if let Some(pending) = pending {
+            pending.committed();
+        }
     }
-    let pool = state
-        .pg_pool
-        .as_ref()
-        .ok_or_else(|| GatewayError::service_unavailable("Request audit storage unavailable"))?;
-    crate::db::finalize_request_audit(pool, id, input).await
+    Ok(())
 }

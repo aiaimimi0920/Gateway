@@ -32,6 +32,7 @@ type Props = Pick<
   | "onUpdateProviderPoolTargetSize"
   | "onUpdateProviderPoolMinSize"
   | "onUpdateProviderRequestClientProfile"
+  | "onUpdateResponsesTransport"
   | "automationDrivers"
   | "onUpdateProviderDriverId"
   | "onUpdateProviderStoragePath"
@@ -57,6 +58,7 @@ export function ProviderLifecycleBack({
   onUpdateProviderPoolTargetSize,
   onUpdateProviderPoolMinSize,
   onUpdateProviderRequestClientProfile,
+  onUpdateResponsesTransport,
   automationDrivers,
   onUpdateProviderDriverId,
   pruneBusyProviderId,
@@ -126,6 +128,7 @@ export function ProviderLifecycleBack({
           showReadonlyUrl={!inUnifiedSettings}
           disabled={disabled}
           onUpdateClientProfile={onUpdateProviderRequestClientProfile}
+          onUpdateResponsesTransport={onUpdateResponsesTransport}
           settings={hidePoolSheets ? undefined : settings}
           t={t}
         />

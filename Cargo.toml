@@ -1,6 +1,6 @@
 [package]
 name = "gateway"
-version = "0.1.30"
+version = "0.1.31"
 edition = "2021"
 rust-version = "1.98.0"
 description = "Production AI gateway runtime for Neuro"
@@ -223,6 +223,8 @@ gateway-copilot-runtime = { path = "crates/gateway-copilot-runtime", optional = 
 gateway-cpa-claude-profile = { path = "crates/cpa-claude-profile" }
 rquest = { package = "wreq", version = "=0.16.1", default-features = false, features = ["webpki-roots", "tokio-rt", "stream", "json", "form", "query", "charset", "system-proxy", "gzip", "brotli", "deflate", "zstd"] }
 rquest-util = { package = "wreq-util", version = "=0.2.0", default-features = false, features = ["emulation"] }
+# Same decoder and negotiation as wreq, with the entity counter before decoding.
+transport-http = { package = "tower-http", version = "=0.6.11", default-features = false, features = ["decompression-gzip", "decompression-deflate", "decompression-br", "decompression-zstd"] }
 # Codex uses reqwest/native-tls. Keep ALPN/compression emulation out of this lane.
 reqwest = { version = "=0.12.28", default-features = false, features = ["native-tls", "rustls-tls-native-roots", "http2", "stream", "json", "system-proxy"] }
 cookie_store = { version = "=0.22.1", default-features = false, features = ["preserve_order"] }
@@ -251,6 +253,7 @@ sha2 = "0.10"
 sha1 = "0.10"
 hex = "0.4"
 bytes = "1"
+zstd = { version = "=0.13.4", default-features = false }
 futures = "0.3"
 async-trait = "0.1"
 thiserror = "1"
@@ -336,6 +339,8 @@ opt-level = 3
 opt-level = 3
 [profile.release.package.sha3]
 opt-level = 3
+[profile.release.package.zstd-sys]
+opt-level = 3
 
 [profile.release.build-override]
 opt-level = 3
@@ -378,6 +383,8 @@ opt-level = 2
 [profile.dev.package.sha2]
 opt-level = 2
 [profile.dev.package.sha3]
+opt-level = 2
+[profile.dev.package.zstd-sys]
 opt-level = 2
 
 [profile.devtest]

@@ -10,9 +10,11 @@
 | **Redis** | 非权威运行态：路由修订缓存、Pub/Sub 失效通知、访问目录投影缓存（`gw:access:projection:*`）、运行态凭据缓存、分布式刷新锁与配额计数。Redis 重启或 `FLUSHDB` 后自动从 PostgreSQL 自愈重建。 | 不使用。 |
 | **YAML (`routes.yaml`)** | 非权威导入/导出文件及空库首次引导输入；**绝不在服务器模式下绕过 PostgreSQL 授权隐式回退**。 | 权威路由与账号配置（配合本地 SQLite `runtime.sqlite3`）。 |
 
+应用层流量计数与基础审计共用 `gateway_request_audits` 行。收尾时按审计 ID 条件写入 `route_trace.networkTraffic`，既有的结算流程保留该子树。计数不决定计费、权限或路由。管理端按保留期内的终态行汇总，不依赖 Redis，也不写 YAML。见[计量边界和异常处理](responses-transport.md)。
+
 ### 1.1 写入一致性与事务边界
 
-1. **统一写入链路**：管理 UI（`POST /v1/internal/gateway/console/route-config`）、ChatGPT 及其他 OAuth 回调、模型与协议发现、账号启禁用/删除、凭据池自动化刷新在服务器模式下全部通过 `PostgresRouteConfigBackend` 写入 PostgreSQL：
+1. **统一写入链路**。管理 UI（`PUT /v1/internal/gateway/console/route-config`）、ChatGPT 及其他 OAuth 回调、模型与协议发现、账号启禁用或删除、凭据池自动化刷新在服务器模式下全部通过 `PostgresRouteConfigBackend` 写入 PostgreSQL。
    - 在单个 ACID 事务内锁定 `gateway_route_config_state FOR UPDATE`，校验乐观并发版本（`expected_revision`）。
    - 若检测到 PostgreSQL 已有存量 `gateway_provider_accounts` 但尚未初始化 `gateway_route_config_state`（存量分叉未对账），**主动阻止盲目覆盖**，返回 `server_route_authority_reconciliation_required`，要求先执行显式对账迁移。
    - 同步更新 `gateway_provider_accounts`、`gateway_provider_credentials`、`gateway_provider_capability_catalog`、`gateway_platform_access_catalog` 与 `gateway_model_aliases`，并保持既有 PostgreSQL UUID 与外部引用不变。

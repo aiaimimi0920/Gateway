@@ -168,6 +168,7 @@ export function AccountsLedgerWorkspace(props: AccountsLedgerWorkspaceProps) {
       onUpdateProviderPoolTargetSize={onUpdateProviderPoolTargetSize}
       onUpdateProviderPoolMinSize={onUpdateProviderPoolMinSize}
       onUpdateProviderRequestClientProfile={props.onUpdateProviderRequestClientProfile}
+      onUpdateResponsesTransport={props.onUpdateResponsesTransport}
       automationDrivers={props.automationDrivers}
       onUpdateProviderDriverId={props.onUpdateProviderDriverId}
       onUpdateProviderStoragePath={onUpdateProviderStoragePath}

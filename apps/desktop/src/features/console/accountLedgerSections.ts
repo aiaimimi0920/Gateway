@@ -14,6 +14,7 @@ import { rollupProviderAccountTelemetry } from "./telemetryRollups";
 import { optionalString, hostLabelFromUrl } from "./routeAccountCatalog";
 import { optionalBoolean, readPilotProviderPolicy, readPilotIdentityCategories } from "./pilotPoolPolicy";
 import { readProviderRequestClientProfile } from "./requestClientProfile";
+import { readTransportPolicy } from "./responsesTransportPolicy";
 import { isRecord } from "./routeDocument";
 import { credentialCardModelTraffic, providerCardModelTraffic } from "./cardModelTraffic";
 import { catalogModels, catalogProviderKind } from "./officialModelCatalog";
@@ -461,6 +462,7 @@ export function buildAccountLedgerSections(
           manualAddFamily,
           hasExplicitAccounts: explicitRows.length > 0,
           requestClientProfile: readProviderRequestClientProfile(provider),
+          responsesTransport: readTransportPolicy(provider),
           poolTargetSize: providerPolicy.poolTargetSize,
           poolMinSize: providerPolicy.poolMinSize,
           credentialStoragePath: optionalString(provider, "credential_storage_path") ?? undefined,

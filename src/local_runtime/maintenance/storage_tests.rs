@@ -180,6 +180,8 @@ async fn slims_aged_completed_route_traces_without_perturbing_audit_rollups() {
         "routeTrace": {
             "realCredentialRef": "cred-primary",
             "routeAttemptCount": 2,
+            "networkTraffic": {"version":1,"automatic":false,
+                "attempts":[{"requestWireBytes":42},{"requestWireBytes":128}]},
             "rejectedCandidates": [{"providerAccountId": "off", "reason": "account_disabled"}],
             "selectedCandidate": {
                 "providerAccountId": "managed-openai",
@@ -240,7 +242,8 @@ async fn slims_aged_completed_route_traces_without_perturbing_audit_rollups() {
         serde_json::json!({
             "realCredentialRef": "cred-primary",
             "providerLabel": "Managed OpenAI",
-            "routeAttemptCount": 2
+            "routeAttemptCount": 2,
+            "networkTraffic": rich_completed["routeTrace"]["networkTraffic"]
         })
     );
 

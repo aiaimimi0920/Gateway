@@ -1536,7 +1536,7 @@ dependencies = [
 
 [[package]]
 name = "gateway"
-version = "0.1.30"
+version = "0.1.31"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -1606,6 +1606,7 @@ dependencies = [
  "tokio-tungstenite 0.28.0",
  "tower 0.4.13",
  "tower-http 0.5.2",
+ "tower-http 0.6.11",
  "tower-service",
  "tracing",
  "tracing-subscriber",
@@ -1618,6 +1619,7 @@ dependencies = [
  "wreq-util",
  "xmlparser",
  "yaml_serde",
+ "zstd",
 ]
 
 [[package]]

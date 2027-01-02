@@ -11,6 +11,16 @@ fn gzip(input: &[u8]) -> Vec<u8> {
 }
 
 async fn exchange(method: Method, status: u16, headers: &str, body: Vec<u8>) -> rquest::Response {
+    exchange_observed(method, status, headers, body, None).await
+}
+
+async fn exchange_observed(
+    method: Method,
+    status: u16,
+    headers: &str,
+    body: Vec<u8>,
+    observer: Option<ResponseObserver>,
+) -> rquest::Response {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let head = format!("HTTP/1.1 {status} Test\r\n{headers}Connection: close\r\n\r\n");
@@ -27,16 +37,52 @@ async fn exchange(method: Method, status: u16, headers: &str, body: Vec<u8>) -> 
     // Test-only no-proxy selection; do not mutate process-wide proxy variables.
     let mut client = Client::new(None, true).unwrap();
     client.proxies = Matcher::builder().build();
-    let request = rquest::Client::builder()
+    let mut request = rquest::Client::builder()
         .no_proxy()
         .build()
         .unwrap()
         .request(method, format!("http://{address}/"))
         .build()
         .unwrap();
+    if let Some(observer) = observer {
+        request.extensions_mut().insert(observer);
+    }
     let response = client.send(request, Duration::from_secs(5)).await.unwrap();
     server.await.unwrap();
     response
+}
+
+#[tokio::test]
+async fn counts_received_bytes_only_when_read_before_decompression() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    for (encoding, encoded) in [("gzip", true), ("identity", false)] {
+        for read in [true, false] {
+            let data = b"response stream".repeat(1500);
+            let body = if encoded { gzip(&data) } else { data.clone() };
+            let sent = body.len();
+            let bytes = Arc::new(AtomicUsize::new(0));
+            let observed = bytes.clone();
+            let observer = ResponseObserver::new(move |coding, size| {
+                assert_eq!(coding, encoding);
+                observed.fetch_add(size, Ordering::Relaxed);
+            });
+            let response = exchange_observed(
+                Method::GET,
+                200,
+                &format!("Content-Encoding: {encoding}\r\n"),
+                body,
+                Some(observer),
+            )
+            .await;
+            assert_eq!(bytes.load(Ordering::Relaxed), 0);
+            if read {
+                assert_eq!(&response.bytes().await.unwrap()[..], &data);
+            } else {
+                drop(response);
+            }
+            assert_eq!(bytes.load(Ordering::Relaxed), if read { sent } else { 0 });
+        }
+    }
 }
 
 #[tokio::test]

@@ -158,6 +158,7 @@ impl UpstreamClient {
         } else {
             (headers, None)
         };
+        let streaming = crate::upstream::common::is_streaming_request(plan, &headers);
         let builder = if let Some(http) = fixture {
             if !super::super::sensenova_fixture::synthetic_key(&payload.api_key) {
                 return Err(GatewayError::bad_request(
@@ -217,6 +218,7 @@ impl UpstreamClient {
         )
         .map(|pending| {
             pending
+                .with_streaming(streaming)
                 .with_cloudflare(cloudflare)
                 .with_kilo_free(kilo)
                 .with_vercel(vercel)

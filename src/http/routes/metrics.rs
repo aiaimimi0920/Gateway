@@ -21,6 +21,7 @@ use crate::{
 /// No authentication required (same as /healthz).
 pub async fn handle_metrics(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let mut output = global_gateway_metrics().render_prometheus();
+    crate::traffic::render(&mut output);
     crate::pipeline::perf::render(&mut output);
     if crate::pipeline::perf::enabled() {
         output.push_str(&format!(

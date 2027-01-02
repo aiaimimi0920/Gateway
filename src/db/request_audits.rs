@@ -22,6 +22,7 @@ mod queries;
 mod summary;
 
 pub use analysis::{list_analysis_samples, summarize_analysis};
+pub(crate) use persistence::finalize_if_running;
 pub use persistence::{
     create_request_audit, finalize_request_audit, update_request_audit_artifact_keys,
 };

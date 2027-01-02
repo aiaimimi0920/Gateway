@@ -309,7 +309,13 @@ pub(super) async fn finalize_request_audit_from_snapshot(
         response_id: snapshot.response_id.clone(),
     };
 
-    if let Err(error) = crate::local_runtime::audits::finalize(state, request_audit_id, input).await
+    if let Err(error) = crate::local_runtime::audits::finalize_with_traffic(
+        state,
+        request_audit_id,
+        input,
+        snapshot.traffic.as_ref(),
+    )
+    .await
     {
         warn!(
             request_audit_id = %request_audit_id,

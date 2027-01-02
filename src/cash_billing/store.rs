@@ -105,14 +105,43 @@ impl AccessBalanceStore<'_> {
 async fn require_cash_key(db: &mut CashConnection<'_>, key: &str) -> Result<(), GatewayError> {
     let active = match db {
         CashConnection::Sqlite(_) => {
-            let payload = db.optional("SELECT payload FROM local_access_keys WHERE id=$1", &[key], true).await?
+            let payload = db
+                .optional(
+                    "SELECT payload FROM local_access_keys WHERE id=$1",
+                    &[key],
+                    true,
+                )
+                .await?
                 .ok_or_else(|| GatewayError::unauthorized("Access key not found"))?;
             let key: crate::db::GatewayAccessKeyView = ledger::decode(&payload)?;
-            let expiry = key.expires_at.as_deref().map(|value| time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)).transpose()
+            let expiry = key
+                .expires_at
+                .as_deref()
+                .map(|value| {
+                    time::OffsetDateTime::parse(
+                        value,
+                        &time::format_description::well_known::Rfc3339,
+                    )
+                })
+                .transpose()
                 .map_err(|_| GatewayError::unauthorized("Access key expiry is invalid"))?;
-            key.status == "active" && key.key_kind == "normal" && expiry.is_none_or(|expiry| expiry > time::OffsetDateTime::now_utc())
+            key.status == "active"
+                && key.key_kind == "normal"
+                && expiry.is_none_or(|expiry| expiry > time::OffsetDateTime::now_utc())
         }
-        CashConnection::Postgres(_) => db.optional("SELECT id FROM gateway_access_keys WHERE id=$1 AND status='active' AND key_kind='normal' AND (expires_at IS NULL OR expires_at>now())", &[key], true).await?.is_some(),
+        // Match the ordinary reservation's parent lock. The fixed clause still
+        // excludes concurrent key changes but permits audit FK checks. Do not
+        // append a second FOR UPDATE. Balance and cash ledger locks stay exclusive.
+        CashConnection::Postgres(_) => db
+            .optional(
+                "SELECT id FROM gateway_access_keys WHERE id=$1 AND status='active'
+                 AND key_kind='normal' AND (expires_at IS NULL OR expires_at>now())
+                 FOR NO KEY UPDATE",
+                &[key],
+                false,
+            )
+            .await?
+            .is_some(),
     };
     if !active {
         return Err(GatewayError::unauthorized(

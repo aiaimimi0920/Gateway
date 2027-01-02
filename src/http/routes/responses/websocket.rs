@@ -47,7 +47,10 @@ pub(crate) async fn handle_websocket(
         &state,
     )?;
     crate::pipeline::stage_auth::run(&mut ctx, &state).await?;
-    let limit = state.config.max_body_responses_bytes;
+    let limit = state
+        .config
+        .max_body_responses_bytes
+        .min(state.config.max_request_body_bytes);
     Ok(ws
         .max_message_size(limit)
         .max_frame_size(limit)
@@ -90,7 +93,8 @@ async fn serve(
             .debug
             .as_ref()
             .and_then(|hub| crate::debug_audit::Trace::start(hub, &handshake.headers, &uri, "WS"));
-        let outcome = crate::debug_audit::scope(trace.clone(), async {
+        let meter = crate::traffic::Meter::websocket(&state, text.len());
+        let turn = crate::debug_audit::scope(trace.clone(), async {
             crate::debug_audit::ws_frame("entry", &text);
             let ctx = prepare_turn(
                 &text,
@@ -158,8 +162,11 @@ async fn serve(
             )
             .await?;
             Ok::<_, ()>(true)
-        })
-        .await;
+        });
+        let outcome = meter.scope(turn).await;
+        if outcome == Ok(true) {
+            meter.finish("completed");
+        }
         if outcome != Ok(true) {
             if let Some(t) = trace {
                 t.issue("websocket_interrupted");
@@ -187,6 +194,13 @@ fn prepare_turn(
         return Err(GatewayError::bad_request(
             "Expected response.create without background or stream=false",
         ));
+    }
+    if !body["previous_response_id"].is_null()
+        && !body["previous_response_id"].as_str().is_some_and(|id| {
+            !id.is_empty() && id.len() <= 256 && id.bytes().all(|b| b.is_ascii_graphic())
+        })
+    {
+        return Err(GatewayError::bad_request("Invalid previous_response_id"));
     }
     super::cursor_websocket::project_body(&mut body);
     let mut ctx = prepare_context(body, token, query, &handshake.headers, state)?;
@@ -261,6 +275,7 @@ fn error_frame(error: &GatewayError) -> serde_json::Value {
                     | "conflicting_reasoning_modes"
                     | "responses_native_tools_required"
                     | "websocket_reconnect_required"
+                    | "previous_response_not_found"
                     | "native_stream_interrupted"
                     | "model_not_found"
                     | "insufficient_quota"
@@ -277,12 +292,26 @@ pub(super) async fn send_error(
     writer: &mut futures::stream::SplitSink<WebSocket, Message>,
     error: &GatewayError,
 ) -> Result<(), ()> {
-    let text = error_frame(error).to_string();
+    send_text(writer, error_frame(error).to_string()).await?;
+    if let Some(meter) = crate::traffic::current() {
+        meter.ws_error(error.public_status().as_u16());
+    }
+    Ok(())
+}
+
+pub(super) async fn send_text(
+    writer: &mut futures::stream::SplitSink<WebSocket, Message>,
+    text: String,
+) -> Result<(), ()> {
+    let len = text.len();
     let captured = crate::debug_audit::current().map(|t| (t, text.clone()));
     tokio::time::timeout(Duration::from_secs(30), writer.send(Message::Text(text)))
         .await
         .map_err(|_| ())?
         .map_err(|_| ())?;
+    if let Some(meter) = crate::traffic::current() {
+        meter.delivered(len);
+    }
     if let Some((t, text)) = captured {
         t.data("client", text.into());
     }

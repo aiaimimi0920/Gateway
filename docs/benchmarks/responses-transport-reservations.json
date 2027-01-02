@@ -1,0 +1,73 @@
+{
+  "utc": "2027-01-02T07:47:53.953796+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60",
+  "baselineSha256": "b56feca48ffcabc2207ce878cdc1c462ddbe05f667bdc3770515b17ba289ace5",
+  "storage": "PostgreSQL + Redis",
+  "origin": "loopback synthetic only",
+  "path": "nginx",
+  "stock": {
+    "foreignKey": {
+      "blockedByForeignKey": true,
+      "completedOnce": true,
+      "debits": 1
+    },
+    "httpOriginCalls": 1,
+    "originCalls": 1,
+    "pgErrors": 0
+  },
+  "candidate": {
+    "foreignKey": {
+      "blockedByForeignKey": false,
+      "completedOnce": true,
+      "debits": 1
+    },
+    "revocation": {
+      "status": 401,
+      "originSends": 0,
+      "remaining": 1
+    },
+    "rotation": {
+      "rotationWaited": true,
+      "previousKeyStatus": 401,
+      "copiedRemaining": 1,
+      "finalRemaining": 0,
+      "originSends": 2
+    },
+    "quotaRace": {
+      "attempts": 32,
+      "accepted": 1,
+      "denied": 31,
+      "originSends": 1,
+      "remaining": 0
+    },
+    "settlement": {
+      "tokenCalls": 16,
+      "chargedTokens": 432,
+      "syntheticCashCalls": 16,
+      "chargedMicros": 496,
+      "pending": 0,
+      "settledReceipts": 16
+    },
+    "httpOriginCalls": 36,
+    "cashHistory": {
+      "fullHistory": 2,
+      "automatic": 0,
+      "explicitRefused": 400,
+      "chargedMicros": 62
+    },
+    "originCalls": 38,
+    "pgErrors": 0
+  },
+  "guardedPostgres": {
+    "name": "reference_routing_contract::pg::postgres_cooldown_writer_reader_and_candidate_contract",
+    "repeats": 3,
+    "concurrentFailureWriters": 16,
+    "concurrentRecoveryWriters": 16,
+    "pgErrors": 0
+  },
+  "accessTests": [
+    "db::access::tests::normal_projection_excludes_cross_project_bundle_bindings",
+    "db::access::tests::rotation_preserves_balances_memberships_and_projection_versions",
+    "db::access::tests::rotation_rolls_back_revoke_when_relationship_copy_fails"
+  ]
+}

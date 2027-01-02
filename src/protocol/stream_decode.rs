@@ -91,6 +91,10 @@ impl BoundedSseDecoder {
         self.input_offset = 0;
     }
 
+    pub(crate) fn unread_bytes(&self) -> usize {
+        self.input.len().saturating_sub(self.input_offset)
+    }
+
     pub(crate) fn decode_next(&mut self) -> DecodeStep {
         let input = std::mem::take(&mut self.input);
         while self.input_offset < input.len() {

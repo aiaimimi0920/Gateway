@@ -34,6 +34,18 @@ pub(super) async fn finish(state: &Arc<AppState>) -> anyhow::Result<()> {
     // A worker panic must not bypass finalizers, retirement or pool closure.
     if let Some(local) = &state.local_runtime {
         local.close().await;
+    } else if state.pg_pool.is_some() {
+        // A completed HTTP body may still have both a terminal settlement
+        // and a bounded traffic patch in flight. Let them finish before exit.
+        if tokio::time::timeout(
+            std::time::Duration::from_secs(12),
+            state.lifecycle.pg_audit_finalizers.wait(),
+        )
+        .await
+        .is_err()
+        {
+            tracing::warn!("Timed out draining PostgreSQL request audit writes");
+        }
     }
     background_result
 }

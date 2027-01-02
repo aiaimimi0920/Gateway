@@ -21,6 +21,22 @@ pub struct ProviderCallFlow {
     /// Operator declaration for a native Responses relay, never inferred from its fingerprint.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native_compact: Option<bool>,
+    /// Deployment-local opt-ins for managed installations with a sealed .env.
+    /// Neither the client request nor this setting can grant a target URL.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responses_zstd: Option<ResponsesTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub responses_ws_delta: Option<ResponsesTarget>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResponsesTarget {
+    Off,
+    Openai,
+    Codex,
+    #[cfg(debug_assertions)]
+    Loopback,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

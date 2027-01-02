@@ -32,6 +32,10 @@ pub(crate) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
         Router::new()
             .route(&format!("{PREFIX}/wham/settings/user"), get(settings))
             .route(&format!("{PREFIX}/codex/responses"), post(responses))
+            .layer(axum::middleware::from_fn_with_state(
+                super::responses_encoding::limit(state),
+                super::responses_encoding::decode,
+            ))
             .layer(super::middleware::body_limit_layer(
                 state.config.max_body_responses_bytes,
             )),

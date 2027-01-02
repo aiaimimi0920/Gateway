@@ -93,9 +93,60 @@ pub async fn finalize_request_audit(
     request_audit_id: &str,
     input: FinalizeRequestAuditInput,
 ) -> Result<(), GatewayError> {
-    let timestamp = OffsetDateTime::now_utc();
+    finalize_if_running(pool, request_audit_id, input)
+        .await
+        .map(|_| ())
+}
 
-    let result = sqlx::query(
+/// Existing rows with a winning terminal audit remain idempotent. Return
+/// whether this particular invocation committed its route trace.
+pub(crate) async fn finalize_if_running(
+    pool: &PgPool,
+    request_audit_id: &str,
+    mut input: FinalizeRequestAuditInput,
+) -> Result<bool, GatewayError> {
+    let timestamp = OffsetDateTime::now_utc();
+    let result = match finalize_running(pool, request_audit_id, &input, timestamp).await {
+        Err(sqlx::Error::Database(error))
+            if input.response_id.is_some()
+                && error.is_unique_violation()
+                && error.constraint() == Some("gateway_request_audits_response_id_idx") =>
+        {
+            // Some origins return the same response ID for two real HTTP
+            // exchanges. Leave the first lookup intact and retain this row's
+            // original audit identifier. Never retry inference or mint a parent.
+            input.response_id = None;
+            if let Some(trace) = input.route_trace.as_mut().and_then(Value::as_object_mut) {
+                trace.insert("responseIdConflict".into(), Value::Bool(true));
+            }
+            finalize_running(pool, request_audit_id, &input, timestamp).await
+        }
+        other => other,
+    }
+    .map_err(map_db_error)?;
+
+    if result.rows_affected() == 0 {
+        let exists: bool =
+            sqlx::query_scalar("select exists(select 1 from gateway_request_audits where id = $1)")
+                .bind(request_audit_id)
+                .fetch_one(pool)
+                .await
+                .map_err(map_db_error)?;
+        if !exists {
+            return Err(GatewayError::not_found("AI gateway request audit 不存在"));
+        }
+    }
+
+    Ok(result.rows_affected() != 0)
+}
+
+async fn finalize_running(
+    pool: &PgPool,
+    request_audit_id: &str,
+    input: &FinalizeRequestAuditInput,
+    timestamp: OffsetDateTime,
+) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+    sqlx::query(
         r#"
         update gateway_request_audits
         set
@@ -118,7 +169,10 @@ pub async fn finalize_request_audit(
               route_trace->'lumaAgentsGeneration'->'usage'->'credits_charged')
             else coalesce($13, route_trace) end
             || jsonb_build_object('lumaReconciliation', route_trace->'lumaReconciliation')
-            else coalesce($13, route_trace) end,
+            else coalesce($13, route_trace) end
+            || case when route_trace ? 'networkTraffic'
+                then jsonb_build_object('networkTraffic', route_trace->'networkTraffic')
+                else '{}'::jsonb end,
           access_key_id = coalesce($14, access_key_id),
           source_access_key_id = coalesce($15, source_access_key_id),
           session_id = coalesce($16, session_id),
@@ -146,7 +200,7 @@ pub async fn finalize_request_audit(
     .bind(input.client_has_cache_control)
     .bind(input.auto_cache_applied)
     .bind(input.error_summary.as_deref())
-    .bind(input.route_trace.map(Json))
+    .bind(input.route_trace.as_ref().map(Json))
     .bind(input.access_key_id.as_deref())
     .bind(input.source_access_key_id.as_deref())
     .bind(input.session_id.as_deref())
@@ -160,21 +214,6 @@ pub async fn finalize_request_audit(
     .bind(input.client_disconnected)
     .execute(pool)
     .await
-    .map_err(map_db_error)?;
-
-    if result.rows_affected() == 0 {
-        let exists: bool =
-            sqlx::query_scalar("select exists(select 1 from gateway_request_audits where id = $1)")
-                .bind(request_audit_id)
-                .fetch_one(pool)
-                .await
-                .map_err(map_db_error)?;
-        if !exists {
-            return Err(GatewayError::not_found("AI gateway request audit 不存在"));
-        }
-    }
-
-    Ok(())
 }
 
 pub async fn update_request_audit_artifact_keys(

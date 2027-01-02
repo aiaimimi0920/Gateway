@@ -54,6 +54,9 @@ impl AttemptAudit {
 
     pub fn record(&self) {
         if let Some(candidate) = &self.candidate {
+            if let Some(meter) = crate::traffic::current() {
+                meter.admitted(&candidate.provider_id, &candidate.model);
+            }
             *self.latest.lock() = Some(candidate.clone());
         }
     }

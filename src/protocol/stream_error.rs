@@ -7,6 +7,7 @@ use std::fmt;
 pub struct ProtocolStreamError {
     source: serde_json::Error,
     classified: Option<Box<crate::error::GatewayError>>,
+    pub(crate) forwarded_responses_failure: bool,
 }
 
 impl ProtocolStreamError {
@@ -45,6 +46,7 @@ impl From<serde_json::Error> for ProtocolStreamError {
         Self {
             source,
             classified: None,
+            forwarded_responses_failure: false,
         }
     }
 }

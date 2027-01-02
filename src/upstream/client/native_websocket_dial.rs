@@ -3,6 +3,7 @@ use crate::error::{
     classify_native_transport_failure, classify_upstream_error, retry_after_from_headers,
     GatewayError,
 };
+use crate::traffic::websocket::Wire;
 use axum::http;
 use hyper_util::client::{legacy::connect::HttpConnector, proxy::matcher::Matcher};
 use std::{
@@ -10,9 +11,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio_tungstenite_native::{
-    client_async_tls_with_config, Connector, MaybeTlsStream, WebSocketStream,
-};
+use tokio_tungstenite_native::{client_async_with_config, WebSocketStream};
 use tower_service::Service;
 use tungstenite_native::{
     proxy::{ProxyAuth, ProxyConfig, ProxyScheme},
@@ -22,11 +21,12 @@ use tungstenite_native::{
 pub(super) trait SocketIo: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> SocketIo for T {}
 type Io = Box<dyn SocketIo>;
-pub(super) type Socket = WebSocketStream<MaybeTlsStream<Io>>;
+pub(super) type Socket = WebSocketStream<Wire<Io>>;
 
 pub(super) async fn connect(
     builder: reqwest::RequestBuilder,
     provider: &str,
+    attempt: Option<&crate::traffic::Attempt>,
 ) -> Result<Socket, GatewayError> {
     let mut request = builder
         .build()
@@ -39,36 +39,44 @@ pub(super) async fn connect(
         &mut request,
         &tungstenite_native::handshake::client::generate_key(),
     )?;
-    let operation =
-        async {
-            let uri = request
-                .url()
-                .as_str()
-                .parse::<http::Uri>()
-                .map_err(|_| invalid())?;
-            let io = dial(&uri).await?;
-            let mut url = request.url().clone();
-            let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
-            url.set_scheme(scheme).map_err(|_| invalid())?;
-            let mut handshake = http::Request::builder()
-                .uri(url.as_str())
-                .body(())
-                .map_err(|_| invalid())?;
-            *handshake.headers_mut() = request.headers().clone();
-            if let Some(t) = crate::debug_audit::current() {
-                t.event(
-                    "ws_handshake",
-                    serde_json::json!({"headers":t.headers(handshake.headers())}),
-                    bytes::Bytes::new(),
-                );
-            }
+    let operation = async {
+        let uri = request
+            .url()
+            .as_str()
+            .parse::<http::Uri>()
+            .map_err(|_| invalid())?;
+        let io = dial(&uri).await?;
+        let mut url = request.url().clone();
+        let scheme = if url.scheme() == "https" { "wss" } else { "ws" };
+        url.set_scheme(scheme).map_err(|_| invalid())?;
+        let mut handshake = http::Request::builder()
+            .uri(url.as_str())
+            .body(())
+            .map_err(|_| invalid())?;
+        *handshake.headers_mut() = request.headers().clone();
+        if let Some(t) = crate::debug_audit::current() {
+            t.event(
+                "ws_handshake",
+                serde_json::json!({"headers":t.headers(handshake.headers())}),
+                bytes::Bytes::new(),
+            );
+        }
+        // Same verified origin TLS and proxy tunnel. The passive tap sees
+        // compressed frames above TLS, never ciphertext or proxy traffic.
+        let io: Io = if scheme == "wss" {
             let tls = crate::http_client::native_codex_websocket_tls().map_err(|_| invalid())?;
-            client_async_tls_with_config(
-                handshake,
-                io,
-                Some(super::deflate::config()),
-                Some(Connector::Rustls(Arc::new(tls))),
+            let host = uri.host().ok_or_else(invalid)?.trim_matches(['[', ']']);
+            let name =
+                rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| invalid())?;
+            Box::new(
+                tokio_rustls::TlsConnector::from(Arc::new(tls))
+                    .connect(name, io)
+                    .await?,
             )
+        } else {
+            io
+        };
+        client_async_with_config(handshake, Wire::new(io), Some(super::deflate::config()))
             .await
             .map(|(socket, response)| {
                 if let Some(t) = crate::debug_audit::current() {
@@ -78,13 +86,17 @@ pub(super) async fn connect(
                 }
                 socket
             })
-        };
+    };
     match tokio::time::timeout(timeout, operation).await {
         Ok(Ok(socket)) => Ok(socket),
         Err(_) => Err(classify_native_transport_failure(true, provider)),
         Ok(Err(Error::Http(response))) => {
             let delay = retry_after_from_headers(response.headers(), SystemTime::now());
             let body = response.body().as_deref().unwrap_or_default();
+            if let Some(a) = attempt {
+                a.headers(response.status().as_u16(), response.headers());
+                a.response(body.len());
+            }
             if let Some(t) = crate::debug_audit::current() {
                 t.issue("websocket_upgrade_rejected");
                 t.event(

@@ -74,5 +74,6 @@ pub mod site_health;
 pub mod splitter;
 pub mod state;
 pub mod token_refresh;
+mod traffic;
 pub mod upstream;
 pub mod usage_aggregation;

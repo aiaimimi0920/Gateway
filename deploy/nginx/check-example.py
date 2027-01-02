@@ -2,6 +2,7 @@
 """Syntax-check the Gateway Nginx example without touching live Nginx temp paths."""
 
 import argparse
+import contextlib
 from pathlib import Path
 import shlex
 import subprocess
@@ -67,6 +68,32 @@ def main():
 
 
 def check_example(nginx, module, options, codex_smoke=False):
+    with staged(module, options) as (root, config, cert):
+        subprocess.run(
+            [nginx, "-t", "-e", "stderr", "-p", str(root), "-c", str(config)], check=True
+        )
+        if codex_smoke:
+            from codex_smoke import run
+            run(nginx, root, config, cert, loopback_example)
+
+
+def loopback_example(source, listen_port, gateway_port):
+    """Keep disposable listeners and proxy destinations independent."""
+    if source.count("listen 443 ssl;") != 1 or source.count("listen ") != 1:
+        raise ValueError("Expected one example listener")
+    target = "proxy_pass http://127.0.0.1:4200"
+    if target not in source or source.count(target) != source.count("proxy_pass "):
+        raise ValueError("Expected only the example Gateway target")
+    if not all(type(port) is int and 1 <= port <= 65535 for port in (listen_port, gateway_port)):
+        raise ValueError("Invalid fixture port")
+    # A test listener can itself start with 4200, e.g. 42001. Never run a
+    # bare host:port string replacement on the generated listen directive.
+    source = source.replace(target, f"proxy_pass http://127.0.0.1:{gateway_port}")
+    return source.replace("listen 443 ssl;", f"listen 127.0.0.1:{listen_port} ssl;")
+
+
+@contextlib.contextmanager
+def staged(module, options):
     source = Path(__file__).resolve().parent
 
     # Use a private, fresh prefix even when run as root. Compiled-in temp paths
@@ -117,12 +144,7 @@ def check_example(nginx, module, options, codex_smoke=False):
             "}\n",
             encoding="utf-8",
         )
-        subprocess.run(
-            [nginx, "-t", "-e", "stderr", "-p", str(root), "-c", str(config)], check=True
-        )
-        if codex_smoke:
-            from codex_smoke import run
-            run(nginx, root, config, cert)
+        yield root, config, cert
 
 
 if __name__ == "__main__":

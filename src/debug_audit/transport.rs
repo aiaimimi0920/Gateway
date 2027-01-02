@@ -169,6 +169,10 @@ pub(crate) fn native(builder: &reqwest::RequestBuilder) {
 pub(crate) fn native_stream(
     response: reqwest::Response,
 ) -> impl Stream<Item = Result<Bytes, reqwest::Error>> + Unpin {
+    let attempt = response
+        .extensions()
+        .get::<crate::traffic::Attempt>()
+        .cloned();
     let mut end = current().map(|trace| {
         trace.status("upstream", response.status().as_u16(), response.headers());
         if response
@@ -187,6 +191,9 @@ pub(crate) fn native_stream(
     let mut stream = response.bytes_stream();
     futures::stream::poll_fn(move |cx| {
         let poll = stream.poll_next_unpin(cx);
+        if let (Some(attempt), Poll::Ready(Some(Ok(data)))) = (&attempt, &poll) {
+            attempt.response(data.len());
+        }
         if let Some(end) = &mut end {
             match &poll {
                 Poll::Ready(Some(Ok(data))) => end.trace.data("upstream", data.clone()),

@@ -270,6 +270,9 @@ export function ConsoleRouteWorkspace({
         onUpdateProviderRequestClientProfile={(providerId, requestClientProfile) =>
           updatePilotProviderPolicy(providerId, { requestClientProfile })
         }
+        onUpdateResponsesTransport={(providerId, responsesTransport) =>
+          updatePilotProviderPolicy(providerId, { responsesTransport })
+        }
         onUpdateProviderPoolTargetSize={(providerId, nextTargetSize) =>
           updatePilotProviderPolicy(providerId, { poolTargetSize: nextTargetSize })
         }

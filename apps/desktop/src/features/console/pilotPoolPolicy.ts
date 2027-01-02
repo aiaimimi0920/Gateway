@@ -1,6 +1,7 @@
 import { normalizeBucketKey, optionalString } from "./routeAccountCatalog";
 import { isRecord } from "./routeDocument";
 import type { RequestClientProfile } from "./requestClientProfile";
+import type { TransportEdit } from "./responsesTransportPolicy";
 
 export type PilotIdentityCategoryDefinition = {
   id: string;
@@ -12,6 +13,7 @@ export type PilotIdentityCategoryDefinition = {
 
 export type PilotProviderPolicyDefinition = {
   requestClientProfile?: RequestClientProfile;
+  responsesTransport?: TransportEdit;
   automationDriverId?: string;
   poolMinSize: number;
   poolTargetSize: number;

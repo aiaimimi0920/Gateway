@@ -8,6 +8,33 @@ use std::sync::Arc;
 type Error = StreamError<std::io::Error>;
 
 #[tokio::test]
+async fn responses_http_preserves_native_failure_event_and_settles_as_interrupted() {
+    let failure = b"event: response.failed\ndata: {\"type\":\"response.failed\"}\n\n";
+    let mut bytes = failure.to_vec();
+    bytes.extend_from_slice(
+        b"event: response.completed\ndata: {\"type\":\"response.completed\"}\n\n",
+    );
+    let source = futures::stream::iter([Ok::<_, StreamError<rquest::Error>>(Bytes::from(bytes))]);
+    let source = crate::protocol::responses::require_responses_completion(source);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let observed = calls.clone();
+    let tracked = TrackedStream::new_with_error(source, move |metrics, success| {
+        assert!(!success);
+        assert_eq!(
+            metrics.termination,
+            Some(crate::upstream::stream::StreamTermination::Interrupted)
+        );
+        observed.fetch_add(1, Ordering::SeqCst);
+    });
+    let response = into_sse_response(tracked, EndpointKind::Responses).into_response();
+    let bytes = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    assert_eq!(bytes.as_ref(), failure);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn http_body_preserves_both_domain_variants_and_terminal_cleanup() {
     let errors = [
         Error::Protocol(ProtocolStreamError::invalid_data("local failure")),

@@ -1,0 +1,39 @@
+{
+  "utc": "2027-01-02T07:52:21.654277+00:00",
+  "gatewaySha256": "6987f5a14610f9d63f4b4b160969d7f6ae865558dde82f636f93418751ed658c",
+  "origin": "loopback synthetic only",
+  "postgres": {
+    "embeddedUi": {
+      "filesMatchMarker": 65,
+      "indexSha256": "aa995514028a35a59160516ea74fac44ecdcb766bcdeaceff260f85d04894367",
+      "trafficApiAndBothSettings": true,
+      "publicUiAndReportClosed": true
+    },
+    "total": 81,
+    "json": 1,
+    "sse": 64,
+    "ws": 16,
+    "merged": 80,
+    "separate": 1,
+    "unique": 81,
+    "allFourDirectionsMatched": true,
+    "separateRaceCase": {
+      "earlierTerminalPreserved": true,
+      "lateCountersPatchedOnce": true
+    }
+  },
+  "sqlite": {
+    "total": 81,
+    "json": 1,
+    "sse": 64,
+    "ws": 16,
+    "merged": 80,
+    "separate": 1,
+    "unique": 81,
+    "allFourDirectionsMatched": true,
+    "separateRaceCase": {
+      "earlierTerminalPreserved": true,
+      "lateCountersPatchedOnce": true
+    }
+  }
+}

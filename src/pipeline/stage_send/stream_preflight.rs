@@ -43,6 +43,9 @@ pub(super) async fn normalize(
         &attempt.effective_payload,
         ctx.canonical_req.endpoint_kind,
     );
+    use crate::protocol::codex_wire::EncodedRequest;
+    let encoded = matches!(&stream_response, UpstreamStreamingResponse::Native(response)
+        if response.extensions().get::<EncodedRequest>().is_some());
     let needs_completion = matches!(&stream_response, UpstreamStreamingResponse::Native(_))
         || (matches!(&stream_response, UpstreamStreamingResponse::Http(_))
             && attempt.effective_payload.canonical_adapter() == "openai_compatible"
@@ -308,12 +311,21 @@ pub(super) async fn normalize(
     {
         match early_stream::check_with_ttft_failover(
             byte_stream,
-            early_stream::ttft_failover_timeout_for(ctx, candidate_index),
+            if encoded {
+                None
+            } else {
+                early_stream::ttft_failover_timeout_for(ctx, candidate_index)
+            },
         )
         .await
         {
             Ok(stream) => stream,
             Err(error) => {
+                let error = if encoded {
+                    EncodedRequest::stop(error)
+                } else {
+                    error
+                };
                 attempt.provider_attempt_gate.observe_error(&error);
                 if should_record_provider_failure(&error) {
                     controller.on_failure(classify_failure_kind(&error));

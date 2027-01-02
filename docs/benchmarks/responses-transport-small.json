@@ -1,0 +1,746 @@
+{
+  "utc": "2027-01-02T08:02:15.839062+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60",
+  "origin": "loopback synthetic only",
+  "path": "nginx",
+  "storage": "PostgreSQL + Redis",
+  "concurrency": 8,
+  "requestsPerRun": 256,
+  "repeats": 5,
+  "samples": [
+    {
+      "mode": "stock",
+      "historyTurns": 1,
+      "jsonBytes": 4406,
+      "medianRequestsPerSecond": 132.238,
+      "pooledTtftMs": {
+        "p50": 53.955,
+        "p95": 103.693,
+        "p99": 213.694
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "stock",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5420.0,
+          "gatewayPeakRssKiB": 165572,
+          "nginxCpuMs": 100.0,
+          "nginxPeakRssKiB": 11568,
+          "ttftMs": {
+            "p50": 48.346,
+            "p95": 100.913,
+            "p99": 200.638
+          },
+          "durationMs": 1857,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252160,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 137.831,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "stock",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5350.0,
+          "gatewayPeakRssKiB": 165760,
+          "nginxCpuMs": 110.0,
+          "nginxPeakRssKiB": 11540,
+          "ttftMs": {
+            "p50": 47.891,
+            "p95": 138.071,
+            "p99": 196.772
+          },
+          "durationMs": 1889,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252292,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 135.556,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "stock",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5680.0,
+          "gatewayPeakRssKiB": 167196,
+          "nginxCpuMs": 100.0,
+          "nginxPeakRssKiB": 11452,
+          "ttftMs": {
+            "p50": 51.548,
+            "p95": 95.502,
+            "p99": 224.667
+          },
+          "durationMs": 1936,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252256,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 132.238,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "stock",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 6470.0,
+          "gatewayPeakRssKiB": 166152,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11588,
+          "ttftMs": {
+            "p50": 62.098,
+            "p95": 113.386,
+            "p99": 222.296
+          },
+          "durationMs": 2254,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 251938,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 113.59,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "stock",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 6570.0,
+          "gatewayPeakRssKiB": 166864,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11464,
+          "ttftMs": {
+            "p50": 60.555,
+            "p95": 105.059,
+            "p99": 294.903
+          },
+          "durationMs": 2264,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252064,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 113.096,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        }
+      ]
+    },
+    {
+      "mode": "metered",
+      "historyTurns": 1,
+      "jsonBytes": 4406,
+      "medianRequestsPerSecond": 128.084,
+      "pooledTtftMs": {
+        "p50": 54.364,
+        "p95": 104.083,
+        "p99": 224.957
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "metered",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5250.0,
+          "gatewayPeakRssKiB": 175232,
+          "nginxCpuMs": 80.0,
+          "nginxPeakRssKiB": 11596,
+          "ttftMs": {
+            "p50": 45.273,
+            "p95": 111.118,
+            "p99": 192.688
+          },
+          "durationMs": 1744,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252118,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 146.775,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "metered",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5710.0,
+          "gatewayPeakRssKiB": 173528,
+          "nginxCpuMs": 110.0,
+          "nginxPeakRssKiB": 11604,
+          "ttftMs": {
+            "p50": 51.492,
+            "p95": 77.271,
+            "p99": 234.293
+          },
+          "durationMs": 1888,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252244,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 135.574,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "metered",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5870.0,
+          "gatewayPeakRssKiB": 172144,
+          "nginxCpuMs": 100.0,
+          "nginxPeakRssKiB": 11552,
+          "ttftMs": {
+            "p50": 53.048,
+            "p95": 120.534,
+            "p99": 245.187
+          },
+          "durationMs": 1999,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252244,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 128.084,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "metered",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6350.0,
+          "gatewayPeakRssKiB": 175472,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11560,
+          "ttftMs": {
+            "p50": 59.79,
+            "p95": 114.403,
+            "p99": 218.024
+          },
+          "durationMs": 2201,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252106,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 116.323,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "metered",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6230.0,
+          "gatewayPeakRssKiB": 173680,
+          "nginxCpuMs": 120.0,
+          "nginxPeakRssKiB": 11552,
+          "ttftMs": {
+            "p50": 60.374,
+            "p95": 89.902,
+            "p99": 167.012
+          },
+          "durationMs": 2177,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252214,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 117.6,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        }
+      ]
+    },
+    {
+      "mode": "zstd-upstream",
+      "historyTurns": 1,
+      "jsonBytes": 4406,
+      "medianRequestsPerSecond": 110.142,
+      "pooledTtftMs": {
+        "p50": 59.803,
+        "p95": 119.436,
+        "p99": 228.502
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-upstream",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5730.0,
+          "gatewayPeakRssKiB": 175044,
+          "nginxCpuMs": 100.0,
+          "nginxPeakRssKiB": 11556,
+          "ttftMs": {
+            "p50": 51.474,
+            "p95": 117.11,
+            "p99": 223.106
+          },
+          "durationMs": 1978,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252208,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 129.407,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-upstream",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5530.0,
+          "gatewayPeakRssKiB": 176628,
+          "nginxCpuMs": 90.0,
+          "nginxPeakRssKiB": 11556,
+          "ttftMs": {
+            "p50": 50.619,
+            "p95": 101.918,
+            "p99": 165.574
+          },
+          "durationMs": 1847,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252136,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 138.612,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-upstream",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 7340.0,
+          "gatewayPeakRssKiB": 173564,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11556,
+          "ttftMs": {
+            "p50": 68.691,
+            "p95": 177.592,
+            "p99": 238.104
+          },
+          "durationMs": 2592,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252058,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 98.766,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-upstream",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6800.0,
+          "gatewayPeakRssKiB": 176044,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11544,
+          "ttftMs": {
+            "p50": 64.119,
+            "p95": 136.899,
+            "p99": 233.548
+          },
+          "durationMs": 2339,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 251998,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 109.428,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 1127936,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-upstream",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6740.0,
+          "gatewayPeakRssKiB": 178152,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11472,
+          "ttftMs": {
+            "p50": 63.484,
+            "p95": 126.251,
+            "p99": 250.756
+          },
+          "durationMs": 2324,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 1232640,
+            "bytesSent": 252124,
+            "localUpstreamSent": 1228544,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 110.142,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        }
+      ]
+    },
+    {
+      "mode": "zstd-both",
+      "historyTurns": 1,
+      "jsonBytes": 4406,
+      "medianRequestsPerSecond": 111.866,
+      "pooledTtftMs": {
+        "p50": 64.2,
+        "p95": 142.737,
+        "p99": 308.895
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 350464,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-both",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5620.0,
+          "gatewayPeakRssKiB": 182368,
+          "nginxCpuMs": 100.0,
+          "nginxPeakRssKiB": 11580,
+          "ttftMs": {
+            "p50": 50.014,
+            "p95": 93.393,
+            "p99": 171.212
+          },
+          "durationMs": 1896,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 461312,
+            "bytesSent": 252118,
+            "localUpstreamSent": 457216,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 134.996,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 350464,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-both",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6640.0,
+          "gatewayPeakRssKiB": 174908,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11640,
+          "ttftMs": {
+            "p50": 60.846,
+            "p95": 142.737,
+            "p99": 351.542
+          },
+          "durationMs": 2288,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 461312,
+            "bytesSent": 252208,
+            "localUpstreamSent": 457216,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 111.866,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 350464,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-both",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 8560.0,
+          "gatewayPeakRssKiB": 179352,
+          "nginxCpuMs": 180.0,
+          "nginxPeakRssKiB": 11636,
+          "ttftMs": {
+            "p50": 84.932,
+            "p95": 176.802,
+            "p99": 232.841
+          },
+          "durationMs": 3078,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 461312,
+            "bytesSent": 251944,
+            "localUpstreamSent": 457216,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 83.16,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 350464,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-both",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 8240.0,
+          "gatewayPeakRssKiB": 177544,
+          "nginxCpuMs": 180.0,
+          "nginxPeakRssKiB": 11632,
+          "ttftMs": {
+            "p50": 72.978,
+            "p95": 177.428,
+            "p99": 418.427
+          },
+          "durationMs": 2999,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 461312,
+            "bytesSent": 251974,
+            "localUpstreamSent": 457216,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 85.365,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        },
+        {
+          "clientRequestWireBytes": 350464,
+          "clientRequestDecodedBytes": 1127936,
+          "upstreamRequestWireBytes": 1127936,
+          "upstreamRequestDecodedBytes": 1127936,
+          "upstreamResponseWireBytes": 151514,
+          "clientResponseWireBytes": 151514,
+          "mode": "zstd-both",
+          "requests": 256,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6360.0,
+          "gatewayPeakRssKiB": 176416,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11648,
+          "ttftMs": {
+            "p50": 60.865,
+            "p95": 91.492,
+            "p99": 226.53
+          },
+          "durationMs": 2152,
+          "edge": {
+            "handshakesOrPosts": 256,
+            "httpRequestBytes": 461312,
+            "bytesSent": 251998,
+            "localUpstreamSent": 457216,
+            "localUpstreamReceived": 254170
+          },
+          "requestsPerSecond": 118.977,
+          "pgDeadlocks": 0,
+          "pgErrors": 0,
+          "pgCredentialStateConflicts": 0
+        }
+      ]
+    }
+  ],
+  "baselineSha256": "b56feca48ffcabc2207ce878cdc1c462ddbe05f667bdc3770515b17ba289ace5",
+  "verifiedRequests": 5120
+}

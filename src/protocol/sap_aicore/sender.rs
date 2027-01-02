@@ -1,10 +1,12 @@
 //! A request owns its short-lived token and can be sent exactly once after admission.
 use super::*;
+use crate::traffic::profiled::{self, Budget};
 use crate::{protocol::canonical::CanonicalRelayRequest, upstream::client::UpstreamClient};
 
 pub(crate) struct Prepared {
     http: rquest::Client,
     request: rquest::Request,
+    timeout: std::time::Duration,
     token: String,
 }
 
@@ -47,15 +49,15 @@ impl Prepared {
         Ok(Self {
             http,
             request,
+            timeout: client.timeout,
             token,
         })
     }
 
     pub(crate) async fn send(self) -> Result<(rquest::Response, String), GatewayError> {
         crate::debug_audit::prepared(&self.request);
-        let response = self
-            .http
-            .execute(self.request)
+        let builder = rquest::RequestBuilder::from_parts(self.http, self.request);
+        let response = profiled::send(builder, Budget::Total(self.timeout))
             .await
             .map(crate::debug_audit::response)
             .map_err(|_| failure("sap_aicore_transport_failed"))?;

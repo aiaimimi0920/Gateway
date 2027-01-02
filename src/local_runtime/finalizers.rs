@@ -1,12 +1,12 @@
-//! Graceful shutdown waits for detached stream audit callbacks before closing SQLite.
+//! A runtime-local barrier for detached stream and traffic audit writes.
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
 use tokio::sync::Notify;
 
-#[derive(Default)]
-pub(super) struct Finalizers {
+#[derive(Debug, Default)]
+pub(crate) struct Finalizers {
     pending: AtomicUsize,
     drained: Notify,
 }
@@ -20,11 +20,11 @@ impl Drop for FinalizerGuard {
     }
 }
 impl Finalizers {
-    pub(super) fn track(self: &Arc<Self>) -> FinalizerGuard {
+    pub(crate) fn track(self: &Arc<Self>) -> FinalizerGuard {
         self.pending.fetch_add(1, Ordering::AcqRel);
         FinalizerGuard(Arc::clone(self))
     }
-    pub(super) async fn wait(&self) {
+    pub(crate) async fn wait(&self) {
         while self.pending.load(Ordering::Acquire) != 0 {
             self.drained.notified().await;
         }

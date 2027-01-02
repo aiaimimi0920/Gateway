@@ -83,8 +83,12 @@ pub(in super::super) fn track(
     let tier = (terminal.is_none() && ctx.canonical_req.endpoint_kind == EndpointKind::Responses)
         .then(crate::protocol::responses::service_tier::Report::default);
     let tier_for_cb = tier.clone();
-    let audit_snapshot =
-        Arc::new(crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx));
+    let mut snapshot = crate::pipeline::stage_finalize::snapshot_request_audit_without_payload(ctx);
+    snapshot.traffic = ctx
+        .traffic
+        .as_ref()
+        .and_then(crate::traffic::Meter::handoff);
+    let audit_snapshot = Arc::new(snapshot);
     let failure_user_id = ctx.neuro_user_id.clone().or_else(|| {
         ctx.session
             .as_ref()
@@ -159,6 +163,7 @@ pub(in super::super) fn track(
     };
     let observed_stream = diagnostics::observe_errors(budgeted, Arc::clone(&failure_evidence));
     let debug = crate::debug_audit::current();
+    let traffic = ctx.traffic.clone();
     let mut tracked = TrackedStream::new_with_started_at_and_error(
         observed_stream,
         stream_started_at,
@@ -238,10 +243,15 @@ pub(in super::super) fn track(
                 let canonical_completion_semantics = stream_completion_semantics_handle
                     .as_ref()
                     .and_then(snapshot_tapped_completion_semantics);
-                let finalizer = state_for_audit
-                    .local_runtime
-                    .as_ref()
-                    .map(|local| local.track_finalizer());
+                if matches!(
+                    canonical_completion_semantics.as_deref(),
+                    Some("length" | "content_filter")
+                ) {
+                    if let Some(meter) = &traffic {
+                        meter.finish("partial");
+                    }
+                }
+                let finalizer = state_for_audit.track_audit_finalizer();
                 tokio::spawn(async move {
                     let _finalizer = finalizer;
                     let _timer =
@@ -266,6 +276,13 @@ pub(in super::super) fn track(
                     budget_for_cb.stopped_reason(),
                     upstream_failed,
                 );
+                if let Some(meter) = traffic {
+                    use crate::pipeline::stage_finalize::StreamFailureCause;
+                    meter.stream_failed(matches!(
+                        cause,
+                        StreamFailureCause::Upstream | StreamFailureCause::Deadline
+                    ));
+                }
                 let classified = failure
                     .as_ref()
                     .and_then(|failure| failure.classified.as_ref());
@@ -348,10 +365,7 @@ pub(in super::super) fn track(
                         request_audit: audit_snapshot,
                     };
                 let state_for_finalize = Arc::clone(&state_for_cb);
-                let finalizer = state_for_finalize
-                    .local_runtime
-                    .as_ref()
-                    .map(|local| local.track_finalizer());
+                let finalizer = state_for_finalize.track_audit_finalizer();
                 let classified = classified.cloned();
                 tokio::spawn(async move {
                     let _finalizer = finalizer;

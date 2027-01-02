@@ -57,7 +57,7 @@ pub(crate) fn build_request_builder_from_plan(
     build_request_builder_with_body(http, timeout, plan, headers, None)
 }
 
-fn is_streaming_request(plan: &RequestPlan, headers: &HeaderMap) -> bool {
+pub(crate) fn is_streaming_request(plan: &RequestPlan, headers: &HeaderMap) -> bool {
     if plan
         .body
         .as_ref()

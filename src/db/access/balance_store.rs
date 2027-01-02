@@ -46,9 +46,12 @@ pub(crate) async fn lock(
     id: &str,
     operation: Mutation,
 ) -> Result<Option<GatewayAccessKeyBalanceView>, GatewayError> {
-    // Lock the parent as well, serializing initialization with rotation and deletion.
+    // Serialize reservations, initialization, revocation, rotation and deletion.
+    // We never change the parent key. FOR UPDATE here also conflicts with
+    // concurrent audit FK checks (KEY SHARE), causing deadlocks on busy keys.
+    // Keep the exclusive balance-row lock below for the actual debit.
     let key: Option<(String, Option<OffsetDateTime>)> = sqlx::query_as(
-        "SELECT status, expires_at FROM gateway_access_keys WHERE id = $1 FOR UPDATE",
+        "SELECT status, expires_at FROM gateway_access_keys WHERE id = $1 FOR NO KEY UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut **tx)

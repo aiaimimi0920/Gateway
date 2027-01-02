@@ -55,6 +55,10 @@ pub(crate) fn build_with_audit(
         debug.clone(),
         crate::debug_audit::observe,
     ));
+    let router = router.layer(axum_mw::from_fn_with_state(
+        state.clone(),
+        crate::traffic::observe,
+    ));
     let router = management_access::mount(router);
     let router = management_config::mount(router);
     let router = diagnostics::mount(router);

@@ -100,9 +100,14 @@ pub async fn apply(
         input.provider_credential_ref = expected.identity.provider_credential_ref.clone();
         input.protocol_profile = expected.identity.protocol_profile.clone();
         input.model = expected.identity.model.clone();
-        super::write_failure(&mut *tx, input, overwrite).await?
+        super::write_failure(super::WriteTarget::Locked(&mut tx), input, overwrite).await?
     } else {
-        super::write_success(&mut *tx, expected.identity.clone(), overwrite).await?
+        super::write_success(
+            super::WriteTarget::Locked(&mut tx),
+            expected.identity.clone(),
+            overwrite,
+        )
+        .await?
     };
     if row.is_none() {
         return Ok(ModelHealthRecovery::StaleHealth);

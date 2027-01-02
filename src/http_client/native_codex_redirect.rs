@@ -1,6 +1,7 @@
 //! Follow native same-origin redirects without granting arbitrary upstream egress.
 tokio::task_local! {
     static REDIRECT_OBSERVED: std::cell::Cell<bool>;
+    static ENCODED: bool;
 }
 #[derive(Clone, Copy)]
 pub(crate) struct FollowedRedirect;
@@ -10,27 +11,37 @@ pub(crate) async fn send(
     builder: reqwest::RequestBuilder,
     provider: &str,
 ) -> Result<reqwest::Response, crate::error::GatewayError> {
-    REDIRECT_OBSERVED
-        .scope(std::cell::Cell::new(false), async {
-            let mut response = crate::pipeline::perf::receive(builder.send())
-                .await
-                .map_err(|error| {
-                    crate::error::classify_native_send_error(
-                        error,
-                        provider,
-                        !REDIRECT_OBSERVED.with(|seen| seen.get()),
-                    )
-                })?;
-            if REDIRECT_OBSERVED.with(|seen| seen.get()) {
-                response.extensions_mut().insert(FollowedRedirect);
-            }
-            Ok(response)
-        })
+    let encoded = builder
+        .try_clone()
+        .and_then(|b| b.build().ok())
+        .is_some_and(|r| r.headers().contains_key(reqwest::header::CONTENT_ENCODING));
+    ENCODED
+        .scope(
+            encoded,
+            REDIRECT_OBSERVED.scope(std::cell::Cell::new(false), async {
+                let mut response = crate::pipeline::perf::receive(builder.send())
+                    .await
+                    .map_err(|error| {
+                        crate::error::classify_native_send_error(
+                            error,
+                            provider,
+                            !REDIRECT_OBSERVED.with(|seen| seen.get()),
+                        )
+                    })?;
+                if REDIRECT_OBSERVED.with(|seen| seen.get()) {
+                    response.extensions_mut().insert(FollowedRedirect);
+                }
+                Ok(response)
+            }),
+        )
         .await
 }
 
 pub(super) fn policy() -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(|attempt| {
+        if ENCODED.try_with(|v| *v).unwrap_or_default() {
+            return attempt.stop();
+        }
         if attempt.previous().len() >= 10 {
             return attempt.error("native redirect limit reached");
         }
@@ -41,6 +52,7 @@ pub(super) fn policy() -> reqwest::redirect::Policy {
             Some(original) if original.path().ends_with("/responses/compact") => attempt.stop(),
             Some(original) if original.origin() == attempt.url().origin() => {
                 let _ = REDIRECT_OBSERVED.try_with(|seen| seen.set(true));
+                crate::traffic::native::redirect(attempt.status().as_u16());
                 attempt.follow()
             }
             _ => attempt.stop(),

@@ -5,6 +5,7 @@ var PROTECTED_HYPHEN_HEADERS = {
     "anthropic-beta": true,
     "anthropic-version": true,
     "content-type": true,
+    "content-encoding": true,
     "openai-beta": true,
     "sec-websocket-key": true,
     "sec-websocket-version": true,
@@ -91,10 +92,11 @@ function header(r) {
         var zdr = "";
         for (var i = 0; i < raw.length; i++) {
             var name = raw[i][0].toLowerCase();
-            if (/^(authorization|x-api-key|x-goog-api-key|upgrade|sec-websocket-key|sec-websocket-version|x-cmd-zdr)$/.test(name)) {
+            if (/^(authorization|x-api-key|x-goog-api-key|content-type|content-encoding|upgrade|sec-websocket-key|sec-websocket-version|x-cmd-zdr)$/.test(name)) {
                 if (seen[name]) return "invalid";
                 seen[name] = true;
             }
+            if (name === "content-encoding" && !raw[i][1].trim()) return "invalid";
             if (name === "x-cmd-zdr") {
                 if (raw[i][1] !== "1") return "invalid";
                 zdr = "1";

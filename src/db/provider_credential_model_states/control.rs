@@ -39,7 +39,9 @@ pub(crate) async fn record_window_failure(
     if version.as_deref() != before.map(|row| row.version.as_str()) {
         return Ok(None);
     }
-    let Some(row) = super::write_failure(&mut *tx, input, version.is_some()).await? else {
+    let Some(row) =
+        super::write_failure(WriteTarget::Locked(&mut tx), input, version.is_some()).await?
+    else {
         return Ok(None);
     };
     let version: String = sqlx::query_scalar("SELECT xmin::text || ':' || ctid::text FROM gateway_provider_credential_model_states WHERE id=$1")

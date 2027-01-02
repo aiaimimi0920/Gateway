@@ -132,7 +132,7 @@ def exercise(server, port, context):
         assert len(server.requests) == 8
 
 
-def run(nginx, root, config, cert):
+def run(nginx, root, config, cert, loopback_example):
     if not __debug__:
         raise ValueError("Smoke assertions require Python without -O")
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as server:
@@ -142,9 +142,7 @@ def run(nginx, root, config, cert):
             port = sock.getsockname()[1]
         path = root / "gateway-vps.conf"
         text = path.read_text(encoding="utf-8")
-        assert text.count("listen 443 ssl;") == 1 and "127.0.0.1:4200" in text
-        text = text.replace("listen 443 ssl;", f"listen 127.0.0.1:{port} ssl;")
-        path.write_text(text.replace("127.0.0.1:4200", f"127.0.0.1:{server.server_port}"), encoding="utf-8")
+        path.write_text(loopback_example(text, port, server.server_port), encoding="utf-8")
         # Simulate a site-wide error page. Our locations must preserve the JSON instead.
         config.write_text(config.read_text(encoding="utf-8").replace("http {", "http {\n    proxy_intercept_errors on;\n    error_page 409 = /intercepted;"), encoding="utf-8")
         context = ssl.create_default_context(cafile=str(cert))

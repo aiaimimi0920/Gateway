@@ -1,5 +1,6 @@
 //! Native Codex Responses lane. Browser/product adapters never enter this transport.
 use super::*;
+use crate::protocol::codex_wire::EncodedRequest;
 use crate::protocol::{codex_wire::NativeRequestWire, request_profile::RequestClientProfile};
 use crate::upstream::native_response;
 use std::collections::HashMap;
@@ -28,6 +29,11 @@ mod compact;
 
 #[path = "native_websocket.rs"]
 pub(super) mod websocket;
+
+#[path = "native_compression.rs"]
+mod compression;
+#[path = "native_transport_policy.rs"]
+mod transport_policy;
 
 impl UpstreamClient {
     pub(crate) fn uses_native_codex(
@@ -155,12 +161,24 @@ impl UpstreamClient {
         if compact || Self::uses_native_codex(payload, req, model) {
             let response =
                 Box::pin(self.send_native_codex(payload, req, model, false, extra, wire)).await?;
-            let bytes = native_response::read(response, &payload.adapter).await?;
+            let encoded = response.extensions().get::<EncodedRequest>().is_some();
+            let after_send = |error| {
+                if encoded {
+                    EncodedRequest::stop(error)
+                } else {
+                    error
+                }
+            };
+            let bytes = native_response::read(response, &payload.adapter)
+                .await
+                .map_err(after_send)?;
             if compact {
                 return compact::decode_reply(&bytes);
             }
             return serde_json::from_slice(&bytes).map_err(|e| {
-                GatewayError::server_error(format!("Invalid native upstream JSON: {e}"))
+                after_send(GatewayError::server_error(format!(
+                    "Invalid native upstream JSON: {e}"
+                )))
             });
         }
         Box::pin(self.execute_json_passthrough(provider_id, mode, payload, req, model, extra)).await
@@ -203,10 +221,23 @@ impl UpstreamClient {
             .filter(|w| w.websocket.is_none())
             .and_then(|w| w.connection.as_ref());
         let (builder, generation) = self.native_request(payload, req, model, extra, wire, &plan)?;
+        let mut entity = crate::traffic::native::Entity {
+            incremental: plan
+                .body
+                .as_ref()
+                .is_some_and(|v| v["previous_response_id"].is_string()),
+            ..Default::default()
+        };
         crate::debug_audit::plan(plan.body.as_ref());
         // The builder owns the wire bytes. Release the planned JSON before
         // waiting for session initialization, response headers or error bodies.
         drop(plan);
+        let builder = compression::encode(
+            builder,
+            &mut entity,
+            payload.call_flow.and_then(|f| f.responses_zstd),
+        )
+        .await?;
         let response = async {
             if let Some(scope) = wire.and_then(|w| w.native_session) {
                 let connection = wire.and_then(|w| w.connection.as_ref()).ok_or_else(|| {
@@ -215,10 +246,16 @@ impl UpstreamClient {
                 let _session_lease = self
                     .initialize_sdk_session(&builder, payload, scope, connection, extra)
                     .await?;
-                self.send_native_session(builder, payload, scope).await
+                crate::traffic::native::send(builder, entity, async |b| {
+                    self.send_native_session(b, payload, scope).await
+                })
+                .await
             } else {
                 crate::debug_audit::native(&builder);
-                crate::http_client::send_native_codex(builder, &payload.adapter).await
+                crate::traffic::native::send(builder, entity, async |b| {
+                    crate::http_client::send_native_codex(b, &payload.adapter).await
+                })
+                .await
             }
         }
         .await;
@@ -227,7 +264,19 @@ impl UpstreamClient {
         {
             connection.recover_after_send(generation, error);
         }
-        native_response::success(response?, &payload.adapter).await
+        let result = native_response::success(response?, &payload.adapter).await;
+        if entity.decoded.is_none() {
+            return result;
+        }
+        match result {
+            Ok(mut response) => {
+                response.extensions_mut().insert(EncodedRequest);
+                Ok(response)
+            }
+            // Preserve explicit pre-execution credential and rate rejections.
+            Err(error) if matches!(error.http_status, Some(401 | 403 | 429)) => Err(error),
+            Err(error) => Err(EncodedRequest::stop(error)),
+        }
     }
 
     fn native_request(

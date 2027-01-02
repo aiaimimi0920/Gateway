@@ -70,6 +70,14 @@
 - **白名单请求头与顺序**：保留原始 query（≤8 KiB）及合法的原生 Codex `User-Agent/Originator`、session/thread/turn 状态头、`x-openai-subagent`、`x-openai-internal-codex-residency`、`x-codex-parent-thread-id`、`x-codex-routing-hint`、`x-openai-memgen-request`；不注入浏览器 `sec-ch-ua` / `sec-fetch` 默认头，不泄露本地 `x-request-id` 或入站鉴权头。
 - **连接池代际淘汰**：按普通/恢复等待与普通/Cookie 会话隔离惰性连接池；遇到可信原生发送错误后退休当前代际连接池（不影响在途请求，且 `delivery_unknown` 绝不触发业务自动重放）。
 
+### 无损传输与连接内续接
+
+详见[传输合同、兼容范围和测试](responses-transport.md)。原生 WS 逐轮鉴权，只接受同一连接、同一授权及实际路由上最近一次成功终态的 `previous_response_id`。显式增量保留新增输入与工具结果，绝不从审计补历史。状态失效时向调用方返回 `previous_response_not_found`。核实上轮结果后，由调用方显式传 `previous_response_id: null` 和完整窗口。
+
+可信配置可分别打开 `call_flow.responses_ws_delta` 与 `call_flow.responses_zstd`，旧配置默认都关。前者仅在完整前缀、真实输出和其余参数均可验证时省略旧输入，后者仅压缩符合条件的原生创建 POST 最终实体。客户端传入 Zstd 由 Gateway 在 JSON 解析前有界解码，`/compact` 也可接收，但向上游仍走既有原生 compact 协议。WS 压缩由上下游各自协商。传输优化不会触发模型摘要或重建工具历史。
+
+现金预付费需要以完整输入核定预留上限。即使为服务商启用自动续接，网关仍发送完整输入。显式父 ID 按既有规则拒绝，不在后台代替调用方补写历史。
+
 ### 原生压缩与窗口续接
 
 - `POST /v1/responses/compact`（含 `/v1/new-api` 别名）是独立 JSON 操作。禁止出现 `stream`，包括 `false` 和 `null`。仅可信入口标记操作，不根据 body 或调用方 Header 切换。普通生成的强制 SSE 聚合策略不适用于压缩。

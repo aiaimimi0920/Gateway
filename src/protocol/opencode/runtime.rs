@@ -30,6 +30,7 @@ pub(crate) async fn execute_stream(
     #[cfg(test)]
     let plan = local.as_ref().unwrap_or(plan);
     let (headers, order) = cli_identity::order(headers);
+    let streaming = crate::upstream::common::is_streaming_request(plan, &headers);
     let builder = cli_transport::apply(client.send_plan(plan, headers), order);
     let response = crate::upstream::profiled_request::Pending::new(
         builder,
@@ -37,6 +38,7 @@ pub(crate) async fn execute_stream(
         false,
         client.timeout,
     )?
+    .with_streaming(streaming)
     .send()
     .await?;
     if !response.status().is_success() {

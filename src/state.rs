@@ -31,6 +31,7 @@ pub struct GatewayLifecycleState {
     pub(crate) cursor_remote: crate::protocol::cursor_remote::runtime::Runtime,
     pub(crate) background_tasks: crate::runtime::background_tasks::BackgroundTasks,
     pub(crate) stored_response_tasks: StoredResponseTasks,
+    pub(crate) pg_audit_finalizers: Arc<crate::local_runtime::Finalizers>,
     /// Heartbeat stop is later than internal shutdown: HTTP must finish draining first.
     pub(crate) local_maintenance_stop: GatewayShutdownHandle,
     pub(crate) request_waiters: Arc<crate::request_wait::WaitRegistry>,
@@ -269,6 +270,18 @@ pub struct AppState {
     /// Trusted script/HTTP automation registry and per-provider run status.
     pub credential_pool_automation:
         Arc<crate::credential_pool_automation::CredentialPoolAutomationRuntime>,
+}
+
+impl AppState {
+    pub(crate) fn track_audit_finalizer(&self) -> Option<crate::local_runtime::FinalizerGuard> {
+        if let Some(local) = &self.local_runtime {
+            Some(local.track_finalizer())
+        } else {
+            self.pg_pool
+                .as_ref()
+                .map(|_| self.lifecycle.pg_audit_finalizers.track())
+        }
+    }
 }
 
 const _: fn() = || {

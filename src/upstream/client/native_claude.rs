@@ -146,11 +146,13 @@ impl UpstreamClient {
         }
         crate::debug_audit::plan(plan.body.as_ref());
         crate::debug_audit::profiled(&builder);
-        let response = builder
-            .send()
-            .await
-            .map(crate::debug_audit::response)
-            .map_err(|e| classify_network_error(&e, Some(&payload.adapter)))?;
+        let response = crate::traffic::profiled::send(
+            builder,
+            crate::traffic::profiled::Budget::Total(self.timeout),
+        )
+        .await
+        .map(crate::debug_audit::response)
+        .map_err(|e| classify_network_error(&e, Some(&payload.adapter)))?;
         if !response.status().is_success() {
             return Err(crate::upstream::response_error::classify_response_error(
                 response,

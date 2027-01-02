@@ -1,0 +1,190 @@
+{
+  "gatewaySha256": "2bcbdb7c6048aafbcf68aee3ba86a32afc72badb93f7e5c04f054e3adce0e227",
+  "baselineSha256": "b56feca48ffcabc2207ce878cdc1c462ddbe05f667bdc3770515b17ba289ace5",
+  "origin": "loopback synthetic only",
+  "path": "nginx",
+  "storage": "PostgreSQL + Redis",
+  "historyTurns": 1,
+  "jsonBytes": 4406,
+  "warmupPerRun": 64,
+  "requestsPerRun": 256,
+  "includedInComparison": false,
+  "recording": "Counters taken at first observed error. Concurrent requests may still be in flight.",
+  "preLockFix": [
+    {
+      "concurrency": 16,
+      "mode": "metered",
+      "run": 1,
+      "status": 500,
+      "phase": "warmup",
+      "originCalls": 51,
+      "originZstd": 0,
+      "audits": 54,
+      "completed": 41,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1
+    },
+    {
+      "series": 1,
+      "concurrency": 32,
+      "mode": "stock",
+      "run": 1,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 89,
+      "originZstd": 0,
+      "audits": 94,
+      "completed": 89,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ]
+    },
+    {
+      "series": 1,
+      "concurrency": 32,
+      "mode": "metered",
+      "run": 1,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 224,
+      "originZstd": 0,
+      "audits": 244,
+      "completed": 224,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ]
+    },
+    {
+      "series": 1,
+      "concurrency": 32,
+      "mode": "zstd-upstream",
+      "run": 1,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 75,
+      "originZstd": 0,
+      "audits": 96,
+      "completed": 74,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ]
+    },
+    {
+      "series": 2,
+      "concurrency": 32,
+      "mode": "stock",
+      "run": 2,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 90,
+      "originZstd": 0,
+      "audits": 112,
+      "completed": 89,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ],
+      "exactBalanceLockAndAuditQueryVerified": true
+    },
+    {
+      "series": 2,
+      "concurrency": 32,
+      "mode": "metered",
+      "run": 1,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 267,
+      "originZstd": 0,
+      "audits": 292,
+      "completed": 267,
+      "failed": 1,
+      "pgErrors": 3,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ],
+      "exactBalanceLockAndAuditQueryVerified": true
+    },
+    {
+      "series": 2,
+      "concurrency": 32,
+      "mode": "zstd-upstream",
+      "run": 3,
+      "status": 500,
+      "phase": "timed",
+      "originCalls": 84,
+      "originZstd": 0,
+      "audits": 102,
+      "completed": 83,
+      "failed": 1,
+      "pgErrors": 1,
+      "pgDeadlocks": 1,
+      "proxy5xx": 1,
+      "forwarded5xx": 1,
+      "checkedQueries": [
+        "accessKeyRowForUpdate",
+        "auditInsert"
+      ],
+      "exactBalanceLockAndAuditQueryVerified": true
+    }
+  ],
+  "parentLockOnly": {
+    "gatewaySha256": "d9935cbf2865010a6058b79a3720c5780fdedbe3ceb0cbcf4a9a07ba9aa54162",
+    "secondaryChecks": [
+      {
+        "concurrency": 16,
+        "mode": "zstd-both",
+        "run": 3,
+        "postSettlementCheckFailed": true,
+        "pgCause": "unclassified"
+      },
+      {
+        "concurrency": 16,
+        "mode": "zstd-upstream",
+        "run": 3,
+        "postSettlementCheckFailed": true,
+        "settledAudits": 320,
+        "pgErrors": 1,
+        "pgDeadlocks": 0,
+        "pgCause": "duplicate key value",
+        "table": "gateway_provider_credential_model_states",
+        "uniqueConstraint": "gateway_provider_credential_m_provider_account_id_provider__key"
+      },
+      {
+        "concurrency": 32,
+        "verifiedRequests": 3840,
+        "untimedWarmupRequests": 960,
+        "pgErrors": 0
+      }
+    ]
+  }
+}

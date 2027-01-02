@@ -51,12 +51,17 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
         )
         .layer(body_limit_layer(state.config.max_body_messages_bytes));
 
+    let responses_encoding = axum::middleware::from_fn_with_state(
+        crate::http::responses_encoding::limit(state),
+        crate::http::responses_encoding::decode,
+    );
     let responses_routes = Router::new()
         .route(
             "/v1/responses",
             post(responses::handle_public_create).get(responses::handle_websocket),
         )
         .route("/v1/responses/compact", post(responses::handle_compact))
+        .layer(responses_encoding.clone())
         .route(
             "/v1/responses/:id",
             axum::routing::get(responses::handle_stored_operation)
@@ -192,6 +197,7 @@ pub(super) fn mount(router: Router<Arc<AppState>>, state: &AppState) -> Router<A
             "/v1/new-api/responses/compact",
             post(responses::handle_compact),
         )
+        .layer(responses_encoding)
         .layer(body_limit_layer(state.config.max_body_responses_bytes));
 
     let new_api_image_routes = Router::new()

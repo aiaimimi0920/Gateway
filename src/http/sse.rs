@@ -28,12 +28,26 @@ const SSE_KEEPALIVE_FRAME: &[u8] = b": keepalive\n\n";
 /// SSE frames; we act as a transparent proxy for the byte stream.
 pub fn into_sse_response<E>(
     stream: TrackedStream<E>,
-    _endpoint_kind: EndpointKind,
+    endpoint_kind: EndpointKind,
 ) -> impl IntoResponse
 where
     E: std::error::Error + Send + Sync + 'static,
 {
     let stream = wrap_with_keepalive(stream, SSE_KEEPALIVE_INTERVAL);
+    // The tracker already failed settlement. An HTTP body error immediately
+    // after a delivered Responses failure can discard that last chunk in hyper.
+    // End just the HTTP framing cleanly in this case. A truncated source,
+    // protocol violation or translated error still interrupts the HTTP body.
+    let stream = stream.take_while(move |item| {
+        use crate::protocol::stream_error::StreamError;
+        let delivered = endpoint_kind == EndpointKind::Responses
+            && item.as_ref().err().is_some_and(|e| {
+                let err: &dyn std::error::Error = e;
+                matches!(err.downcast_ref::<StreamError<rquest::Error>>(),
+                Some(StreamError::Protocol(p)) if p.forwarded_responses_failure)
+            });
+        futures::future::ready(!delivered)
+    });
     // 只在 HTTP Body 边界装箱，保留领域错误及其原始 source 链。
     let mapped =
         stream.map(|r| r.map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>));

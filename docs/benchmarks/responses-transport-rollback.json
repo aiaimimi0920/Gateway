@@ -1,0 +1,23 @@
+{
+  "binaryChanges": [
+    "stock",
+    "candidate",
+    "stock",
+    "candidate"
+  ],
+  "database": "same PostgreSQL",
+  "routeUpdate": "management CAS",
+  "calls": 7,
+  "legacyAudits": 2,
+  "meteredAudits": 5,
+  "zstdRequests": 1,
+  "automaticDeltas": 1,
+  "activeFlagsRemovedBeforeDowngrade": true,
+  "oldAuditRowsPreserved": true,
+  "sameAccessKeyAndSelectedCredential": true,
+  "bothExplicitExportsMatchPostgresDigest": true,
+  "yamlUnchangedByTraffic": true,
+  "utc": "2027-01-02T07:43:49.568492+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60",
+  "baselineSha256": "b56feca48ffcabc2207ce878cdc1c462ddbe05f667bdc3770515b17ba289ace5"
+}

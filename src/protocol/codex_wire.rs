@@ -2,6 +2,26 @@
 use bytes::Bytes;
 use serde_json::Value;
 
+// Responses request compression limits apply independently in both directions.
+pub(crate) const MAX_ZSTD_BODY: usize = 128 * 1024 * 1024;
+pub(crate) const MAX_EXPANSION: usize = 100;
+pub(crate) const HTTP_WINDOW_LOG: u32 = 23; // RFC 9659
+
+/// Private transport evidence. Never read a caller or provider header as
+/// permission to replay a compressed POST after a response or partial stream.
+#[derive(Clone, Copy)]
+pub(crate) struct EncodedRequest;
+
+impl EncodedRequest {
+    pub(crate) fn stop(mut error: crate::error::GatewayError) -> crate::error::GatewayError {
+        error.retryable = false;
+        error.fallback_hint = crate::error::FallbackHint::Abort {
+            reason: "Encoded Responses request already submitted".into(),
+        };
+        error
+    }
+}
+
 /// Only protocol/session headers, never inbound credentials or Gateway controls.
 pub const FORWARDED_HEADERS: &[&str] = &[
     "user-agent",

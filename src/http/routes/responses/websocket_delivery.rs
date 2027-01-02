@@ -6,9 +6,8 @@ use crate::protocol::{
 };
 use axum::extract::ws::{Message, WebSocket};
 use bytes::Bytes;
-use futures::{stream::SplitSink, stream::SplitStream, SinkExt, Stream, StreamExt};
+use futures::{stream::SplitSink, stream::SplitStream, Stream, StreamExt};
 use serde_json::Value;
-use std::time::Duration;
 
 pub(super) async fn relay(
     writer: &mut SplitSink<WebSocket, Message>,
@@ -60,7 +59,12 @@ pub(super) async fn relay(
                     if let Ok(event) = serde_json::from_str::<Value>(&frame.data) {
                         upstream_failed |= matches!(
                             event["type"].as_str(),
-                            Some("error" | "response.failed" | "response.incomplete")
+                            Some(
+                                "error"
+                                    | "response.failed"
+                                    | "response.incomplete"
+                                    | "response.cancelled"
+                            )
                         );
                     }
                     let forward = match cursor_turn.as_mut() {
@@ -68,19 +72,8 @@ pub(super) async fn relay(
                         None => true,
                     };
                     if forward {
-                        let captured =
-                            crate::debug_audit::current().map(|t| (t, frame.data.clone()));
                         // Await every write: slow clients backpressure upstream.
-                        tokio::time::timeout(
-                            Duration::from_secs(30),
-                            writer.send(Message::Text(frame.data)),
-                        )
-                        .await
-                        .map_err(|_| ())?
-                        .map_err(|_| ())?;
-                        if let Some((t, text)) = captured {
-                            t.data("client", text.into());
-                        }
+                        websocket::send_text(writer, frame.data).await?;
                     }
                 }
                 DecodeStep::NeedInput => break,
@@ -93,17 +86,7 @@ pub(super) async fn relay(
             return Err(());
         }
         let mut ready = turn.prepare()?;
-        let captured = crate::debug_audit::current().map(|t| (t, ready.data.clone()));
-        tokio::time::timeout(
-            Duration::from_secs(30),
-            writer.send(Message::Text(std::mem::take(&mut ready.data))),
-        )
-        .await
-        .map_err(|_| ())?
-        .map_err(|_| ())?;
-        if let Some((t, text)) = captured {
-            t.data("client", text.into());
-        }
+        websocket::send_text(writer, std::mem::take(&mut ready.data)).await?;
         cursor_connection.finish(ready)?;
     }
     Ok(())

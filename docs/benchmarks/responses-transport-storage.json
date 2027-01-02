@@ -1,0 +1,38 @@
+{
+  "postgres": "17.12 (Debian 17.12-0+deb13u1)",
+  "redis": "8.0.2",
+  "completed": 6,
+  "originCalls": 6,
+  "wsIncremental": 1,
+  "authDenied": true,
+  "separateUsers": true,
+  "removedGrantDeniedOnOpenSocket": true,
+  "cacheFlushRecovery": true,
+  "offlineRedisReport": true,
+  "restartWithStaleYaml": true,
+  "auditUnchanged": true,
+  "noBodyOrCredentials": true,
+  "duplicateProviderIdSettled": true,
+  "postgresRouteOptInWithoutEnv": true,
+  "monthlySummary": {
+    "syntheticMeasuredRows": 52041,
+    "legacyRowsWithoutCounters": 1,
+    "allSixTotalsMatched": true,
+    "windowHours": 720,
+    "readMs": 287,
+    "counterJsonbBytes": 49230786,
+    "bytesPerSingleAttemptCounter": 946,
+    "groups": 32,
+    "highCardinalityCap": 2048,
+    "truncationVisible": true
+  },
+  "gracefulDrain": {
+    "observedBlockedWrite": true,
+    "waitedForUnlock": true,
+    "cleanExit": true,
+    "persistedExactlyOnce": true,
+    "restartTotalsMatched": true
+  },
+  "utc": "2027-01-02T07:52:43.030895+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60"
+}

@@ -21,7 +21,7 @@ mod pressure;
 mod provider_identity;
 mod refill_lock;
 mod secret_seal;
-pub(crate) use finalizers::FinalizerGuard;
+pub(crate) use finalizers::{FinalizerGuard, Finalizers};
 pub use maintenance::spawn_maintenance;
 #[cfg(test)]
 pub(crate) const MAINTENANCE_HEARTBEAT_INTERVAL: std::time::Duration =

@@ -80,9 +80,27 @@ pub(super) fn preflight(
 pub(super) fn validate_plan(
     ctx: &mut PipelineContext,
     candidate: &crate::routing::candidate::RouteCandidate,
+    candidate_index: usize,
     payload: &crate::routing::candidate::ProviderAccountPayload,
     model: &str,
 ) -> Result<(), GatewayError> {
+    if ctx
+        .native_wire
+        .as_ref()
+        .is_some_and(|wire| wire.websocket.is_some())
+    {
+        let scope = websocket_scope(ctx, candidate, candidate_index, payload, model)?;
+        let socket = ctx
+            .native_wire
+            .as_mut()
+            .and_then(|wire| Arc::make_mut(wire).websocket.as_mut())
+            .ok_or_else(|| GatewayError::server_error("Missing native WebSocket"))?;
+        // Cash admission requires full history and rejects explicit parents.
+        // Do not introduce a parent after that check through the automatic path.
+        let allow_automatic = ctx.cash_charge.is_none()
+            && ctx.admitted_access_balance_mode.as_deref() != Some("cash_prepaid");
+        socket.authorize(scope, &ctx.canonical_req.raw_body, allow_automatic)?;
+    }
     // SenseNova's native planner owns media and reasoning-history validation.
     // Reject before begin_attempt so local input errors neither claim a send nor
     // poison credential health. Reuse that planner instead of duplicating its rules.
@@ -106,6 +124,79 @@ pub(super) fn validate_plan(
         })?;
     }
     Ok(())
+}
+
+// Only this digest crosses into the socket. Neither caller hints nor a model
+// alias are a substitute for the authenticated principal and actual route.
+fn websocket_scope(
+    ctx: &PipelineContext,
+    candidate: &crate::routing::candidate::RouteCandidate,
+    candidate_index: usize,
+    payload: &crate::routing::candidate::ProviderAccountPayload,
+    model: &str,
+) -> Result<[u8; 32], GatewayError> {
+    use sha2::{Digest, Sha256};
+    let s = ctx
+        .session
+        .as_ref()
+        .ok_or_else(|| GatewayError::unauthorized("WebSocket session required"))?;
+    let projected = ctx
+        .projected_access_candidates
+        .get(candidate_index)
+        .map(|r| {
+            (
+                &r.requesting_access_key_id,
+                &r.source_access_key_id,
+                &r.platform_access_id,
+            )
+        });
+    let body = &ctx.canonical_req.raw_body;
+    let scope = (
+        (
+            super::super::cpa_scope::caller_scope(ctx),
+            &s.tenant_id,
+            &s.project_id,
+            &s.user_id,
+            &s.credential_ref,
+            &s.scopes,
+            &s.api_key_id,
+            &s.user_credential_id,
+            &s.access_key_id,
+            &s.access_key_kind,
+        ),
+        (
+            &ctx.neuro_user_id,
+            &ctx.account_group_id,
+            &ctx.credential_ref,
+            &ctx.requesting_access_key_id,
+            &ctx.source_access_key_id,
+            projected,
+            &ctx.access_projection_version,
+            &ctx.route_policy_id,
+            &ctx.admitted_access_balance_mode,
+        ),
+        (
+            &candidate.provider_account_id,
+            &candidate.provider_credential_id,
+            &payload.credential_id,
+            &payload.adapter,
+            &ctx.pre_mapped_from_model,
+            &ctx.canonical_req.requested_model,
+            model,
+        ),
+        (
+            &body["user"],
+            &body["safety_identifier"],
+            &body["prompt_cache_key"],
+            &body["session_id"],
+            &body["thread_id"],
+            &body["conversation"],
+        ),
+    );
+    let mut digest = Sha256::new();
+    serde_json::to_writer(&mut digest, &scope)
+        .map_err(|_| GatewayError::server_error("Cannot bind WebSocket session"))?;
+    Ok(digest.finalize().into())
 }
 
 pub(super) async fn prepare(

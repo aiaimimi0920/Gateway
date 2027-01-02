@@ -115,11 +115,18 @@ fn start_owned(
 ) {
     let owned = state.clone();
     let trace = crate::debug_audit::current();
+    let meter = ctx.traffic.clone();
     let work = move |waiter| {
-        Box::pin(crate::debug_audit::scope(
-            trace,
-            run_owned(ctx, request, owned, waiter, caller_admitted, publisher),
-        ))
+        Box::pin(async move {
+            let run = crate::debug_audit::scope(
+                trace,
+                run_owned(ctx, request, owned, waiter, caller_admitted, publisher),
+            );
+            match meter {
+                Some(meter) => meter.scope(run).await,
+                None => run.await,
+            }
+        })
     };
     #[cfg(test)]
     let work = {

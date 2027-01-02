@@ -12,7 +12,9 @@
 
 ## 证据解释
 
-`traceId` 取自 Gateway 请求，`auditId` 是基础审计行 ID。`events` 保留顺序、毫秒时间、尝试编号、状态与附件引用。`entry` 是客户端应用层原始正文；`plan` 是适配后发送计划的 JSON；`wire` 是提交给发送器的正文；`upstream`、`client` 是上下游应用层响应分片。正文不做脱敏、截短或语义改写。HTTP 分片不等于 SSE 事件，WS 记录应用文本消息；不是 TLS 抓包，不含传输层自动生成的头、压缩字节或 WS 控制帧。发送尝试不等于供应商已接收。连接复用时不伪造新的 WS 握手。`pipeline` 记录映射、自动缓存控制和尝试数，`settlement_usage` 是网关结算使用的规范化用量，`stream_terminal` 和 `interruption` 补充终止证据。
+`traceId` 取自 Gateway 请求，`auditId` 是基础审计行 ID。`events` 保留顺序、毫秒时间、尝试编号、状态与附件引用。`entry` 是客户端应用层原始正文，`plan` 是适配后发送计划的 JSON，`wire` 是提交给发送器的正文，`upstream`、`client` 是上下游应用层响应分片。正文不做脱敏、截短或语义改写。HTTP 分片不等于 SSE 事件。WS 记录应用文本消息，排除自动生成的头、控制帧、帧压缩和 TLS 开销。发送尝试无法证明供应商已接收。连接复用时不伪造新的 WS 握手。`pipeline` 记录映射、自动缓存控制和尝试数，`settlement_usage` 是网关结算使用的规范化用量，`stream_terminal` 和 `interruption` 补充终止证据。
+
+启用 HTTP 请求 Zstd 后，`entry` 或 `wire` 可以是编码后的二进制实体。不要把二进制与 `plan` 的哈希差异或 JSON 对比缺口解释为上下文丢失。日常归因使用[运维 → 网络流量](responses-transport.md)，无需打开完整审计或解密任何正文。
 
 - `retained` 表示记录器观察到所需阶段且未检测到缺口；`partial` 必须看 `issues`，包括无法观察的发送、超限、解析失败、未消费完/中断、缺终止帧。`not_retained` 可能未匹配、仍在写、未绑定基础审计或写入失败；`cleared` / `expired` 分别表示手动清理 / 到期。不能把缺失解释成零。未通过认证且没有审计 ID 的输入不持久化。绕过公共 HTTP 发送器的专用 SDK、浏览器侧和非 Responses 实时通道不保证全阶段覆盖。
 - `stages` 对原始聚合字节另算 SHA-256。分析副本按固定字段序列拆出 system/instructions、工具和 schema、按索引的消息及工具结果、前序响应、缓存/会话控制，余下参数按名排序。对象递归按键排序，数组保序，使用紧凑 UTF-8 JSON。每段记录名称、字节长度、段哈希和累计 SHA-256，累计输入为每段 `u64be(name长度) || name || u64be(value长度) || value`。`serialization_only` 只是此规范下相等，不保证上游分词相等；`append` 指仅新增有序消息且后续参数相同。首个变化不是首个未命中 token。

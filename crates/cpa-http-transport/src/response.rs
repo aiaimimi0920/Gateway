@@ -5,7 +5,7 @@ use futures::{StreamExt, TryStreamExt};
 use http::{Response, Uri};
 use http_body_util::BodyExt;
 use rquest::ResponseBuilderExt;
-use std::{io, pin::Pin};
+use std::{io, pin::Pin, sync::Arc};
 use tokio::{
     io::{AsyncRead, BufReader},
     time::Instant,
@@ -16,6 +16,17 @@ use wreq_proto::body::Incoming;
 const LIMIT: usize = 64 * 1024 * 1024;
 type Reader = Box<dyn AsyncRead + Unpin + Send>;
 type ChunkStream = Pin<Box<dyn futures::Stream<Item = io::Result<bytes::Bytes>> + Send>>;
+
+/// Optional local request extension. Reports a bounded coding name at size zero
+/// and then actual entity chunk sizes before decompression. No body or headers.
+#[derive(Clone)]
+pub struct ResponseObserver(Arc<dyn Fn(&'static str, usize) + Send + Sync>);
+
+impl ResponseObserver {
+    pub fn new(f: impl Fn(&'static str, usize) + Send + Sync + 'static) -> Self {
+        Self(Arc::new(f))
+    }
+}
 
 struct State {
     stream: Option<ChunkStream>,
@@ -30,6 +41,7 @@ pub(crate) fn adapt(
     method: http::Method,
     lease: Lease,
     deadline: Option<Instant>,
+    observer: Option<ResponseObserver>,
 ) -> rquest::Response {
     let (mut parts, incoming) = response.into_parts();
     let encodings: Vec<_> = parts
@@ -57,19 +69,36 @@ pub(crate) fn adapt(
         && encodings
             .iter()
             .all(|e| matches!(e.as_str(), "gzip" | "deflate" | "br" | "zstd"));
+    let coding = match encodings.first().map(String::as_str) {
+        _ if encodings.len() > 1 => "stacked",
+        None | Some("identity") => "identity",
+        Some("gzip") => "gzip",
+        Some("deflate") => "deflate",
+        Some("br") => "br",
+        Some("zstd") => "zstd",
+        _ => "other",
+    };
+    if let Some(tap) = &observer {
+        tap.0(coding, 0);
+    }
+    let raw = incoming
+        .into_data_stream()
+        .inspect_ok(move |chunk| {
+            if let Some(tap) = &observer {
+                tap.0(coding, chunk.len());
+            }
+        })
+        .map_err(|_| io::Error::other("CPA response read failed"));
     let stream: ChunkStream = if should_decompress {
         let mut raw_total = 0usize;
-        let raw = incoming
-            .into_data_stream()
-            .map_err(|_| io::Error::other("CPA response read failed"))
-            .and_then(move |chunk| {
-                raw_total = raw_total.saturating_add(chunk.len());
-                futures::future::ready(if raw_total > LIMIT {
-                    Err(io::Error::other(crate::BodyLimitExceeded))
-                } else {
-                    Ok(chunk)
-                })
-            });
+        let raw = raw.and_then(move |chunk| {
+            raw_total = raw_total.saturating_add(chunk.len());
+            futures::future::ready(if raw_total > LIMIT {
+                Err(io::Error::other(crate::BodyLimitExceeded))
+            } else {
+                Ok(chunk)
+            })
+        });
         let mut reader: Reader = Box::new(StreamReader::new(raw));
         for encoding in encodings.iter().rev() {
             let input = BufReader::new(reader);
@@ -89,11 +118,7 @@ pub(crate) fn adapt(
         Box::pin(ReaderStream::with_capacity(reader, 32768))
     } else {
         // Absent or "identity" (or opaque passthrough) skips StreamReader + 32 KiB ReaderStream copy.
-        Box::pin(
-            incoming
-                .into_data_stream()
-                .map_err(|_| io::Error::other("CPA response read failed")),
-        )
+        Box::pin(raw)
     };
     let state = State {
         stream: Some(stream),

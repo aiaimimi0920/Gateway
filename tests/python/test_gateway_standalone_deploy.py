@@ -1,7 +1,9 @@
 import hashlib
 import json
 import pathlib
+import runpy
 import subprocess
+import sys
 import unittest
 
 try:
@@ -14,6 +16,162 @@ GATEWAY_ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
 class GatewayStandaloneDeployTests(unittest.TestCase):
+    def test_gateway_effective_edge_coding_patch_preserves_site_and_refuses_drift(self):
+        root = GATEWAY_ROOT / "deploy/nginx"
+        script = root / "prepare-responses-encoding.py"
+        prepare = runpy.run_path(str(script))["prepare"]
+        template = (root / "gateway-vps.conf").read_text(encoding="utf-8")
+        for prefix in ("gateway_vps", "neuro"):
+            site = template.replace("gateway_vps_", prefix + "_").replace("127.0.0.1:4200", "127.0.0.1:48484")
+            mapping = ('map $request_method $' + prefix + '_request_encoding {\n'
+                       '    default "";\n    POST $http_content_encoding;\n}\n')
+            forward = f"        proxy_set_header Content-Encoding ${prefix}_request_encoding;\n"
+            original = site.replace(mapping, "").replace(forward, "")
+            patched = prepare(original, "site")
+            self.assertEqual(patched.count(mapping), 1)
+            self.assertEqual(patched.count(forward), 2)
+            self.assertEqual(patched.replace(mapping, "").replace(forward, ""), original)
+            self.assertEqual(prepare(patched, "site"), patched)
+            self.assertEqual(prepare(site, "site"), site)
+            for drift in (
+                original.replace("location = /v1/responses {", "location /v1/responses {"),
+                original.replace("128m;", "32m;", 1),
+                original.replace("rate=2000r/m;", "rate=60r/m;"),
+                original.replace("/v1/responses/compact;", "/v1/responses;"),
+                original + original,
+                patched.replace(forward, "", 1),
+                patched.replace("POST $http_content_encoding;", "default $http_content_encoding;"),
+                original + "proxy_set_header content-encoding $http_content_encoding;\n",
+                original.replace("client_max_body_size 128m;", "proxy_set_header Content-Length $content_length;"),
+            ):
+                with self.assertRaises(ValueError):
+                    prepare(drift, "site")
+        blocked = subprocess.run([sys.executable, "-I", str(script), "site"],
+                                 input=b"private-marker\n", capture_output=True)
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertEqual(blocked.stdout, b"")
+        self.assertNotIn(b"private-marker", blocked.stderr)
+
+    def test_gateway_effective_edge_validator_patch_is_exact_and_idempotent(self):
+        root = GATEWAY_ROOT / "deploy/nginx"
+        prepare = runpy.run_path(str(root / "prepare-responses-encoding.py"))["prepare"]
+        current = (root / "gateway-commandcode-zdr.js").read_text(encoding="utf-8")
+        old = current.replace('    "content-encoding": true,\n', "").replace("|content-type|content-encoding", "")
+        old = old.replace('            if (name === "content-encoding" && !raw[i][1].trim()) return "invalid";\n', "")
+        self.assertEqual(prepare(old, "validator"), current)
+        self.assertEqual(prepare(current, "validator"), current)
+        for broken in (old.replace("function header(r)", "function custom(r)"),
+                       old.replace("x-goog-api-key", "example-field"),
+                       current.replace("|content-encoding", ""), old.replace("rawHeaders(r)", "custom(r)")):
+            with self.assertRaises(ValueError):
+                prepare(broken, "validator")
+
+    def test_gateway_effective_edge_fixture_keeps_listener_port_separate(self):
+        root = GATEWAY_ROOT / "deploy/nginx"
+        loopback = runpy.run_path(str(root / "check-example.py"))["loopback_example"]
+        source = (root / "gateway-vps.conf").read_text(encoding="utf-8")
+        for port in (42001, 42009, 65535):
+            staged = loopback(source, port, 38765)
+            self.assertIn(f"listen 127.0.0.1:{port} ssl;", staged)
+            self.assertEqual(staged.count("proxy_pass http://127.0.0.1:38765"), source.count("proxy_pass "))
+        for text in (source + "listen 8443;", source.replace("127.0.0.1:4200", "outside.invalid", 1)):
+            with self.assertRaises(ValueError):
+                loopback(text, 42001, 38765)
+        with self.assertRaises(ValueError):
+            loopback(source, 0, 38765)
+
+    def test_gateway_effective_edge_dump_detects_drift_without_disclosing_configuration(self):
+        root = GATEWAY_ROOT / "deploy/nginx"
+        script = root / "check-effective.py"
+        inspect = runpy.run_path(str(script))["inspect"]
+        dump = (
+            "# configuration file /etc/nginx/nginx.conf:\n"
+            "http { include sites-enabled/*; }\n"
+            "# configuration file /etc/nginx/sites-enabled/gateway:\n"
+            + (root / "gateway-vps.conf").read_text(encoding="utf-8")
+            + "\n# configuration file /etc/nginx/snippets/gateway-api-headers.conf:\n"
+            + (root / "gateway-api-headers.conf").read_text(encoding="utf-8")
+        ).replace("gateway_vps_", "neuro_")
+        checks = inspect(dump, "gateway.example.com")
+        self.assertTrue(all(checks.values()))
+        with self.assertRaises(ValueError):
+            inspect(dump, "unrelated.invalid")
+        for original, replacement in [
+            ("rate=2000r/m", "rate=60r/m"), ("burst=333", "burst=10"), ("_conn 200;", "_conn 6;"),
+            ("proxy_buffering off;", "proxy_buffering on;"), ("128m;", "32m;"),
+            ("proxy_next_upstream off;", "proxy_next_upstream error timeout;"),
+            ("proxy_http_version 1.1;", "proxy_http_version 1.0;"), ("360s;", "30s;"),
+            ("Connection $neuro_ws_connection;", "Connection upgrade;"),
+            ("proxy_cache off;", "proxy_cache example;"),
+            ("proxy_intercept_errors off;", "proxy_intercept_errors on;"),
+            ("if ($neuro_session_invalid) { return 400; }", ""),
+            ("if ($neuro_responses_disallowed) { return 405; }", ""),
+            ('"GET:websocket" 0;', '"GET:" 0;'),
+            ('"POST:" 0;', '"POST:" 0; "PUT:" 0;'),
+            ('"~*^GET:/v1/responses:websocket:1:1$" websocket;',
+             '"~*^GET:/v1/responses:websocket:1:1$" websocket; "~*^POST:.*" websocket;'),
+            ("if ($request_method != POST) { return 405; }", ""),
+            ("$neuro_canonical_session_id;", "$http_session_id;"),
+            ("underscores_in_headers on;", "underscores_in_headers off;"),
+            ("4200/v1/responses;", "4200/path/v1/responses;"),
+            ("proxy_http_version 1.1;", "proxy_http_version 1.1; proxy_pass_request_body off;"),
+            ("POST $http_content_encoding;", "default $http_content_encoding;"),
+            ("proxy_pass_request_headers off;", "proxy_pass_request_headers on;"),
+            ("proxy_set_header Accept $http_accept;", "proxy_set_header Content-Length $content_length;"),
+            ("client_max_body_size 128m;", "client_max_body_size 128m; limit_req_dry_run on;"),
+            ("proxy_set_header x-trace-id $http_x_trace_id;", "proxy_set_header X-Trace-Id $http_cookie;"),
+            ("proxy_set_header originator $http_originator;", ""),
+            ("proxy_set_header originator $http_originator;",
+             "proxy_set_header originator $http_originator; proxy_set_header x-extra $args;"),
+            ("if ($neuro_cmd_zdr_reject) { return 400; }", ""),
+            ("auth_request /__neuro_ws_auth;", "auth_request off;"),
+            ("internal;", ""),
+            ("proxy_pass_request_body off;", "proxy_pass_request_body on;"),
+            ("access_log off;", "access_log /logs/combined.log;"),
+            ("client_max_body_size 128m;", "client_max_body_size 128m; access_log /logs/site.log combined;"),
+        ]:
+            with self.subTest(original=original):
+                self.assertIn(original, dump)
+                self.assertFalse(all(inspect(dump.replace(original, replacement)).values()))
+        # A site with the former whitelist must flag both POST locations.
+        old = dump.replace("proxy_set_header Content-Encoding $neuro_request_encoding;", "")
+        self.assertEqual([k for k, v in inspect(old).items() if not v], [
+            "/v1/responses postEncoding", "/v1/responses/compact postEncoding"])
+        private_log = dump.replace("access_log off;", "access_log /logs/edge.log counters;").replace(
+            "http {", "http { log_format counters '$status $request_length $bytes_sent';")
+        self.assertTrue(all(inspect(private_log).values()))
+        for field in ("$request", "$request_uri", "$args", "$arg_key", "$request_body", "$http_authorization",
+                      "$http_cookie", "$http_x_api_key", "$custom_map", "$" + "{request_uri}", "$bytes_sent$1"):
+            self.assertFalse(all(inspect(private_log.replace("$bytes_sent", field)).values()))
+        for data, code in [(dump, 0), (old, 1), ("incomplete", 2)]:
+            result = subprocess.run([sys.executable, str(script)], input=data + "\n# private-fixture",
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, code)
+            for name in ("private-fixture", "gateway.example.com", "/etc/nginx", "$http_authorization"):
+                self.assertNotIn(name, result.stdout + result.stderr)
+
+    def test_gateway_edge_preserves_deployed_limits_and_scopes_request_encoding(self):
+        root = GATEWAY_ROOT / "deploy/nginx"
+        conf = (root / "gateway-vps.conf").read_text(encoding="utf-8")
+        for line in [
+            "limit_req_zone $binary_remote_addr zone=gateway_vps_gateway_api_rps:10m rate=2000r/m;",
+            "limit_req zone=gateway_vps_gateway_api_rps burst=333 nodelay;",
+            "limit_conn gateway_vps_gateway_api_conn 200;",
+            "limit_req_status 429;", "limit_conn_status 429;", "POST $http_content_encoding;",
+        ]:
+            self.assertIn(line, conf)
+        header = "proxy_set_header Content-Encoding $gateway_vps_request_encoding;"
+        self.assertEqual(conf.count(header), 2)
+        shared = (root / "gateway-api-headers.conf").read_text(encoding="utf-8")
+        for name in ("Content-Encoding", "Content-Length", "Transfer-Encoding", "Sec-WebSocket-Extensions"):
+            self.assertNotIn(f"proxy_set_header {name}", shared)
+        for path in ("/v1/responses", "/v1/responses/compact"):
+            block = conf.split(f"location = {path} {{", 1)[1].split("\n    }", 1)[0]
+            self.assertIn(header, block)
+            self.assertIn("proxy_next_upstream off;", block)
+            self.assertNotIn("proxy_set_header Content-Length", block)
+            self.assertNotIn("proxy_set_header Transfer-Encoding", block)
+
     def test_public_search_is_exact_post_only_and_does_not_retry(self):
         nginx = (GATEWAY_ROOT / "deploy/nginx/gateway-vps.conf").read_text(encoding="utf-8")
         block = nginx.split("location = /v1/search {", 1)[1].split("\n    }", 1)[0]

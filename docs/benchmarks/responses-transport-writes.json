@@ -1,0 +1,33 @@
+{
+  "utc": "2027-01-02T07:43:16.775010+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60",
+  "origin": "loopback synthetic only",
+  "postgres": {
+    "total": 81,
+    "json": 1,
+    "sse": 64,
+    "ws": 16,
+    "merged": 80,
+    "separate": 1,
+    "unique": 81,
+    "allFourDirectionsMatched": true,
+    "separateRaceCase": {
+      "earlierTerminalPreserved": true,
+      "lateCountersPatchedOnce": true
+    }
+  },
+  "sqlite": {
+    "total": 81,
+    "json": 1,
+    "sse": 64,
+    "ws": 16,
+    "merged": 80,
+    "separate": 1,
+    "unique": 81,
+    "allFourDirectionsMatched": true,
+    "separateRaceCase": {
+      "earlierTerminalPreserved": true,
+      "lateCountersPatchedOnce": true
+    }
+  }
+}

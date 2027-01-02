@@ -92,15 +92,20 @@ struct GatewayProviderCredentialModelStateRow {
     updated_at: OffsetDateTime,
 }
 
+enum WriteTarget<'a> {
+    Pool(&'a PgPool),
+    Locked(&'a mut sqlx::PgConnection),
+}
+
 pub async fn record_provider_credential_model_failure(
     pool: &PgPool,
     input: RecordCredentialModelFailureInput,
 ) -> Result<Option<GatewayProviderCredentialModelStateView>, GatewayError> {
-    write_failure(pool, input, true).await
+    write_failure(WriteTarget::Pool(pool), input, true).await
 }
 
-async fn write_failure<'e>(
-    executor: impl sqlx::Executor<'e, Database = Postgres>,
+async fn write_failure(
+    executor: WriteTarget<'_>,
     input: RecordCredentialModelFailureInput,
     overwrite: bool,
 ) -> Result<Option<GatewayProviderCredentialModelStateView>, GatewayError> {
@@ -111,146 +116,158 @@ async fn write_failure<'e>(
     if !transition.penalizes_candidate {
         return Ok(None);
     }
-
-    let now = OffsetDateTime::now_utc();
-    let cooldown_until = transition.cooldown_until(now);
-    let id = provider_credential_model_state_id(
-        &input.provider_account_id,
-        input.provider_credential_id.as_deref(),
-        input.provider_credential_ref.as_deref(),
-        input.protocol_profile.as_deref(),
-        &input.model,
-    );
-    let last_error = input
-        .error_message
-        .as_deref()
-        .map(durable_model_error_message);
-
-    let row = sqlx::query_as::<_, GatewayProviderCredentialModelStateRow>(
-        r#"
-        insert into gateway_provider_credential_model_states (
-          id,
-          provider_account_id,
-          provider_credential_id,
-          provider_credential_ref,
-          protocol_profile,
-          model,
-          status,
-          failure_class,
-          failure_scope,
-          failure_count,
-          last_error,
-          last_upstream_status,
-          cooldown_until,
-          last_failure_at,
-          created_at,
-          updated_at
-        ) values (
-          $1, $2, $3, $4, $5, $6, $7, $8, $9, 1, $10, $11, $12, $13, $13, $13
-        )
-        on conflict (id) do update set
-          status = excluded.status,
-          failure_class = excluded.failure_class,
-          failure_scope = excluded.failure_scope,
-          failure_count = gateway_provider_credential_model_states.failure_count + 1,
-          last_error = excluded.last_error,
-          last_upstream_status = excluded.last_upstream_status,
-          cooldown_until = excluded.cooldown_until,
-          last_failure_at = excluded.last_failure_at,
-          updated_at = excluded.updated_at
-        where $14
-        returning *
-        "#,
+    let identity = RecordCredentialModelSuccessInput {
+        provider_account_id: input.provider_account_id,
+        provider_credential_id: input.provider_credential_id,
+        provider_credential_ref: input.provider_credential_ref,
+        protocol_profile: input.protocol_profile,
+        model: input.model,
+    };
+    write_observation(
+        executor,
+        identity,
+        transition,
+        input
+            .error_message
+            .as_deref()
+            .map(durable_model_error_message),
+        input.upstream_status.map(i32::from),
+        overwrite,
     )
-    .bind(id)
-    .bind(input.provider_account_id)
-    .bind(input.provider_credential_id)
-    .bind(input.provider_credential_ref)
-    .bind(input.protocol_profile)
-    .bind(input.model)
-    .bind(transition.status.as_str())
-    .bind(transition.failure_class)
-    .bind(transition.failure_scope)
-    .bind(last_error)
-    .bind(input.upstream_status.map(i32::from))
-    .bind(cooldown_until)
-    .bind(now)
-    .bind(overwrite)
-    .fetch_optional(executor)
     .await
-    .map_err(map_db_error)?;
-
-    Ok(row.map(to_view))
 }
 
 pub async fn record_provider_credential_model_success(
     pool: &PgPool,
     input: RecordCredentialModelSuccessInput,
 ) -> Result<GatewayProviderCredentialModelStateView, GatewayError> {
-    write_success(pool, input, true)
+    write_success(WriteTarget::Pool(pool), input, true)
         .await?
         .ok_or_else(|| GatewayError::server_error("Credential model success was not persisted"))
 }
 
-async fn write_success<'e>(
-    executor: impl sqlx::Executor<'e, Database = Postgres>,
+async fn write_success(
+    executor: WriteTarget<'_>,
     input: RecordCredentialModelSuccessInput,
     overwrite: bool,
 ) -> Result<Option<GatewayProviderCredentialModelStateView>, GatewayError> {
-    let now = OffsetDateTime::now_utc();
+    write_observation(
+        executor,
+        input,
+        crate::provider_health_state::transition_for_success(),
+        None,
+        None,
+        overwrite,
+    )
+    .await
+}
+
+// Two unique constraints protect the same logical row. On concurrent first
+// use, ON CONFLICT (id) can still fail on the independent identity constraint.
+// Update hot rows in one statement. A lost insert may update only the same ID,
+// and only for unconditional writers. An absent-row CAS must never overwrite
+// the winner. No inference, quota change or committed counter is replayed.
+async fn write_observation(
+    executor: WriteTarget<'_>,
+    identity: RecordCredentialModelSuccessInput,
+    transition: crate::provider_health_state::CredentialModelHealthTransition,
+    error: Option<String>,
+    upstream_status: Option<i32>,
+    overwrite: bool,
+) -> Result<Option<GatewayProviderCredentialModelStateView>, GatewayError> {
+    let mut owned;
+    let db = match executor {
+        WriteTarget::Pool(pool) => {
+            owned = pool.acquire().await.map_err(map_db_error)?;
+            &mut *owned
+        }
+        WriteTarget::Locked(connection) => connection,
+    };
     let id = provider_credential_model_state_id(
-        &input.provider_account_id,
-        input.provider_credential_id.as_deref(),
-        input.provider_credential_ref.as_deref(),
-        input.protocol_profile.as_deref(),
-        &input.model,
+        &identity.provider_account_id,
+        identity.provider_credential_id.as_deref(),
+        identity.provider_credential_ref.as_deref(),
+        identity.protocol_profile.as_deref(),
+        &identity.model,
     );
+    let now = OffsetDateTime::now_utc();
+    let cooldown = transition.cooldown_until(now);
+    let failed = transition.penalizes_candidate;
+    let update = || {
+        sqlx::query_as::<_, GatewayProviderCredentialModelStateRow>(
+            r#"
+            update gateway_provider_credential_model_states set
+              status = $2, failure_class = $3, failure_scope = $4,
+              failure_count = case when $5 then failure_count + 1 else 0 end,
+              last_error = $6, last_upstream_status = $7, cooldown_until = $8,
+              last_success_at = case when $5 then last_success_at else $9 end,
+              last_failure_at = case when $5 then $9 else last_failure_at end,
+              updated_at = $9
+            where id = $1 returning *
+            "#,
+        )
+        .bind(&id)
+        .bind(transition.status.as_str())
+        .bind(&transition.failure_class)
+        .bind(&transition.failure_scope)
+        .bind(failed)
+        .bind(&error)
+        .bind(upstream_status)
+        .bind(cooldown)
+        .bind(now)
+    };
+    if overwrite {
+        if let Some(row) = update()
+            .fetch_optional(&mut *db)
+            .await
+            .map_err(map_db_error)?
+        {
+            return Ok(Some(to_view(row)));
+        }
+    }
 
     let row = sqlx::query_as::<_, GatewayProviderCredentialModelStateRow>(
         r#"
         insert into gateway_provider_credential_model_states (
-          id,
-          provider_account_id,
-          provider_credential_id,
-          provider_credential_ref,
-          protocol_profile,
-          model,
-          status,
-          failure_count,
-          cooldown_until,
-          last_success_at,
-          created_at,
-          updated_at
+          id, provider_account_id, provider_credential_id, provider_credential_ref, protocol_profile, model,
+          status, failure_class, failure_scope, failure_count, last_error, last_upstream_status,
+          cooldown_until, last_success_at, last_failure_at, created_at, updated_at
         ) values (
-          $1, $2, $3, $4, $5, $6, 'active', 0, null, $7, $7, $7
+          $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $16
         )
-        on conflict (id) do update set
-          status = 'active',
-          failure_class = null,
-          failure_scope = null,
-          failure_count = 0,
-          last_error = null,
-          last_upstream_status = null,
-          cooldown_until = null,
-          last_success_at = excluded.last_success_at,
-          updated_at = excluded.updated_at
-        where $8
-        returning *
+        on conflict do nothing returning *
         "#,
     )
-    .bind(id)
-    .bind(input.provider_account_id)
-    .bind(input.provider_credential_id)
-    .bind(input.provider_credential_ref)
-    .bind(input.protocol_profile)
-    .bind(input.model)
+    .bind(&id)
+    .bind(identity.provider_account_id)
+    .bind(identity.provider_credential_id)
+    .bind(identity.provider_credential_ref)
+    .bind(identity.protocol_profile)
+    .bind(identity.model)
+    .bind(transition.status.as_str())
+    .bind(&transition.failure_class)
+    .bind(&transition.failure_scope)
+    .bind(i32::from(failed))
+    .bind(&error)
+    .bind(upstream_status)
+    .bind(cooldown)
+    .bind((!failed).then_some(now))
+    .bind(failed.then_some(now))
     .bind(now)
-    .bind(overwrite)
-    .fetch_optional(executor)
+    .fetch_optional(&mut *db)
     .await
     .map_err(map_db_error)?;
-
-    Ok(row.map(to_view))
+    if row.is_some() || !overwrite {
+        return Ok(row.map(to_view));
+    }
+    let row = update()
+        .fetch_optional(&mut *db)
+        .await
+        .map_err(map_db_error)?
+        .ok_or_else(|| {
+            GatewayError::conflict("Credential model identity changed during creation")
+        })?;
+    Ok(Some(to_view(row)))
 }
 
 pub async fn list_provider_credential_model_states(

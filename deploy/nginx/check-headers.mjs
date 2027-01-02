@@ -37,9 +37,11 @@ for (const value of ["", "0", "1, 1", " 1", "1 "]) {
     check([["x-cmd-zdr", value]], "invalid", "", false);
 }
 for (const name of ["x-cmd-zdr", "x-api-key", "authorization", "x-goog-api-key",
-    "upgrade", "sec-websocket-key", "sec-websocket-version"]) {
+    "content-type", "content-encoding", "upgrade", "sec-websocket-key", "sec-websocket-version"]) {
     check([[name, "1"], [name.toUpperCase(), "1"]], "invalid", "", false);
 }
+check([["Content-Encoding", "zstd"]], "", "", false);
+check([["Content-Encoding", ""]], "invalid", "", false);
 for (const name of ["X_Cmd_Zdr", "X_Api-Key", "Thread_Id", "Sec_WebSocket_Key", "Content_Type"]) {
     check([[name, "1"]], "invalid", "", true);
 }

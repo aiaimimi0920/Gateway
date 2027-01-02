@@ -73,6 +73,10 @@ pub(super) fn mount(router: Router<Arc<AppState>>) -> Router<Arc<AppState>> {
             get(internal_conversation_archives::get_conversation_archive_artifacts),
         )
         .route(
+            "/v1/internal/gateway/analysis/traffic",
+            get(internal_requests::traffic::summarize),
+        )
+        .route(
             "/v1/internal/gateway/analysis/samples",
             get(internal_requests::list_analysis_samples),
         )

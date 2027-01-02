@@ -56,7 +56,8 @@ const SLIM_AGED_AUDITS: &str = "
             '$.routeTrace', json_patch(json('{}'), json_object(
                 'realCredentialRef', json_extract(payload, '$.routeTrace.realCredentialRef'),
                 'providerLabel', json_extract(payload, '$.routeTrace.selectedCandidate.providerLabel'),
-                'routeAttemptCount', payload -> '$.routeTrace.routeAttemptCount'
+                'routeAttemptCount', payload -> '$.routeTrace.routeAttemptCount',
+                'networkTraffic', payload -> '$.routeTrace.networkTraffic'
             ))
         )
         ELSE json_remove(payload,'$.analysisProfile')
@@ -103,8 +104,8 @@ impl LocalRuntime {
             .execute(&mut *tx)
             .await
             .map_err(storage_error)?;
-        // Keep rollup attribution and the attempt count used by the console's
-        // retried-success filter while dropping bulky candidate diagnostics.
+        // Keep attribution, attempt count and bounded traffic counters for
+        // the whole audit lifetime while dropping bulky candidate diagnostics.
         sqlx::query(SLIM_AGED_AUDITS)
             .execute(&mut *tx)
             .await

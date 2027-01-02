@@ -48,6 +48,8 @@ pub(super) fn should_record_provider_failure(error: &GatewayError) -> bool {
             error.code.as_deref(),
             Some(
                 "rate_limit_admission_indeterminate"
+                    | "websocket_reconnect_required"
+                    | "previous_response_not_found"
                     | "upstream_credential_unavailable"
                     | "gateway_network_unstable"
                     | "capacity_backoff_registry_full"

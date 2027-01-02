@@ -1,5 +1,6 @@
 //! Owned send operation: preserve legacy error classification while admitting optional CPA IO.
 use crate::error::{classify_network_error, GatewayError};
+use crate::traffic::profiled::{self, Budget};
 use rquest::{RequestBuilder, Response};
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ pub(crate) struct Pending {
     provider: String,
     rust: bool,
     timeout: Duration,
+    streaming: bool,
     cloudflare: Option<super::cloudflare_neuron_guard::Check>,
     vercel: Option<super::vercel_credit_guard::Check>,
     kilo_free: bool,
@@ -30,6 +32,7 @@ impl Pending {
             provider: provider.into(),
             rust,
             timeout,
+            streaming: false,
             cloudflare: None,
             vercel: None,
             kilo_free: false,
@@ -38,6 +41,11 @@ impl Pending {
 
     pub(crate) fn with_kilo_free(mut self, enabled: bool) -> Self {
         self.kilo_free = enabled;
+        self
+    }
+
+    pub(crate) fn with_streaming(mut self, streaming: bool) -> Self {
+        self.streaming = streaming;
         self
     }
 
@@ -82,10 +90,15 @@ impl Pending {
                 .map(crate::debug_audit::response);
         }
         #[cfg(not(feature = "cpa-rust-transport"))]
-        let _ = (self.rust, self.timeout);
-        let response = self
-            .builder
-            .send()
+        let _ = self.rust;
+        let budget = if crate::request_wait::transport::managed() {
+            Budget::Managed
+        } else if self.streaming {
+            Budget::Idle(self.timeout)
+        } else {
+            Budget::Total(self.timeout)
+        };
+        let response = profiled::send(self.builder, budget)
             .await
             .map(crate::debug_audit::response)
             .map_err(|e| classify_network_error(&e, Some(&self.provider)))?;
@@ -132,15 +145,17 @@ async fn send_rust(
         })
         .await
         .map_err(map)?;
-    let request = builder
+    let mut request = builder
         .build()
         .map_err(|e| classify_network_error(&e, Some(provider)))?;
     let remaining = deadline
         .checked_duration_since(tokio::time::Instant::now())
         .ok_or_else(|| map(Error::Timeout))?;
-    if crate::request_wait::transport::managed() {
+    let attempt = profiled::cpa(&mut request);
+    let response = if crate::request_wait::transport::managed() {
         client.send_with_deadline(request, None).await.map_err(map)
     } else {
         client.send(request, remaining).await.map_err(map)
-    }
+    }?;
+    Ok(profiled::cpa_response(response, attempt))
 }

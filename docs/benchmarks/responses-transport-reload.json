@@ -1,0 +1,119 @@
+{
+  "utc": "2027-01-02T07:43:27.963757+00:00",
+  "gatewaySha256": "e1ddfdb848fd5c8538416579798c291cd69a38f4875617123ad66d89c9e28b60",
+  "origin": "loopback synthetic only",
+  "checks": {
+    "order": [
+      "withoutCoding",
+      "withCoding",
+      "restored"
+    ],
+    "syntaxAndEffective": [
+      {
+        "checked": 44,
+        "syntax": true,
+        "missing": [
+          "/v1/responses postEncoding",
+          "/v1/responses/compact postEncoding"
+        ]
+      },
+      {
+        "checked": 44,
+        "syntax": true,
+        "missing": []
+      },
+      {
+        "checked": 44,
+        "syntax": true,
+        "missing": [
+          "/v1/responses postEncoding",
+          "/v1/responses/compact postEncoding"
+        ]
+      }
+    ],
+    "initialAnonymous": {
+      "/v1/responses": {
+        "plain": 401,
+        "zstd": 400
+      },
+      "/v1/responses/compact": {
+        "plain": 401,
+        "zstd": 400
+      },
+      "privatePathsClosed": true,
+      "responsesUpgrade": 401,
+      "realtime": 401,
+      "bidiAlpha": 401,
+      "bidiBeta": 401
+    },
+    "authenticated": [
+      {
+        "zstdCreate": 400,
+        "zstdCompact": 400,
+        "upstreamOnlyZstd": true,
+        "compactIdentity": true,
+        "originCalls": 2
+      },
+      {
+        "zstdCreate": 200,
+        "zstdCompact": 200,
+        "upstreamOnlyZstd": true,
+        "compactIdentity": true,
+        "originCalls": 2
+      },
+      {
+        "zstdCreate": 400,
+        "zstdCompact": 400,
+        "upstreamOnlyZstd": true,
+        "compactIdentity": true,
+        "originCalls": 2
+      }
+    ],
+    "reloads": [
+      {
+        "anonymous": {
+          "/v1/responses": {
+            "plain": 401,
+            "zstd": 401
+          },
+          "/v1/responses/compact": {
+            "plain": 401,
+            "zstd": 401
+          },
+          "privatePathsClosed": true,
+          "responsesUpgrade": 401,
+          "realtime": 401,
+          "bidiAlpha": 401,
+          "bidiBeta": 401
+        },
+        "activeSseCompleted": true,
+        "activeWsContinued": true,
+        "sameUpstreamSocket": true,
+        "noReplay": true
+      },
+      {
+        "anonymous": {
+          "/v1/responses": {
+            "plain": 401,
+            "zstd": 400
+          },
+          "/v1/responses/compact": {
+            "plain": 401,
+            "zstd": 400
+          },
+          "privatePathsClosed": true,
+          "responsesUpgrade": 401,
+          "realtime": 401,
+          "bidiAlpha": 401,
+          "bidiBeta": 401
+        },
+        "activeSseCompleted": true,
+        "activeWsContinued": true,
+        "sameUpstreamSocket": true,
+        "noReplay": true
+      }
+    ],
+    "oneMaster": true,
+    "originCreatesOrCompacts": 12
+  }
+}

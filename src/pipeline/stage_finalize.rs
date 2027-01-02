@@ -89,6 +89,7 @@ use timestamps::{format_instant_as_iso, format_now_as_iso};
 
 #[derive(Debug, Clone)]
 pub struct RequestAuditFinalizeSnapshot {
+    pub(crate) traffic: Option<crate::traffic::Handoff>,
     pub cash_credential_id: Option<String>,
     pub cash_charge: Option<Arc<crate::cash_billing::finalization::CashGuard>>,
     pub request_id: String,

@@ -34,7 +34,7 @@ async fn postgres_cooldown_writer_reader_and_candidate_contract() {
         .await
         .unwrap();
     let pool = PgPoolOptions::new()
-        .max_connections(2)
+        .max_connections(8)
         .after_connect(move |connection, _| {
             let schema = schema.clone();
             Box::pin(async move {
@@ -52,13 +52,15 @@ async fn postgres_cooldown_writer_reader_and_candidate_contract() {
     // schema inside a verified disposable database. No live migrations run.
     pool.execute(
         "CREATE TABLE gateway_provider_credential_model_states (
-        id text PRIMARY KEY, provider_account_id text NOT NULL,
+        id text NOT NULL, provider_account_id text NOT NULL,
         provider_credential_id text, provider_credential_ref text, protocol_profile text,
         model text NOT NULL, status text NOT NULL DEFAULT 'active',
         failure_class text, failure_scope text, failure_count integer NOT NULL DEFAULT 0,
         last_error text, last_upstream_status integer, cooldown_until timestamptz,
         last_success_at timestamptz, last_failure_at timestamptz,
-        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now()
+        created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (provider_account_id, provider_credential_id, provider_credential_ref, protocol_profile, model),
+        PRIMARY KEY (id)
     )",
     )
     .await
@@ -68,6 +70,7 @@ async fn postgres_cooldown_writer_reader_and_candidate_contract() {
     super::health_recovery::contract(HealthStore::Pg(&pool), candidate(&upstream, "pg-recovery"))
         .await;
     super::pg_recovery::waiting_writer_contract(&pool, &mut admin).await;
+    super::pg_recovery::concurrent_creation_contract(&pool).await;
     upstream.finish().await;
     pool.close().await;
     admin.close().await.unwrap();

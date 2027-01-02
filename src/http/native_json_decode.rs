@@ -63,7 +63,7 @@ impl<'de> Deserialize<'de> for Unambiguous {
     }
 }
 
-pub(super) fn decode(bytes: &[u8]) -> Result<Value, serde_json::Error> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<Value, serde_json::Error> {
     serde_json::from_slice::<Unambiguous>(bytes).map(|v| v.0)
 }
 

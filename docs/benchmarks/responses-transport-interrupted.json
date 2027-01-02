@@ -1,0 +1,139 @@
+{
+  "logModifiedUtc": "2027-01-02T06:55:55Z",
+  "gatewaySha256": "2bcbdb7c6048aafbcf68aee3ba86a32afc72badb93f7e5c04f054e3adce0e227",
+  "baselineSha256": "b56feca48ffcabc2207ce878cdc1c462ddbe05f667bdc3770515b17ba289ace5",
+  "origin": "loopback synthetic only",
+  "path": "nginx",
+  "storage": "PostgreSQL + Redis",
+  "concurrency": 8,
+  "requestsPerRun": 256,
+  "repeats": 5,
+  "warmupPerRun": 64,
+  "plannedRuns": 40,
+  "historyTurns": 1,
+  "jsonBytes": 4406,
+  "completedRuns": [
+    {
+      "round": 1,
+      "mode": "stock",
+      "ttftMs": {
+        "p50": 54.998,
+        "p95": 73.664,
+        "p99": 89.318
+      },
+      "requestsPerSecond": 140.14,
+      "zstd": 0
+    },
+    {
+      "round": 1,
+      "mode": "metered",
+      "ttftMs": {
+        "p50": 57.989,
+        "p95": 97.856,
+        "p99": 148.923
+      },
+      "requestsPerSecond": 124.764,
+      "zstd": 0
+    },
+    {
+      "round": 1,
+      "mode": "zstd-upstream",
+      "ttftMs": {
+        "p50": 58.775,
+        "p95": 120.616,
+        "p99": 188.696
+      },
+      "requestsPerSecond": 123.568,
+      "zstd": 0
+    },
+    {
+      "round": 1,
+      "mode": "zstd-both",
+      "ttftMs": {
+        "p50": 59.349,
+        "p95": 78.621,
+        "p99": 159.722
+      },
+      "requestsPerSecond": 129.05,
+      "zstd": 0
+    },
+    {
+      "round": 2,
+      "mode": "zstd-both",
+      "ttftMs": {
+        "p50": 54.985,
+        "p95": 77.242,
+        "p99": 85.104
+      },
+      "requestsPerSecond": 138.189,
+      "zstd": 0
+    },
+    {
+      "round": 2,
+      "mode": "zstd-upstream",
+      "ttftMs": {
+        "p50": 50.573,
+        "p95": 86.21,
+        "p99": 106.202
+      },
+      "requestsPerSecond": 141.164,
+      "zstd": 0
+    },
+    {
+      "round": 2,
+      "mode": "metered",
+      "ttftMs": {
+        "p50": 53.133,
+        "p95": 73.864,
+        "p99": 91.898
+      },
+      "requestsPerSecond": 136.834,
+      "zstd": 0
+    },
+    {
+      "round": 2,
+      "mode": "stock",
+      "ttftMs": {
+        "p50": 57.378,
+        "p95": 78.023,
+        "p99": 176.791
+      },
+      "requestsPerSecond": 129.23,
+      "zstd": 0
+    },
+    {
+      "round": 3,
+      "mode": "stock",
+      "ttftMs": {
+        "p50": 55.004,
+        "p95": 90.65,
+        "p99": 160.259
+      },
+      "requestsPerSecond": 130.926,
+      "zstd": 0
+    },
+    {
+      "round": 3,
+      "mode": "metered",
+      "ttftMs": {
+        "p50": 54.391,
+        "p95": 74.278,
+        "p99": 86.111
+      },
+      "requestsPerSecond": 142.03,
+      "zstd": 0
+    }
+  ],
+  "stopped": {
+    "round": 3,
+    "mode": "zstd-upstream",
+    "phase": "warmup",
+    "observedHttpStatus": 500,
+    "observedCount": 1,
+    "inFlightOutcomesKnown": false,
+    "contentEncodingObserved": false,
+    "cause": "undetermined",
+    "replayed": false
+  },
+  "includedInComparison": false
+}

@@ -1,0 +1,686 @@
+{
+  "utc": "2027-01-02T07:02:14.504690+00:00",
+  "gatewaySha256": "2bcbdb7c6048aafbcf68aee3ba86a32afc72badb93f7e5c04f054e3adce0e227",
+  "baselineSha256": "d1c90b475cef8eb90e9389a9f436b4a2edb554f3433474dcdf9c5f07663cb740",
+  "origin": "loopback synthetic only",
+  "path": "nginx",
+  "storage": "PostgreSQL + Redis",
+  "concurrency": 8,
+  "requestsPerRun": 128,
+  "repeats": 5,
+  "samples": [
+    {
+      "mode": "stock",
+      "historyTurns": 140,
+      "jsonBytes": 614554,
+      "medianRequestsPerSecond": 67.826,
+      "pooledTtftMs": {
+        "p50": 106.807,
+        "p95": 210.01,
+        "p99": 371.253
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "stock",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5160.0,
+          "gatewayPeakRssKiB": 231872,
+          "nginxCpuMs": 200.0,
+          "nginxPeakRssKiB": 11636,
+          "ttftMs": {
+            "p50": 94.747,
+            "p95": 210.01,
+            "p99": 329.947
+          },
+          "durationMs": 1834,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125496,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 69.79
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "stock",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5130.0,
+          "gatewayPeakRssKiB": 240496,
+          "nginxCpuMs": 190.0,
+          "nginxPeakRssKiB": 11568,
+          "ttftMs": {
+            "p50": 97.871,
+            "p95": 145.919,
+            "p99": 203.019
+          },
+          "durationMs": 1761,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125610,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 72.688
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "stock",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 5360.0,
+          "gatewayPeakRssKiB": 238844,
+          "nginxCpuMs": 220.0,
+          "nginxPeakRssKiB": 11552,
+          "ttftMs": {
+            "p50": 100.565,
+            "p95": 177.946,
+            "p99": 278.24
+          },
+          "durationMs": 1887,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125556,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 67.826
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "stock",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 6520.0,
+          "gatewayPeakRssKiB": 230012,
+          "nginxCpuMs": 280.0,
+          "nginxPeakRssKiB": 11548,
+          "ttftMs": {
+            "p50": 126.929,
+            "p95": 219.689,
+            "p99": 254.424
+          },
+          "durationMs": 2227,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125580,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 57.482
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "stock",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": null,
+          "gatewayCpuMs": 7200.0,
+          "gatewayPeakRssKiB": 232468,
+          "nginxCpuMs": 250.0,
+          "nginxPeakRssKiB": 11560,
+          "ttftMs": {
+            "p50": 118.826,
+            "p95": 362.17,
+            "p99": 545.702
+          },
+          "durationMs": 2445,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125508,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 52.359
+        }
+      ]
+    },
+    {
+      "mode": "metered",
+      "historyTurns": 140,
+      "jsonBytes": 614554,
+      "medianRequestsPerSecond": 68.102,
+      "pooledTtftMs": {
+        "p50": 104.335,
+        "p95": 204.127,
+        "p99": 283.957
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "metered",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5080.0,
+          "gatewayPeakRssKiB": 232992,
+          "nginxCpuMs": 190.0,
+          "nginxPeakRssKiB": 11592,
+          "ttftMs": {
+            "p50": 91.742,
+            "p95": 150.434,
+            "p99": 332.916
+          },
+          "durationMs": 1741,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125718,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 73.512
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "metered",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5220.0,
+          "gatewayPeakRssKiB": 243536,
+          "nginxCpuMs": 200.0,
+          "nginxPeakRssKiB": 11640,
+          "ttftMs": {
+            "p50": 98.758,
+            "p95": 192.409,
+            "p99": 280.999
+          },
+          "durationMs": 1776,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125712,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 72.08
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "metered",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5260.0,
+          "gatewayPeakRssKiB": 236424,
+          "nginxCpuMs": 200.0,
+          "nginxPeakRssKiB": 11572,
+          "ttftMs": {
+            "p50": 101.75,
+            "p95": 205.584,
+            "p99": 240.773
+          },
+          "durationMs": 1880,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125634,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 68.102
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "metered",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 5980.0,
+          "gatewayPeakRssKiB": 242612,
+          "nginxCpuMs": 240.0,
+          "nginxPeakRssKiB": 11636,
+          "ttftMs": {
+            "p50": 112.832,
+            "p95": 197.598,
+            "p99": 259.776
+          },
+          "durationMs": 2002,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125634,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 63.933
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 78662912,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "metered",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 0,
+          "compressionUs": 0,
+          "gatewayCpuMs": 6490.0,
+          "gatewayPeakRssKiB": 230656,
+          "nginxCpuMs": 240.0,
+          "nginxPeakRssKiB": 11604,
+          "ttftMs": {
+            "p50": 117.913,
+            "p95": 225.966,
+            "p99": 346.998
+          },
+          "durationMs": 2170,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125574,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 58.974
+        }
+      ]
+    },
+    {
+      "mode": "zstd-upstream",
+      "historyTurns": 140,
+      "jsonBytes": 614554,
+      "medianRequestsPerSecond": 71.393,
+      "pooledTtftMs": {
+        "p50": 103.245,
+        "p95": 175.489,
+        "p99": 413.687
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-upstream",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 341225,
+          "gatewayCpuMs": 5250.0,
+          "gatewayPeakRssKiB": 256988,
+          "nginxCpuMs": 190.0,
+          "nginxPeakRssKiB": 11624,
+          "ttftMs": {
+            "p50": 99.89,
+            "p95": 224.83,
+            "p99": 254.992
+          },
+          "durationMs": 1793,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125646,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 71.393
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-upstream",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 358691,
+          "gatewayCpuMs": 5330.0,
+          "gatewayPeakRssKiB": 249612,
+          "nginxCpuMs": 200.0,
+          "nginxPeakRssKiB": 11596,
+          "ttftMs": {
+            "p50": 100.229,
+            "p95": 149.173,
+            "p99": 213.827
+          },
+          "durationMs": 1768,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125736,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 72.408
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-upstream",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 383975,
+          "gatewayCpuMs": 5230.0,
+          "gatewayPeakRssKiB": 250980,
+          "nginxCpuMs": 200.0,
+          "nginxPeakRssKiB": 11628,
+          "ttftMs": {
+            "p50": 98.233,
+            "p95": 153.581,
+            "p99": 228.84
+          },
+          "durationMs": 1765,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125604,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 72.536
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-upstream",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 343911,
+          "gatewayCpuMs": 5390.0,
+          "gatewayPeakRssKiB": 247912,
+          "nginxCpuMs": 210.0,
+          "nginxPeakRssKiB": 11568,
+          "ttftMs": {
+            "p50": 101.5,
+            "p95": 176.495,
+            "p99": 239.992
+          },
+          "durationMs": 1811,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125634,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 70.677
+        },
+        {
+          "clientRequestWireBytes": 78662912,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 18326426,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-upstream",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 126,
+          "compressionUs": 604464,
+          "gatewayCpuMs": 6860.0,
+          "gatewayPeakRssKiB": 260580,
+          "nginxCpuMs": 230.0,
+          "nginxPeakRssKiB": 11612,
+          "ttftMs": {
+            "p50": 112.57,
+            "p95": 413.687,
+            "p99": 450.166
+          },
+          "durationMs": 2215,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 78715520,
+            "bytesSent": 125574,
+            "localUpstreamSent": 78713472,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 57.801
+        }
+      ]
+    },
+    {
+      "mode": "zstd-both",
+      "historyTurns": 140,
+      "jsonBytes": 614554,
+      "medianRequestsPerSecond": 68.907,
+      "pooledTtftMs": {
+        "p50": 103.383,
+        "p95": 173.913,
+        "p99": 271.129
+      },
+      "runs": [
+        {
+          "clientRequestWireBytes": 17368832,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-both",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 317019,
+          "gatewayCpuMs": 5530.0,
+          "gatewayPeakRssKiB": 241872,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11684,
+          "ttftMs": {
+            "p50": 102.153,
+            "p95": 207.825,
+            "p99": 272.841
+          },
+          "durationMs": 1909,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 17424512,
+            "bytesSent": 125796,
+            "localUpstreamSent": 17422464,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 67.06
+        },
+        {
+          "clientRequestWireBytes": 17368832,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-both",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 293439,
+          "gatewayCpuMs": 5140.0,
+          "gatewayPeakRssKiB": 247588,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11656,
+          "ttftMs": {
+            "p50": 94.567,
+            "p95": 152.216,
+            "p99": 280.498
+          },
+          "durationMs": 1711,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 17424512,
+            "bytesSent": 125622,
+            "localUpstreamSent": 17422464,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 74.797
+        },
+        {
+          "clientRequestWireBytes": 17368832,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-both",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 368203,
+          "gatewayCpuMs": 5600.0,
+          "gatewayPeakRssKiB": 248696,
+          "nginxCpuMs": 140.0,
+          "nginxPeakRssKiB": 11664,
+          "ttftMs": {
+            "p50": 109.184,
+            "p95": 181.595,
+            "p99": 258.95
+          },
+          "durationMs": 1858,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 17424512,
+            "bytesSent": 125784,
+            "localUpstreamSent": 17422464,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 68.907
+        },
+        {
+          "clientRequestWireBytes": 17368832,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-both",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 299440,
+          "gatewayCpuMs": 5340.0,
+          "gatewayPeakRssKiB": 258876,
+          "nginxCpuMs": 130.0,
+          "nginxPeakRssKiB": 11728,
+          "ttftMs": {
+            "p50": 99.24,
+            "p95": 152.862,
+            "p99": 232.212
+          },
+          "durationMs": 1771,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 17424512,
+            "bytesSent": 125796,
+            "localUpstreamSent": 17422464,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 72.292
+        },
+        {
+          "clientRequestWireBytes": 17368832,
+          "clientRequestDecodedBytes": 78662912,
+          "upstreamRequestWireBytes": 17368704,
+          "upstreamRequestDecodedBytes": 78662912,
+          "upstreamResponseWireBytes": 75482,
+          "clientResponseWireBytes": 75482,
+          "mode": "zstd-both",
+          "requests": 128,
+          "errorPct": 0,
+          "zstd": 128,
+          "compressionUs": 425782,
+          "gatewayCpuMs": 6070.0,
+          "gatewayPeakRssKiB": 255180,
+          "nginxCpuMs": 150.0,
+          "nginxPeakRssKiB": 11692,
+          "ttftMs": {
+            "p50": 114.707,
+            "p95": 190.236,
+            "p99": 291.549
+          },
+          "durationMs": 2016,
+          "edge": {
+            "handshakesOrPosts": 128,
+            "httpRequestBytes": 17424512,
+            "bytesSent": 125778,
+            "localUpstreamSent": 17422464,
+            "localUpstreamReceived": 126810
+          },
+          "requestsPerSecond": 63.495
+        }
+      ]
+    }
+  ],
+  "verifiedRequests": 2560
+}

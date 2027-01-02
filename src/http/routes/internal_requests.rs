@@ -9,6 +9,7 @@ mod rate_limit_hotspots;
 mod remediation;
 mod remediation_reports;
 mod runtime_analysis;
+pub(crate) mod traffic;
 
 #[cfg(test)]
 mod query_contract_tests;

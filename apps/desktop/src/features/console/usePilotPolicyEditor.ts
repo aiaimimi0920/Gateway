@@ -1,5 +1,6 @@
 import { providerStoragePathError } from "./providerStoragePath";
 import { writeRequestClientProfile } from "./requestClientProfile";
+import { writeTransportSetting } from "./responsesTransportPolicy";
 import { displayLabel } from "./displayLabel";
 import { useCallback, type Dispatch, type SetStateAction } from "react";
 import type { ConsoleRouteDocument, ConsoleCredentialPoolAutomationResponse, ConsoleCredentialPoolAutomationProvider, ConsoleCredentialRefillResponse } from "../../api/contracts";
@@ -175,6 +176,7 @@ export function usePilotPolicyEditor({
           | "poolTargetSize"
           | "poolMinSize"
           | "requestClientProfile"
+          | "responsesTransport"
           | "automationDriverId"
           | "autoRefillEnabled"
           | "autoPruneEnabled"
@@ -209,6 +211,15 @@ export function usePilotPolicyEditor({
           provider.credential_automation_driver_id = nextDriver;
         } else {
           delete provider.credential_automation_driver_id;
+        }
+        replaceEditorDocument(document, true);
+        setError(null);
+        return;
+      }
+      if (updates.responsesTransport !== undefined) {
+        if (!writeTransportSetting(provider, updates.responsesTransport)) {
+          setError(t("当前调用流程与传输目标不匹配。", "The current call flow does not match the transport target."));
+          return;
         }
         replaceEditorDocument(document, true);
         setError(null);

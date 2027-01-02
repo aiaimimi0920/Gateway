@@ -91,7 +91,8 @@ $reply.choices[0].message.content
 - **严禁公网暴露 `/ui/`，隔离 `nginx -t` 临时目录（防 >32 KiB 大请求报 `500`）。** 仅在 `127.0.0.1` 发布网关端口（`GATEWAY_CONSOLE_REMOTE_ACCESS=false`），通过 SSH / IAP 隧道访问 `/ui/`。切勿在不隔离五类 `*_temp_path` 的情况下用 `sudo nginx -t` 测试配置，否则 `root` 误改 `/var/lib/nginx/body` 属主会导致落盘大请求直接报 Nginx HTML `500`；日常用普通用户执行 `python3 deploy/nginx/check-example.py` 即可安全校验。
 - **自建推理后端保存协议发现并实测原生工具往返。** 接入开启了 `--tool-call-parser` 的 vLLM / SGLang / `llama-server` 时，先执行并保存[协议发现](docs/account-discovery.md)以避免兼容端点回退到 `xml_fallback` 与后端解析器冲突；由于协议发现只识别端点兼容性，上线前再用带 `tools` 的真实请求核对 `toolStrategy: "native"` 及工具参数/结果回传。
 
-- **客户端报 429 但 Gateway 日志无对应记录时，先查 Nginx 单 IP 并发限制。** 示例模板默认每 IP 同时处理 6 个请求，多开 Codex 会话、SSE 或 WebSocket 会占用并发额度，同一 NAT 出口共享限制。按服务器实测容量调整原有 `limit_conn`（例如 200）；每分钟请求速率、Gateway 鉴权及上游配额独立保留，200 并发上限不代表实测吞吐量。见 [Nginx 入口 429 排查及配置](deploy/vps-nginx.md#http-429-at-the-nginx-edge-with-no-gateway-request-log)。
+- **排查入口 429 时先核对 Nginx 生效配置。** 示例按单 IP 保留 200 并发、每分钟 2,000 次、突发 333。同一 NAT 出口共享额度，SSE 和 WebSocket 长连接占用并发。Gateway 的逐轮鉴权、限额及上游配额独立生效。见 [Nginx 入口 429 排查](deploy/vps-nginx.md#http-429-at-the-nginx-edge-with-no-gateway-request-log)。
+- **打开“运维 → 网络流量”**，可查看四个方向的应用层字节、上游压缩节省比例和续接率。原生 Responses 的上游 Zstd 和自动增量续接默认关闭。启用前请核对[协议、实测数据和限制](docs/responses-transport.md)以及[前置代理及回退步骤](deploy/vps-nginx.md#responses-transport-upgrade-and-rollback)。
 
 ## 下一步
 

@@ -2,12 +2,15 @@ import type { ReactNode } from "react";
 import type { AccountsLedgerPilotSection, TranslateFn } from "./accountsLedgerTypes";
 import { SPECIAL_ADAPTERS, specialAdapterForPreset } from "./providerSpecialAdapters";
 import { REQUEST_CLIENT_PROFILES, type RequestClientProfile } from "./requestClientProfile";
+import type { TransportEdit } from "./responsesTransportPolicy";
+import { ResponsesTransportFields } from "./ResponsesTransportFields";
 
 type Props = {
   section: AccountsLedgerPilotSection;
   showReadonlyUrl: boolean;
   disabled: boolean;
   onUpdateClientProfile?: (providerId: string, value: RequestClientProfile) => void;
+  onUpdateResponsesTransport?: (providerId: string, edit: TransportEdit) => void;
   settings?: ReactNode;
   t: TranslateFn;
 };
@@ -38,6 +41,7 @@ export function ProviderPoolAdapterBar({
   showReadonlyUrl,
   disabled,
   onUpdateClientProfile,
+  onUpdateResponsesTransport,
   settings,
   t,
 }: Props) {
@@ -126,6 +130,10 @@ export function ProviderPoolAdapterBar({
         </div>
       </div>
 
+      {section.responsesTransport && section.providerIds.length === 1 && onUpdateResponsesTransport && (
+        <ResponsesTransportFields policy={section.responsesTransport} disabled={disabled}
+          onChange={edit => onUpdateResponsesTransport(section.providerId, edit)} t={t} />
+      )}
       {settings ? <div className="nt-provider-lifecycle__site-health">{settings}</div> : null}
     </section>
   );

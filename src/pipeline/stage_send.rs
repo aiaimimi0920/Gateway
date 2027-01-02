@@ -388,7 +388,7 @@ async fn run_candidates(
         }
 
         // A caller's invalid continuation is not an attempted provider failure.
-        admission::validate_plan(ctx, candidate, &effective_payload, &model)?;
+        admission::validate_plan(ctx, candidate, candidate_index, &effective_payload, &model)?;
         admission::record_running(ctx, state, candidate, &effective_payload, &model).await;
         if candidate.adapter == "freebuff_compatible" {
             if let Some(target) =

@@ -8,6 +8,38 @@ import { buildAccountLedgerSections } from "./accountLedgerSections";
 import { buildAccountLedgerRows, buildRouteAccountCatalog } from "./accountManagementViewModel";
 import { buildConsoleTelemetrySnapshot } from "./telemetry";
 
+it("applies one Responses opt-in to a provider draft and rejects target drift", () => {
+  const provider = { id: "official", preset: "openai", base_url: "https://api.openai.com/v1",
+    credentials: [{ id: "member", enabled: true }], call_flow: { native_compact: true, fingerprint_adapter: "auto" } };
+  const other = { id: "other", base_url: "https://other.invalid" };
+  const doc: ConsoleRouteDocument = { providers: [provider, other], model_routes: [], aliases: {} };
+  const setError = vi.fn();
+  const replace = vi.fn<(document: ConsoleRouteDocument, sync?: boolean) => void>();
+  const { result } = renderHook(() => usePilotPolicyEditor({
+    editorText: JSON.stringify(doc), setError, replaceEditorDocument: replace,
+    credentialPoolAutomation: null, credentialPoolAutomationByProvider: new Map(),
+    credentialRefill: null, t: (_zh, en) => en,
+  }));
+  act(() => result.current.updatePilotProviderPolicy("other", {
+    responsesTransport: { feature: "responses_zstd", value: "openai" },
+  }));
+  expect(replace).not.toHaveBeenCalled();
+  expect(setError).toHaveBeenLastCalledWith(expect.stringContaining("transport target"));
+  act(() => result.current.updatePilotProviderPolicy("official", {
+    responsesTransport: { feature: "responses_ws_delta", value: "openai" },
+  }));
+  const [updated, sync] = replace.mock.calls[0];
+  expect(sync).toBe(true);
+  expect(updated.providers).toEqual([{ ...provider,
+    call_flow: { ...provider.call_flow, responses_ws_delta: "openai" } }, other]);
+  const snapshot = buildConsoleTelemetrySnapshot({ pressure: null, costOverview: null,
+    credentialModelStates: [], credentialInventory: null, requestAuditSummary: null });
+  const sections = buildAccountLedgerSections(updated, buildAccountLedgerRows(buildRouteAccountCatalog(updated), {}),
+    new Map(), snapshot, "zh-CN");
+  expect(sections.find(s => s.providerId === "official")?.responsesTransport)
+    .toEqual({ target: "openai", responses_zstd: "inherit", responses_ws_delta: "openai" });
+});
+
 it("preserves existing category policy fields when adding a new category", () => {
   const provider = { id: "custom", credential_identity_categories: [
     { id: "existing", label: "Existing", pool_target_size: 73,
