@@ -71,10 +71,17 @@ function Breakdown({ t, data, viewer }: Props & { data?: Summary; viewer: symbol
     {data.truncated && <Notice tone="danger">{t("分组超过 2,048 条，仅显示部分数据。请缩短时间范围。", "More than 2,048 groups. Totals are partial. Select a shorter window.")}</Notice>}
     <div className="nt-traffic-filters">
       {dimensions.map(([key, title, all]) => {
-        const values = Array.from(new Set(data.rows.map(row => label(row, key)))).sort();
-        return <PopupSelect key={key} aria-label={title} title={title} value={filters[key]}
-          onValueChange={(value: string) => setFilters(prev => ({ ...prev, [key]: value }))}
-          options={[{ value: "", label: all }, ...values.map(value => ({ value, label: value }))]} />;
+        const values = Array.from(new Set(data.rows.map(row => label(row, key)).filter(Boolean))).sort();
+        const current = filters[key];
+        // The popup reserves "" for its placeholder. Prefix every key, including
+        // the unfiltered choice, so a real provider or model can be named "all".
+        return <PopupSelect key={key} aria-label={title} title={current || all}
+          value={"=" + current} displayValue={current || all}
+          onValueChange={(value: string) => setFilters(prev => ({ ...prev, [key]: value.slice(1) }))}
+          options={[{ value: "=", label: all }, ...values.map(value => ({
+            value: "=" + value, textValue: value,
+            label: <span className="nt-traffic-option">{value}</span>,
+          }))]} />;
       })}
     </div>
     {!breakdown.length ? <div className="nt-traffic-tools">

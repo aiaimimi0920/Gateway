@@ -6,6 +6,8 @@
 .nt-traffic-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .nt-traffic-filters { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr)); }
 .nt-traffic-filters > * { min-width: 0; max-width: 100%; }
+.nt-traffic-filters .n-popup-select-trigger > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.nt-traffic-option { display: block; max-width: min(32rem, calc(100vw - 90px)); white-space: normal; overflow-wrap: anywhere; }
 .nt-traffic-directions { margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 14px; border-radius: 10px; background: var(--n-panel); border: 1px solid var(--n-line); }
 .nt-traffic-directions dt { color: var(--n-muted); }
 .nt-traffic-directions dd { margin: 5px 0 0; font-size: 17px; font-weight: 600; }

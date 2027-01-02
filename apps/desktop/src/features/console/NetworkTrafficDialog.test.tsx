@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderNeuro as render } from "../../test/renderNeuro";
 import { NetworkTrafficDialog } from "./NetworkTrafficDialog";
@@ -85,6 +86,37 @@ describe("Network traffic", () => {
     view.rerender(<NetworkTrafficDialog t={t} />);
     await screen.findByText("01-03 00:00");
     expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it("names all filters, keeps long labels distinct and lets the keyboard reset an individual filter", async () => {
+    const user = userEvent.setup();
+    const model = "variant-".repeat(20);
+    const data = { ...summary, rows: [{ ...single, provider: "all", model }, rows[1]] };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(data)));
+    render(<NetworkTrafficDialog t={t} />);
+    await click("网络流量");
+    const provider = await screen.findByRole("combobox", { name: "服务商" });
+    const models = screen.getByRole("combobox", { name: "模型" });
+    expect(provider).toHaveTextContent("全部服务商");
+    expect(models).toHaveTextContent("全部模型");
+    expect(screen.getByRole("combobox", { name: "客户端 → 上游" })).toHaveTextContent("全部传输方式");
+    await user.click(provider);
+    await user.click(await screen.findByRole("option", { name: "all" }));
+    expect(provider).toHaveTextContent("all");
+    expect(screen.getByText("应用层出站 35 B")).toBeTruthy();
+    await user.click(models);
+    await user.click(await screen.findByRole("option", { name: model }));
+    expect(models).toHaveTextContent(model);
+    expect(models).toHaveAttribute("title", model);
+    provider.focus();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("option", { name: "全部服务商" });
+    await user.keyboard("{Home}{Enter}");
+    await waitFor(() => expect(provider).toHaveTextContent("全部服务商"));
+    expect(models).toHaveTextContent(model);
+    await click("清除筛选");
+    expect(models).toHaveTextContent("全部模型");
+    expect(screen.getByText("应用层出站 960 B")).toBeTruthy();
   });
 
   it("rejects malformed or out-of-range data without displaying the reply", async () => {
